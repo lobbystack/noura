@@ -8,7 +8,6 @@ struct NoteEditorView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(FileStackRouter.self) private var router: FileStackRouter?
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
     /// Where the note is now, once a rename or a move took it elsewhere.
@@ -79,11 +78,9 @@ struct NoteEditorView: View {
             await livePollLoop()
         }
         .onChange(of: text) { _, newValue in handleTextChange(newValue) }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
-                saveTask?.cancel()
-                Task { @MainActor in await saveNow() }
-            }
+        .onLeavingFront {
+            saveTask?.cancel()
+            Task { @MainActor in await saveNow() }
         }
         .onChange(of: app.lastMove) { _, move in
             if let next = move?.path(of: fileID) { movedID = next }

@@ -1049,7 +1049,7 @@ private struct PluginNameFieldView: View {
     }
 }
 
-private struct PluginEditableView: View {
+struct PluginEditableView: View {
     let nodeID: String
     let label: String
     let initialValue: String
@@ -1111,8 +1111,8 @@ private struct PluginEditableView: View {
             if focus { focused = true }
         }
         .onDisappear { commit() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            if style != "add" { commit() }
+        .onLeavingFront {
+            if typed, style != "add" { sendText() }
         }
     }
 
@@ -1128,15 +1128,23 @@ private struct PluginEditableView: View {
             fields.set(nodeID, value)
             onEvent(.changed(node: nodeID, value: value))
             text = ""
-        } else {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let sends = style == "body" ? text : trimmed
+        } else if !sendText() {
             // Nothing new to send, so the field shows what the plugin has now.
-            if sends == over || (style != "body" && trimmed.isEmpty) { text = initialValue; return }
-            let value = style == "body" ? PluginInputValueView.multiline(text) : .text(trimmed)
-            fields.set(nodeID, value)
-            onEvent(.changed(node: nodeID, value: value, over: over))
+            text = initialValue
         }
+    }
+
+    /// Sends the text if it's new. What you type next goes over this one.
+    @discardableResult
+    private func sendText() -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sends = style == "body" ? text : trimmed
+        if sends == over || (style != "body" && trimmed.isEmpty) { return false }
+        let value = style == "body" ? PluginInputValueView.multiline(text) : .text(trimmed)
+        fields.set(nodeID, value)
+        onEvent(.changed(node: nodeID, value: value, over: over))
+        over = sends
+        return true
     }
 }
 

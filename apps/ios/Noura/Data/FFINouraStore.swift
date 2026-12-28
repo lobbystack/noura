@@ -128,7 +128,9 @@ final class FFIChangeListener: AppListener, @unchecked Sendable {
 enum FFIKernelQueue {
     static let queue = DispatchQueue(label: "org.noura.mobile-ffi", qos: .userInitiated)
 
-    static func run<T>(_ work: @escaping () throws -> T) async throws -> T {
+    /// It runs where its caller does, so calls reach the queue in the order
+    /// they were made.
+    static func run<T>(isolation: isolated (any Actor)? = #isolation, _ work: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {

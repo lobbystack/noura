@@ -59,8 +59,10 @@
 		A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */; };
 		A5053C76C05FA191702394E6 /* DemoModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2B69A02613CD92069EA1DE /* DemoModels.swift */; };
 		A51D253A7C47E21C82226BBD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 46445AC27A017B0E0C41BF2D /* Assets.xcassets */; };
+		A6B49A40248817DECFE88BE7 /* LeavingFrontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 726B848610CAB26C12899504 /* LeavingFrontTests.swift */; };
 		A7F084DA06011F41CD736573 /* PluginThreadScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C14A17C7E74C53309B9A547 /* PluginThreadScreen.swift */; };
 		AA4E842EF6E484BC81DBECF2 /* WorkspaceFilePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D147E8918A8E9306B0AF980D /* WorkspaceFilePresenter.swift */; };
+		AB3AFBDEED6D8EE248660BEA /* LeavingFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AB952BFCE3BDC8CEF372922 /* LeavingFront.swift */; };
 		AB76FBE8A108AB4A9033E865 /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBA5DAADE200DF933B44F5B /* AppGroup.swift */; };
 		AD7BD955F340D628346ED5B6 /* PluginConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D53EA50664F2FDEAE74840F1 /* PluginConversationView.swift */; };
 		B235BBD7094EDAB08613F222 /* KernelFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF023908497BA850DF0DFC85 /* KernelFlowUITests.swift */; };
@@ -132,6 +134,7 @@
 
 /* Begin PBXFileReference section */
 		04BAB9DC98572F335DF904D7 /* KernelPlugins */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KernelPlugins; path = Noura/Resources/KernelPlugins; sourceTree = SOURCE_ROOT; };
+		0AB952BFCE3BDC8CEF372922 /* LeavingFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeavingFront.swift; sourceTree = "<group>"; };
 		0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		10B15FAF9BB15EE8B02B3E03 /* NouraUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NouraUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		14C0D3CD7CC9F59468C7B9EF /* MobileFFI.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = MobileFFI.xcconfig; sourceTree = "<group>"; };
@@ -168,6 +171,7 @@
 		6766BD4E0E18E184BC8E1F0E /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		6E4BB1FDBFE32769EA38CB71 /* MobileFFI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MobileFFI.swift; path = MobileFFI/MobileFFI.swift; sourceTree = "<group>"; };
 		7211ED074EE7808639255247 /* MetalEditorHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalEditorHost.swift; sourceTree = "<group>"; };
+		726B848610CAB26C12899504 /* LeavingFrontTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeavingFrontTests.swift; sourceTree = "<group>"; };
 		7525C5A95A8324D32C974003 /* EditorHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorHostView.swift; sourceTree = "<group>"; };
 		7BBA5DAADE200DF933B44F5B /* AppGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroup.swift; sourceTree = "<group>"; };
 		83EA1FD9A4BE35F9DE2C9084 /* NativeDetailsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDetailsSheets.swift; sourceTree = "<group>"; };
@@ -284,6 +288,7 @@
 			children = (
 				5163B9CC8438E8A7BE6D16D1 /* AppModel.swift */,
 				B05A350471934208BD3E45E4 /* Launcher.swift */,
+				0AB952BFCE3BDC8CEF372922 /* LeavingFront.swift */,
 				F558290D41E15C46715E3254 /* NouraApp.swift */,
 				1E2F977A54AEC01E201F1486 /* ProblemAlert.swift */,
 				405697B9C865B8FB8BF86CD0 /* RootChrome.swift */,
@@ -340,6 +345,7 @@
 				BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */,
 				3E96B2FB1F4027D3FEF386F1 /* HeldVersionTests.swift */,
 				497702748E4014DE19D809FF /* LauncherTests.swift */,
+				726B848610CAB26C12899504 /* LeavingFrontTests.swift */,
 				3AA0E8D3D98A8679C83EEDE7 /* MarkdownBlockTests.swift */,
 				D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */,
 				52D585E4530CDE9C0DC9B024 /* PluginChoiceTests.swift */,
@@ -715,6 +721,7 @@
 				CA723E333B0C04679F2C5C1B /* FilesView.swift in Sources */,
 				C80E9B519FFE44A0BD6F8FE9 /* L10n.swift in Sources */,
 				9A882B2EFFF7FAC17329026C /* Launcher.swift in Sources */,
+				AB3AFBDEED6D8EE248660BEA /* LeavingFront.swift in Sources */,
 				BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */,
 				08A4C09B1FD8F5B241CC5EB6 /* MarkdownText.swift in Sources */,
 				C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */,
@@ -769,6 +776,7 @@
 				42793E850D3E7D7B0C43EA87 /* FFINouraStoreTests.swift in Sources */,
 				770A6C7B0E03825714E9DACD /* HeldVersionTests.swift in Sources */,
 				F747FF6B41453903B1E5D77C /* LauncherTests.swift in Sources */,
+				A6B49A40248817DECFE88BE7 /* LeavingFrontTests.swift in Sources */,
 				A1EFA3FC05B38E13D1028CD1 /* MarkdownBlockTests.swift in Sources */,
 				36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */,
 				087FBB534976CEE991E2C962 /* PluginChoiceTests.swift in Sources */,

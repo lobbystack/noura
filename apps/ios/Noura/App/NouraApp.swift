@@ -40,6 +40,9 @@ struct NouraApp: App {
                     pendingOpenURL = url
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                saveOnLeaving()
+            }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
@@ -55,7 +58,7 @@ struct NouraApp: App {
                 case .background:
                     wasInBackground = true
                     model?.suspendFilePresentation()
-                    flushForBackground()
+                    saveOnLeaving()
                     BackgroundSync.shared.schedule()
                 default:
                     break
@@ -83,22 +86,9 @@ struct NouraApp: App {
         }
     }
 
-    /// Saves every note before iOS suspends the app, which it may do as soon
-    /// as this returns unless the app asks for time.
-    private func flushForBackground() {
-        guard let model else { return }
-        let application = UIApplication.shared
-        var assertion = UIBackgroundTaskIdentifier.invalid
-        let end = {
-            guard assertion != .invalid else { return }
-            application.endBackgroundTask(assertion)
-            assertion = .invalid
-        }
-        assertion = application.beginBackgroundTask(withName: "Save notes", expirationHandler: end)
-        Task {
-            await model.flushForBackground()
-            end()
-        }
+    private func saveOnLeaving() {
+        let model = model
+        LeavingFront.save { await model?.flushForBackground() }
     }
 
     private var preferredScheme: ColorScheme? {
