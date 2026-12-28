@@ -970,14 +970,15 @@ impl Folder {
         {
             self.owner_cached = owner;
             if let Ok(mut registry) = Registry::open(app_data)
-                && let Some(entry) = self
-                    .engine
-                    .as_ref()
-                    .and_then(|engine| registry.of_folder(engine.root()))
-                    .cloned()
+                && let Some(engine) = &self.engine
+                && let Some(entry) = registry.of_folder(engine.root()).cloned()
                 && !entry.deleted
             {
-                let _ = registry.note_local(&entry);
+                // This sync may have opened on the journal of a folder that
+                // came back, with another workspace still in the window.
+                if engine.is_there() {
+                    let _ = registry.note_local(&entry, engine.manifest().id);
+                }
                 if entry.owner != owner {
                     let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
                         e.owner = owner;

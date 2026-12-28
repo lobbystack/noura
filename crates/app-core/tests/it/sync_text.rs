@@ -735,7 +735,7 @@ async fn a_file_that_comes_back_takes_what_others_wrote_meanwhile() {
         both_rounds(&mut pair).await;
         let away = pair.a.app_data.path().join("Plan.md");
         std::fs::rename(pair.a.path(PLAN), &away).unwrap();
-        // Otherwise the words arrive first.
+        // Otherwise the words arrive before Noura notices.
         if noticed {
             crate::sync_following::heard(&pair.a, &[PLAN]);
         }
@@ -745,6 +745,10 @@ async fn a_file_that_comes_back_takes_what_others_wrote_meanwhile() {
             None => pair.b.write(PLAN, b"# Plan still wanted\n"),
         }
         both_rounds(&mut pair).await;
+        if !noticed {
+            crate::sync_following::heard(&pair.a, &[PLAN]);
+            both_rounds(&mut pair).await;
+        }
         assert!(!pair.a.files().contains_key(PLAN), "{case}");
 
         std::fs::rename(&away, pair.a.path(PLAN)).unwrap();

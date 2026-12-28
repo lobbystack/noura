@@ -1287,6 +1287,10 @@ fn the_app_turns_a_folder_on_after_the_server_lost_its_secret() {
     let new_account = runtime.block_on(fresh.person("ana@example.com"));
     assert_ne!(new_account, old_account);
 
+    // The lost session ends first, or the code goes away with it.
+    wait_for(&account, "the offer to sign in", |s| {
+        s.can_retry && matches!(s.phase, AccountPhase::SignedOut)
+    });
     AccountBackend::act(&account, AccountAction::SignIn);
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
@@ -2197,6 +2201,135 @@ fn a_synced_folder_that_goes_away_and_comes_back_loses_nothing() {
     drop(runtime);
 }
 
+/// Makes the only synced folder's entry as Noura 0.8.1 wrote it, without the
+/// workspace it holds.
+#[cfg(not(windows))]
+fn as_an_older_noura_noted(data: &std::path::Path) {
+    let list = data.join(app_core::sync::registry::REGISTRY_FILE);
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    let entry = stored["folders"][0].as_object_mut().unwrap();
+    assert!(entry.remove("local").is_some());
+    std::fs::write(&list, serde_json::to_vec(&stored).unwrap()).unwrap();
+}
+
+/// A new workspace with a private note at `place`.
+#[cfg(not(windows))]
+fn new_workspace_at(
+    place: &std::path::Path,
+    data: &std::path::Path,
+) -> local_core::WorkspaceEngine {
+    std::fs::create_dir(place).unwrap();
+    std::fs::write(place.join("Private.md"), "# Private\n").unwrap();
+    local_core::WorkspaceEngine::create_with_app_data(place, data).unwrap()
+}
+
+/// Lets sync run for a while, or until it notes a workspace on its entry.
+#[cfg(not(windows))]
+fn rounds_that_may_note(data: &std::path::Path) {
+    use app_core::sync::registry::Registry;
+    let until = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < until && Registry::open(data).unwrap().folders()[0].local.is_none() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// While Noura runs, a new workspace takes the place of a folder that Noura
+/// 0.8.1 synced, and opens. The server gets none of its files, and nothing
+/// comes down into it.
+#[cfg(not(windows))]
+#[test]
+fn a_new_workspace_where_an_older_noura_synced_stays_here() {
+    use app_core::folder_sync::{FolderSyncBackend, FolderSyncPhase};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(sync_support::pair());
+    pair.a.write("Plan.md", b"# Plan\n");
+    runtime.block_on(sync_support::rounds(&mut pair));
+    let (account, mut app) = owner_app(pair);
+    wait_for_folder(&account, "sync on", |s| {
+        s.phase == FolderSyncPhase::On && s.pending == 0 && !s.busy
+    });
+    let shared = app.b.files();
+    let (place, data) = (app.a.dir.path(), app.a.app_data.path());
+    std::fs::rename(place, data.join("Away")).unwrap();
+    wait_for_folder(&account, "that the folder is gone", |s| {
+        s.last_error.as_deref() == Some("Noura can't find this workspace's folder.")
+    });
+    as_an_older_noura_noted(data);
+    let new = new_workspace_at(place, data);
+    rounds_that_may_note(data);
+
+    FolderSyncBackend::attach(&account, Some(Arc::new(new)));
+    let until = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(500));
+        let round = app.sync_b.round(&mut app.desktop.service, 0);
+        runtime.block_on(round).expect("a round");
+        assert_eq!(app.b.files(), shared, "the other computer's files");
+    }
+    assert!(!place.join("Plan.md").exists(), "nothing comes down");
+    let phase = FolderSyncBackend::screen(&account).phase;
+    assert!(
+        matches!(phase, FolderSyncPhase::Off | FolderSyncPhase::NotConnected),
+        "{phase:?}"
+    );
+    drop(account);
+    drop(runtime);
+}
+
+/// Noura starts with a new workspace in the place of a folder that Noura
+/// 0.8.1 synced, and the folder comes back while Noura runs. After a restart
+/// it syncs on by itself.
+#[cfg(not(windows))]
+#[test]
+fn a_folder_an_older_noura_synced_syncs_on_once_its_back() {
+    use app_core::folder_sync::{FolderSyncBackend, FolderSyncPhase};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(sync_support::pair());
+    pair.a.write("Plan.md", b"# Plan\n");
+    runtime.block_on(sync_support::rounds(&mut pair));
+    let (account, mut app) = owner_app(pair);
+    wait_for_folder(&account, "sync on", |s| {
+        s.phase == FolderSyncPhase::On && s.pending == 0 && !s.busy
+    });
+    // Noura isn't running.
+    FolderSyncBackend::attach(&account, None);
+    wait_for_folder(&account, "the folder let go", |s| {
+        s.phase == FolderSyncPhase::Unavailable
+    });
+    let (place, data) = (app.a.dir.path(), app.a.app_data.path());
+    as_an_older_noura_noted(data);
+    std::fs::rename(place, data.join("Away")).unwrap();
+    let new = new_workspace_at(place, data);
+    FolderSyncBackend::attach(&account, Some(Arc::new(new)));
+    wait_for_folder(&account, "that it waits for you", |s| {
+        s.phase == FolderSyncPhase::NotConnected
+    });
+
+    std::fs::rename(place, data.join("New")).unwrap();
+    std::fs::rename(data.join("Away"), place).unwrap();
+    wait_for_folder(&account, "sync on the folder's journal", |s| {
+        s.phase == FolderSyncPhase::On
+    });
+    rounds_that_may_note(data);
+
+    // A restart opens the workspace that is there.
+    let back = local_core::WorkspaceEngine::open_with_app_data(place, data).unwrap();
+    std::fs::write(place.join("Plan.md"), "# Plan, edited\n").unwrap();
+    FolderSyncBackend::attach(&account, Some(Arc::new(back)));
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(30));
+    while std::fs::read(app.b.path("Plan.md")).unwrap() != b"# Plan, edited\n" {
+        let screen = FolderSyncBackend::screen(&account);
+        assert!(Instant::now() < deadline, "it stopped syncing: {screen:?}");
+        std::thread::sleep(Duration::from_millis(500));
+        let round = app.sync_b.round(&mut app.desktop.service, 0);
+        runtime.block_on(round).expect("a round");
+    }
+    assert!(!app.b.path("Private.md").exists());
+    drop(account);
+    drop(runtime);
+}
+
 /// The folder of a workspace that syncs moves to a slow disk: a copy, then
 /// the original goes file by file. The others keep every note. Before that,
 /// one note you delete in another app reaches them after a few seconds.
@@ -2251,17 +2384,22 @@ fn a_synced_folder_that_moves_to_a_slow_disk_loses_nothing() {
     // With the settings gone, sync knows that the folder is away, so they
     // go last.
     fn slowly(folder: &std::path::Path) {
-        let mut entries: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+        // Sync may clean up in `.noura` meanwhile.
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
         entries.sort_by_key(|entry| entry.file_name() == ".noura");
         for entry in entries {
             if entry.path().is_dir() {
                 slowly(&entry.path());
             } else {
-                std::fs::remove_file(entry.path()).unwrap();
+                let removed = std::fs::remove_file(entry.path());
+                assert!(removed.is_ok() || !entry.path().exists());
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        // Sync may write in `.noura` meanwhile.
+        // It may write there too.
         if std::fs::remove_dir(folder).is_err() {
             let _ = std::fs::remove_dir_all(folder);
         }
