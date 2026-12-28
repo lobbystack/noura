@@ -124,13 +124,16 @@ struct OrbsHomeScreen: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    showingNewOrb = true
-                } label: {
-                    Image(systemName: "plus")
+                // The empty page has its own button for the first one.
+                if !customOrbs.isEmpty {
+                    Button {
+                        showingNewOrb = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel(L10n.tr("New Orb"))
+                    .accessibilityIdentifier("orbs-new-button")
                 }
-                .accessibilityLabel(L10n.tr("New Orb"))
-                .accessibilityIdentifier("orbs-new-button")
 
                 if showsRootChrome {
                     SearchToolbarButton()

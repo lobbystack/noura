@@ -171,6 +171,47 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 15), "The + menu should make the note")
     }
 
+    /// With no Orb yet, the page has one button. The + comes with the first.
+    @MainActor
+    func testTheEmptyOrbsPageHasOneButton() throws {
+        let app = launchEnglishApp()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25))
+        makeWorkspace(app)
+        XCTAssertTrue(app.staticTexts["This workspace is empty"].waitForExistence(timeout: 15))
+        openSettings(app)
+        app.descendants(matching: .any)["settings-plugins-link"].firstMatch.tap()
+        let orbs = app.switches["plugin-toggle-orbs"].firstMatch
+        XCTAssertTrue(orbs.waitForExistence(timeout: 10))
+        if orbs.value as? String == "0" {
+            orbs.switches.firstMatch.exists ? orbs.switches.firstMatch.tap() : orbs.tap()
+        }
+        wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: orbs)], timeout: 10)
+        app.terminate()
+
+        app.launchArguments += ["-nouraRoute", "orbs"]
+        app.launch()
+        let first = app.buttons["orbs-empty-new-button"]
+        XCTAssertTrue(first.waitForExistence(timeout: 25))
+        let plus = app.buttons["orbs-new-button"]
+        XCTAssertFalse(plus.exists)
+
+        first.tap()
+        let name = app.textFields["new-orb-name-field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Gardener")
+        app.buttons["new-orb-create-button"].tap()
+        XCTAssertTrue(app.buttons["orb-thread-menu"].waitForExistence(timeout: 15))
+        // The new Orb's settings open over it.
+        let done = app.navigationBars["Gardener"].buttons["Done"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
+        let back = app.navigationBars["Gardener"].buttons["BackButton"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        XCTAssertFalse(first.exists)
+    }
+
     /// The key screen names who gets what Chat sends, before you connect and
     /// again after you disconnect.
     @MainActor
@@ -414,7 +455,10 @@ final class KernelFlowUITests: XCTestCase {
             XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
             XCTAssertTrue(newButton(app).waitForExistence(timeout: 5))
             XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs large title should show")
-            XCTAssertTrue(app.buttons["orbs-new-button"].waitForExistence(timeout: 8), "New Orb button should appear")
+            XCTAssertTrue(
+                app.buttons["orbs-empty-new-button"].waitForExistence(timeout: 8) || app.buttons["orbs-new-button"].exists,
+                "A way to make an Orb should appear"
+            )
         }
     }
 
@@ -688,6 +732,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(new.waitForExistence(timeout: 5))
         new.tap()
         chooseNewFolder("Empty \(Int(Date().timeIntervalSince1970))", app)
+        XCTAssertTrue(new.waitForNonExistence(timeout: 15), "The list should close once the workspace opens")
     }
 
     /// Makes a folder on this device in Apple's folder window and opens it.
