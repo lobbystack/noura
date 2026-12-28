@@ -9,7 +9,6 @@ use plugin_sdk::{
     command_calls,
     locale::{self, Lang},
     objects::{self, Changes},
-    workspace,
 };
 use serde_json::{Value, json};
 
@@ -29,21 +28,12 @@ Answer with one JSON object and nothing else:
 - project: the exact title of the project in the Projects list that this meeting is about, or null when none fits.
 - An empty list is a fine answer.";
 
-/// A task whose `source` leads to a Transcription.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TaskRow {
-    pub(crate) id: String,
-    pub(crate) title: String,
-    pub(crate) done: bool,
-    path: String,
-    revision: String,
-}
-
-/// The tasks whose `source` leads to the Transcription `id`, by title.
-pub(crate) fn tasks_of(id: &str) -> Result<Vec<TaskRow>, String> {
+/// The titles of the tasks whose `source` leads to the Transcription `id`,
+/// in lower case.
+fn titles_of_tasks(id: &str) -> Result<Vec<String>, String> {
     let answer = command_calls::call("tasks", "list", "{}").map_err(|error| reason(&error))?;
     let answer: Value = serde_json::from_str(&answer).unwrap_or_default();
-    let mut rows: Vec<TaskRow> = answer["tasks"]
+    Ok(answer["tasks"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default()
@@ -57,58 +47,8 @@ pub(crate) fn tasks_of(id: &str) -> Result<Vec<TaskRow>, String> {
             meeting::resolve(source, path, crate::types::TRANSCRIPTION)
                 .is_some_and(|source| source == id)
         })
-        .filter_map(|task| {
-            Some(TaskRow {
-                id: task["id"].as_str()?.to_owned(),
-                title: task["title"].as_str()?.to_owned(),
-                done: task["properties"]["status"] == "done",
-                path: task["path"].as_str()?.to_owned(),
-                revision: task["revision"].as_str()?.to_owned(),
-            })
-        })
-        .collect();
-    rows.sort_by_key(|row| row.title.to_lowercase());
-    Ok(rows)
-}
-
-/// The restricted folder of the Transcription at `path`, when some of its
-/// `tasks` are where more people can read them, and those tasks.
-pub(crate) fn tasks_outside<'a>(
-    path: &str,
-    tasks: &'a [TaskRow],
-) -> Option<(String, Vec<&'a TaskRow>)> {
-    let folder = workspace::restricted_folder(path).ok()??;
-    let outside: Vec<&TaskRow> = tasks
-        .iter()
-        .filter(|task| matches!(workspace::restricted_folder(&task.path), Ok(None)))
-        .collect();
-    (!outside.is_empty()).then_some((folder, outside))
-}
-
-/// Move the tasks of the Transcription `id` that more people can read into
-/// its restricted folder.
-pub(crate) fn move_tasks(id: &str) -> Result<(), String> {
-    let object = objects::get(id).map_err(|error| reason(&error))?;
-    let tasks = tasks_of(id)?;
-    let Some((_, outside)) = tasks_outside(&object.path, &tasks) else {
-        return Ok(());
-    };
-    for task in outside {
-        let input = json!({
-            "id": task.id,
-            "expected_revision": task.revision,
-            "source": id,
-        });
-        command_calls::call("tasks", "move", &input.to_string()).map_err(|error| {
-            let why = reason(&error);
-            match locale::lang() {
-                Lang::En => format!("Noura couldn't move the tasks: {why}"),
-                Lang::Fr => format!("Noura n'a pas pu déplacer les tâches : {why}"),
-                Lang::Es => format!("Noura no pudo mover las tareas: {why}"),
-            }
-        })?;
-    }
-    Ok(())
+        .filter_map(|task| Some(task["title"].as_str()?.to_lowercase()))
+        .collect())
 }
 
 fn failed(error: &CompletionError) -> (bool, String) {
@@ -355,10 +295,7 @@ fn create_tasks(
     {
         state().suggestions.insert(object.id.clone(), found);
     }
-    let have: Vec<String> = tasks_of(&object.id)?
-        .into_iter()
-        .map(|task| task.title.to_lowercase())
-        .collect();
+    let have = titles_of_tasks(&object.id)?;
     for item in items {
         if have.contains(&item.title.to_lowercase()) {
             continue;

@@ -202,7 +202,7 @@ fn the_main_screens_render_in_french_and_spanish() {
             (settings_section::SYNC, "sync"),
             (settings_section::SYNC_ACCOUNT, "account"),
             (settings_section::AI, "ai"),
-            (settings_section::AI_TOOLS, "external-tools"),
+            (settings_section::AI_TOOLS, "other-ai-apps"),
             (settings_section::ABOUT, "about"),
         ] {
             harness.state_mut().app_mut().open_settings_at(section);
@@ -1207,12 +1207,12 @@ fn website_parts() {
         save_component(&mut harness, "plugins", theme, plugins.expand(PART_MARGIN));
         harness
             .get_by_role_and_label(Role::Navigation, "Settings sections")
-            .get_by_role_and_label(Role::Button, "External tools")
+            .get_by_role_and_label(Role::Button, "Other AI apps")
             .click();
         settle(&mut harness);
         // The MCP configuration card, which its group holds edge to edge.
         let mcp = harness
-            .get_by_role_and_label(Role::Group, "Configuration")
+            .get_by_role_and_label(Role::Group, "MCP configuration")
             .rect();
         save_component(&mut harness, "mcp", theme, mcp.expand(PART_MARGIN));
         // Plugins again, in a window narrow enough that each switch sits
@@ -1807,7 +1807,7 @@ fn the_sync_page_with_a_question_renders() {
         let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
             app_core::folder_sync::FolderSyncScreen {
                 phase: FolderSyncPhase::On,
-                last_success: Some("2026-10-21 15:00".into()),
+                last_success: Some(1_792_594_800),
                 can_delete_remote: true,
                 conflicts: vec![
                     ConflictEntry {
@@ -1899,7 +1899,7 @@ fn the_polish_screens_render() {
         let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
             app_core::folder_sync::FolderSyncScreen {
                 phase: app_core::folder_sync::FolderSyncPhase::On,
-                last_success: Some("2026-10-21 15:00".into()),
+                last_success: Some(1_792_594_800),
                 can_delete_remote: true,
                 ..app_core::folder_sync::FolderSyncScreen::default()
             },
@@ -1935,10 +1935,10 @@ fn the_polish_screens_render() {
         save(&mut harness, "polish-sync-settings", theme);
 
         harness
-            .get_by_role_and_label(Role::Button, "Delete synced copy")
+            .get_by_role_and_label(Role::Button, "Turn off sync")
             .click();
         settle(&mut harness);
-        save(&mut harness, "polish-delete-synced-copy", theme);
+        save(&mut harness, "polish-turn-off-sync", theme);
         harness
             .get_by_role_and_label(Role::Button, "Cancel")
             .click();
@@ -2854,7 +2854,7 @@ fn what_waits_where_renders() {
         support::press(&mut harness, Key::Enter);
         wait_until(&mut harness, |harness| {
             harness
-                .query_by_role_and_label(Role::Button, "Try again")
+                .query_by_label_contains("isn't running on this computer")
                 .is_some()
         });
         draw(&mut harness, "model-not-running");
@@ -3410,5 +3410,124 @@ fn the_notices_render_in_light_and_dark() {
         });
         shot(&mut harness, "plugin-stuck");
         harness.state().app().pause_plugin_for_testing(TASKS, false);
+    }
+}
+
+/// The windows of an event, a new one, one of several days and a task, an
+/// event's own page, Calendar's sidebar, a project and a task's priority,
+/// in light and dark, then in French and a narrow window.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_simpler_planning_renders() {
+    use app_core::LanguageChoice;
+    for (look, theme, language, size) in [
+        ("light", Theme::Light, LanguageChoice::En, SIZE),
+        ("dark", Theme::Dark, LanguageChoice::En, SIZE),
+        ("french", Theme::Light, LanguageChoice::Fr, SIZE),
+        ("narrow", Theme::Light, LanguageChoice::Fr, [820.0, 700.0]),
+    ] {
+        if std::env::var("NOURA_LOOK").is_ok_and(|only| !only.split(',').any(|one| one == look)) {
+            continue;
+        }
+        let shot = |harness: &mut Ui, screen: &str| {
+            harness.set_size(egui::vec2(size[0], size[1]));
+            settle(harness);
+            harness.run_steps(12);
+            let image = harness.render().expect("the window renders");
+            write_png(&image, &format!("simpler-{screen}-{look}"));
+            harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+            settle(harness);
+        };
+        let turn = |harness: &mut Ui, role: Role, ready: &str| {
+            harness.state_mut().app_mut().set_language(language);
+            wait_until(harness, |harness| {
+                harness.query_by_role_and_label(role, ready).is_some()
+            });
+            settle(harness);
+        };
+        let words = |en: &'static str, fr: &'static str| match language {
+            LanguageChoice::Fr => fr,
+            _ => en,
+        };
+
+        let Some(Scene { mut harness, .. }) = render("calendar-page", theme) else {
+            return;
+        };
+        turn(&mut harness, Role::RadioButton, words("Week", "Semaine"));
+        harness
+            .get_by_role_and_label(Role::RadioButton, words("Week", "Semaine"))
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "calendar");
+        for (entry, screen) in [
+            ("Dentist,", "event"),
+            ("Standup,", "task"),
+            ("Sync,", "meeting"),
+        ] {
+            let found = harness
+                .query_all_by_label_contains(entry)
+                .map(|entry| entry.rect())
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap();
+            harness.hover_at(found.center());
+            harness.run_steps(2);
+            harness.drag_at(found.center());
+            harness.run_steps(1);
+            harness.drop_at(found.center());
+            settle(&mut harness);
+            shot(&mut harness, screen);
+            if screen == "event" {
+                harness
+                    .get_by_role_and_label(Role::Button, words("Calendar", "Calendrier"))
+                    .click();
+                settle(&mut harness);
+                shot(&mut harness, "event-calendars");
+                press_with(&mut harness, Modifiers::NONE, Key::Escape);
+            }
+            press_with(&mut harness, Modifiers::NONE, Key::Escape);
+            settle(&mut harness);
+        }
+        harness
+            .get_by_role_and_label(Role::Button, words("New event", "Nouvel événement"))
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "new-event");
+        harness
+            .get_by_role_and_label(Role::CheckBox, words("All day", "Toute la journée"))
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "all-day");
+
+        let Some(Scene { mut harness, .. }) = render("projects-board", theme) else {
+            return;
+        };
+        turn(&mut harness, Role::Button, words("Status", "Statut"));
+        shot(&mut harness, "project");
+        harness
+            .get_by_role_and_label(Role::Button, words("New project", "Nouveau projet"))
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "new-project");
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        harness
+            .get_by_role_and_label(Role::Button, words("Status", "Statut"))
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "project-statuses");
+
+        let Some(Scene { mut harness, .. }) = render("tasks-page", theme) else {
+            return;
+        };
+        turn(&mut harness, Role::ListBox, words("Views", "Vues"));
+        harness
+            .get_by_role_and_label(Role::ListBox, words("Views", "Vues"))
+            .get_by_role_and_label(Role::ListBoxOption, words("All", "Toutes"))
+            .click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "tasks");
     }
 }

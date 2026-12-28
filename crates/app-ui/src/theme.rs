@@ -272,6 +272,17 @@ pub fn surface_shadow(dark: bool) -> Shadow {
     }
 }
 
+/// Drop shadow for the cards in the window's corner, stronger in dark mode so
+/// elevation reads against deep backgrounds.
+pub fn toast_shadow(dark: bool) -> Shadow {
+    Shadow {
+        offset: [0, 4],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 96 } else { 26 }),
+    }
+}
+
 /// Elevated surface card frame with hairline border, 16 px padding, and soft shadow.
 pub fn card_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
@@ -282,6 +293,18 @@ pub fn card_frame(ctx: &egui::Context) -> Frame {
         .corner_radius(card_radius())
         .inner_margin(margin(SPACE_16))
         .shadow(surface_shadow(dark))
+}
+
+/// Corner card frame for the window's corner, with card surface, hairline border, 16 px padding, and soft shadow.
+pub fn toast_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    let dark = ctx.theme() == Theme::Dark;
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
+        .inner_margin(margin(SPACE_16))
+        .shadow(toast_shadow(dark))
 }
 
 /// Modal container frame with popover surface, hairline border, and adaptive modal shadow.

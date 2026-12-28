@@ -11,7 +11,7 @@
 //!
 //! What waits lives in the chat's files, so it outlasts a quit. A run taken
 //! up after one takes it at its next step. When the run can't be taken up,
-//! your next message or Resume answers it.
+//! your next message answers it too.
 
 use std::{collections::HashSet, sync::Arc, sync::Mutex};
 
@@ -487,7 +487,7 @@ impl Ai {
             .ok()
             .and_then(|waiting| Some(chat_title(&waiting.first()?.content)));
         let started = match orb {
-            None => self.begin_run(plugin, chat, provider, Ask::Pending),
+            None => self.begin_run(plugin, chat, provider, Ask::Pending { typed: false }),
             Some(orb) => orbs::read(engine, orb).and_then(|orb| {
                 self.start_orb_run(
                     engine,
@@ -499,7 +499,7 @@ impl Ai {
                         key: None,
                         object_id: None,
                         slot: None,
-                        ask: Ask::Pending,
+                        ask: Ask::Pending { typed: false },
                         title,
                     },
                 )
@@ -513,8 +513,8 @@ impl Ai {
 
     /// Answer what a quit left waiting, once Noura took up the runs it
     /// could: a quit can fall between a run's end and the run that follows
-    /// it. A plain chat whose run was interrupted keeps its message, as
-    /// Resume answers it, and so does one whose run asked a question. What
+    /// it. A plain chat whose run was interrupted keeps its message until you
+    /// send another, and so does one whose run asked a question. What
     /// another device ran is that device's to answer.
     pub(super) fn answer_left(self: &Arc<Self>, engine: &Arc<WorkspaceEngine>, orbs_on: bool) {
         let left = match engine.pending_chat_messages() {

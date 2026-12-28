@@ -14,13 +14,6 @@ use crate::{
     watch::Snapshot,
 };
 
-/// What Noura asks before an action that needs confirming.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Question {
-    pub title: String,
-    pub message: String,
-}
-
 /// A tree row being renamed in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rename {
@@ -258,10 +251,10 @@ impl App {
     }
 
     /// The folder waiting to go to the trash, and what to ask first.
-    pub fn pending_trash(&self) -> Option<(&str, &Question)> {
+    pub fn pending_trash(&self) -> Option<(&str, &str)> {
         self.pending_trash
             .as_ref()
-            .map(|(path, question)| (path.as_str(), question))
+            .map(|(path, question)| (path.as_str(), question.as_str()))
     }
 
     /// Move the folder waiting in [`App::pending_trash`] to the trash.
@@ -279,28 +272,13 @@ impl App {
     }
 
     /// What to ask before moving the item at `relative_path` to the trash:
-    /// a folder asks first and says where it goes, and a file goes without
-    /// asking.
-    pub fn trash_question(&self, relative_path: &str) -> Option<Question> {
-        let workspace = self.workspace.as_ref()?;
+    /// a folder asks first, and a file goes without asking.
+    pub fn trash_question(&self, relative_path: &str) -> Option<String> {
         if !self.tree.as_ref()?.is_folder(relative_path) {
             return None;
         }
-        let lang = self.lang();
-        let message = if workspace.has_system_trash() {
-            "Everything in it goes to your system's trash."
-        } else {
-            "Everything in it moves to .noura/trash."
-        };
-        Some(Question {
-            title: lang
-                .message(&format!(
-                    "Move {} to the trash?",
-                    self.quoted(relative_path)
-                ))
-                .into_owned(),
-            message: lang.message(message).into_owned(),
-        })
+        let question = format!("Move {} to the trash?", self.quoted(relative_path));
+        Some(self.lang().message(&question).into_owned())
     }
 
     /// Move the item at `relative_path` to the trash and say which trash it

@@ -1245,6 +1245,8 @@ impl Ai {
             .map(|chat| (chat.id.clone(), chat.title.clone()))
             .collect();
         let here = self.executor_value();
+        // An Orb's runs share its chat, which reads once for them all.
+        let mut reads: HashMap<String, Option<Arc<local_core::ChatRead>>> = HashMap::new();
         Ok(runs(&engine, Some(id))
             .map_err(service_error)?
             .into_iter()
@@ -1262,7 +1264,7 @@ impl Ai {
                     .unwrap_or_else(|| orb_title.clone());
                 let platform = self.system.platform();
                 let place = self
-                    .run_location(&run.id)
+                    .location_of(&run)
                     .map(|location| super::home::public_place(&location, platform, self.lang()))
                     .or_else(|| {
                         let ours = match (&run.executor, here.as_str()) {
@@ -1285,7 +1287,13 @@ impl Ai {
                 public.duration = super::home::run_duration(&run);
                 public.place = place;
                 public.changed_files = super::home::changed_files(&run);
-                public.sources = super::home::sources_count(Some(&engine), &run);
+                public.sources = reads
+                    .entry(run.chat_id.clone())
+                    .or_insert_with(|| self.chat_to_draw(&engine, &run.chat_id))
+                    .as_ref()
+                    .map_or(0, |read| {
+                        super::home::sources_count(&read.messages, &run.id)
+                    });
                 public
             })
             .collect())
@@ -1560,7 +1568,7 @@ impl Ai {
         let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
         let message = match &start.ask {
             Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-            Ask::Pending | Ask::Resume { .. } => None,
+            Ask::Pending { .. } | Ask::Resume { .. } => None,
         };
         let restricted = self
             .start_sources(

@@ -1,7 +1,7 @@
-//! Settings' AI tools section through AccessKit: the MCP configuration
-//! with the installed binary and the workspace's folder, Copy, the
-//! warning, Test connection's result, and a binary path the
-//! configuration can't hold.
+//! Settings' Other AI apps section through AccessKit: one row that copies
+//! the MCP configuration with the installed binary and the workspace's
+//! folder, Test connection's result, and a binary path the configuration
+//! can't hold.
 
 use crate::support;
 use std::{
@@ -29,7 +29,7 @@ struct Opened {
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
-/// A workspace open with the AI tools section showing, the MCP server at
+/// A workspace open with the Other AI apps section showing, the MCP server at
 /// `program` and a probe that answers `answer`.
 fn opened(program: PathBuf, answer: Result<&str, &str>) -> Opened {
     let app_data = tempfile::tempdir().unwrap();
@@ -52,7 +52,7 @@ fn opened(program: PathBuf, answer: Result<&str, &str>) -> Opened {
     harness.run();
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "External tools")
+        .get_by_role_and_label(Role::Button, "Other AI apps")
         .click();
     harness.run();
     Opened {
@@ -75,7 +75,7 @@ fn wait_for_label(harness: &mut Ui, label: &str) {
 }
 
 #[test]
-fn the_section_shows_the_configuration_a_copy_button_and_a_warning() {
+fn one_row_copies_the_configuration_without_showing_it() {
     let Opened {
         mut harness,
         system,
@@ -83,31 +83,27 @@ fn the_section_shows_the_configuration_a_copy_button_and_a_warning() {
         _folders,
     } = opened(PROGRAM.into(), Ok("noura 0.2.0"));
 
-    let configuration = harness
-        .get_by_role_and_label(Role::Group, "Configuration")
-        .get_by_label_contains("mcpServers")
-        .accesskit_node()
-        .value()
-        .unwrap();
-    assert!(configuration.contains(PROGRAM), "{configuration}");
-    // The configuration is JSON, which doubles a Windows path's backslashes.
-    let escaped = root.replace('\\', "\\\\");
-    assert!(configuration.contains(&escaped), "{configuration}");
-    assert!(configuration.contains("\"--workspace\""), "{configuration}");
+    let row = harness.get_by_role_and_label(Role::Group, "MCP configuration");
+    assert!(row.query_by_label_contains("mcpServers").is_none());
+    let copy = row.get_by_role_and_label(Role::Button, "Copy").rect();
+    let test = row
+        .get_by_role_and_label(Role::Button, "Test connection")
+        .rect();
+    assert_eq!(copy.center().y, test.center().y, "both sit in one row");
 
     harness
-        .get_by_role_and_label(Role::Group, "Configuration")
+        .get_by_role_and_label(Role::Group, "MCP configuration")
         .get_by_role_and_label(Role::Button, "Copy")
         .click();
     harness.run();
 
     let calls = system.calls();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call.starts_with("copy ") && call.contains(&escaped)),
-        "{calls:?}"
-    );
+    let copied = calls.iter().find(|call| call.starts_with("copy ")).unwrap();
+    // The configuration is JSON, which doubles a Windows path's backslashes.
+    let escaped = root.replace('\\', "\\\\");
+    for part in ["mcpServers", PROGRAM, &escaped, "\"--workspace\""] {
+        assert!(copied.contains(part), "{part} in {copied}");
+    }
     harness.get_by_role(Role::Status);
     harness.get_by_label("Configuration copied");
 }
@@ -120,7 +116,7 @@ fn the_configuration_group_has_bounds_around_its_copy_button() {
         harness, _folders, ..
     } = opened(PROGRAM.into(), Ok("noura 0.2.0"));
 
-    let group = harness.get_by_role_and_label(Role::Group, "Configuration");
+    let group = harness.get_by_role_and_label(Role::Group, "MCP configuration");
     assert!(
         group.accesskit_node().bounding_box().is_some(),
         "the Configuration group has no bounds"
@@ -184,7 +180,7 @@ fn a_binary_path_the_configuration_cant_hold_shows_a_clear_error() {
         harness, _folders, ..
     } = opened(program, Ok("noura 0.2.0"));
 
-    let group = harness.get_by_role_and_label(Role::Group, "Configuration");
+    let group = harness.get_by_role_and_label(Role::Group, "MCP configuration");
     let problem = group.get_by_role(Role::Alert);
     let text = problem
         .get_by_label_contains("characters a configuration can't hold")

@@ -71,7 +71,7 @@ mod web;
 
 pub use commands::{CreateAction, CreateIcon};
 pub use drops::DragOut;
-pub use file_actions::{Question, Rename};
+pub use file_actions::Rename;
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
 pub use notices::{
@@ -340,6 +340,9 @@ pub struct App {
     preferences_seen: u64,
     /// The version of the plugins service this window shows.
     plugins_seen: u64,
+    /// The plugin page a plugin opened last, until its sidebar is drawn: its
+    /// command may have opened a name field there.
+    page_opened: Option<String>,
     /// The version of the AI service this window shows.
     ai_seen: u64,
     /// Waiting for you as the AI service and the files last showed it,
@@ -447,7 +450,7 @@ pub struct App {
     /// The third-party license list this copy's package ships, if any.
     third_party_licenses: Option<PathBuf>,
     /// A folder waiting to go to the trash until you confirm.
-    pending_trash: Option<(String, Question)>,
+    pending_trash: Option<(String, String)>,
     /// The workspace the launch couldn't reopen, which Try again retries.
     failed_restore: Option<String>,
     /// The dialog that creates a workspace or sets up a folder.
@@ -563,6 +566,7 @@ impl App {
             recents_seen: 0,
             preferences_seen: 0,
             plugins_seen: 0,
+            page_opened: None,
             ai_seen: 0,
             waiting: std::sync::Mutex::default(),
             tray_menu: std::sync::Mutex::default(),

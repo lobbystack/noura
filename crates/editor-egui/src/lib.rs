@@ -854,10 +854,17 @@ impl Editor {
         self.edit.renderer.plaintext
     }
 
-    /// Draws the note: the formatting toolbar and the find bar when they
-    /// show, the text below them, and over the text the files typing `[[`
-    /// offers and the selection toolbar.
+    /// Draws the note: [`Self::show_bars`], and the text below them with
+    /// [`Self::show_note`].
     pub fn show(&mut self, ui: &mut Ui) -> Response {
+        self.show_bars(ui);
+        self.show_note(ui)
+    }
+
+    /// Draws the formatting toolbar and the find bar, when they show. Call it
+    /// before [`Self::show_note`] in each frame, with what belongs between
+    /// the bars and the text after it.
+    pub fn show_bars(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.handle_find_key(&ctx);
         self.handle_completion_keys(&ctx);
@@ -865,6 +872,17 @@ impl Editor {
         if self.find_open() {
             self.show_find_bar(ui);
         }
+    }
+
+    /// Whether [`Self::show_bars`] draws anything.
+    pub fn has_bars(&self) -> bool {
+        self.formattable() || self.find_open()
+    }
+
+    /// Draws the text in the rest of `ui`, and over it the files typing `[[`
+    /// offers and the selection toolbar.
+    pub fn show_note(&mut self, ui: &mut Ui) -> Response {
+        let ctx = ui.ctx().clone();
         let rest = ui.available_rect_before_wrap();
         self.chrome.text_rect = Some(rest);
         let resp = crate::node_bounds::bounded_scope(ui, UiBuilder::new().max_rect(rest), |ui| {

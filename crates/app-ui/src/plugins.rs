@@ -26,15 +26,6 @@ use egui::{
     WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-/// What the install dialog says about a plugin from GitHub.
-fn unreviewed(lang: Lang) -> &'static str {
-    lang.pick(
-        "Nobody reviewed this plugin. Install it only if you trust its author.",
-        "Personne n'a vérifié cette extension. Installez-la seulement si vous faites confiance à son auteur.",
-        "Nadie ha revisado este complemento. Instálalo solo si confías en su autor.",
-    )
-}
-
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
     dialogs::{Dialogs, Purpose},
@@ -576,20 +567,17 @@ fn details_page(
 fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &mut String) {
     let lang = app.lang();
     let mut pick = false;
-    group(
-        ui,
-        lang.pick(
-            "Install from a folder",
-            "Installer depuis un dossier",
-            "Instalar desde una carpeta",
-        ),
-        |ui| {
+    section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_12;
             description(
                 ui,
                 lang.pick(
-                    "Choose a folder with plugin.toml. Noura reloads new builds.",
-                    "Choisissez un dossier contenant plugin.toml. Noura recharge les nouvelles versions.",
-                    "Elige una carpeta con plugin.toml. Noura recarga las compilaciones nuevas.",
+                    "Choose a folder with a plugin in it.",
+                    "Choisissez un dossier contenant une extension.",
+                    "Elige una carpeta con un complemento.",
                 ),
             );
             pick = Btn::new(lang.pick(
@@ -599,8 +587,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
             ))
             .show(ui)
             .clicked();
-        },
-    );
+        });
+    ui.add_space(SPACE_24);
     if pick {
         let title = lang.pick(
             "Choose a plugin folder",
@@ -610,14 +598,10 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
         dialogs.ask(ui.ctx(), Purpose::InstallPlugin, title);
     }
     let mut download = false;
-    group(
-        ui,
-        lang.pick(
-            "Install from GitHub",
-            "Installer depuis GitHub",
-            "Instalar desde GitHub",
-        ),
-        |ui| {
+    section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             let typed = !address.trim().is_empty();
             ui.horizontal(|ui| {
                 let button = Btn::new(lang.pick(
@@ -641,8 +625,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
                     typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
                 download |= button.show(ui).clicked();
             });
-        },
-    );
+        });
+    ui.add_space(SPACE_24);
     if download {
         app.review_plugin(PluginSource::Release(address.to_owned()));
     }
@@ -754,14 +738,6 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
                     crate::common::dialog_title(ui, &title);
-                    description(
-                        ui,
-                        lang.pick(
-                            "Your files stay.",
-                            "Vos fichiers restent.",
-                            "Tus archivos se conservan.",
-                        ),
-                    );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
@@ -840,14 +816,7 @@ fn version_and_source(ui: &mut Ui, row: &PluginRow, lang: Lang) {
     let source = match (&row.release, &row.folder) {
         _ if row.shipped || row.built_by_ai => return,
         (Some(release), _) => {
-            muted(
-                ui,
-                lang.pick(
-                    "From GitHub, not reviewed",
-                    "Depuis GitHub, non vérifiée",
-                    "De GitHub, sin revisar",
-                ),
-            );
+            muted(ui, lang.pick("From GitHub", "Depuis GitHub", "De GitHub"));
             release
         }
         (None, Some(folder)) => folder,
@@ -1060,11 +1029,6 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                     None if waiting => {
                         ui.add(Spinner::new());
                     }
-                    None if install.from_github => {
-                        warning(ui, unreviewed(lang));
-                        ui.add_space(SPACE_8);
-                        capability_list(ui, &install.capabilities, !install.from_github, lang);
-                    }
                     None => capability_list(ui, &install.capabilities, !install.from_github, lang),
                 }
                 let label = if install.problem.is_some() {
@@ -1109,12 +1073,6 @@ fn capability_list(ui: &mut Ui, lines: &[CapabilityLine], names: bool, lang: Lan
 }
 
 /// A caution in a frame of its own.
-fn warning(ui: &mut Ui, text: &str) {
-    crate::common::status_callout(ui.ctx(), true).show(ui, |ui| {
-        ui.add(egui::Label::new(text).wrap());
-    });
-}
-
 /// Each capability's description, with its manifest name quietly underneath
 /// when `names` is set, for a plugin's author.
 fn capabilities(ui: &mut Ui, lines: &[CapabilityLine], names: bool, lang: Lang) {

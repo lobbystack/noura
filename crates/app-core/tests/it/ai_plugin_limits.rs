@@ -747,8 +747,6 @@ fn what_you_revoke_while_it_asks_stops_the_install() {
 /// reads everything and writes could copy text from it for the others.
 #[test]
 fn reading_and_writing_beside_a_private_folder_asks() {
-    const WHY: &str = "Some folders here are private to a few members, and it could copy their \
-                       text into files that others can read.";
     let own = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
     let member = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
     let person = |account: &str| Person {
@@ -786,10 +784,9 @@ fn reading_and_writing_beside_a_private_folder_asks() {
                     asked.title,
                     "\u{201c}beds\u{201d} wants to read and write files in this workspace"
                 );
-                // The Orb's own file has no known author here, which adds
-                // a line of its own.
-                assert_eq!(asked.details[0], WHY);
-                assert!(asked.details.len() <= 3, "{asked:?}");
+                // The title says it all. The Orb's own file has no known
+                // author here, which adds a line of its own.
+                assert!(asked.details.len() <= 2, "{asked:?}");
             }
         }
     }
@@ -1365,7 +1362,7 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
         "Buscar",
         "Search",
         "Extensions",
-        "External tools",
+        "Other AI apps",
         "Sync",
     ] {
         declare(&folder, "beds", "0.1.0", &[PAGES]);

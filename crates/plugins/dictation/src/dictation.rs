@@ -16,7 +16,7 @@ use crate::{
     activation::{Activation, Effect, Mode},
     host::{Host, ReadError, WriteError},
     menu,
-    settings::{Change, Indicator, PasteMethod, Settings},
+    settings::{Change, Indicator, Settings},
     words,
 };
 
@@ -31,7 +31,6 @@ pub(crate) const FINISH_FAILED: &str = "finish-failed";
 const OPEN_SETTINGS: &str = "open-settings";
 
 const ACTIVATION: &str = "activation";
-const PASTE: &str = "paste";
 const INDICATOR: &str = "indicator";
 const SOUNDS: &str = "sounds";
 const ADD_WORD: &str = "add-word";
@@ -189,7 +188,7 @@ impl Dictation {
                     // Remembered first, so Copy Last Dictation has it
                     // when the paste fails.
                     host.remember(&text);
-                    if let Err(why) = host.paste(&text, settings.paste.method()) {
+                    if let Err(why) = host.paste(&text) {
                         let title = locale::lang().pick(
                             "Dictation didn't paste",
                             "La dictée n'a pas pu coller",
@@ -314,17 +313,6 @@ impl Dictation {
             &modes,
             Some(settings.activation.value()),
         );
-        let methods: Vec<(&str, &str)> = PasteMethod::ALL
-            .iter()
-            .map(|(method, value, _)| (*value, method.label(lang)))
-            .collect();
-        view.choice_input(
-            View::ROOT,
-            PASTE,
-            lang.pick("Paste with", "Coller avec", "Pegar con"),
-            &methods,
-            Some(settings.paste.value()),
-        );
         let indicator = lang.pick("Indicator", "Indicateur", "Indicador");
         if host.indicator_available() {
             let positions: Vec<(&str, &str)> = Indicator::ALL
@@ -427,10 +415,6 @@ impl Dictation {
             }
             Event::Changed(field) if field.node == ACTIVATION => match field.value {
                 Value::Choice(Some(value)) => Mode::from_value(&value).map(Change::Activation),
-                _ => None,
-            },
-            Event::Changed(field) if field.node == PASTE => match field.value {
-                Value::Choice(Some(value)) => PasteMethod::from_value(&value).map(Change::Paste),
                 _ => None,
             },
             Event::Changed(field) if field.node == INDICATOR => match field.value {

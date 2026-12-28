@@ -376,6 +376,21 @@ fn workspace_lifecycle_create_edit_save_search_rename_move_delete() {
     assert_eq!(state.recents.len(), 1);
 }
 
+/// Asking sync to save what you typed returns at once and answers once the
+/// sync thread has looked at the open workspace.
+#[test]
+fn asking_sync_to_save_typing_returns_at_once_and_answers() {
+    let paths = paths();
+    let (app, _) = launch(&paths);
+    app.create_workspace(paths.workspace.to_string_lossy().into_owned())
+        .unwrap();
+    let save = app.save_typing();
+    assert!(
+        wait_until(|| save.on_disk() == Some(true)),
+        "sync never answered the save"
+    );
+}
+
 #[test]
 fn settings_plugins_orbs_and_platform_callbacks() {
     let paths = paths();

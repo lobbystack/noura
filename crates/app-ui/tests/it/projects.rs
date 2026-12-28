@@ -13,6 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::project,
     kit::{Ui, focused, labels},
+    painted::text_start,
     plugins::{PROJECTS, TASKS},
     press, press_with,
     scenes::{self, Draw, Scene, Stage, open_rail_page},
@@ -58,9 +59,13 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
         ["Garden"]
     );
 
-    // Full-page header has New project, Add task, View switcher, Status
-    // picker, and More menu.
-    page(&harness).get_by_role_and_label(Role::Button, "New project");
+    // Full-page header has Add task, View switcher, Status picker, and More
+    // menu. New project is the sidebar's.
+    assert!(
+        page(&harness)
+            .query_by_role_and_label(Role::Button, "New project")
+            .is_none()
+    );
     harness.get_by_role_and_label(Role::Button, "Add task");
     let view_switcher = harness.get_by_role_and_label(Role::RadioGroup, "View");
     assert_eq!(
@@ -290,11 +295,59 @@ fn projects_without_sidebar(projects: &[&str]) -> Option<Scene> {
     Some(scene)
 }
 
-/// With the sidebar hidden, the page alone offers New project, with no
-/// project, one, or several, and it names and creates another.
+/// Type `Orchard` in the open name field and create it.
+fn name_orchard(harness: &mut Ui) {
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::TextInput, "New project name")
+            .is_some_and(|field| field.is_focused())
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness.event(egui::Event::Text("Orchard".to_owned()));
+    settle(harness);
+    press(harness, Key::Enter);
+    wait_until(harness, |harness| {
+        title(harness).as_deref() == Some("Orchard")
+    });
+}
+
+/// Without a project there's no list in the sidebar, so the page offers New
+/// project itself, whether the sidebar shows or not.
 #[test]
-fn the_page_offers_new_project_however_many_projects_there_are() {
-    for projects in [&[][..], &["Garden"], &["Garden", "Kitchen"]] {
+fn the_empty_page_offers_new_project() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = projects_without_sidebar(&[])
+    else {
+        return;
+    };
+    page(&harness)
+        .get_by_role_and_label(Role::Button, "New project")
+        .click();
+    name_orchard(&mut harness);
+    assert!(folder.join("Projects/Orchard/Orchard.md").exists());
+    // Now it has a project, so New project is under it in the sidebar.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "New project")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Show sidebar")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "New project")
+            .is_some()
+    });
+}
+
+/// New project shows a hidden sidebar, where its name field is.
+#[test]
+fn the_new_project_command_shows_a_hidden_sidebar() {
+    for projects in [&["Garden"][..], &["Garden", "Kitchen"]] {
         let Some(Scene {
             mut harness,
             folder,
@@ -303,73 +356,95 @@ fn the_page_offers_new_project_however_many_projects_there_are() {
         else {
             return;
         };
-        assert!(
-            harness
-                .query_by_role_and_label(Role::ListBox, "Projects")
-                .is_none(),
-            "the sidebar is hidden"
-        );
-        page(&harness)
-            .get_by_role_and_label(Role::Button, "New project")
-            .click();
-        wait_until(&mut harness, |harness| {
-            harness
-                .query_by_role_and_label(Role::TextInput, "New project name")
-                .is_some_and(|field| field.is_focused())
-        });
-        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-        harness.event(egui::Event::Text("Orchard".to_owned()));
+        assert!(!harness.state().app().layout().sidebar_shown);
+        press_with(&mut harness, Modifiers::COMMAND, Key::K);
+        harness
+            .get_by_role_and_label(Role::TextInput, "Search")
+            .type_text("New project");
         settle(&mut harness);
         press(&mut harness, Key::Enter);
-        wait_until(&mut harness, |harness| {
-            title(harness).as_deref() == Some("Orchard")
-        });
-        // A new project joins the folder the others are in, or starts
-        // Projects, whose case a case-sensitive file system keeps.
-        let parent = if projects.is_empty() {
-            "Projects"
-        } else {
-            "projects"
-        };
-        assert!(folder.join(parent).join("Orchard/Orchard.md").exists());
-        page(&harness).get_by_role_and_label(Role::Button, "New project");
+        name_orchard(&mut harness);
+        assert!(harness.state().app().layout().sidebar_shown);
+        assert!(folder.join("projects/Orchard/Orchard.md").exists());
+
+        // Hidden again, it stays hidden while you work on the page.
+        harness
+            .get_by_role_and_label(Role::Button, "Hide sidebar")
+            .click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Add task")
+            .click();
+        settle(&mut harness);
+        assert!(!harness.state().app().layout().sidebar_shown);
     }
 }
 
-/// In a wide window, New project sits in the page's header beside its
-/// other buttons, inside the page. A narrow one keeps it in More's menu.
+/// New project looks and works as New list and New calendar do: under the
+/// last row, as far from it and from the edge, with its name field between.
 #[test]
-fn new_project_fits_the_header_in_narrow_and_wide_windows() {
-    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
-        return;
-    };
-    for width in [900.0, 1600.0] {
-        harness.set_size(vec2(width, 700.0));
-        settle(&mut harness);
-        let page = page(&harness).rect();
-        if width == 900.0 {
-            let more = page_node_rect(&harness, "More");
-            assert!(page.contains_rect(more), "{more:?} in {page:?}");
-            harness.get_by_role_and_label(Role::Button, "More").click();
-            settle(&mut harness);
-            harness.get_by_role_and_label(Role::MenuItem, "New project");
-            press(&mut harness, Key::Escape);
-            settle(&mut harness);
-            continue;
+fn new_project_sits_in_the_sidebar_as_new_list_and_new_calendar_do() {
+    let mut places = Vec::new();
+    for (scene, new, name) in [
+        ("tasks-page", "New list", "List name"),
+        ("calendar-page", "New calendar", "Calendar name"),
+        ("projects-board", "New project", "New project name"),
+    ] {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = scenes::build(scene)
+        else {
+            return;
+        };
+        if scene == "tasks-page" {
+            std::fs::create_dir_all(folder.join("tasks/Groceries")).unwrap();
+            wait_until(&mut harness, |harness| {
+                harness
+                    .query_by_role_and_label(Role::ListBoxOption, "Groceries")
+                    .is_some()
+            });
         }
-        let new = harness
-            .get_by_role_and_label(Role::Button, "New project")
-            .rect();
-        assert!(
-            page.contains_rect(new),
-            "New project {new:?} lies inside the page {page:?} at {width}"
-        );
-        for other in ["Add task", "More", "Status"] {
-            let other = harness.get_by_role_and_label(Role::Button, other).rect();
-            assert!(
-                !new.intersects(other),
-                "New project {new:?} overlaps {other:?} at {width}"
-            );
+        let rows = |harness: &Ui| {
+            let new = harness.get_by_role_and_label(Role::Button, new).rect();
+            let last = harness
+                .query_all_by_role(Role::ListBoxOption)
+                .map(|row| row.rect())
+                .filter(|row| row.bottom() <= new.top() + 1.0 && row.x_range().contains(new.left()))
+                .max_by(|a, b| a.bottom().total_cmp(&b.bottom()))
+                .expect("a row above it");
+            (last, new)
+        };
+        let (last, button) = rows(&harness);
+        let mut place = vec![
+            button.left() - last.left(),
+            button.top() - last.bottom(),
+            button.height(),
+            text_start(&harness, button) - button.left(),
+        ];
+        harness.get_by_role_and_label(Role::Button, new).click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, name)
+                .is_some_and(|field| field.is_focused())
+        });
+        settle(&mut harness);
+        let (last, button) = rows(&harness);
+        let field = harness.get_by_role_and_label(Role::TextInput, name).rect();
+        place.extend([
+            field.left() - last.left(),
+            field.top() - last.bottom(),
+            field.width(),
+            button.top() - field.bottom(),
+        ]);
+        places.push((new, place));
+    }
+    // A new calendar is named in a row of its own, which already has its
+    // color, so only its button compares.
+    for (index, compared) in [(1, 4), (2, 8)] {
+        for (found, wanted) in places[index].1.iter().zip(&places[0].1).take(compared) {
+            assert!((found - wanted).abs() <= 0.6, "{places:#?}");
         }
     }
 }
@@ -728,31 +803,10 @@ fn a_board_fills_the_page_and_shows_every_column() {
 /// the header's controls fold before the project's title is cut short.
 #[test]
 fn a_projects_title_stays_whole_beside_the_side_panel() {
-    for (language, title, new, view, more, name) in [
-        (
-            LanguageChoice::En,
-            "Community garden",
-            "New project",
-            "View",
-            "More",
-            "New project name",
-        ),
-        (
-            LanguageChoice::Fr,
-            "Jardin partagé",
-            "Nouveau projet",
-            "Vue",
-            "Plus",
-            "Nom du nouveau projet",
-        ),
-        (
-            LanguageChoice::Es,
-            "Huerto vecinal",
-            "Nuevo proyecto",
-            "Vista",
-            "Más",
-            "Nombre del nuevo proyecto",
-        ),
+    for (language, title, view, more) in [
+        (LanguageChoice::En, "Community garden", "View", "More"),
+        (LanguageChoice::Fr, "Jardin partagé", "Vue", "Plus"),
+        (LanguageChoice::Es, "Huerto vecinal", "Vista", "Más"),
     ] {
         let stage = Stage::workspace("Garden");
         stage.write(
@@ -797,18 +851,7 @@ fn a_projects_title_stays_whole_beside_the_side_panel() {
             assert!(page.contains_rect(control), "{language:?} {control:?}");
             assert!(!heading.intersects(control), "{language:?} {control:?}");
         }
-        // A bare plus there would read as "add a view", so New project waits
-        // in the menu for the rest, and still does what it says.
-        assert!(harness.query_by_role_and_label(Role::Button, new).is_none());
-        harness.get_by_role_and_label(Role::Button, more).click();
-        settle(&mut harness);
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-        harness.get_by_role_and_label(Role::MenuItem, new).click();
-        wait_until(&mut harness, |harness| {
-            harness
-                .query_by_role_and_label(Role::TextInput, name)
-                .is_some()
-        });
     }
 }
 

@@ -301,7 +301,11 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
     wait_until(&mut harness, |harness| task_list(harness).is_empty());
     assert_eq!(focused(&harness).as_deref(), Some("Completed"));
     harness.get_by_label("No tasks here");
-    harness.get_by_label("Check off a task to see it here.");
+    assert!(
+        harness
+            .query_by_label("Check off a task to see it here.")
+            .is_none()
+    );
 }
 
 /// The room for a task's details is there before you choose one, so the list
@@ -1631,14 +1635,15 @@ fn text_you_type_in_a_task_never_overwrites_a_change_made_elsewhere() {
     wait_until(harness, |harness| {
         harness.query_by_label("Your text wasn't saved").is_some()
     });
-    // In the narrowest window the buttons go under the text.
+    // The buttons stay beside the text, in the narrowest window too.
     let size = harness.ctx.content_rect().size();
-    for (size, under) in [(egui::vec2(640.0, 420.0), true), (size, false)] {
+    for size in [egui::vec2(640.0, 420.0), size] {
         harness.set_size(size);
         settle(harness);
         let title = harness.get_by_label("Your text wasn't saved").rect();
         let copy = harness.get_by_role_and_label(Role::Button, "Copy text");
-        assert_eq!(copy.rect().top() >= title.bottom(), under);
+        assert!(copy.rect().left() >= title.right(), "{title:?}");
+        assert!(copy.rect().top() < title.bottom(), "{title:?}");
         assert!(title.height() < 30.0, "the title stays on one line");
     }
     harness

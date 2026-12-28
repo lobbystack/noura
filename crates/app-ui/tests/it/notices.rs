@@ -1,13 +1,13 @@
-//! The notice at the bottom of the window through AccessKit: one that says an
+//! The notice in the window's corner through AccessKit: one that says an
 //! action worked goes by itself, but not while you point at it or use its
 //! buttons, and a problem stays until you dismiss it. Screen readers speak
-//! both. A notice covers no control, and brings back a file you moved to
-//! the trash.
+//! both. A notice takes no room in the page, covers no message field and no
+//! dialog, and brings back a file you moved to the trash.
 
 use crate::support;
 use std::sync::atomic::Ordering;
 
-use app_core::{OpenAs, Platform};
+use app_core::{LanguageChoice, OpenAs, Platform};
 use app_ui::NouraUi;
 use egui::{
     Key, Modifiers,
@@ -127,74 +127,257 @@ fn a_problem_stays_until_you_dismiss_it() {
     assert!(harness.query_by_label(BROKEN).is_none());
 }
 
-/// Where the notice that shows is.
-fn bar(harness: &Harness<'static, NouraUi>) -> egui::Rect {
-    harness
-        .get_all_by_role(Role::Status)
-        .find(|node| {
-            node.query_by_role_and_label(Role::Button, "Dismiss")
-                .is_some()
-        })
-        .expect("a notice shows")
-        .rect()
+/// The card with the button `button`.
+fn card<'a>(harness: &'a Harness<'static, NouraUi>, button: &str) -> egui_kittest::Node<'a> {
+    [Role::Status, Role::Alert]
+        .into_iter()
+        .flat_map(|role| harness.query_all_by_role(role))
+        .find(|node| node.query_by_role_and_label(Role::Button, button).is_some())
+        .expect("a card shows")
+}
+
+fn button(harness: &Harness<'static, NouraUi>, name: &str) -> egui::Rect {
+    harness.get_by_role_and_label(Role::Button, name).rect()
+}
+
+fn overlap(a: egui::Rect, b: egui::Rect) -> bool {
+    a.intersect(b).is_positive()
 }
 
 #[test]
-fn a_notice_covers_no_part_of_a_page() {
+fn a_card_covers_no_message_field_and_moves_nothing() {
     let stage = Stage::workspace("Garden");
     stage.write("Plan.md", "Plan.\n");
-    if stage.install(&[support::plugins::CHAT], true).is_none() {
+    let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+    if stage.install(&shipped, true).is_none() {
         return;
     }
     support::set_up_provider(stage.app_data());
+    let Scene {
+        mut harness,
+        folder,
+        system,
+    } = stage.draw(Draw::Test);
+    system.trash_works.store(true, Ordering::SeqCst);
+    let sends = |harness: &Harness<'static, NouraUi>| {
+        let send = harness.query_by_role_and_label(Role::Button, "Send");
+        send.is_some()
+    };
+    for (page, field) in [("Chat", "Ask anything"), ("Orbs", "Message Noura")] {
+        harness.set_size(egui::vec2(1100.0, 800.0));
+        if page == "Orbs" {
+            harness.state_mut().app_mut().create_orb("Noura").unwrap();
+            support::kit::open_orb(&mut harness, "Noura");
+        } else {
+            support::kit::open_page(&mut harness, page);
+        }
+        wait_until(&mut harness, sends);
+        for size in [egui::vec2(1100.0, 800.0), egui::vec2(640.0, 420.0)] {
+            harness.set_size(size);
+            settle(&mut harness);
+            let box_of = |harness: &Harness<'static, NouraUi>| {
+                harness.get_by_role_and_label(Role::Form, field).rect()
+            };
+            let (before, send) = (box_of(&harness), button(&harness, "Send"));
+            trash_plan(&mut harness);
+            crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
+            wait_until(&mut harness, |harness| {
+                harness.state().app().updates().offers_restart()
+            });
+            settle(&mut harness);
+            assert_eq!(box_of(&harness), before, "{page} at {size}");
+            assert_eq!(button(&harness, "Send"), send, "{page} at {size}");
+            let notice = card(&harness, "Dismiss").rect();
+            let offer = card(&harness, "Restart").rect();
+            for card in [notice, offer] {
+                assert!(!overlap(card, before), "{page} at {size}: {card} {before}");
+                assert!((card.right() - (size.x - 24.0)).abs() <= 1.0, "{card}");
+            }
+            assert!(offer.bottom() < notice.top());
+
+            // What you write takes more lines, and the card keeps off it.
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, field)
+                .focus();
+            settle(&mut harness);
+            harness.event(egui::Event::Paste("One line.\n".repeat(4)));
+            settle(&mut harness);
+            assert!(box_of(&harness).height() > before.height() + 20.0);
+            assert!(!overlap(card(&harness, "Dismiss").rect(), box_of(&harness)));
+            press_with(&mut harness, Modifiers::COMMAND, Key::A);
+            support::press(&mut harness, Key::Backspace);
+            harness.state_mut().app_mut().hide_update_offer();
+            harness.state_mut().app_mut().dismiss_notice();
+            settle(&mut harness);
+            assert_eq!(box_of(&harness), before, "{page} at {size}");
+            std::fs::write(folder.join("Plan.md"), "Plan.\n").unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_card_covers_no_field_you_write_in_and_still_takes_a_click() {
+    let stage = Stage::workspace("Garden");
+    stage.write("Plan.md", "Plan.\n");
+    let vet = support::files::task("b", "status: todo\n", "Notes.\n");
+    stage.write("tasks/Call the vet.md", &vet);
+    if stage.install(&[support::plugins::TASKS], true).is_none() {
+        return;
+    }
     let Scene {
         mut harness,
         system,
         ..
     } = stage.draw(Draw::Test);
     system.trash_works.store(true, Ordering::SeqCst);
-    support::kit::open_page(&mut harness, "Chat");
-    let send = |harness: &Harness<'static, NouraUi>| {
-        harness.get_by_role_and_label(Role::Button, "Send").rect()
-    };
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Button, "Send")
-            .is_some()
-    });
-    let before = send(&harness);
-
-    trash_plan(&mut harness);
-    let notice = bar(&harness);
-    assert!(send(&harness).bottom() <= notice.top());
-    let title = harness.get_by_label(TRASHED).rect().center().y;
-    let dismiss = harness.get_by_role_and_label(Role::Button, "Dismiss");
-    assert!((title - dismiss.rect().center().y).abs() <= 1.5);
-    let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
-    assert!(notice.left() >= search.right(), "the sidebar stays clear");
-
-    // The restart an update waits for goes above it, over nothing either.
-    crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Button, "Restart")
-            .is_some()
-    });
-    settle(&mut harness);
-    let restart = harness
-        .get_by_role_and_label(Role::Button, "Restart")
-        .rect();
-    assert!(restart.bottom() <= bar(&harness).top());
-    assert!(send(&harness).bottom() <= restart.top());
-
-    // Without them, the page has its place back.
-    harness.get_by_role_and_label(Role::Button, "Later").click();
-    settle(&mut harness);
+    harness.set_size(egui::vec2(640.0, 420.0));
+    support::kit::open_page(&mut harness, "Tasks");
     harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
         .click();
+    wait_until(&mut harness, |harness| {
+        let task = harness.query_by_role_and_label(Role::ListBoxOption, "Call the vet");
+        task.is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Call the vet")
+        .click();
+    let add = |harness: &Harness<'static, NouraUi>| {
+        let field = harness.query_by_role_and_label(Role::TextInput, "Add subtask");
+        field.map(|field| field.rect())
+    };
+    wait_until(&mut harness, |harness| add(harness).is_some());
+    trash_plan(&mut harness);
+    let corner = card(&harness, "Dismiss").rect();
+    assert!(overlap(corner, add(&harness).unwrap()), "the test's point");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Add subtask")
+        .focus();
     settle(&mut harness);
-    assert_eq!(send(&harness), before);
+    let above = card(&harness, "Dismiss").rect();
+    let field = add(&harness).unwrap();
+    assert!(!overlap(above, field), "{above} {field}");
+
+    // The field loses the keyboard as you press, and the card stays put.
+    let at = button(&harness, "Dismiss").center();
+    harness.hover_at(at);
+    settle(&mut harness);
+    harness.drag_at(at);
+    harness.run_steps(3);
+    assert_eq!(card(&harness, "Dismiss").rect(), above);
+    harness.drop_at(at);
+    settle(&mut harness);
+    assert!(harness.query_by_label(TRASHED).is_none());
+}
+
+#[test]
+fn a_page_keeps_its_height_as_a_notice_comes_and_goes() {
+    let (mut harness, _folders) = window();
+    let app = harness.state_mut().app_mut();
+    app.open_file("Read.md", OpenAs::Kept);
+    settle(&mut harness);
+    let text = |harness: &Harness<'static, NouraUi>| {
+        let document = harness.get_by_role_and_label(Role::Document, "Note text");
+        document.rect()
+    };
+    let before = text(&harness);
+    trash_plan(&mut harness);
+    assert_eq!(text(&harness), before);
+    let notice = card(&harness, "Dismiss").rect();
+    let window = harness.ctx.content_rect();
+    let corner = window.right_bottom() - egui::vec2(24.0, 24.0);
+    assert!((notice.max - corner).length() <= 1.0, "{notice} {window}");
+    harness.state_mut().app_mut().dismiss_notice();
+    settle(&mut harness);
+    assert_eq!(text(&harness), before);
+}
+
+/// Check that the card with the button `first` lines up: its words share a
+/// left edge, its buttons share their middle with the words, and the room
+/// around both is the same on every side. Returns how many buttons it has
+/// and how many lines of words.
+fn lines_up(harness: &Harness<'static, NouraUi>, first: &str) -> (usize, usize) {
+    let node = card(harness, first);
+    let card = node.rect();
+    let words: Vec<_> = node.query_all_by_role(Role::Label).collect();
+    let words: Vec<_> = words.iter().map(|node| node.rect()).collect();
+    let buttons: Vec<_> = node
+        .query_all_by_role(Role::Button)
+        .map(|button| button.rect())
+        .collect();
+    let same = |a: f32, b: f32, what: &str| {
+        assert!((a - b).abs() <= 0.5, "{first}: {what}: {a} {b} in {card}");
+    };
+    same(card.width(), 356.0, "the width");
+    let left = words[0].left();
+    for text in &words {
+        same(text.left(), left, "the words' left edge");
+    }
+    let text = words.iter().copied().reduce(|a, b| a | b).unwrap();
+    let row = buttons.iter().copied().reduce(|a, b| a | b).unwrap();
+    for button in &buttons {
+        same(button.center().y, text.center().y, "the middle");
+        same(button.height(), 24.0, "a button's height");
+    }
+    assert!(text.right() <= row.left(), "{first}: {text} {row}");
+    let all = text | row;
+    let edge = 17.0; // the border and the padding
+    same(all.left() - card.left(), edge, "the left padding");
+    same(card.right() - all.right(), edge, "the right padding");
+    same(all.top() - card.top(), edge, "the top padding");
+    same(card.bottom() - all.bottom(), edge, "the bottom padding");
+    (buttons.len(), words.len())
+}
+
+#[test]
+fn a_card_s_words_and_buttons_line_up_in_every_language() {
+    let long = "The plan for the vegetable garden behind the house this spring";
+    for (language, dismiss, restart) in [
+        (LanguageChoice::En, "Dismiss", "Restart"),
+        (LanguageChoice::Fr, "Ignorer", "Redémarrer"),
+        (LanguageChoice::Es, "Descartar", "Reiniciar"),
+    ] {
+        let (mut harness, folders) = window();
+        let folder = folders[1].path().join("Garden");
+        std::fs::write(folder.join(format!("{long}.md")), "Beds.\n").unwrap();
+        std::fs::create_dir(folder.join("Old")).unwrap();
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+
+        // A title and two buttons, then a title that wraps.
+        harness.state_mut().app_mut().trash("Plan.md");
+        settle(&mut harness);
+        assert_eq!(lines_up(&harness, dismiss), (2, 1));
+        let first = card(&harness, dismiss).rect();
+        harness.state_mut().app_mut().trash(&format!("{long}.md"));
+        settle(&mut harness);
+        assert_eq!(lines_up(&harness, dismiss), (2, 1));
+        assert!(card(&harness, dismiss).rect().height() > first.height());
+
+        // One button.
+        harness.state_mut().app_mut().trash("Old");
+        settle(&mut harness);
+        assert_eq!(lines_up(&harness, dismiss), (1, 1));
+
+        // A title and a message, with two buttons and with one.
+        let app = harness.state_mut().app_mut();
+        app.open_file("Read.md", OpenAs::Kept);
+        settle(&mut harness);
+        let tab = harness.state().app().active_tab().unwrap().id();
+        for (link, buttons) in [("Missing", 2), ("../../Missing", 1)] {
+            let app = harness.state_mut().app_mut();
+            app.follow_note_link(tab, link, OpenAs::Preview);
+            settle(&mut harness);
+            assert_eq!(lines_up(&harness, dismiss), (buttons, 2), "{link}");
+        }
+
+        crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
+        wait_until(&mut harness, |harness| {
+            harness.state().app().updates().offers_restart()
+        });
+        settle(&mut harness);
+        assert_eq!(lines_up(&harness, restart), (2, 1));
+    }
 }
 
 #[test]
@@ -293,20 +476,60 @@ fn the_keyboard_and_a_menu_stay_on_a_plugin_s_page_as_a_notice_comes_and_goes() 
 }
 
 #[test]
-fn a_notice_covers_no_part_of_settings() {
+fn a_notice_covers_no_part_of_a_dialog_and_works_beside_it() {
     let (mut harness, folders) = window();
-    for size in [egui::vec2(1100.0, 800.0), egui::vec2(640.0, 420.0)] {
+    let folder = folders[1].path().join("Garden");
+    let sizes = [egui::vec2(1100.0, 800.0), egui::vec2(640.0, 420.0)];
+    for (size, notice_first) in sizes
+        .into_iter()
+        .flat_map(|size| [(size, false), (size, true)])
+    {
         harness.set_size(size);
-        harness.state_mut().app_mut().open_settings_at("ai");
-        settle(&mut harness);
-        harness.state_mut().app_mut().trash("Plan.md");
-        settle(&mut harness);
-        let dialog = harness.get_by_role_and_label(Role::Dialog, "Settings");
-        let (dialog, notice) = (dialog.rect(), bar(&harness));
-        assert!(dialog.bottom() <= notice.top(), "{dialog:?} {notice:?}");
-        assert!(dialog.top() >= 0.0);
-        harness.state_mut().app_mut().dismiss_notice();
-        settle(&mut harness);
-        std::fs::write(folders[1].path().join("Garden/Plan.md"), "Plan.\n").unwrap();
+        for name in ["Settings", "Move \u{201c}Old\u{201d} to the trash?"] {
+            std::fs::write(folder.join("Plan.md"), "Plan.\n").unwrap();
+            std::fs::create_dir_all(folder.join("Old")).unwrap();
+            std::fs::write(folder.join("Old/Menu.md"), "Soup.\n").unwrap();
+            let open = |harness: &mut Harness<'static, NouraUi>| {
+                let app = harness.state_mut().app_mut();
+                match name {
+                    "Settings" => app.open_settings_at("ai"),
+                    _ => app.request_trash("Old"),
+                }
+                settle(harness);
+            };
+            if notice_first {
+                trash_plan(&mut harness);
+                open(&mut harness);
+            } else {
+                open(&mut harness);
+                trash_plan(&mut harness);
+            }
+            let notice = card(&harness, "Dismiss").rect();
+            if name == "Settings" {
+                let dialog = harness.get_by_role_and_label(Role::Dialog, name).rect();
+                assert!(!overlap(dialog, notice), "{size}: {dialog} {notice}");
+                assert!(dialog.top() >= 0.0);
+            } else {
+                for name in ["Cancel", "Move to Trash"] {
+                    let button = button(&harness, name);
+                    assert!(!overlap(button, notice), "{size}: {button} {notice}");
+                }
+            }
+            // It takes a click, and the dialog stays.
+            harness
+                .get_by_role_and_label(Role::Button, "Dismiss")
+                .click();
+            settle(&mut harness);
+            assert!(harness.query_by_label(TRASHED).is_none(), "{size} {name}");
+            let app = harness.state_mut().app_mut();
+            if name == "Settings" {
+                assert!(app.settings().is_some());
+                app.close_settings();
+            } else {
+                assert!(app.pending_trash().is_some());
+                app.cancel_trash();
+            }
+            settle(&mut harness);
+        }
     }
 }

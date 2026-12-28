@@ -26,8 +26,13 @@ use support::{
 
 pub(crate) const SECRET: &str = "Notes/Secret.md";
 
+/// What the model asks for "Plan it.", with two choices, and for "Name it.".
+const BEANS: &str = "Beans or peas?";
+const WHICH: &str = "Which bed?";
+
 /// A model that reads the note outside the Orbs' reads once for "Read
-/// it.", over and over for "Keep reading.", and otherwise answers.
+/// it.", over and over for "Keep reading.", asks a question after a long
+/// text for "Plan it." and "Name it.", and otherwise answers.
 pub(crate) struct Script;
 
 impl AiStreamer for Script {
@@ -68,8 +73,27 @@ impl AiStreamer for Script {
                 arguments: serde_json::json!({ "path": SECRET, "note": request.messages.len() }),
             }],
         };
+        let ask = |arguments: serde_json::Value| {
+            let long = "Every bed has room for a row more.\n\n".repeat(60);
+            vec![
+                Ok(AiProviderStreamEvent::TextDelta(long)),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: vec![AiToolCall {
+                        call_id: format!("call_{}", request.messages.len()),
+                        name: "ask".into(),
+                        arguments,
+                    }],
+                }),
+            ]
+        };
         let events = if (asked == "Read it." && results == 0) || asked == "Keep reading." {
             vec![Ok(read)]
+        } else if asked == "Plan it." && results == 0 {
+            ask(serde_json::json!({ "question": BEANS, "choices": ["Beans", "Peas"] }))
+        } else if asked == "Name it." && results == 0 {
+            ask(serde_json::json!({ "question": WHICH }))
         } else {
             vec![
                 Ok(AiProviderStreamEvent::TextDelta("Done.".to_owned())),
@@ -376,10 +400,140 @@ fn what_waits_shows_only_where_it_waits() {
     item(harness, "Keep reading., Research");
 }
 
-/// An Orb whose model isn't running says so, and Try again sends it your
-/// last message once it runs.
+/// How often the page shows `text`.
+fn times(harness: &Ui, text: &str) -> usize {
+    harness
+        .query_all(By::new().role(Role::Label))
+        .filter(|node| {
+            let node = node.accesskit_node();
+            node.value().or_else(|| node.label()).as_deref() == Some(text)
+        })
+        .count()
+}
+
+/// Write `text` to the Orb or the chat whose box is `name`, and wait for
+/// the question it asks back. Meanwhile, Waiting for you never shows it.
+fn ask_back(harness: &mut Ui, name: &str, text: &str, question: &str) {
+    support::orbs::write(harness, name, text);
+    press(harness, Key::Enter);
+    for _ in 0..6000 {
+        harness.step();
+        assert!(!lists(harness), "the question shows twice");
+        let waits = |app: &App| !app.ai_waiting_questions().is_empty();
+        if waits(app(harness)) && times(harness, question) == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    settle(harness);
+    assert!(!lists(harness));
+    shows_in_view(harness, question);
+}
+
+/// The conversation shows `question` once, where you see it.
+fn shows_in_view(harness: &Ui, question: &str) {
+    assert_eq!(times(harness, question), 1);
+    let talk = harness.get_by_role(Role::Log);
+    let asked = talk.get_by(|node| {
+        node.role() == Role::Label && node.value().or(node.label()).as_deref() == Some(question)
+    });
+    let (seen, asked) = (talk.rect(), asked.rect());
+    assert!(
+        seen.contains(asked.center_top()) && seen.contains(asked.center_bottom()),
+        "{asked:?} in {seen:?}"
+    );
+}
+
+/// The titles and texts of the notifications Noura sends now.
+fn notices(harness: &mut Ui, focused: bool) -> Vec<(String, String)> {
+    app(harness)
+        .send_orb_notices(focused)
+        .into_iter()
+        .map(|notice| (notice.title, notice.body))
+        .collect()
+}
+
+/// A question that the open conversation shows doesn't show above it too.
+/// The sidebar and the rail still say that something waits, your own words
+/// answer it, and a notification comes unless you see it.
 #[test]
-fn an_orb_asks_again_once_its_model_runs() {
+fn a_question_shows_only_in_its_conversation() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let asks = |name: &str, question: &str| (name.to_owned(), question.to_owned());
+    notices(harness, true);
+    support::kit::open_orb(harness, "Meetings");
+    ask_back(harness, "Message Meetings", "Plan it.", BEANS);
+    for choice in ["Beans", "Peas"] {
+        let buttons = By::new().role(Role::Button).label(choice);
+        assert_eq!(harness.query_all(buttons).count(), 1, "{choice}");
+    }
+    assert!(sidebar(harness, "Orbs").contains(&"Meetings, Waiting for you".to_owned()));
+    assert_eq!(count(harness, "Orbs").as_deref(), Some("1"));
+    assert_eq!(notices(harness, true), []);
+
+    // It's in view each time you open the Orb.
+    support::kit::open_orb(harness, "Research");
+    support::kit::open_orb(harness, "Meetings, Waiting for you");
+    shows_in_view(harness, BEANS);
+
+    // Words of your own answer it, in the same run.
+    let orb = id(harness, "Meetings");
+    support::orbs::write(harness, "Message Meetings", "Both, please.");
+    press(harness, Key::Enter);
+    wait_until(harness, |harness| times(harness, "Done.") == 1);
+    assert!(app(harness).ai_waiting_questions().is_empty());
+    assert_eq!(app(harness).orb_runs(&orb, 9).unwrap().len(), 1);
+    notices(harness, true);
+
+    // One without choices, while Noura is in the background.
+    ask_back(harness, "Message Meetings", "Name it.", WHICH);
+    assert_eq!(notices(harness, false), [asks("Meetings", WHICH)]);
+
+    // One while another page shows, where the Inbox lists both.
+    open_page(harness, "Chat");
+    let research = id(harness, "Research");
+    app(harness).send_to_orb(&research, "Plan it.").unwrap();
+    wait_for(harness, "the question", |app| {
+        app.ai_waiting_questions().len() == 2
+    });
+    assert!(!lists(harness));
+    assert_eq!(notices(harness, true), [asks("Research", BEANS)]);
+    open_page(harness, "Files");
+    let asked = item(harness, "Beans or peas?, Research");
+    assert_eq!(buttons(&asked), ["Beans", "Peas", "Reply"]);
+    item(harness, "Which bed?, Meetings");
+
+    // Chat's own page does the same.
+    open_page(harness, "Chat");
+    ask_back(harness, support::orbs::CHAT_BOX, "Plan it.", BEANS);
+}
+
+/// An Orb that asks something and also needs your approval shows each once:
+/// the approval in Waiting for you, and the question in the conversation.
+#[test]
+fn an_approval_shows_above_the_question_in_the_conversation() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    support::kit::open_orb(&mut opened.harness, "Books");
+    ask_back(&mut opened.harness, "Message Books", "Plan it.", BEANS);
+    widen_books(&mut opened);
+    let harness = &mut opened.harness;
+    settle(harness);
+    let review = item(harness, "Books is paused, Books");
+    assert_eq!(buttons(&review), ["Review"]);
+    let list = harness.get_by_role_and_label(Role::List, "Waiting for you");
+    assert_eq!(list.query_all(By::new().role(Role::Group)).count(), 1);
+    shows_in_view(harness, BEANS);
+}
+
+/// An Orb whose model isn't running says so, and answers your next message
+/// once it runs.
+#[test]
+fn an_orb_answers_once_its_model_runs() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -388,25 +542,23 @@ fn an_orb_asks_again_once_its_model_runs() {
     app(harness).set_ai_client(model.clone());
     support::kit::open_orb(harness, "Books");
     let books = id(harness, "Books");
-    app(harness)
-        .send_to_orb(&books, "What did I finish?")
-        .unwrap();
+    let ask = |harness: &mut Ui, message| app(harness).send_to_orb(&books, message).unwrap();
+    ask(harness, "What did I finish?");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Try again")
+            .query_by_label_contains("Ollama isn't running on this computer")
             .is_some()
     });
-    harness.get_by_label_contains("Ollama isn't running on this computer");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_none()
+    );
 
     model.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try again")
-        .click();
+    ask(harness, "And now?");
     wait_until(harness, |harness| {
         harness.query_by_label("In April.").is_some()
-            && harness
-                .query_by_role_and_label(Role::Button, "Try again")
-                .is_none()
     });
 }
 
@@ -464,25 +616,32 @@ pub(crate) fn run_books_on_schedule(harness: &mut Ui, root: &std::path::Path) {
     settle(harness);
 }
 
-/// The message a schedule starts a run with reads as what started it, not
-/// as something you wrote.
+/// A run a schedule started shows its answer alone: nothing says when it
+/// started, and nothing reads as if you wrote it.
 #[test]
-fn a_scheduled_run_says_what_started_it_and_not_that_you_did() {
+fn a_scheduled_run_shows_its_answer_and_not_what_started_it() {
     let Some(mut opened) = opened() else {
         return;
     };
     run_books_on_schedule(&mut opened.harness, &opened.root);
     let harness = &mut opened.harness;
-    // It says when as you write it, with no date in digits.
-    let starts =
-        |label: &String| label.starts_with("Every hour \u{b7} Today at ") && label.ends_with('M');
+    let shown = |harness: &Ui| crate::support::orbs::texts(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_all(By::new().role(Role::Button))
-            .filter_map(|line| line.accesskit_node().label())
-            .any(|label| starts(&label))
+        shown(harness).contains(&"Done.".to_owned())
     });
-    assert!(harness.query_by_label("You").is_none());
+    let talk = harness.get_by_role_and_label(Role::Log, "Books");
+    let shown: Vec<String> = talk
+        .query_all(By::new())
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            node.label().or_else(|| node.value())
+        })
+        .collect();
+    assert!(
+        !shown.iter().any(|text| text.contains("Every hour")),
+        "{shown:?}"
+    );
+    assert!(talk.query_by_label("You").is_none());
 }
 
 /// The file of a run opens on the run's page, and as a note once the Orbs
@@ -745,7 +904,7 @@ fn the_panels_access_menu_sets_one_level_and_says_what_each_asks() {
     for (level, line, access) in [
         (
             "Full access",
-            "Acts without asking, outside the workspace too. Payments still ask.",
+            "Acts without asking, outside the workspace too.",
             AccessLevel::Full,
         ),
         (

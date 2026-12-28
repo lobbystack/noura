@@ -1,6 +1,6 @@
 //! The commands Tasks offers other plugins: `create`, `update`,
-//! `complete`, `reopen`, `move` and `list`. Each takes a JSON object. All
-//! but `list` answer with the task as its file holds it afterwards:
+//! `complete`, `reopen` and `list`. Each takes a JSON object. The first
+//! four answer with the task as its file holds it afterwards:
 //!
 //! - `create`: `title`, and optionally `properties` and `body`. A task
 //!   whose `source` is in a restricted folder goes in that folder too.
@@ -8,10 +8,6 @@
 //!   `null` clearing one, and optionally a new `body`.
 //! - `complete` and `reopen`: `id` and `expected_revision`. They mark the
 //!   task done, or back to todo.
-//! - `move`: `id`, `expected_revision` and `source`, the stable ID of the
-//!   object the task came from. The task goes in the restricted folder that
-//!   object is in, and stays where it is when it's in there already or the
-//!   object is in none.
 //!
 //! `list` takes an optional `project`, a link to a project such as
 //! `[[Garden]]` or its stable ID, an optional `status` and an optional
@@ -60,7 +56,6 @@ pub(crate) fn run(id: &str, input: &str) -> Result<String, String> {
         "update" => update(input),
         "complete" => set_status(input, "done"),
         "reopen" => set_status(input, "todo"),
-        "move" => move_with_source(input),
         _ => {
             return Err(refusal(
                 "unknown_command",
@@ -176,28 +171,6 @@ fn set_status(input: &Map<String, Value>, status: &str) -> Result<Object, String
         },
     )
     .map_err(|error| failure(&error))
-}
-
-fn move_with_source(input: &Map<String, Value>) -> Result<Object, String> {
-    let (id, revision) = target(input)?;
-    let source = text(input, "source")?.ok_or_else(|| {
-        refusal(
-            "source_required",
-            "Moving a task needs the stable ID of what it came from.",
-            json!({}),
-        )
-    })?;
-    let task = objects::get(&id).map_err(|error| failure(&error))?;
-    let to = links::path_of(&source)
-        .and_then(|source| match source {
-            Some(source) => settings::path_with_source(&source, &task.path),
-            None => Ok(None),
-        })
-        .map_err(|error| failure(&error))?;
-    match to {
-        Some(path) => objects::move_to(&id, &revision, &path).map_err(|error| failure(&error)),
-        None => Ok(task),
-    }
 }
 
 /// The task's stable ID and the revision the caller read.

@@ -18,18 +18,20 @@
 //! A heading in a popover is its title, at the size of an editable
 //! title. AccessKit sees a dialog named by the popover's label.
 
-use app_core::{App, PluginEvent, PluginPlace, ViewKind, ViewNode};
+use app_core::{App, EditableStyle, PluginEvent, PluginPlace, ViewKind, ViewNode};
 use egui::{
-    Area, Context, Id, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2,
+    Area, Context, Frame, Id, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2,
     accesskit::Role, pos2, vec2,
 };
 
-use super::{Kit, Place, children, edit};
+use super::{Kit, Place, children, edit, inline, wrapped};
 use crate::common::NodeBounds;
-use crate::theme::{HAIRLINE, Palette, SPACE_16, Spacing, margin, popover_frame};
+use crate::theme::{
+    HAIRLINE, Palette, SPACE_4, SPACE_6, SPACE_16, Spacing, margin_xy, popover_frame,
+};
 
 /// The popover's width.
-const WIDTH: f32 = 304.0;
+const WIDTH: f32 = 336.0;
 /// How far the arrow reaches from the popover's edge, and half its base.
 const ARROW: f32 = 8.0;
 const ARROW_HALF: f32 = 9.0;
@@ -253,11 +255,11 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 .accessibility_label(label.as_str());
             ui.bounded_scope(builder, |ui| {
                 popover_frame(&ctx)
-                    .inner_margin(margin(SPACE_16))
+                    .inner_margin(margin_xy(SPACE_16 - edit::CHIP_INSET, SPACE_16))
                     .show(ui, |ui| {
-                        ui.set_width(WIDTH - 2.0 * SPACE_16);
+                        ui.set_width(WIDTH - 2.0 * (SPACE_16 - edit::CHIP_INSET));
                         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
-                        ui.vertical(|ui| children(ui, &node.children, kit));
+                        ui.vertical(|ui| rows(ui, &node.children, kit));
                     });
             });
         });
@@ -325,6 +327,84 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         closing.push(PluginEvent::Cancelled(node.id.clone()));
         kit.events.splice(0..0, closing);
+    }
+}
+
+/// How far inside its own edge `node` starts what it shows. The fill you see
+/// under the pointer reaches that much farther out.
+fn inset(node: &ViewNode) -> f32 {
+    match &node.kind {
+        ViewKind::DatePicker { .. } | ViewKind::Picker { .. } | ViewKind::GroupedPicker { .. } => {
+            edit::CHIP_INSET
+        }
+        ViewKind::Editable { style, .. } if *style != EditableStyle::Add => SPACE_6, // half-step: an editable text's own padding
+        _ => 0.0,
+    }
+}
+
+/// Lay out a popover's `nodes` in rows whose text, icons and boxes start on
+/// one line, whatever holds them.
+fn rows(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let ends = kit.ends;
+    let mut from = 0;
+    while from < nodes.len() {
+        let run = nodes[from..].iter().take_while(|node| inline(node)).count();
+        let row = &nodes[from..from + run.max(1)];
+        from += row.len();
+        kit.ends = ends && from == nodes.len();
+        let start = edit::CHIP_INSET - inset(&row[0]);
+        Frame::new()
+            .inner_margin(margin_xy(start, 0.0))
+            .show(ui, |ui| {
+                if row.len() > 1 && inset(&row[0]) > 0.0 {
+                    fields(ui, row, kit);
+                } else {
+                    children(ui, row, kit);
+                }
+            });
+    }
+    kit.ends = ends;
+}
+
+/// Date pickers and pickers in one row. The pickers after the last date,
+/// such as an event's start and end, go to the next line together when they
+/// don't fit.
+fn fields(ui: &mut Ui, row: &[ViewNode], kit: &mut Kit) {
+    let last_date = row
+        .iter()
+        .rposition(|node| matches!(node.kind, ViewKind::DatePicker { .. }));
+    let (dates, times) = row.split_at(last_date.map_or(0, |last| last + 1));
+    // The line is as tall as its chips, so it's as far from its neighbors as
+    // they are from each other.
+    ui.spacing_mut().interact_size.y = edit::CHIP_HEIGHT;
+    let draw = |ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit| {
+        ui.spacing_mut().item_spacing.x = SPACE_4;
+        for node in nodes {
+            wrapped(ui, node, kit);
+        }
+    };
+    let line = ui.horizontal_wrapped(|ui| {
+        draw(ui, dates, kit);
+        let width: f32 = times
+            .iter()
+            .map(|node| match &node.kind {
+                ViewKind::Picker {
+                    label,
+                    options,
+                    chosen,
+                    ..
+                } => edit::picker_width(ui, label, (options, chosen.as_deref()), false) + SPACE_4,
+                _ => 0.0,
+            })
+            .sum();
+        let fits = dates.is_empty() || width - SPACE_4 <= ui.available_size_before_wrap().x;
+        if fits {
+            draw(ui, times, kit);
+        }
+        fits
+    });
+    if !line.inner {
+        ui.horizontal_wrapped(|ui| draw(ui, times, kit));
     }
 }
 

@@ -2,17 +2,15 @@
 //! once an update is ready.
 
 use egui::{
-    Rect, RichText, Spinner, Ui, UiBuilder, Widget,
+    RichText, Spinner, Ui, UiBuilder, Widget,
     accesskit::{Live, Role},
 };
 
 use app_core::{App, UpdateStatus};
 
-use crate::common::{
-    BarText, Btn, NodeBounds, Size, Variant, bottom_bar, callout_frame, description, message,
-    primary_button,
-};
+use crate::common::{Btn, NodeBounds, callout_frame, description, message, primary_button};
 use crate::theme::{Palette, SPACE_12, margin};
+use crate::toasts::{self, Corner, Toast};
 
 /// The Updates section: the running version, Check for updates and where
 /// updating stands, or Restart to update once a new version is ready.
@@ -154,17 +152,17 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
     }
 }
 
-/// Offer Restart at the bottom of `room` while an update waits, until the
-/// person chooses Later. Returns the height it takes.
-pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App, room: Rect) -> f32 {
+/// Offer Restart in the window's `corner` while an update waits, until the
+/// person chooses Later.
+pub(crate) fn restart_offer(ui: &Ui, app: &mut App, corner: &mut Corner) {
     if !app.updates().offers_restart() {
-        return 0.0;
+        return;
     }
     let UpdateStatus::Ready {
         version, problem, ..
     } = app.updates().status()
     else {
-        return 0.0;
+        return;
     };
     let busy = app.updates().is_busy();
     let lang = app.lang();
@@ -174,30 +172,28 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App, room: Rect) -> f32 {
         app_core::i18n::Lang::Es => format!("Noura {version} está listo"),
     };
     let problem = problem.map(|problem| message(ui.ctx(), &problem).into_owned());
-    let text = BarText {
-        icon: None,
+    let toast = Toast {
+        id: "update-offer",
         title: &title,
         message: problem.as_deref().unwrap_or_default(),
-        message_color: Palette::of(ui.ctx()).destructive,
         role: Role::Status,
         live: Live::Polite,
+        problem: problem.is_some(),
     };
+    let restart = lang.pick("Restart", "Redémarrer", "Reiniciar");
+    let later = lang.pick("Later", "Plus tard", "Más tarde");
     let buttons = vec![
-        Btn::new(lang.pick("Restart", "Redémarrer", "Reiniciar"))
-            .variant(Variant::Default)
-            .enabled(!busy)
-            .size(Size::Sm),
-        Btn::new(lang.pick("Later", "Plus tard", "Más tarde"))
-            .variant(Variant::Ghost)
-            .size(Size::Sm),
+        toasts::button(ui.ctx(), restart, true).enabled(!busy),
+        toasts::button(ui.ctx(), later, false),
     ];
-    let (bar, pressed) = bottom_bar(ui.ctx(), "update-offer", room, &text, buttons);
+    let Some((_, pressed)) = corner.show(ui, &toast, buttons) else {
+        return;
+    };
     if pressed[0].clicked() {
         app.restart_to_update();
     } else if pressed[1].clicked() {
         app.hide_update_offer();
     }
-    bar.rect.height()
 }
 
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {

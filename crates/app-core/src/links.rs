@@ -323,8 +323,8 @@ fn relative_target(source: &str, path: &str) -> String {
 
 /// What an embedded note shows: its title, which is its file name, and
 /// the first [`EMBED_PREVIEW_CHARS`] characters of its text, or of the
-/// section the embed names. A note of Noura's own shows the text after
-/// its frontmatter.
+/// section the embed names, with `…` when more follows. A note of Noura's
+/// own shows the text after its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteEmbed {
     /// The note's workspace path, which its links lead from.
@@ -1049,9 +1049,27 @@ impl NoteLinks {
         Some(NoteEmbed {
             path: path.to_owned(),
             title: embed_title(path),
-            text: text.chars().take(EMBED_PREVIEW_CHARS).collect(),
+            text: embed_text(text),
         })
     }
+}
+
+/// The first [`EMBED_PREVIEW_CHARS`] characters of `text`, with `…` when
+/// more follows. A cut between two lines leaves it on a line of its own, so
+/// it can't change what the last one is, such as the end of a code block.
+fn embed_text(text: &str) -> String {
+    let end = text
+        .char_indices()
+        .nth(EMBED_PREVIEW_CHARS)
+        .map_or(text.len(), |(end, _)| end);
+    let (shown, rest) = text.split_at(end);
+    if rest.trim().is_empty() {
+        return shown.to_owned();
+    }
+    let trimmed = shown.trim_end();
+    let between_lines = shown[trimmed.len()..].contains('\n') || rest.starts_with(['\r', '\n']);
+    let gap = if between_lines { "\n\n" } else { "" };
+    format!("{trimmed}{gap}\u{2026}")
 }
 
 /// `target` without its `#heading` or `#^block` part, percent-decoded as

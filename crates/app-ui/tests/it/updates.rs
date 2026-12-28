@@ -182,6 +182,12 @@ fn the_section_shows_the_download_then_offers_restart() {
     release.send(()).unwrap();
     wait_for(&mut harness, "Version 0.3.0 is ready");
     harness.get_by_label("Faster search.");
+    // The corner offers it too, and Settings keeps clear of that.
+    support::settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Restart to update")
+        .scroll_to_me();
+    support::settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Restart to update")
         .click();

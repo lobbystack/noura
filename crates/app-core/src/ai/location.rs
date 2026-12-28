@@ -474,15 +474,27 @@ impl Ai {
     /// The place the run `run` runs or last ran, or none when the record
     /// names another computer Noura can't name yet.
     pub(crate) fn run_location(&self, run: &str) -> Option<Location> {
-        if let Some(to) = lock(&self.moving).get(run).cloned() {
-            return Some(Location::Moving { to: Box::new(to) });
+        self.on_its_way(run)
+            .or_else(|| self.location_of(&self.run_record(run)?))
+    }
+
+    /// The place the run `run` is on its way to, if any.
+    fn on_its_way(&self, run: &str) -> Option<Location> {
+        let to = lock(&self.moving).get(run).cloned()?;
+        Some(Location::Moving { to: Box::new(to) })
+    }
+
+    /// As [`Ai::run_location`], from the run's `record`. A list of runs has
+    /// them all, and finding each one again would read them all each time.
+    pub(super) fn location_of(&self, record: &workspace_format::orb::OrbRun) -> Option<Location> {
+        if let Some(way) = self.on_its_way(&record.id) {
+            return Some(way);
         }
-        let record = self.run_record(run)?;
         let platform = self.system.platform();
         // The device that works on it says more than the place it was sent
         // to, which a run started where it works doesn't name.
         if let Some(executor) = &record.executor {
-            return Some(if self.ran_here(&record) {
+            return Some(if self.ran_here(record) {
                 Location::ThisDevice(platform)
             } else {
                 self.device_named(executor, record.place.as_deref())

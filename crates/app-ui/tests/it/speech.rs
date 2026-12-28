@@ -507,9 +507,9 @@ const STEP: &str = "Download a speech model";
 /// the one step they need, and shows the download where you started it.
 #[test]
 fn a_speech_plugin_without_a_model_starts_with_its_download() {
-    for (shipped, setting) in [
-        (plugins::DICTATION, "Shortcut mode"),
-        (plugins::TRANSCRIPTION, "Folder"),
+    for (shipped, role, setting) in [
+        (plugins::DICTATION, Role::CheckBox, "Sounds"),
+        (plugins::TRANSCRIPTION, Role::RadioGroup, "Folder"),
     ] {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();
@@ -522,7 +522,7 @@ fn a_speech_plugin_without_a_model_starts_with_its_download() {
             return;
         };
         let step = harness.get_by_role_and_label(Role::Group, STEP);
-        let below = harness.get_by_role_and_label(Role::RadioGroup, setting);
+        let below = harness.get_by_role_and_label(role, setting);
         assert!(step.rect().bottom() <= below.rect().top());
         let first = harness.state().app().first_speech_model().unwrap();
         let lines = labels_in(&harness, STEP);

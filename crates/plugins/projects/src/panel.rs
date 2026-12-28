@@ -118,8 +118,8 @@ fn task_status_color(status: &str) -> Color {
     }
 }
 
-/// The full-page workspace for `project`: a calm header with New project,
-/// view switcher (`Board` | `List` | `Files`), status picker, `More` menu
+/// The full-page workspace for `project`: a calm header with the view
+/// switcher (`Board` | `List` | `Files`), status picker, `More` menu
 /// and `Add task`, followed by the active tab's content.
 pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     let lang = locale::lang();
@@ -156,7 +156,6 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         lang.pick("Add task", "Ajouter une tâche", "Agregar tarea"),
         ButtonIcon::Create,
     );
-    crate::new_project_button(&mut view, heading);
     view.choice_input(
         heading,
         "project-view",
@@ -197,7 +196,6 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
         true,
     );
-    crate::new_project_field(&mut view);
 
     let mut state = state();
     let remembered = state.panels.entry(project.id.clone()).or_default();
@@ -725,6 +723,15 @@ fn delete_confirmation(view: &mut View) {
     );
     let ask = view.popover(View::ROOT, ASK_DELETE, question, "project-actions");
     view.section_heading(ask, "delete-question", question, None);
+    view.text(
+        ask,
+        "delete-warning",
+        lang.pick(
+            "Its tasks stay.",
+            "Ses tâches restent.",
+            "Sus tareas se conservan.",
+        ),
+    );
     view.button(
         ask,
         "delete-cancel",

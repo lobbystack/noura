@@ -170,7 +170,7 @@ fn the_manifest_declares_the_task_type_with_todays_v1_fields() {
 }
 
 #[test]
-fn tasks_declares_new_task_for_the_palette_and_six_commands_for_other_plugins() {
+fn tasks_declares_new_task_for_the_palette_and_five_commands_for_other_plugins() {
     let Some(workspace) = Workspace::new("[\"hello\"]") else {
         return;
     };
@@ -191,7 +191,6 @@ fn tasks_declares_new_task_for_the_palette_and_six_commands_for_other_plugins() 
             ("update".to_owned(), false, true),
             ("complete".to_owned(), false, true),
             ("reopen".to_owned(), false, true),
-            ("move".to_owned(), false, true),
             ("list".to_owned(), false, true),
         ]
     );

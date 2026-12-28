@@ -81,7 +81,16 @@ pub(super) fn draw_row(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 if !starts && ui.available_size_before_wrap().x < LINE_LEAST {
                     ui.end_row();
                 }
-                super::node(ui, node, kit);
+                // It takes its place as a chip does, so their texts stand on
+                // one line.
+                let size = egui::vec2(ui.available_size_before_wrap().x, super::edit::CHIP_HEIGHT);
+                let place = ui
+                    .scope(|ui| ui.allocate_exact_size(size, Sense::hover()).0)
+                    .inner;
+                let builder = UiBuilder::new()
+                    .max_rect(place)
+                    .layout(Layout::top_down(Align::Min));
+                super::node(&mut ui.new_child(builder), node, kit);
             } else {
                 super::wrapped(ui, node, kit);
             }

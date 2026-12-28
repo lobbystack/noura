@@ -6,6 +6,7 @@ pub mod files;
 pub mod images;
 pub mod kit;
 pub mod orbs;
+pub mod painted;
 pub mod pane;
 pub mod plugins;
 pub mod scenes;
@@ -225,6 +226,8 @@ pub struct FakeSystem {
     /// Whether the trash takes files, by deleting them, instead of refusing.
     pub trash_works: std::sync::atomic::AtomicBool,
     now: Mutex<Option<jiff::Timestamp>>,
+    /// The locale people chose on the computer.
+    pub locale: Mutex<String>,
     /// Keys the AI providers' settings save, in memory, so no test reaches
     /// this computer's credential store.
     pub credentials: Arc<app_core::MemoryCredentials>,
@@ -248,6 +251,7 @@ impl FakeSystem {
             hour: AtomicU8::new(9),
             trash_works: false.into(),
             now: Mutex::new(None),
+            locale: Mutex::new("en-US".to_owned()),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
             audio: speech::audio::FakeAudio::new(),
@@ -367,7 +371,7 @@ impl System for FakeSystem {
     }
 
     fn locale(&self) -> Option<String> {
-        Some("en-US".to_owned())
+        Some(self.locale.lock().unwrap().clone())
     }
 
     fn credential_vault(&self) -> Arc<dyn app_core::CredentialVault> {

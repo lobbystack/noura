@@ -64,6 +64,21 @@ impl Inner {
     }
 }
 
+/// What became of asking sync to save what you typed in a synced note.
+#[derive(uniffi::Object)]
+pub struct MobileTypingSave {
+    save: app_core::account::live::TypingSave,
+}
+
+#[uniffi::export]
+impl MobileTypingSave {
+    /// Whether every word typed before the call is on disk, or `None` while
+    /// the sync thread is at it.
+    pub fn on_disk(&self) -> Option<bool> {
+        self.save.on_disk()
+    }
+}
+
 /// The mobile kernel facade: one app window and its wakeup stream.
 #[derive(uniffi::Object)]
 pub struct MobileApp {
@@ -872,8 +887,8 @@ impl MobileApp {
             return Ok(DeleteOutcome {
                 deleted: false,
                 needs_confirmation: Some(ConfirmationPrompt {
-                    title: question.title,
-                    message: question.message,
+                    title: question,
+                    message: String::new(),
                 }),
             });
         }
@@ -895,8 +910,8 @@ impl MobileApp {
             .app
             .trash_question(&relative_path)
             .map(|question| ConfirmationPrompt {
-                title: question.title.clone(),
-                message: question.message.clone(),
+                title: question,
+                message: String::new(),
             })
     }
 
@@ -1835,8 +1850,17 @@ impl MobileApp {
     pub fn sync_snapshot(&self) -> SyncSnapshot {
         let mut inner = self.lock();
         inner.app.poll();
+        let lang = inner.app.lang();
         let screen = inner.app.folder_sync();
-        snapshot::sync_screen(&screen, inner.app.lang())
+        let standing = if screen.standing() == app_core::folder_sync::Standing::Problem
+            && let Some(error) = screen.last_error.as_ref().or(screen.over_plan.as_ref())
+        {
+            app_core::copy::message_here(app_core::Platform::Ios, lang, error)
+        } else {
+            app_core::copy::message_here(app_core::Platform::Ios, lang, &screen.standing_in(lang))
+        };
+        let last_synced = inner.app.last_synced(&screen);
+        snapshot::sync_screen(&screen, lang, standing, last_synced)
     }
 
     /// Carry out an action on the Workspace sync screen.
@@ -1864,6 +1888,16 @@ impl MobileApp {
         };
         self.account.wake();
         snapshot
+    }
+
+    /// Ask sync to save what you typed in synced notes to disk now, as when
+    /// Noura goes to the background or the system ends it. It returns at
+    /// once; poll [`MobileTypingSave::on_disk`] for the answer. The call
+    /// doesn't take the window's lock, so a waiting save can't hold up the app.
+    pub fn save_typing(&self) -> Arc<MobileTypingSave> {
+        Arc::new(MobileTypingSave {
+            save: self.account.save_typing(),
+        })
     }
 
     /// Ask for the note in `tab_id` to enter text mode. Returns the
@@ -3481,7 +3515,9 @@ mod tests {
                 held: vec![held_row(true)],
                 ..FolderSyncScreen::default()
             };
-            let row = snapshot::sync_screen(&screen, lang).held.remove(0);
+            let row = snapshot::sync_screen(&screen, lang, String::new(), None)
+                .held
+                .remove(0);
             assert!(row.line.contains(words[0]), "{}", row.line);
             assert!(row.copy);
             let choices: Vec<_> = row
@@ -3498,7 +3534,9 @@ mod tests {
             );
             // A version that only differs has nothing to share or trash.
             screen.held = vec![held_row(false)];
-            let row = snapshot::sync_screen(&screen, lang).held.remove(0);
+            let row = snapshot::sync_screen(&screen, lang, String::new(), None)
+                .held
+                .remove(0);
             assert!(!row.copy);
             assert_eq!(row.choices.len(), 3);
             assert!(!row.line.contains(words[0]));
@@ -3517,7 +3555,9 @@ mod tests {
             held: vec![held_row(true)],
             ..FolderSyncScreen::default()
         };
-        let row = snapshot::sync_screen(&screen, Lang::En).held.remove(0);
+        let row = snapshot::sync_screen(&screen, Lang::En, String::new(), None)
+            .held
+            .remove(0);
         let keep = |shown: &str| SyncAction::KeepHeld {
             rid: row.rid.clone(),
             choice: HeldChoiceKind::KeepMine,

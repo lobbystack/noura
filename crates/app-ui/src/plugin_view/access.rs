@@ -63,9 +63,9 @@ fn line(level: AccessLevel, lang: Lang) -> &'static str {
             "Pregunta solo antes de los pasos arriesgados",
         ),
         AccessLevel::Full => lang.pick(
-            "Acts without asking, outside the workspace too. Payments still ask.",
-            "Agit sans demander, même hors de l'espace de travail. Les paiements demandent encore votre accord.",
-            "Actúa sin preguntar, también fuera del espacio de trabajo. Los pagos aún piden tu permiso.",
+            "Acts without asking, outside the workspace too.",
+            "Agit sans demander, même hors de l'espace de travail.",
+            "Actúa sin preguntar, también fuera del espacio de trabajo.",
         ),
     }
 }

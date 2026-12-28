@@ -834,7 +834,9 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             vec2(area.width(), ROW_HEIGHT),
         );
         let is_selected = Some(index) == selected_index && !quiet;
-        let mut sense = if Some(index) == tab_stop {
+        // A row the keyboard moved to keeps it, also when the plugin goes on
+        // showing another one selected.
+        let mut sense = if Some(index) == tab_stop || Some(index) == keyboard {
             Sense::click()
         } else {
             Sense::CLICK

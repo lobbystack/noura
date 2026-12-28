@@ -21,7 +21,7 @@ use crate::{
     icons,
     theme::{
         BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_0, SPACE_2, SPACE_4, SPACE_8, SPACE_12,
-        SPACE_16, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
+        SPACE_16, SPACE_48, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
     },
 };
 
@@ -574,7 +574,8 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
             ui.spacing_mut().item_spacing.y = SPACE_8;
             dialog_title(ui, title);
             ui.add_space(SPACE_4);
-            let room = (ui.ctx().content_rect().height() - 240.0).max(160.0);
+            let window = crate::toasts::height_for_dialog(ui.ctx(), DIALOG_WIDTH + SPACE_48);
+            let room = (window - 240.0).max(160.0);
             ScrollArea::vertical()
                 .max_height(room)
                 .auto_shrink([false, true])

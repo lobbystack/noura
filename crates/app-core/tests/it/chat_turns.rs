@@ -647,7 +647,7 @@ fn nobody_pays_for_what_someone_else_asks() {
         2,
         "Ana pays for nothing of Ben's"
     );
-    // The chat offers Resume, as something waits.
+    // The chat takes `resume`, as something waits.
     let said = ana.said(&run.chat);
     ana.chats
         .resume(&run.chat, &ana.provider, Vec::new())
@@ -1080,11 +1080,12 @@ fn a_message_gets_one_answer_when_the_files_are_late() {
     assert_eq!((b.waits(&run.chat), b.model.requests().len()), (1, 0));
     assert_eq!((c.waits(&run.chat), c.model.requests().len()), (1, 0));
 
-    // One that you use next answers only what you send there.
+    // One that you use next can't tell late files from files that never
+    // come, so what you send there takes the message that waits with it.
     let mut d = open(5);
     d.start_again(&run.chat, "And a pond.");
-    assert_eq!(d.waits(&run.chat), 1);
-    d.answer("A pond.");
+    assert_eq!(d.waits(&run.chat), 0);
+    d.answer("Three beds and a pond.");
     d.ended(2);
 
     // One without the server, and one that asks after the server forgot.
@@ -1105,15 +1106,16 @@ fn a_message_gets_one_answer_when_the_files_are_late() {
 }
 
 /// A answered B's message, and its lid closed before its files went out. On
-/// B the message still waits, with Resume under it, which answers it, also after a restart.
+/// B the message still waits, and B asks nothing by itself. The next message
+/// you send there has both answered, once and in order, also after a restart.
 #[test]
-fn resume_answers_a_message_that_another_computer_answered() {
+fn your_next_message_takes_one_that_another_computer_answered() {
     for restart in [false, true] {
-        resume_answers(restart);
+        next_message_takes_it(restart);
     }
 }
 
-fn resume_answers(restart: bool) {
+fn next_message_takes_it(restart: bool) {
     let folders = [(); 2].map(|()| fixture());
     let server = Arc::new(Server::default());
     let mut a = Computer::open(&folders[0], &server, ANA, 7, &[7, 8]);
@@ -1144,22 +1146,27 @@ fn resume_answers(restart: bool) {
         b = Computer::open(&folders[1], &server, ANA, 8, &[7, 8]);
     }
 
-    b.chats.resume(&run.chat, &b.provider, Vec::new()).unwrap();
-    b.asked(1);
-    assert!(b.last_asked().contains("Make it three."));
-    b.answer("Three beds.");
+    b.rest(Duration::from_secs(1));
+    assert_eq!((b.waits(&run.chat), b.model.requests().len()), (1, 0));
+
+    b.start_again(&run.chat, "And a pond.");
+    let said = [
+        "Plan the beds.",
+        "Two beds.",
+        "Make it three.",
+        "And a pond.",
+    ];
+    let asked = b.model.requests()[0].messages.clone();
+    assert_eq!(asked.len(), said.len(), "{asked:?}");
+    for (line, text) in asked.iter().zip(said) {
+        assert!(line.contains(text), "{asked:?}");
+    }
+    b.answer("Three beds and a pond.");
     b.ended(2);
     b.rest(Duration::from_secs(2));
     assert_eq!((b.waits(&run.chat), b.model.requests().len()), (0, 1));
-    assert_eq!(
-        b.said(&run.chat),
-        [
-            "Plan the beds.",
-            "Two beds.",
-            "Make it three.",
-            "Three beds."
-        ]
-    );
+    assert_eq!(b.said(&run.chat)[..4], said);
+    assert_eq!(b.said(&run.chat)[4..], ["Three beds and a pond."]);
 }
 
 /// B's message to an Orb waited for A, which answered it, and A's files

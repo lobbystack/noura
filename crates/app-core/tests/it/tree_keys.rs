@@ -73,7 +73,7 @@ fn delete_on_a_folder_asks_first() {
     app.press_tree_key(TreeKey::Trash);
     let (path, question) = app.pending_trash().unwrap();
     assert_eq!(path, "Docs");
-    assert_eq!(question.title, "Move \u{201c}Docs\u{201d} to the trash?");
+    assert_eq!(question, "Move \u{201c}Docs\u{201d} to the trash?");
     assert!(fixture.exists("Docs/A.md"));
 
     app.cancel_trash();

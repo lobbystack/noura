@@ -1507,8 +1507,8 @@ impl Ai {
     /// plain chat's alike, so a run can carry on wherever it stopped. A
     /// run that another device works on stays with that device. A
     /// run Noura already took up once, or one it can't, such as one whose
-    /// Orb or provider went, becomes `interrupted`, and a plain chat
-    /// offers Resume. With `only`, an earlier check took care of the rest.
+    /// Orb or provider went, becomes `interrupted`, and your next message
+    /// goes on from there. With `only`, an earlier check took care of the rest.
     /// Returns the runs that still say `running` because the disk refused
     /// a write, or `None` when the records couldn't be listed.
     fn recover_orb_runs(

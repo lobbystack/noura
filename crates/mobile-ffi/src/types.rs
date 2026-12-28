@@ -714,7 +714,6 @@ pub struct AccountDeviceSnapshot {
     pub device: String,
     pub fingerprint: String,
     pub title: String,
-    pub how: String,
     pub this_device: bool,
     pub recovery: bool,
     pub removed: bool,
@@ -1008,10 +1007,20 @@ pub struct SyncHeldChoiceSnapshot {
 /// A folder whose files wait for confirmation.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncHeldRootSnapshot {
+    /// The folder's path in the workspace, empty for the workspace folder.
     pub folder: String,
+    /// The folder's name as the line shows it.
+    pub shown_folder: String,
     pub files: Vec<String>,
     pub people: u32,
+    /// The `.noura-domain` file to restore, when it was removed.
     pub restore: Option<String>,
+    /// The line that says what waits and who would see the files.
+    pub line: String,
+    /// The button that syncs the files.
+    pub sync_label: String,
+    /// The button that puts the `.noura-domain` file back, when it can.
+    pub restore_label: Option<String>,
 }
 
 /// A version an earlier journal kept for review.
@@ -1070,6 +1079,10 @@ pub struct SyncSnapshot {
     pub on_account: Vec<SyncWorkspaceOptionSnapshot>,
     pub last_error: Option<String>,
     pub last_success: Option<String>,
+    /// Where sync stands, in the kernel's own words for the phone.
+    pub standing_label: String,
+    /// When sync last went through, while it stands still.
+    pub last_synced: Option<String>,
     pub busy: bool,
 }
 

@@ -9,9 +9,9 @@
 //! priority, title, description, subtasks, project and assignee.
 //! The Inbox's Due today section lists what is due by tonight and adds a
 //! task due today in one step. Other plugins list and change tasks through
-//! its `create`, `update`, `complete`, `reopen`, `move` and `list`
-//! commands, which [`commands`] documents, and AI assistants through its
-//! `list`, `create`, `update` and `complete` tools, which [`tools`] lists.
+//! its `create`, `update`, `complete`, `reopen` and `list` commands, which
+//! [`commands`] documents, and AI assistants through its `list`, `create`,
+//! `update` and `complete` tools, which [`tools`] lists.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `tasks_plugin.wasm`.
@@ -226,10 +226,6 @@ impl Plugin for Tasks {
             offered(
                 "reopen",
                 lang.pick("Reopen a task", "Rouvrir une tâche", "Reabrir una tarea"),
-            ),
-            offered(
-                "move",
-                lang.pick("Move a task", "Déplacer une tâche", "Mover una tarea"),
             ),
             offered(
                 "list",
@@ -465,7 +461,7 @@ fn page() -> Vec<Node> {
             list_pane,
             "empty",
             lang.pick("No tasks here", "Aucune tâche ici", "No hay tareas aquí"),
-            Some(next_step(&state, lang)),
+            None,
             Some(Icon::Tasks),
         );
         return view.into_nodes();
@@ -536,30 +532,6 @@ fn page() -> Vec<Node> {
         view.text(list_pane, "more", &msg);
     }
     view.into_nodes()
-}
-
-/// What to do about a list with no tasks: the filters may hide them all,
-/// Completed fills by itself, and any other list waits for a task.
-fn next_step(state: &State, lang: Lang) -> &'static str {
-    if state.filters.active() {
-        lang.pick(
-            "Hide the filters to see every task in this view.",
-            "Masquez les filtres pour voir toutes les tâches de cette vue.",
-            "Oculta los filtros para ver todas las tareas de esta vista.",
-        )
-    } else if state.choice == Choice::Completed {
-        lang.pick(
-            "Check off a task to see it here.",
-            "Cochez une tâche pour la voir ici.",
-            "Marca una tarea para verla aquí.",
-        )
-    } else {
-        lang.pick(
-            "Add a task to get started.",
-            "Ajoutez une tâche pour commencer.",
-            "Agrega una tarea para empezar.",
-        )
-    }
 }
 
 /// What the node IDs of the page's task lists start with, before their

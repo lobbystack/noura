@@ -409,6 +409,16 @@ fn about_links_open_in_the_browser_and_diagnostics_reach_the_clipboard() {
     harness.get_by_label(app_core::VERSION);
     harness.get_by_label("MIT");
 
+    // One card holds a row for each link, as close as rows of a list.
+    let rows: Vec<egui::Rect> = ABOUT_LINKS
+        .iter()
+        .map(|link| harness.get_by_role_and_label(Role::Link, link.title).rect())
+        .collect();
+    for pair in rows.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!((0.0..=10.0).contains(&gap), "{gap} between two links");
+        assert!(pair[0].height() <= 40.0, "{pair:?}");
+    }
     for link in &ABOUT_LINKS {
         harness
             .get_by_role_and_label(Role::Link, link.title)
@@ -430,6 +440,67 @@ fn about_links_open_in_the_browser_and_diagnostics_reach_the_clipboard() {
     assert!(calls[browsed.len()].starts_with("copy Noura "), "{calls:?}");
     harness.get_by_role(Role::Status);
     harness.get_by_label("Diagnostics copied");
+}
+
+/// In the smallest window no section reaches past the sheet, and nothing
+/// square lies over its round corner.
+#[test]
+fn the_sheet_holds_every_section_in_the_smallest_window() {
+    use app_core::LanguageChoice;
+    for language in [LanguageChoice::En, LanguageChoice::Fr, LanguageChoice::Es] {
+        let Opened {
+            mut harness,
+            folders: _folders,
+            ..
+        } = opened();
+        harness.state_mut().app_mut().set_language(language);
+        harness.set_size(egui::vec2(640.0, 420.0));
+        let app = harness.state_mut().app_mut();
+        app.open_settings();
+        let sections: Vec<String> = app
+            .settings_sections()
+            .into_iter()
+            .flat_map(|(_, sections)| sections)
+            .map(|section| section.id.clone())
+            .collect();
+        for section in sections {
+            harness.state_mut().app_mut().open_settings_at(&section);
+            settle(&mut harness);
+            let sheet = harness
+                .query_all_by_role(Role::Dialog)
+                .find(|dialog| dialog.accesskit_node().label().is_some())
+                .expect("Settings is open")
+                .rect();
+            assert!(sheet.width() <= 592.5, "{section}, {language:?}: {sheet:?}");
+            let shapes = &harness.output().shapes;
+            // The list's own fill is the first thing in the sheet, over the
+            // window behind it and the sheet's shadow.
+            let list = shapes
+                .iter()
+                .rposition(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(shape)
+                        if (shape.rect.min - sheet.min).length() < 1.0
+                            && (shape.rect.bottom() - sheet.bottom()).abs() < 1.0)
+                })
+                .expect("the list's fill");
+            for clipped in &shapes[list + 1..] {
+                let seen = clipped
+                    .shape
+                    .visual_bounding_rect()
+                    .intersect(clipped.clip_rect);
+                if !seen.is_positive() {
+                    continue;
+                }
+                let past =
+                    seen.right() > sheet.right() + 1.0 || seen.bottom() > sheet.bottom() + 1.0;
+                assert!(!past, "{section}, {language:?}: {seen:?} leaves {sheet:?}");
+                if matches!(clipped.shape, egui::Shape::Mesh(_)) {
+                    let corner = sheet.right_bottom() - egui::vec2(1.0, 1.0);
+                    assert!(!seen.contains(corner), "{section}, {language:?}: {seen:?}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

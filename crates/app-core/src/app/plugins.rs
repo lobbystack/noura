@@ -1076,6 +1076,7 @@ impl App {
         let opened = !openings.is_empty();
         if version == self.plugins_seen {
             self.open_for_plugins(openings);
+            self.show_asked_name(&frame);
             self.stayed |= stays;
             return downloaded || acted || opened;
         }
@@ -1083,6 +1084,7 @@ impl App {
         self.tell_missed_plugins();
         self.show_plugin_pages(frame.pages());
         self.open_for_plugins(openings);
+        self.show_asked_name(&frame);
         self.stayed |= stays;
         self.show_plugin_settings(frame.settings_pages());
         self.listeners.emit(Change::Plugins);
@@ -1111,6 +1113,7 @@ impl App {
                 Opening::Page(page_id) => {
                     if self.rail.page(&page_id).is_some() {
                         self.open_page(&page_id, OpenAs::Preview);
+                        self.page_opened = Some(page_id);
                     }
                 }
                 Opening::Trash(id) => self.trash_object(&id),
@@ -1145,6 +1148,25 @@ impl App {
                     self.show_notice(&title, error, None);
                 }
             }
+        }
+    }
+
+    /// Show the hidden sidebar once the page a plugin opened asks for a name
+    /// there, as a new project's, which you couldn't see otherwise.
+    fn show_asked_name(&mut self, frame: &PluginFrame) {
+        let Some(Ok(view)) = self
+            .page_opened
+            .as_deref()
+            .and_then(|page| frame.sidebar(page))
+        else {
+            return;
+        };
+        let asks = asks_name(view.root());
+        if asks && !self.layout.sidebar_shown {
+            self.toggle_sidebar();
+        }
+        if asks || !frame.is_working() {
+            self.page_opened = None;
         }
     }
 
@@ -1277,6 +1299,11 @@ fn naming(draft: &NameDraft) -> Event {
 /// Whether `node` or a node under it is `id`.
 fn holds(node: &ViewNode, id: &str) -> bool {
     node.id == id || node.children.iter().any(|child| holds(child, id))
+}
+
+/// Whether `node` or a node under it is a name field.
+fn asks_name(node: &ViewNode) -> bool {
+    matches!(node.kind, ViewKind::NameField { .. }) || node.children.iter().any(asks_name)
 }
 
 /// Whether `node` or a node under it is the name field `id`, starting from

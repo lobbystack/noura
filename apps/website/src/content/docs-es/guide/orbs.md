@@ -35,7 +35,7 @@ También puedes guardar instrucciones reutilizables como *skills* dentro de `.ag
 
 Cada archivo de Orb lleva una concesión de capacidades firmada por uno de tus dispositivos en `.noura/grants/`. Si una edición o un plugin amplía lo que un Orb pide hacer, Noura lo pausa y muestra un cuadro de revisión con cada adición (`+`) y eliminación (`-`) hasta que pulses **Aprobar** o **Mantener en pausa**.
 
-> [!TIP] Cada archivo que un Orb crea, edita o borra se respalda en `.noura/undo`, que permanece local y nunca se sincroniza (se depura tras 30 días o al superar `500 MB`). Pulsa **Deshacer ejecución** en una ejecución terminada para restaurar archivos sin cambios posteriores.
+> [!TIP] Cada archivo que un Orb crea, edita o borra se respalda en `.noura/undo`, que permanece local y nunca se sincroniza (se depura tras 30 días o al superar `500 MB`). Para restaurar archivos sin cambios posteriores, abre la ejecución desde la **Actividad** del Orb y pulsa **Deshacer ejecución**.
 
 ## Modos de aprobación: aislamiento frente a Acceso total
 

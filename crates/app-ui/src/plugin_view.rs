@@ -1398,7 +1398,16 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 Place::Page(page) => kit.app.waiting_scope(page),
                 _ => app_core::WaitingScope::All,
             };
-            crate::waiting::list(ui, kit.app, &scope);
+            let frame = kit.app.plugin_frame();
+            // Noura's own conversations answer a question where they show it.
+            let beside = match kit.place {
+                Place::Page(page @ (app_core::CHAT_PAGE | app_core::ORBS_PAGE)) => {
+                    frame.page(page).and_then(|view| view.as_ref().ok())
+                }
+                _ => None,
+            };
+            let beside = beside.map_or(&[][..], |view| &view.root().children);
+            crate::waiting::list(ui, kit.app, &scope, beside);
         }
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
             crate::orb_capabilities::controls(ui, kit.app, orb);

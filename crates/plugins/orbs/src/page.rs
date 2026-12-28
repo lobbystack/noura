@@ -3,7 +3,7 @@
 //! pill and side panel.
 
 use plugin_sdk::{
-    ActivityState, Error, Event, MessageAuthor, Node, Submission, View,
+    Error, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
@@ -22,13 +22,16 @@ const NEW_ORB_EMPTY: &str = "new-orb-empty";
 const CHATGPT: &str = "orb-chatgpt";
 pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
-const RUN_CARD: &str = "run-card:";
 const COMPOSER: &str = "composer";
 const RUN_LIMIT: &str = "run_limit_";
-const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
-const TRY_AGAIN: &str = "try-again";
 const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
+/// How many of the latest runs a render reads for why they ended.
+const RUNS_READ: u32 = 100;
+/// Why a run ended when Noura hasn't read that.
+const UNKNOWN: &str = "ai_request_failed";
+const PLUGIN_DISABLED: &str = "plugin-disabled";
+const TAKEN_OVER: &str = "run_taken_over";
 
 pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
     let picked = state
@@ -159,7 +162,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
     let unconnected_box = providers.is_empty() && !elsewhere && !busy;
-    let connects = unconnected_box && messages.is_empty();
+    // An Orb that waits for Review keeps its message box, as the card that
+    // has Review shows what waits in the box's Orb.
+    let connects = unconnected_box && messages.is_empty() && orb.state != OrbState::Review;
     // What waits for you from this Orb, which its message box names.
     if !connects {
         view.waiting(View::ROOT, "orb-waiting");
@@ -203,7 +208,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
             state.drafts.insert(orb.id.clone(), message);
         }
-        draw_run_status(&mut view, talk, run, &providers);
+        if let Some(line) = run_line(run, &providers) {
+            view.text(talk, "run-status", &line);
+        }
     }
     if let Some(notice) = &state.notice {
         view.text(talk, "notice", notice);
@@ -251,13 +258,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 ),
                 None,
                 None,
-            );
-        }
-        if !busy && !unconnected_box && failures::not_running(&messages, run.as_ref()) {
-            view.button(
-                talk,
-                TRY_AGAIN,
-                lang.pick("Try again", "Réessayer", "Reintentar"),
             );
         }
         if look::provider_of(&orb, &providers).is_some_and(|provider| provider.kind == "chatgpt") {
@@ -388,24 +388,26 @@ fn draw_messages(
     providers: &[ai::Provider],
 ) {
     let who = orb.title.as_str();
-    let orb_runs = ai::orb_runs(&orb.id, 100).unwrap_or_default();
-    let started = started_runs(messages, &orb_runs);
-    // A run's card shows once its last message has.
-    let mut ended = 0;
+    let current = run.filter(|run| run_line(run, providers).is_some());
+    let mut unanswered: Vec<(usize, &ChatRun)> = runs
+        .iter()
+        .filter(|ended| current.is_none_or(|run| run.id != ended.id))
+        .filter_map(|ended| Some((ends_unanswered(messages, ended)?, ended)))
+        .collect();
+    unanswered.sort_by_key(|(last, _)| *last);
+    let codes = match unanswered.is_empty() {
+        true => Vec::new(),
+        false => ai::orb_runs(&orb.id, RUNS_READ).unwrap_or_default(),
+    };
+    // A run's line shows before what came after its last message.
+    let mut unanswered = unanswered.into_iter().peekable();
     let mut draw_ended = |view: &mut View, before: usize| {
-        while let Some(message) = messages[..before].get(ended) {
-            for changed in runs
-                .iter()
-                .filter(|changed| changed.last_message.as_deref() == Some(message.id.as_str()))
-            {
-                if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
-                    && run.status != OrbRunStatus::Running
-                    && !run.quiet
-                {
-                    draw_run_card(view, talk, run);
-                }
+        while let Some((_, ended)) = unanswered.next_if(|(last, _)| *last < before) {
+            let known = codes.iter().find(|run| run.id == ended.id);
+            let code = known.map_or(Some(UNKNOWN), |run| run.error_code.as_deref());
+            if let Some(line) = ended_line(ended.status, code) {
+                view.text(talk, &format!("{}-ended", ended.id), &line);
             }
-            ended += 1;
         }
     };
     // What waits goes under all the run does, its line included.
@@ -414,6 +416,14 @@ fn draw_messages(
     for item in shown.into_iter().chain(waiting) {
         let (id, details) = match item {
             FlowItem::Steps(steps) => {
+                // A thought's ID ends in its message's. What a run does now
+                // comes last.
+                let first = steps.steps.first().and_then(|step| {
+                    messages
+                        .iter()
+                        .position(|message| step.id.ends_with(&message.id))
+                });
+                draw_ended(view, first.unwrap_or(messages.len()));
                 steps::draw(view, talk, steps, messages);
                 continue;
             }
@@ -424,14 +434,13 @@ fn draw_messages(
             continue;
         };
         let message = &messages[index];
-        if message.kind == MessageKind::User {
-            draw_ended(view, index);
-        }
-        if started.contains(&message.id.as_str()) {
-            draw_start(view, talk, message);
-            continue;
-        }
-        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
+        draw_ended(view, index);
+        // A failed answer stays live until your next message follows it.
+        let live = !messages[index + 1..]
+            .iter()
+            .any(|later| later.kind == MessageKind::User);
+        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers, live)
+        else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -455,89 +464,70 @@ fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize)
     }
 }
 
-fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
+/// The index in `messages` of the last message of `run` when it ended
+/// without an answer and none of its messages says so.
+fn ends_unanswered(messages: &[Message], run: &ChatRun) -> Option<usize> {
+    if matches!(run.status, OrbRunStatus::Running | OrbRunStatus::Succeeded) {
+        return None;
+    }
+    let last = run.last_message.as_deref()?;
+    let last = messages.iter().position(|message| message.id == last)?;
+    let turn = messages[..=last]
+        .iter()
+        .rposition(|message| message.kind == MessageKind::User)
+        .map_or(0, |yours| yours + 1);
+    let turn = &messages[turn..=last];
+    let says = turn.iter().any(|message| {
+        message.kind == MessageKind::Assistant
+            && !matches!(
+                message.status,
+                MessageStatus::InProgress | MessageStatus::Completed
+            )
+    });
+    let answers = turn.last().is_some_and(|message| {
+        message.kind == MessageKind::Assistant && !message.content.trim().is_empty()
+    });
+    (!says && !answers).then_some(last)
+}
+
+/// What stands where the answer of a run would, when it ended as `status`
+/// without one.
+fn ended_line(status: OrbRunStatus, code: Option<&str>) -> Option<String> {
     let lang = locale::lang();
-    let files = match run.changed_files {
-        0 => None,
-        1 => Some(lang.pick("1 file", "1 fichier", "1 archivo").to_owned()),
-        files => Some(match lang {
-            Lang::En => format!("{files} files"),
-            Lang::Fr => format!("{files} fichiers"),
-            Lang::Es => format!("{files} archivos"),
-        }),
-    };
-    let sources = match run.sources {
-        0 => None,
-        1 => Some(lang.pick("1 source", "1 source", "1 fuente").to_owned()),
-        sources => Some(match lang {
-            Lang::En => format!("{sources} sources"),
-            Lang::Fr => format!("{sources} sources"),
-            Lang::Es => format!("{sources} fuentes"),
-        }),
-    };
-    let mut parts = vec![run.status_label.clone()];
-    parts.extend(files);
-    parts.extend(sources);
-    let state = match run.status {
-        OrbRunStatus::Running => ActivityState::Running,
-        OrbRunStatus::Succeeded => ActivityState::Done,
-        OrbRunStatus::Failed => ActivityState::Failed,
-        OrbRunStatus::Interrupted | OrbRunStatus::Cancelled => ActivityState::Stopped,
-    };
-    view.link_row(
-        talk,
-        &format!("{RUN_CARD}{}", run.id),
-        plugin_sdk::LinkRow {
-            title: run
-                .title
-                .clone()
-                .filter(|title| !title.trim().is_empty())
-                .map(|title| look::start_line(&title))
-                .unwrap_or_else(|| lang.pick("Run", "Exécution", "Ejecución").to_owned()),
-            subtitle: Some(parts.join(" · ")),
-            state: Some(state),
-            chip: run.place.as_ref().map(|place| place.name.clone()),
-            detail: Some(run.duration.clone()),
+    match status {
+        OrbRunStatus::Running | OrbRunStatus::Succeeded => None,
+        OrbRunStatus::Failed => Some(failures::past_line(code.or(Some(UNKNOWN)), None)),
+        OrbRunStatus::Cancelled => Some(stopped(lang).to_owned()),
+        OrbRunStatus::Interrupted => match code? {
+            // Another device goes on with it.
+            TAKEN_OVER => None,
+            PLUGIN_DISABLED => Some(plugin_off(lang).to_owned()),
+            _ => Some(cut_off(lang).to_owned()),
         },
-    );
-}
-
-/// The messages Noura wrote to start a run, as when a schedule's time
-/// came: the first one of each run you didn't start.
-fn started_runs<'a>(messages: &'a [Message], runs: &[ai::OrbRun]) -> Vec<&'a str> {
-    // Without the `Z`, a time and one with more digits sort as they came.
-    fn at(time: &str) -> &str {
-        time.trim_end_matches('Z')
-    }
-    runs.iter()
-        .filter(|run| run.started_by != ai::OrbStart::You)
-        .filter_map(|run| {
-            messages.iter().find(|message| {
-                message.kind == MessageKind::User && at(&message.created) >= at(&run.started)
-            })
-        })
-        .map(|message| message.id.as_str())
-        .collect()
-}
-
-/// What started a run without you, as a line of its own. It opens on the
-/// rest of what the Orb was told.
-fn draw_start(view: &mut View, talk: u32, message: &Message) {
-    let (what, rest) = message
-        .content
-        .split_once('\n')
-        .unwrap_or((&message.content, ""));
-    let line = view.activity(
-        talk,
-        &message.id,
-        &look::start_line(&what.replace("[[", "").replace("]]", "").replace('`', "")),
-        ActivityState::Done,
-    );
-    if !rest.trim().is_empty() {
-        view.markdown(line, &format!("{}-text", message.id), rest.trim());
     }
 }
 
+fn stopped(lang: Lang) -> &'static str {
+    lang.pick("Stopped.", "Arrêté.", "Detenido.")
+}
+
+fn cut_off(lang: Lang) -> &'static str {
+    lang.pick(
+        "Noura stopped before this answer finished.",
+        "Noura a cessé de fonctionner avant la fin de cette réponse.",
+        "Noura se detuvo antes de terminar esta respuesta.",
+    )
+}
+
+fn plugin_off(lang: Lang) -> &'static str {
+    lang.pick(
+        "You turned off a plugin this answer used.",
+        "Vous avez désactivé une extension utilisée par cette réponse.",
+        "Desactivaste un complemento que usó esta respuesta.",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_message(
     view: &mut View,
     talk: u32,
@@ -546,6 +536,7 @@ fn draw_message(
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
+    live: bool,
 ) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
@@ -582,39 +573,29 @@ fn draw_message(
                 }
                 MessageStatus::InProgress | MessageStatus::Completed => {}
                 MessageStatus::Cancelled => {
-                    view.note(shown, lang.pick("Stopped.", "Arrêté.", "Detenido."));
+                    view.note(shown, stopped(lang));
                 }
                 MessageStatus::Interrupted
-                    if message.error_code.as_deref() == Some("plugin-disabled") =>
+                    if message.error_code.as_deref() == Some(PLUGIN_DISABLED) =>
                 {
-                    view.warn(
-                        shown,
-                        lang.pick(
-                            "You turned off a plugin this answer used.",
-                            "Vous avez désactivé une extension utilisée par cette réponse.",
-                            "Desactivaste un complemento que usó esta respuesta.",
-                        ),
-                    );
+                    view.warn(shown, plugin_off(lang));
                 }
                 MessageStatus::Interrupted => {
-                    view.note(
-                        shown,
-                        lang.pick(
-                            "Noura stopped before this answer finished.",
-                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
-                            "Noura se detuvo antes de terminar esta respuesta.",
-                        ),
-                    );
+                    view.note(shown, cut_off(lang));
                 }
                 MessageStatus::Failed => {
                     let code = message.error_code.as_deref();
                     let provider =
                         failures::provider_name(code, message.provider.as_deref(), providers);
-                    view.warn(
-                        shown,
-                        &failures::line(message.error_code.as_deref(), provider),
-                    );
-                    if message.error_code.as_deref() == Some("provider_plan_limit") {
+                    // The answer that just failed tells you what to do next;
+                    // an older one in history only says what happened.
+                    let line = if live {
+                        failures::line(code, provider)
+                    } else {
+                        failures::past_line(code, provider)
+                    };
+                    view.warn(shown, &line);
+                    if live && code == Some("provider_plan_limit") {
                         let label =
                             lang.pick("Manage usage", "Gérer l'utilisation", "Administrar uso");
                         view.markdown(
@@ -636,42 +617,20 @@ fn draw_message(
             }
         }
         MessageKind::ToolResult => {}
-        MessageKind::ContextSummary => {
-            let summary = view.activity(
-                talk,
-                &message.id,
-                lang.pick(
-                    "Summarized the messages above",
-                    "Messages précédents résumés",
-                    "Mensajes anteriores resumidos",
-                ),
-                ActivityState::Done,
-            );
-            view.markdown(
-                summary,
-                &format!("{}-text", message.id),
-                summary_text(&message.content),
-            );
-        }
+        // It's for the model: what it covers stays above.
+        MessageKind::ContextSummary => {}
     }
     None
 }
 
-fn summary_text(content: &str) -> &str {
-    if content.starts_with(SUMMARY_PREFIX) {
-        content.split_once('\n').map_or("", |(_, summary)| summary)
-    } else {
-        content
-    }
-}
-
-fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
+/// What the run of the last message you sent says under its messages.
+fn run_line(run: &Run, providers: &[ai::Provider]) -> Option<String> {
     let lang = locale::lang();
     // Waiting for you says where it stopped, and has its Continue.
     if waiting(run) {
-        return;
+        return None;
     }
-    let line = match run.status {
+    match run.status {
         RunStatus::Failed => run.failure.as_ref().and_then(|failure| {
             if !failures::speaks_for(&failure.code) {
                 Some(match lang {
@@ -707,9 +666,6 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         | RunStatus::WaitingForApproval
         | RunStatus::Completed
         | RunStatus::Cancelled => None,
-    };
-    if let Some(line) = line {
-        view.text(talk, "run-status", &line);
     }
 }
 
@@ -733,10 +689,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             state.panel = !state.panel;
             state.panel_notice = None;
         }
-        Event::Pressed(node) if node.starts_with(RUN_CARD) => {
-            state.run = Some(node[RUN_CARD.len()..].to_owned());
-            state.notice = None;
-        }
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
@@ -747,7 +699,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 send(state, choice);
             }
         }
-        Event::Pressed(node) if node == TRY_AGAIN => try_again(state),
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }
@@ -809,25 +760,6 @@ pub(crate) fn go_on(state: &mut State) {
 pub(crate) fn attach(orb: &Orb, composer: &str) {
     // Without it, the box takes text alone.
     let _ = ai::attach_to(composer, &orb.id);
-}
-
-/// Send the Orb your last message again, as an Orb's failed run doesn't
-/// take up where it stopped.
-fn try_again(state: &mut State) {
-    let Some(orb) = look::custom_orbs()
-        .ok()
-        .and_then(|orbs| open_orb(state, &orbs))
-    else {
-        return;
-    };
-    let asked = ai::read_orb(&orb.id).ok().and_then(|(_, _, messages)| {
-        messages
-            .into_iter()
-            .rfind(|message| message.kind == MessageKind::User)
-    });
-    if let Some(asked) = asked {
-        send(state, asked.content);
-    }
 }
 
 /// Whether `message` says something to `orb`, or has files.

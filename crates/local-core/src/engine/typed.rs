@@ -683,7 +683,8 @@ impl WorkspaceEngine {
 /// files that wait because of it.
 fn damaged(error: impl std::fmt::Display) -> CoreError {
     tracing::warn!(%error, "the list of typed words is damaged");
-    let message = "Check the files that wait for you in Settings > Sync so syncing can continue.";
+    let message =
+        "Check the files that wait for you in Settings > Sync & Account so syncing can continue.";
     CoreError::validation("typed_words_damaged", message, OPERATION)
 }
 

@@ -374,9 +374,9 @@ async fn removal<B: Backend>(server: Server<B>) {
         assert_eq!(ended.by_account, Some(account(&ana.desktop)));
         assert!(ended.account_removed);
         let line = FolderSyncScreen::of(&sync.status(), false).ended.unwrap();
-        assert!(
-            line.contains("removed your account") && line.contains("Your files stay"),
-            "{line}"
+        assert_eq!(
+            line,
+            "Another device removed your account from this workspace. Sync stopped."
         );
         assert_eq!(folder.files()["Plan.md"], b"# Plan\n", "files stay");
     }

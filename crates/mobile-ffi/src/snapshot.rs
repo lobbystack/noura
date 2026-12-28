@@ -482,7 +482,7 @@ pub(crate) fn settings(app: &App) -> SettingsSnapshot {
         pending: u32::try_from(sync.pending).unwrap_or(u32::MAX),
         has_conflicts: !sync.conflicts.is_empty(),
         last_error: sync.last_error,
-        last_success: sync.last_success,
+        last_success: sync.last_success.map(|at| at.to_string()),
         busy: sync.busy,
     };
     SettingsSnapshot {
@@ -571,12 +571,14 @@ pub(crate) fn app_snapshot(app: &App, config: &MobileConfig, map: &mut TabMap) -
     }
 }
 
-fn account_device(device: &app_core::account::DeviceEntry) -> AccountDeviceSnapshot {
+fn account_device(
+    device: &app_core::account::DeviceEntry,
+    lang: app_core::i18n::Lang,
+) -> AccountDeviceSnapshot {
     AccountDeviceSnapshot {
         device: device.device.to_hex(),
         fingerprint: device.fingerprint.clone(),
-        title: device.title().to_owned(),
-        how: device.how.clone(),
+        title: device.name_in(lang).to_owned(),
         this_device: device.this_device,
         recovery: device.recovery,
         removed: device.removed,
@@ -605,7 +607,11 @@ fn account_signed_in(
     lang: app_core::i18n::Lang,
 ) -> AccountSignedInSnapshot {
     AccountSignedInSnapshot {
-        devices: view.devices.iter().map(account_device).collect(),
+        devices: view
+            .devices
+            .iter()
+            .map(|device| account_device(device, lang))
+            .collect(),
         alerts: view
             .alerts
             .iter()
@@ -784,6 +790,8 @@ pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
 pub(crate) fn sync_screen(
     screen: &app_core::folder_sync::FolderSyncScreen,
     lang: app_core::i18n::Lang,
+    standing_label: String,
+    last_synced: Option<String>,
 ) -> SyncSnapshot {
     let phase = match screen.phase {
         FolderSyncPhase::Unavailable => SyncPhase::Unavailable,
@@ -851,12 +859,7 @@ pub(crate) fn sync_screen(
         held_roots: screen
             .held_roots
             .iter()
-            .map(|root| SyncHeldRootSnapshot {
-                folder: root.folder.clone(),
-                files: root.files.clone(),
-                people: u32::try_from(root.people).unwrap_or(u32::MAX),
-                restore: root.restore.map(|id| id.to_hex()),
-            })
+            .map(|root| held_root_snapshot(root, lang))
             .collect(),
         archived: screen
             .archived
@@ -897,8 +900,124 @@ pub(crate) fn sync_screen(
             })
             .collect(),
         last_error: screen.last_error.clone(),
-        last_success: screen.last_success.clone(),
+        last_success: screen.last_success.map(|at| at.to_string()),
+        last_synced,
+        standing_label,
         busy: screen.busy,
+    }
+}
+
+fn held_root_snapshot(
+    root: &app_core::folder_sync::HeldRootEntry,
+    lang: app_core::i18n::Lang,
+) -> SyncHeldRootSnapshot {
+    let shown_folder = if root.folder.is_empty() {
+        lang.pick(
+            "The workspace folder",
+            "Le dossier de l'espace",
+            "La carpeta del espacio",
+        )
+        .to_owned()
+    } else {
+        root.folder.clone()
+    };
+    let people = match (root.people, lang) {
+        (1, app_core::i18n::Lang::En) => "1 person in this workspace".to_owned(),
+        (1, app_core::i18n::Lang::Fr) => "1 personne dans cet espace".to_owned(),
+        (1, app_core::i18n::Lang::Es) => "1 persona en este espacio".to_owned(),
+        (n, app_core::i18n::Lang::En) => format!("{n} people in this workspace"),
+        (n, app_core::i18n::Lang::Fr) => format!("{n} personnes dans cet espace"),
+        (n, app_core::i18n::Lang::Es) => format!("{n} personas en este espacio"),
+    };
+    let line = match lang {
+        app_core::i18n::Lang::En => format!(
+            "{shown_folder} has a .noura-domain file. Syncing its files shows them to {people}:"
+        ),
+        app_core::i18n::Lang::Fr => format!(
+            "{shown_folder} contient un fichier .noura-domain. Synchroniser ses fichiers les rend visibles pour {people} :"
+        ),
+        app_core::i18n::Lang::Es => format!(
+            "{shown_folder} tiene un archivo .noura-domain. Sincronizar sus archivos los muestra a {people}:"
+        ),
+    };
+    let sync_label = match lang {
+        app_core::i18n::Lang::En => format!("Sync the files in {shown_folder}"),
+        app_core::i18n::Lang::Fr => format!("Synchroniser les fichiers dans {shown_folder}"),
+        app_core::i18n::Lang::Es => format!("Sincronizar los archivos en {shown_folder}"),
+    };
+    let restore_label = root.restore.map(|_| match lang {
+        app_core::i18n::Lang::En => format!("Restore the .noura-domain file in {shown_folder}"),
+        app_core::i18n::Lang::Fr => {
+            format!("Restaurer le fichier .noura-domain dans {shown_folder}")
+        }
+        app_core::i18n::Lang::Es => format!("Restaurar el archivo .noura-domain en {shown_folder}"),
+    });
+    SyncHeldRootSnapshot {
+        folder: root.folder.clone(),
+        files: root.files.clone(),
+        people: u32::try_from(root.people).unwrap_or(u32::MAX),
+        restore: root.restore.map(|id| id.to_hex()),
+        shown_folder,
+        line,
+        sync_label,
+        restore_label,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_folder_lines_speak_the_three_languages() {
+        let root = app_core::folder_sync::HeldRootEntry {
+            folder: "Pay".to_owned(),
+            files: vec!["Pay/Salaries.md".to_owned()],
+            people: 2,
+            restore: Some(app_core::folder_sync::Id([7; 16])),
+        };
+        let en = held_root_snapshot(&root, app_core::i18n::Lang::En);
+        assert_eq!(
+            en.line,
+            "Pay has a .noura-domain file. Syncing its files shows them to 2 people in this workspace:"
+        );
+        assert_eq!(en.sync_label, "Sync the files in Pay");
+        assert_eq!(
+            en.restore_label.as_deref(),
+            Some("Restore the .noura-domain file in Pay")
+        );
+        let fr = held_root_snapshot(&root, app_core::i18n::Lang::Fr);
+        assert_eq!(
+            fr.line,
+            "Pay contient un fichier .noura-domain. Synchroniser ses fichiers les rend visibles pour 2 personnes dans cet espace :"
+        );
+        assert_eq!(fr.sync_label, "Synchroniser les fichiers dans Pay");
+        assert_eq!(
+            fr.restore_label.as_deref(),
+            Some("Restaurer le fichier .noura-domain dans Pay")
+        );
+        let es = held_root_snapshot(&root, app_core::i18n::Lang::Es);
+        assert_eq!(
+            es.line,
+            "Pay tiene un archivo .noura-domain. Sincronizar sus archivos los muestra a 2 personas en este espacio:"
+        );
+        assert_eq!(es.sync_label, "Sincronizar los archivos en Pay");
+        assert_eq!(
+            es.restore_label.as_deref(),
+            Some("Restaurar el archivo .noura-domain en Pay")
+        );
+        let one = app_core::folder_sync::HeldRootEntry {
+            folder: String::new(),
+            files: Vec::new(),
+            people: 1,
+            restore: None,
+        };
+        let en = held_root_snapshot(&one, app_core::i18n::Lang::En);
+        assert_eq!(
+            en.line,
+            "The workspace folder has a .noura-domain file. Syncing its files shows them to 1 person in this workspace:"
+        );
+        assert_eq!(en.restore_label, None);
     }
 }
 

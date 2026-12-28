@@ -184,8 +184,15 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     ai::wait_until(&mut chatting.app, "the answer shows", |app| {
         ai::lines(app).contains(&"md: Noted.".to_owned()) && ai::buttons(app).is_empty()
     });
+    // The chat still shows what the summary covers, without a line for
+    // the summary itself.
+    let lines = ai::lines(&chatting.app);
+    assert!(lines.contains(&format!("md: {answer}")), "{lines:?}");
     assert!(
-        ai::lines(&chatting.app).contains(&"md: You asked about a, and I answered b.".to_owned())
+        !lines
+            .iter()
+            .any(|line| line.contains("You asked about a, and I answered b.")),
+        "{lines:?}"
     );
 
     // Later requests keep the summary in place of what it covers.

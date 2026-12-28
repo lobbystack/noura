@@ -14,9 +14,10 @@ use std::{
     sync::Arc,
 };
 
-use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus};
+use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, ChatRead};
 use plugin_host::{AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiStepState, ServiceError};
 use serde_json::Value;
+use workspace_format::orb::{self, StartedBy};
 
 use super::{
     Ai,
@@ -192,8 +193,10 @@ impl Ai {
         let live = live.or_else(|| self.live_elsewhere(&engine, id, messages));
         let mut ended = lock(&self.drawn).take_ended(id);
         ended.worded_with(lang, &owned);
+        let unasked = unasked(&engine, &read);
         let mut items = flow(
             messages,
+            &unasked,
             &thinking,
             live.as_ref(),
             &plugin,
@@ -302,8 +305,37 @@ fn installs(
     steps
 }
 
+/// The messages in an Orb's chat that started a run nobody typed, as when
+/// a schedule's time came or you pressed Run now. The Orb was told them,
+/// not you, so the chat leaves them out.
+fn unasked(engine: &local_core::WorkspaceEngine, read: &ChatRead) -> HashSet<String> {
+    let Some(orb) = (read.chat.orb_id.as_deref()).filter(|orb| *orb != orb::DEFAULT_ORB_ID) else {
+        return HashSet::new();
+    };
+    // A run that answers what you typed has its first line as its title.
+    let mut runs: HashSet<String> = super::orbs::runs(engine, Some(orb))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|run| run.started_by != StartedBy::You || run.title.is_none())
+        .map(|run| run.id)
+        .collect();
+    // What you added while the run worked is yours.
+    read.messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::User
+                && !message.pending()
+                && message.given().is_none()
+                && runs.remove(&message.run_id)
+        })
+        .map(|message| message.id.clone())
+        .collect()
+}
+
+/// The chat's items, without the messages in `unasked`.
 fn flow<'a>(
     messages: &[ChatMessage],
+    unasked: &HashSet<String>,
     thinking: &Thinking,
     live: Option<&Live>,
     plugin: &dyn Fn(&str) -> Option<copy::PluginWords<'a>>,
@@ -329,7 +361,9 @@ fn flow<'a>(
                 if !goes_on(messages, index) {
                     ends(&mut items, answer.take());
                 }
-                items.push(AiFlowItem::Message(message.id.clone()));
+                if !unasked.contains(&message.id) {
+                    items.push(AiFlowItem::Message(message.id.clone()));
+                }
             }
             ChatMessageKind::Assistant => {
                 let answering = live.filter(|live| {
@@ -1178,6 +1212,7 @@ mod tests {
         };
         let items = flow(
             messages,
+            &HashSet::new(),
             thinking,
             live,
             &plugin,
@@ -1449,7 +1484,15 @@ mod tests {
         let mut ended = Ended::default();
         let mut words = |messages: &[ChatMessage]| {
             let thinking = Thinking::default();
-            let items = flow(messages, &thinking, None, &|_| None, Lang::En, &mut ended);
+            let items = flow(
+                messages,
+                &HashSet::new(),
+                &thinking,
+                None,
+                &|_| None,
+                Lang::En,
+                &mut ended,
+            );
             let [AiFlowItem::Steps(steps)] = items.as_slice() else {
                 panic!("{items:?}");
             };

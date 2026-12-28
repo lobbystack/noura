@@ -389,13 +389,20 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let before = draft.shown.clone();
     // The gap above an input in a column; in a row, such as a heading's
     // end, it would push the input sideways.
-    if !ui.layout().is_horizontal() {
+    // A checkbox in a popover is a row like the ones around it.
+    let row = kit.in_popover && matches!(value, InputValue::Checkbox(_));
+    if !ui.layout().is_horizontal() && !row {
         ui.add_space(SPACE_4);
     }
     match value {
         InputValue::Checkbox(_) => {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
-            if checkbox(ui, &mut checked, label.as_str()).changed() {
+            let gap = if row {
+                super::edit::CHIP_LEAD - CHECKBOX
+            } else {
+                spacing(ui.ctx()).gap_icon
+            };
+            if checkbox_spaced(ui, &mut checked, label.as_str(), gap).changed() {
                 draft.shown = InputValue::Checkbox(checked);
             }
         }
@@ -687,17 +694,25 @@ fn name_field_layout(
     ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
+/// How wide a checkbox's box is.
+const CHECKBOX: f32 = 16.0;
+
 /// A Noura checkbox with its 16 px rounded box and label.
 pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+    let gap = spacing(ui.ctx()).gap_icon;
+    checkbox_spaced(ui, checked, label, gap)
+}
+
+/// [`checkbox`] with its label `gap` after its box.
+fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();
-    let gap = spacing(ui.ctx()).gap_icon;
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         font(ui.ctx(), BODY_SIZE, Weight::Regular),
         palette.foreground,
     );
-    let box_side = 16.0;
+    let box_side = CHECKBOX;
     let width = (box_side + gap + galley.size().x).min(ui.available_width());
     let height = ROW_HEIGHT.max(galley.size().y);
     let sense = if enabled {

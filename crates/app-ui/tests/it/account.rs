@@ -21,7 +21,7 @@ use egui::Key;
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
-    kittest::{NodeT, Queryable},
+    kittest::{By, NodeT, Queryable},
 };
 use support::FakePicker;
 
@@ -137,7 +137,6 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([1; 16]),
             fingerprint: LAPTOP.into(),
-            how: "Started the account".into(),
             this_device: true,
             recovery: false,
             removed: false,
@@ -145,7 +144,6 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
-            how: "Added by This computer".into(),
             this_device: false,
             recovery: false,
             removed: false,
@@ -497,9 +495,7 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     let harness = harness(app_data.path(), account);
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
     devices.get_by_label("This computer");
-    devices.get_by_label("Started the account");
     devices.get_by_label("Device");
-    devices.get_by_label("Added by This computer");
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "Account")
@@ -509,6 +505,85 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     for fingerprint in [LAPTOP, PHONE, ACCOUNT] {
         assert_no_fingerprint(&harness, fingerprint);
     }
+}
+
+/// Every device row shows its name on one line. Removed devices and
+/// revoked kits leave the list.
+#[test]
+fn each_device_row_shows_its_name() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let device = |id: u8, recovery: bool, removed: bool| DeviceEntry {
+        device: Id([id; 16]),
+        fingerprint: PHONE.into(),
+        this_device: id == 1,
+        recovery,
+        removed,
+    };
+    account.show(signed_in(SignedInView {
+        devices: vec![
+            device(1, false, false),
+            device(2, false, false),
+            device(3, false, false),
+            device(4, true, false),
+            device(5, false, true),
+            device(6, true, true),
+        ],
+        ..SignedInView::default()
+    }));
+    let harness = harness(app_data.path(), account);
+    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
+    let lines: Vec<String> = devices
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|line| line.accesskit_node().value())
+        .collect();
+    assert_eq!(
+        lines[lines.len() - 4..],
+        ["This computer", "Device", "Device", "Recovery kit"]
+    );
+    assert!(lines.len() <= 5, "{lines:?}");
+    for code in [
+        "01010101",
+        "02020202",
+        "Removed device",
+        "Revoked recovery kit",
+    ] {
+        assert!(devices.query_by_label(code).is_none(), "{code}");
+        assert!(
+            !lines.iter().any(|line| line.contains(code)),
+            "{code}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn the_default_server_card_is_omitted() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let server = app_core::account::live::DEFAULT_SERVER;
+    account.show(AccountScreen {
+        server: server.into(),
+        phase: AccountPhase::SignedIn(Box::new(SignedInView {
+            devices: devices(),
+            ..SignedInView::default()
+        })),
+        ..AccountScreen::default()
+    });
+    let mut harness = harness(app_data.path(), account.clone());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Server")
+            .is_none()
+    );
+    assert!(harness.query_by_label(server).is_none());
+
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Server");
+    harness.get_by_label("https://sync.example.com");
 }
 
 #[test]
@@ -523,9 +598,7 @@ fn signed_in_shows_the_account_its_devices_and_their_actions() {
     harness.get_by_label("https://sync.example.com");
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
     devices.get_by_label("This computer");
-    devices.get_by_label("Started the account");
     devices.get_by_label("Device");
-    devices.get_by_label("Added by This computer");
     harness.get_by_label(KIT_WARNING);
     assert_no_fingerprint(&harness, LAPTOP);
     assert_no_fingerprint(&harness, PHONE);
@@ -606,7 +679,7 @@ fn the_device_list_alerts_and_signs_out_a_device_nobody_approved() {
         .count();
     assert_eq!(
         sign_outs, 2,
-        "the unknown card's alert and the Sign out group offer it"
+        "the unknown card's alert and the Sign out card offer it"
     );
     harness
         .query_all_by_role_and_label(Role::Button, "Sign out")
@@ -626,7 +699,7 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        devices: devices(),
+        devices: devices()[..1].to_vec(),
         requests: vec![RequestEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
@@ -760,6 +833,44 @@ fn the_export_screen_asks_you_to_keep_the_kit_and_secret_apart() {
 }
 
 #[test]
+fn account_actions_have_no_repeated_group_heading() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    let mut harness = harness(app_data.path(), account.clone());
+    for heading in ["Sign out", "Delete account"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Group, heading)
+                .is_none(),
+            "{heading}"
+        );
+        harness.get_by_role_and_label(Role::Button, heading);
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        sign_out: Some(SignOutView { last_device: false }),
+        ..SignedInView::default()
+    }));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Sign out")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Sign out")
+        .click_accesskit();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::ConfirmSignOut]);
+}
+
+#[test]
 fn signing_out_the_last_device_warns_first() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
@@ -769,6 +880,10 @@ fn signing_out_the_last_device_warns_first() {
         ..SignedInView::default()
     }));
     let mut harness = harness(app_data.path(), account.clone());
+    assert!(
+        harness.query_by_label("Your files stay.").is_none(),
+        "the confirmation says no filler"
+    );
     harness.get_by_role_and_label(
         Role::Alert,
         "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
@@ -818,7 +933,7 @@ fn deleting_an_account_confirms_first() {
 fn a_device_that_couldnt_connect_offers_to_try_again() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
-    let problem = "Your sync session ended. Sign in again; this device keeps its keys.";
+    let problem = "The sync server can't be reached. Try again in a moment.";
     account.show(AccountScreen {
         server: "https://sync.example.com".into(),
         problem: Some(problem.into()),
@@ -840,6 +955,37 @@ fn a_device_that_couldnt_connect_offers_to_try_again() {
         vec![AccountAction::Retry, AccountAction::SignIn]
     );
     assert!(harness.unnamed_widgets().is_empty());
+}
+
+#[test]
+fn a_session_that_ended_asks_to_sign_in_again_without_try_again() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let problem = app_core::account::SESSION_ENDED;
+    account.show(AccountScreen {
+        server: "https://sync.example.com".into(),
+        problem: Some(problem.into()),
+        can_retry: true,
+        ..AccountScreen::default()
+    });
+    let harness = harness(app_data.path(), account);
+    harness.get_by_role_and_label(Role::Alert, problem);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_label("This computer couldn\u{2019}t connect.")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Connect again")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, CONTINUE);
 }
 
 #[test]
@@ -913,10 +1059,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
         added_members: vec![added.into()],
         kit_replacement: Some(KitReplacementView {
             path: app_data.path().join("Noura recovery kit.noura-kit"),
-            devices: vec![(
-                Id([2; 16]),
-                "Device 02020202 (Added by This computer)".into(),
-            )],
+            devices: vec![(Id([2; 16]), "Device 02020202".into())],
             keep: BTreeSet::new(),
         }),
         ..SignedInView::default()
@@ -927,10 +1070,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     harness.get_by_role_and_label(Role::Group, "Replace your recovery kit");
     assert_no_fingerprint(&harness, PHONE);
     harness
-        .get_by_role_and_label(
-            Role::CheckBox,
-            "Keep Device 02020202 (Added by This computer)",
-        )
+        .get_by_role_and_label(Role::CheckBox, "Keep Device 02020202")
         .click_accesskit();
     harness.run();
     harness
@@ -1043,7 +1183,7 @@ fn an_invitee_pastes_a_link_accepts_and_compares_the_code() {
         ..signed_in(SignedInView::default())
     });
     harness.run();
-    harness.get_by_label("Compare this code with Ana over a channel you trust:");
+    harness.get_by_label("Compare this code with Ana:");
     harness.get_by_label("1234 5678");
     assert_no_fingerprint(&harness, LAPTOP);
     harness
@@ -1144,20 +1284,38 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     assert_no_fingerprint(&harness, ACCOUNT);
     harness.get_by_label("Codes match").click();
     harness.run();
-    assert!(
-        account
-            .taken()
-            .iter()
-            .any(|action| matches!(action, AccountAction::ConfirmResetWait(0)))
-    );
-    harness.get_by_label("Set up sync again").click();
+    assert_eq!(account.taken(), vec![AccountAction::ConfirmResetWait(0)]);
+    harness.get_by_label("Start over").click();
     harness.run();
     assert!(
-        account
-            .taken()
-            .iter()
-            .any(|action| matches!(action, AccountAction::SetUpAfterReset(0)))
+        account.taken().is_empty(),
+        "it asks before starting the workspace over"
     );
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Start over");
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.",
+    );
+    dialog.get_by_role_and_label(
+        Role::Label,
+        "Closing the old workspace on the server can't be undone.",
+    );
+    dialog.get_by_role_and_label(Role::Button, "Cancel").click();
+    harness.run();
+    assert!(account.taken().is_empty(), "Cancel sends nothing");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Start over")
+            .is_none()
+    );
+    harness.get_by_label("Start over").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Dialog, "Start over")
+        .get_by_role_and_label(Role::Button, "Start over")
+        .click();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::SetUpAfterReset(0)]);
 
     account.show(signed_in(SignedInView {
         devices: devices(),
@@ -1326,8 +1484,6 @@ fn the_account_reads_in_french_and_spanish() {
         (
             app_core::LanguageChoice::Fr,
             [
-                "A créé le compte",
-                "Ajouté par cet ordinateur",
                 "Espace de travail 06060606",
                 "Gratuit",
                 "12.3 Mo sur 100 Mo utilisés",
@@ -1338,8 +1494,6 @@ fn the_account_reads_in_french_and_spanish() {
         (
             app_core::LanguageChoice::Es,
             [
-                "Creó la cuenta",
-                "Agregado por este equipo",
                 "Espacio de trabajo 06060606",
                 "Gratis",
                 "12.3 MB de 100 MB usados",

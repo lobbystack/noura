@@ -192,13 +192,8 @@ fn the_sidebar_lists_your_calendars_then_the_built_in_ones_and_entries_take_thei
                 Some(true),
                 PluginColor::Green
             ),
-        ]
-    );
-    // Events belong to your calendars, so Other lists only the types
-    // whose objects have dates.
-    assert_eq!(
-        listed(&app, "other-calendars"),
-        [
+            // Events belong to your calendars, so the built-in ones are
+            // only the types whose objects have dates.
             item(
                 "type:transcription",
                 "Meetings",
@@ -236,7 +231,7 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
         &mut app,
         check("calendars", &format!("calendar:{WORK}"), false),
     );
-    send_sidebar(&mut app, check("other-calendars", "type:task", false));
+    send_sidebar(&mut app, check("calendars", "type:task", false));
 
     let settings = text(&app, SETTINGS, &fixture).expect("the settings file is written");
     assert!(
@@ -245,7 +240,7 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
     );
     assert!(settings.contains("hidden_types:\n- task\n"), "{settings}");
     assert_eq!(listed(&app, "calendars")[1].2, Some(false));
-    assert_eq!(listed(&app, "other-calendars")[1].2, Some(false));
+    assert_eq!(listed(&app, "calendars")[3].2, Some(false));
     for mode in ["month", "week", "day"] {
         show(&mut app, mode);
         let shown = titles(&app);
@@ -286,7 +281,7 @@ fn an_edit_to_the_settings_in_another_app_shows_without_a_click() {
     assert!(!titles(&app).contains(&"Standup".to_owned()));
 
     // Your own change keeps what the other app wrote.
-    send_sidebar(&mut app, check("other-calendars", "type:task", false));
+    send_sidebar(&mut app, check("calendars", "type:task", false));
     let settings = text(&app, SETTINGS, &fixture).unwrap();
     assert_eq!(
         settings,
@@ -418,12 +413,21 @@ fn you_create_rename_recolor_and_delete_a_calendar() {
     assert_eq!(texts_under(&app, "delete-calendar"), None);
     assert_eq!(
         listed(&app, "calendars"),
-        [item(
-            &format!("calendar:{HOME}"),
-            "Home",
-            Some(true),
-            PluginColor::Blue
-        )]
+        [
+            item(
+                &format!("calendar:{HOME}"),
+                "Home",
+                Some(true),
+                PluginColor::Blue
+            ),
+            item(
+                "type:transcription",
+                "Meetings",
+                Some(true),
+                PluginColor::Purple
+            ),
+            item("type:task", "Tasks", Some(true), PluginColor::Orange),
+        ]
     );
     // An event whose calendar was deleted outside Noura stays, in the
     // first calendar.
@@ -707,6 +711,13 @@ fn copied_and_broken_calendar_files_leave_one_calendar_each_and_the_view_draws()
                 Some(true),
                 PluginColor::Yellow
             ),
+            item(
+                "type:transcription",
+                "Meetings",
+                Some(true),
+                PluginColor::Purple
+            ),
+            item("type:task", "Tasks", Some(true), PluginColor::Orange),
         ]
     );
     assert!(colored(&app).contains(&("Standup".to_owned(), Some(PluginColor::Yellow))));

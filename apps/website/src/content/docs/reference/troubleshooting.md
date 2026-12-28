@@ -87,7 +87,7 @@ Voice and global shortcut problems usually come down to missing models, OS permi
 - **Dictation won’t start**: open **Settings > Plugins > Dictation** and verify at least one model appears selected under **On this computer**.
 - **Shortcut refused or ignored**: in **Settings > Plugins > Dictation**, look for **These keys didn’t register. Choose others.** and pick a key combination not claimed by your OS.
 - **Shortcuts under Wayland**: confirm the desktop’s GlobalShortcuts portal prompt, or bind `noura --toggle-dictation` (or `noura --shortcut transcription/transcription`) in your desktop environment settings.
-- **Text doesn’t paste into another app**: on macOS, enable **Accessibility** permission for Noura in System Settings. On Linux Wayland, install `wtype`, `dotool`, or `ydotool`. For apps that reject clipboard pastes, switch the Dictation paste method to **Typing**.
+- **Text doesn’t paste into another app**: on macOS, enable **Accessibility** permission for Noura in System Settings. On Linux Wayland, install `wtype`, `dotool`, or `ydotool`.
 - **No system audio on Linux**: verify your sound server exposes a default monitor source for loopback capture.
 
 ## Fix AI provider and MCP errors
@@ -97,7 +97,7 @@ Check credentials and local configuration when AI chat or external tools can’t
 - **Authentication or billing error**: provider errors appear as one plain sentence, with the error code in your local logs. Re-save your key in **Settings > Plugins > Chat**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
 - **Ollama unreachable**: confirm Ollama is running locally and accepts requests at `http://localhost:11434/v1/` (or update **Address** under **Local or custom**).
 - **Orb paused**: editing an Orb’s allowed tools or triggers outside Noura’s controls pauses it until you approve the diff in the review dialog.
-- **MCP connection failed**: open **Settings > External tools** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.
+- **MCP connection failed**: open **Settings > Other AI apps** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.
 
 ## Next steps
 

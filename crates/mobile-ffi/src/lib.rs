@@ -17,7 +17,7 @@ mod startup;
 mod system;
 mod types;
 
-pub use app::{MobileApp, MobileTextDocument};
+pub use app::{MobileApp, MobileTextDocument, MobileTypingSave};
 pub use editor_surface::*;
 pub use note_links::*;
 pub use startup::*;

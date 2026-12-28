@@ -481,6 +481,13 @@ struct Loads {
     reserved: u64,
 }
 
+/// Logs why part of saving your typing failed, so the rest goes on.
+fn log_typing(result: Result<(), SyncError>) {
+    if let Err(error) = result {
+        tracing::warn!(kind = ?error.code(), "what you typed in a note didn't save as it should");
+    }
+}
+
 /// A note whose document is open.
 struct Session {
     /// The editor's side and the text it opened with, until the editor
@@ -2995,6 +3002,191 @@ impl WorkspaceSync {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// Writes what you typed in the open notes to the disk now, and asks
+    /// nothing of the server. Returns whether all of it is there and sync
+    /// noted it.
+    ///
+    /// It runs between two rounds. Sync can't go on once this returned
+    /// false. A folder that was replaced has no place for what you typed.
+    /// Words this device can't sign go to the note's file alone, and a note
+    /// that fails holds up no other.
+    ///
+    /// A failed signature leaves a record in the outbox whose words the
+    /// note's journal misses. They go to the file as well, so the state isn't
+    /// saved then, or the next start would send them twice.
+    pub(crate) fn save_typing(&mut self) -> bool {
+        let mut saved = self.settle_documents();
+        if self.is_left_behind() {
+            return saved && !self.text.sessions.values().any(Session::holds_typing);
+        }
+        let ready = self.resend_lost_text().map(|_| ());
+        let ready = ready.and_then(|()| self.settle_text());
+        let mut signed = ready.is_ok();
+        log_typing(ready);
+        for rid in self.text.sessions.keys().copied().collect::<Vec<_>>() {
+            if self.signs_text(&rid) && !self.is_left_copy(&rid) {
+                let sent = self.send_text(rid).map(|_| ());
+                signed &= sent.is_ok();
+                log_typing(sent);
+            }
+            log_typing(self.follow_document(rid));
+            saved &= self.typing_is_on_disk(rid);
+        }
+        if !signed {
+            return false;
+        }
+        let stored = self.save();
+        saved &= stored.is_ok();
+        log_typing(stored);
+        saved
+    }
+
+    /// [`Self::save_typing`] for sync that goes on afterwards, as when an app
+    /// goes to the background.
+    ///
+    /// True means that each word you typed before the call is in a record
+    /// this device signed and keeps on its disk. Words it can't sign now stay
+    /// in the document, and this returns false. In the note's file they would
+    /// count as an edit of another app, and come twice.
+    pub fn sign_typing(&mut self) -> bool {
+        let mut saved = self.settle_documents();
+        if self.is_left_behind() {
+            return saved && !self.text.sessions.values().any(Session::holds_typing);
+        }
+        let ready = self.resend_lost_text().map(|_| ());
+        let ready = ready.and_then(|()| self.settle_text());
+        saved &= ready.is_ok();
+        log_typing(ready);
+        for rid in self.text.sessions.keys().copied().collect::<Vec<_>>() {
+            // You may type on meanwhile, so what counts is what was there.
+            let typed = self.text.sessions.get(&rid);
+            let typed = typed.is_some_and(Session::holds_typing);
+            if !self.signs_text(&rid) || self.is_left_copy(&rid) {
+                saved &= !typed;
+                continue;
+            }
+            let sent = self.send_text(rid);
+            saved &= matches!(sent, Ok(signed) if signed > 0 || !typed);
+            log_typing(sent.and_then(|_| self.follow_document(rid)));
+        }
+        if !saved {
+            return false;
+        }
+        let stored = self.save();
+        saved &= stored.is_ok();
+        log_typing(stored);
+        saved
+    }
+
+    /// [`Self::save_typing`] after a round was dropped halfway, as when Noura
+    /// quits while the server doesn't answer. This sync can't go on after
+    /// it.
+    ///
+    /// The device may stand in a restricted folder's domain then, without
+    /// its policy, or past a cursor it hasn't saved. So this signs nothing
+    /// and saves no state. The words go to the notes' files, where the next
+    /// start finds them as an ordinary edit.
+    pub(crate) fn save_typing_of_dropped_round(&mut self) -> bool {
+        let mut saved = self.settle_documents();
+        if self.is_left_behind() {
+            return saved && !self.text.sessions.values().any(Session::holds_typing);
+        }
+        if let Some(active) = self.active {
+            self.swap_domain(active);
+        }
+        for rid in self.text.sessions.keys().copied().collect::<Vec<_>>() {
+            // What others wrote gets its base first, so the next start
+            // doesn't take it for yours.
+            log_typing(self.follow_document(rid));
+            saved &= self.typing_is_on_disk(rid);
+        }
+        saved
+    }
+
+    /// Saves what you typed, after a round was `dropped` halfway or none
+    /// was.
+    #[cfg(feature = "test-hooks")]
+    pub fn save_typing_for_testing(&mut self, dropped: bool) -> bool {
+        if dropped {
+            self.save_typing_of_dropped_round()
+        } else {
+            self.save_typing()
+        }
+    }
+
+    /// Brings the note's file and its base up to what records hold, so only
+    /// your own words are an edit for the next start. What others wrote after
+    /// a word of yours that no record holds waits behind it in the document,
+    /// so the text comes from the records then.
+    fn follow_document(&mut self, rid: Id) -> Result<(), SyncError> {
+        let Some(mut file) = self.text_file(&rid)? else {
+            return Ok(());
+        };
+        self.absorb(rid, &mut file)?;
+        let typed = self.text.sessions.get(&rid);
+        let recorded = typed
+            .is_some_and(Session::holds_typing)
+            .then(|| self.recorded_text(&rid, &file))
+            .and_then(|text| text.map_err(|e| log_typing(Err(e))).ok());
+        // The changes that wait in the document apply to the text it had.
+        let had = recorded.and_then(|recorded| self.show_text(&rid, recorded));
+        let written = self.write_note(rid, &mut file);
+        if let Some(had) = had {
+            self.show_text(&rid, had);
+        }
+        written?;
+        self.store_text(&rid, &file)
+    }
+
+    /// Makes `body` the text the note's file gets. Returns the one before.
+    fn show_text(&mut self, rid: &Id, body: String) -> Option<String> {
+        let session = self.text.sessions.get_mut(rid)?;
+        Some(std::mem::replace(&mut session.body, body))
+    }
+
+    /// The text the note's records hold, as the next start loads it.
+    fn recorded_text(&self, rid: &Id, file: &TextFile) -> Result<String, SyncError> {
+        let opening = NoteHandle::start_lineage(
+            sandbox()?,
+            Opened {
+                records: self.canonical(rid, file)?,
+                balances: refilled(&file.balances, file.balances_at),
+                loader: None,
+            },
+            // Nobody types in this document.
+            Box::new(|| Some(1)),
+        );
+        let (_, body) = opening.wait().map_err(handle_error)?;
+        Ok(body)
+    }
+
+    /// Waits until each open note's document took in what you typed so far.
+    /// Returns whether all of them did.
+    fn settle_documents(&self) -> bool {
+        let mut settled = true;
+        for session in self.text.sessions.values() {
+            settled &= session.shared.settle().is_ok() || !session.editing;
+        }
+        settled
+    }
+
+    /// Whether what you typed in the note is on disk. What no record holds
+    /// goes to its file now, unless the document stopped, whose file keeps
+    /// the last good text.
+    fn typing_is_on_disk(&mut self, rid: Id) -> bool {
+        let session = self.text.sessions.get(&rid);
+        if !session.is_some_and(Session::holds_typing) {
+            return true;
+        }
+        if !matches!(self.with_text(&rid, |file| file.stopped), Ok(Some(false))) {
+            return false;
+        }
+        let kept = self.keep_typing_on_disk(rid);
+        let held = matches!(kept, Ok(Some(_)));
+        log_typing(kept.map(|_| ()));
+        held
     }
 
     /// Signs an update holding what `yrs` builds for this device's client

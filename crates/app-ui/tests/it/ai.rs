@@ -2197,7 +2197,7 @@ impl AiStreamer for Stopped {
 }
 
 #[test]
-fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
+fn a_model_that_isn_t_running_is_named_and_your_next_message_asks_it() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -2205,29 +2205,123 @@ fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
     let harness = &mut opened.harness;
     harness.state_mut().app_mut().set_ai_client(model.clone());
     send(harness, "When do beans sprout?");
-    wait_until(harness, |harness| {
+    let said = "Ollama isn't running on this computer, so start it before your next message.";
+    let said_once = |harness: &Ui| {
+        let labels = all_labels(harness);
+        labels.iter().filter(|label| label.contains(said)).count() == 1
+    };
+    wait_until(harness, said_once);
+    assert!(
         harness
             .query_by_role_and_label(Role::Button, "Try again")
-            .is_some()
-    });
-    let said = "Ollama isn't running on this computer, so start it and try again.";
-    let labels = all_labels(harness);
-    assert_eq!(
-        labels.iter().filter(|label| label.contains(said)).count(),
-        1,
-        "{labels:?}"
+            .is_none()
     );
 
     model.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try again")
-        .click();
+    send(harness, "And now?");
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"In April.".to_owned())
-            && harness
-                .query_by_role_and_label(Role::Button, "Try again")
-                .is_none()
     });
+    // The failed answer is history now, so it only says what happened.
+    let past = "Ollama wasn't running on this computer.";
+    let labels = all_labels(harness);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|label| label.contains("Ollama"))
+            .count(),
+        1,
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label.contains(past)),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("before your next message")),
+        "{labels:?}"
+    );
+}
+
+/// A model that refuses with `code` until switched to work.
+struct Refuses {
+    code: &'static str,
+    working: AtomicBool,
+}
+
+impl AiStreamer for Refuses {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let working = self.working.load(Ordering::SeqCst);
+        let code = self.code;
+        Box::pin(async move {
+            if !working {
+                return Err(app_core::ai_client::CoreError::new(
+                    code,
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider refused the request",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// The answer that just failed says what to do and links to Manage usage;
+/// once another answer follows, it only says what happened.
+#[test]
+fn a_live_failed_message_keeps_its_next_step_and_link_but_history_only_says_what_happened() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let model = Arc::new(Refuses {
+        code: "provider_plan_limit",
+        working: AtomicBool::new(false),
+    });
+    harness.state_mut().app_mut().set_ai_client(model.clone());
+    send(harness, "Plan the beds.");
+    let live = "Noura used its share of your ChatGPT plan, so check Manage usage below.";
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&live.to_owned())
+    });
+    harness.get_by_role_and_label(Role::Link, "Manage usage");
+
+    model.working.store(true, Ordering::SeqCst);
+    send(harness, "And now?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"In April.".to_owned())
+    });
+    let labels = all_labels(harness);
+    assert!(
+        labels.contains(&"Noura used its share of your ChatGPT plan.".to_owned()),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("Manage usage") || label.contains("below")),
+        "{labels:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Manage usage")
+            .is_none()
+    );
 }
 
 #[test]

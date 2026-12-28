@@ -131,7 +131,7 @@ fn later_areas_add_their_sections_to_a_group_and_settings_shows_them() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     app.register_settings_section("plugins", "Plugins", SettingsGroup::Workspace);
-    app.register_settings_section("mcp", "External tools", SettingsGroup::Workspace);
+    app.register_settings_section("mcp", "Other AI apps", SettingsGroup::Workspace);
 
     app.open_settings_at("plugins");
 
@@ -143,7 +143,7 @@ fn later_areas_add_their_sections_to_a_group_and_settings_shows_them() {
                 "Workspace".to_owned(),
                 "Plugins".to_owned(),
                 "Sync".to_owned(),
-                "External tools".to_owned()
+                "Other AI apps".to_owned()
             ]
         )
     );
@@ -160,6 +160,38 @@ fn later_areas_add_their_sections_to_a_group_and_settings_shows_them() {
         shown_section(&app).as_deref(),
         Some(settings_section::ABOUT)
     );
+}
+
+/// The page was External tools before 0.8.2, so its old name still finds
+/// it, in each language.
+#[test]
+fn search_finds_other_ai_apps_by_mcp_and_by_its_old_names() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    app.register_settings_section(
+        settings_section::AI_TOOLS,
+        "Other AI apps",
+        SettingsGroup::Workspace,
+    );
+    app.open_settings();
+    for query in [
+        "MCP",
+        "external tools",
+        "Outils externes",
+        "herramientas externas",
+        "other ai apps",
+        "Autres apps IA",
+        "Otras apps de IA",
+    ] {
+        app.set_settings_query(query);
+        let found: Vec<&str> = app
+            .matching_settings_sections()
+            .into_iter()
+            .flat_map(|(_, sections)| sections)
+            .map(|section| section.id.as_str())
+            .collect();
+        assert_eq!(found, [settings_section::AI_TOOLS], "{query}");
+    }
 }
 
 #[test]
@@ -325,10 +357,6 @@ fn about_names_the_version_and_license_and_hands_each_link_to_the_browser() {
             ("Source code", "https://github.com/lobbystack/noura"),
             (
                 "Report a problem",
-                "https://github.com/lobbystack/noura/issues"
-            ),
-            (
-                "Report by email",
                 "mailto:hello@noura.app?subject=Problem%20with%20Noura"
             ),
             ("Privacy policy", "https://noura.app/privacy/"),
