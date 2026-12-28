@@ -1,12 +1,13 @@
 //! Waiting for you, as Noura draws it wherever it shows: on Orbs Home and
 //! any other plugin page that places it, and in the Inbox. A page where you
-//! write to a chat or an Orb lists only what waits in it. Each item is a
-//! card: the Orb's avatar, what it wants, the Orb, the run and when it
+//! write to a chat or an Orb lists only what waits in it, without a question
+//! its conversation shows. Each item is a card: the Orb's avatar, what it wants, the Orb, the run and when it
 //! asked, then its buttons. `app-core` builds the list and answers every
 //! button, so no plugin can draw or press one.
 
 use app_core::{
-    App, ItemStatus, PluginColor, WaitingAction, WaitingItem, WaitingKind, WaitingScope,
+    App, ItemStatus, PluginColor, ViewKind, ViewNode, WaitingAction, WaitingItem, WaitingKind,
+    WaitingScope,
 };
 use egui::{Frame, Label, RichText, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
@@ -70,13 +71,28 @@ fn title(lang: app_core::i18n::Lang) -> &'static str {
     lang.pick("Waiting for you", "En attente", "Esperando tu respuesta")
 }
 
+/// Whether a conversation among `nodes` shows the question `item` asks.
+fn asked_in(nodes: &[ViewNode], item: &WaitingItem) -> bool {
+    let WaitingKind::Question { text, .. } = &item.kind else {
+        return false;
+    };
+    nodes
+        .iter()
+        .filter(|node| matches!(node.kind, ViewKind::Conversation { .. }))
+        .flat_map(|conversation| &conversation.children)
+        .any(|node| matches!(&node.kind, ViewKind::Markdown(shown) if shown.trim() == text.trim()))
+}
+
 /// Waiting for you: its heading with the count, then a card per item that
-/// `scope` lists, newest first. Draws nothing while nothing waits.
-pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope) {
+/// `scope` lists, newest first, but not a question that a conversation
+/// `beside` it shows already. Draws nothing while nothing else waits.
+pub(crate) fn list(ui: &mut Ui, app: &mut App, scope: &WaitingScope, beside: &[ViewNode]) {
     let lang = app.lang();
+    // A question the conversation shows is on screen too, so it sends no
+    // notification either.
     note_drawn(ui, scope);
     let mut items = app.waiting();
-    items.retain(|item| scope.lists(item));
+    items.retain(|item| scope.lists(item) && !asked_in(beside, item));
     if items.is_empty() {
         return;
     }
