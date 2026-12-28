@@ -126,7 +126,6 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     let Some(mut shown) = Shown::of(&state.app) else {
         return;
     };
-    common::bottom_bars(state, ui);
     let pressed = super::show(ui, lang, &mut shown.view(lang));
     carry_out(ui.ctx(), state, lang, &shown, pressed);
     state.onboarding.shown = Some(shown);

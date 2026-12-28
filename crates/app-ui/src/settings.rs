@@ -117,19 +117,15 @@ pub(crate) fn show(
     }
     let palette = Palette::of(ui.ctx());
     let mut close = false;
-    // The bars at the bottom draw over it, so it stays above them.
-    let bars = common::bars_height(ui.ctx());
-    let screen = ui.ctx().content_rect().size() - vec2(0.0, bars);
-    let size = vec2(
-        MAX_WIDTH.min(screen.x - 48.0).max(320.0),
-        MAX_HEIGHT.min(screen.y - 48.0).max(240.0),
-    );
+    let width = MAX_WIDTH
+        .min(ui.ctx().content_rect().width() - 48.0)
+        .max(320.0);
+    let height = crate::toasts::height_for_dialog(ui.ctx(), width);
+    let size = vec2(width, MAX_HEIGHT.min(height - 48.0).max(240.0));
     let lang = app.lang();
     let frame = modal_frame(ui.ctx());
     let id = Id::unique("settings");
-    let modal = BoundedModal::new(id, frame, common::BACKDROP)
-        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -bars / 2.0));
-    let modal = modal.show(ui.ctx(), |ui| {
+    let modal = BoundedModal::new(id, frame, common::BACKDROP).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
             .accessibility_label(lang.pick("Settings", "Réglages", "Ajustes"));

@@ -6,7 +6,7 @@
 
 use super::{capabilities, keep_version_label, status_badge};
 use crate::common::{Btn, NodeBounds, Size, Variant};
-use crate::theme::{Palette, SPACE_8, SPACE_12, SPACE_16, SUPPORTING_SIZE, margin};
+use crate::theme::{Palette, SPACE_8, SPACE_12, SPACE_16, SPACE_48, SUPPORTING_SIZE, margin};
 use app_core::i18n::Lang;
 use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow};
 use egui::{Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
@@ -97,7 +97,8 @@ pub(super) fn row(ui: &mut Ui, app: &mut App, row: &PluginRow) {
 fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: &str) -> bool {
     let lang = app.lang();
     let names = has_author_here(row);
-    let window = ui.ctx().content_rect().size();
+    let width = WIDTH.min(ui.ctx().content_rect().width() - AROUND.x);
+    let height = crate::toasts::height_for_dialog(ui.ctx(), width + SPACE_48);
     let mut action = None;
     let mut done = false;
     let modal = crate::common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
@@ -105,11 +106,11 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
             .accessibility_role(Role::Dialog)
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
-            ui.set_width(WIDTH.min(window.x - AROUND.x));
+            ui.set_width(width);
             crate::common::dialog_title(ui, title);
             ui.add_space(SPACE_8);
             let list = egui::ScrollArea::vertical()
-                .max_height((window.y - AROUND.y).max(80.0))
+                .max_height((height - AROUND.y).max(80.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     // Clear of the scroll bar, and room for a focus ring.

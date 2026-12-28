@@ -1,13 +1,11 @@
-//! Pieces more than one screen uses: the loading state, notices, buttons
+//! Pieces more than one screen uses: the loading state, buttons
 //! and the New workspace form.
 
-use app_core::{NoticeKind, i18n::Lang};
+use app_core::i18n::Lang;
 use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
-    UiBuilder, Widget, WidgetInfo,
-    accesskit::{Live, Role},
-    vec2,
+    UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
 };
 
 use crate::theme::{
@@ -15,9 +13,9 @@ use crate::theme::{
     card_radius, control_radius, control_sm_radius, margin, margin_xy, surface_shadow,
 };
 use crate::{
-    NouraUi,
     icons::{self, Icon},
     theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    toasts,
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -145,292 +143,6 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
-/// The bars at the bottom of the space `ui` has left: the current notice,
-/// and above it the restart an update waits for. They take that space, so
-/// they never cover a control. Call this before drawing what's above them.
-///
-/// The space is there even without a bar, with no height: egui counts it as
-/// it names what's drawn after it, and a page whose names change loses the
-/// keyboard and its open menus.
-pub(crate) fn bottom_bars(state: &mut NouraUi, ui: &mut Ui) {
-    let mut room = ui.available_rect_before_wrap();
-    let bottom = room.bottom();
-    room.max.y -= notice(state, ui, room);
-    room.max.y -= crate::updates::restart_offer(ui, &mut state.app, room);
-    let height = bottom - room.bottom();
-    let id = bars_id(ui.ctx());
-    ui.data_mut(|data| data.insert_temp(id, height));
-    egui::Panel::bottom("bottom-bars")
-        .resizable(false)
-        .exact_size(height)
-        .show_separator_line(false)
-        .frame(Frame::NONE)
-        .show(ui, |ui| ui.set_panel_bounds());
-}
-
-/// Windows share egui's memory, so each keeps its own.
-fn bars_id(ctx: &egui::Context) -> Id {
-    Id::unique(("bottom-bars-height", ctx.viewport_id()))
-}
-
-/// How much of the window's bottom the bars take, which draw over a dialog.
-pub(crate) fn bars_height(ctx: &egui::Context) -> f32 {
-    let id = bars_id(ctx);
-    ctx.data(|data| data.get_temp(id)).unwrap_or(0.0)
-}
-
-/// What a bar at the bottom of the window says, before its buttons.
-pub(crate) struct BarText<'a> {
-    pub(crate) icon: Option<(Icon, Color32)>,
-    pub(crate) title: &'a str,
-    pub(crate) message: &'a str,
-    pub(crate) message_color: Color32,
-    pub(crate) role: Role,
-    pub(crate) live: Live,
-}
-
-/// The least width a bar's text keeps beside its buttons, which go under it
-/// when there's less.
-const BAR_TEXT_WIDTH: f32 = 200.0;
-
-/// A bar across the bottom of `room`: `text`, then `buttons` at its end. It
-/// draws over a dialog that covers the window, so its buttons still work.
-/// Returns the bar's response and each button's.
-pub(crate) fn bottom_bar(
-    ctx: &egui::Context,
-    id: &'static str,
-    room: Rect,
-    text: &BarText<'_>,
-    buttons: Vec<Btn<'_>>,
-) -> (Response, Vec<Response>) {
-    let palette = Palette::of(ctx);
-    let bar = egui::Area::new(Id::unique(id))
-        .order(egui::Order::Foreground)
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .fixed_pos(room.left_bottom())
-        .constrain(false)
-        .show(ctx, |ui| {
-            let builder = UiBuilder::new().accessibility_role(text.role);
-            ui.bounded_scope(builder, |ui| {
-                let shown = bar_frame(ctx).show(ui, |ui| {
-                    ui.set_width(room.width() - 2.0 * SPACE_16);
-                    ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
-                    let taken: f32 = buttons
-                        .iter()
-                        .map(|button| button.measure(ui) + SPACE_8)
-                        .sum();
-                    let icon = text.icon.map_or(0.0, |_| ICON_SMALL + SPACE_8);
-                    let beside = ui.available_width() - icon - taken;
-                    if beside >= BAR_TEXT_WIDTH {
-                        return ui
-                            .horizontal(|ui| {
-                                bar_text(ui, text, beside);
-                                buttons.into_iter().map(|button| button.show(ui)).collect()
-                            })
-                            .inner;
-                    }
-                    let width = ui.available_width() - icon;
-                    ui.horizontal(|ui| bar_text(ui, text, width));
-                    ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() - taken).max(0.0));
-                        buttons.into_iter().map(|button| button.show(ui)).collect()
-                    })
-                    .inner
-                });
-                let rect = shown.response.rect;
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.top() + HAIRLINE / 2.0,
-                    Stroke::new(HAIRLINE, palette.border),
-                );
-                shown.inner
-            })
-            .inner
-        });
-    (bar.response, bar.inner)
-}
-
-/// The icon of a bar, then `width` of its title with the message under it.
-fn bar_text(ui: &mut Ui, text: &BarText<'_>, width: f32) {
-    if let Some((icon, color)) = text.icon {
-        let (rect, _) = ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
-        icons::paint(ui.painter(), icon, rect, color, false);
-    }
-    if text.message.is_empty() {
-        // One line sits beside the middle of the buttons.
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        let size = vec2(width, Size::Sm.height());
-        ui.allocate_ui_with_layout(size, layout, |ui| {
-            ui.set_width(width);
-            bar_words(ui, text);
-        });
-    } else {
-        ui.vertical(|ui| {
-            ui.set_width(width);
-            bar_words(ui, text);
-        });
-    }
-}
-
-/// The title of a bar and the message under it.
-fn bar_words(ui: &mut Ui, text: &BarText<'_>) {
-    ui.spacing_mut().item_spacing.y = SPACE_0;
-    let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
-    let title = ui.add(egui::Label::new(RichText::new(text.title).font(font)).wrap());
-    // Screen readers speak only text marked live.
-    ui.ctx()
-        .accesskit_node_builder(title.id, |node| node.set_live(text.live));
-    if !text.message.is_empty() {
-        let message = RichText::new(text.message)
-            .size(SUPPORTING_SIZE)
-            .color(text.message_color);
-        let message = ui.add(egui::Label::new(message).wrap());
-        // Polite even for a problem, so it follows the title instead of
-        // cutting it off.
-        ui.ctx()
-            .accesskit_node_builder(message.id, |node| node.set_live(Live::Polite));
-    }
-}
-
-/// The frame of a bar at the bottom of the window.
-fn bar_frame(ctx: &egui::Context) -> Frame {
-    Frame::new()
-        .fill(Palette::of(ctx).popover)
-        .inner_margin(margin_xy(SPACE_16, SPACE_8))
-}
-
-/// What a notice's button does.
-enum NoticeAct {
-    RemoveRecent(String),
-    Undo,
-    CopyText(String),
-    CreateNote,
-    Review(&'static str),
-    Dismiss,
-}
-
-/// The current notice, if any, at the bottom of `room`: its icon, title and
-/// message, with Remove from recents, Undo, Copy text or Create when the
-/// notice offers it, and Dismiss. One that goes by itself waits while you
-/// point at it, while one of its buttons has the keyboard, and while you're
-/// in another window. Returns the height it takes.
-fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
-    let lang = state.app.lang();
-    let Some(notice) = state.app.notice().cloned() else {
-        return 0.0;
-    };
-    let busy = state.app.is_busy();
-    let palette = Palette::of(ui.ctx());
-    // A problem interrupts a screen reader; a finished action waits its
-    // turn.
-    let (role, live, icon) = match notice.kind {
-        NoticeKind::Problem => (
-            Role::Alert,
-            Live::Assertive,
-            (icons::FAILED, palette.destructive),
-        ),
-        NoticeKind::Done => (
-            Role::Status,
-            Live::Polite,
-            (icons::DONE, palette.foreground),
-        ),
-        NoticeKind::Waiting => (
-            Role::Status,
-            Live::Polite,
-            (icons::WARNING, palette.foreground),
-        ),
-    };
-    let mut acts = Vec::new();
-    let mut buttons = Vec::new();
-    let mut offer = |act: NoticeAct, label: &'static str| {
-        let (variant, enabled) = match act {
-            NoticeAct::RemoveRecent(_) | NoticeAct::CreateNote => (Variant::Default, !busy),
-            NoticeAct::Undo | NoticeAct::CopyText(_) | NoticeAct::Review(_) => {
-                (Variant::Default, true)
-            }
-            NoticeAct::Dismiss => (Variant::Ghost, true),
-        };
-        acts.push(act);
-        buttons.push(
-            Btn::new(label)
-                .variant(variant)
-                .enabled(enabled)
-                .size(Size::Sm),
-        );
-    };
-    if let Some(workspace_id) = notice.remove_recent.clone() {
-        offer(
-            NoticeAct::RemoveRecent(workspace_id),
-            lang.pick(
-                "Remove from recents",
-                "Retirer des récents",
-                "Quitar de recientes",
-            ),
-        );
-    }
-    if state.app.notice_undoes() {
-        offer(NoticeAct::Undo, lang.pick("Undo", "Annuler", "Deshacer"));
-    }
-    if let Some(text) = state.app.notice_text() {
-        offer(
-            NoticeAct::CopyText(text.to_owned()),
-            lang.pick("Copy text", "Copier le texte", "Copiar texto"),
-        );
-    }
-    if notice.create_note.is_some() {
-        offer(NoticeAct::CreateNote, lang.pick("Create", "Créer", "Crear"));
-    }
-    if let Some(page) = notice.settings_page {
-        offer(
-            NoticeAct::Review(page),
-            lang.pick("Review", "Vérifier", "Revisar"),
-        );
-    }
-    offer(
-        NoticeAct::Dismiss,
-        lang.pick("Dismiss", "Ignorer", "Descartar"),
-    );
-    let text = BarText {
-        icon: Some(icon),
-        title: &notice.title,
-        message: &notice.message,
-        message_color: palette.muted_foreground,
-        role,
-        live,
-    };
-    let (bar, pressed) = bottom_bar(ui.ctx(), "notice", room, &text, buttons);
-    let focused = pressed.iter().any(Response::has_focus);
-    let act = acts
-        .into_iter()
-        .zip(&pressed)
-        .find_map(|(act, button)| button.clicked().then_some(act));
-    match act {
-        Some(NoticeAct::RemoveRecent(workspace_id)) => state.app.remove_recent(&workspace_id),
-        Some(NoticeAct::Undo) => state.app.undo_notice(),
-        Some(NoticeAct::CopyText(text)) => {
-            ui.ctx().copy_text(text);
-            state.app.dismiss_notice();
-        }
-        Some(NoticeAct::CreateNote) => state.app.create_linked_note(),
-        Some(NoticeAct::Review(page)) => {
-            state.app.dismiss_notice();
-            state.app.open_settings_at(page);
-        }
-        Some(NoticeAct::Dismiss) => state.app.dismiss_notice(),
-        None => {}
-    }
-    let pointed = ui.ctx().rect_contains_pointer(bar.layer_id, bar.rect);
-    let (now, away) = ui.input(|input| (input.time, !input.focused));
-    let now = std::time::Duration::from_secs_f64(now.max(0.0));
-    if let Some(left) = state.app.tick_notice(now, pointed || focused || away) {
-        ui.ctx().request_repaint_after(left);
-    } else if state.app.notice().is_none() {
-        // It just went: draw without it.
-        ui.ctx().request_repaint();
-    }
-    bar.rect.height()
-}
-
 /// Visual style variants for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -449,6 +161,8 @@ pub(crate) enum Variant {
 /// Size tokens for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
+    /// 24 px high with smaller text, for a corner card.
+    Xs,
     /// 28 px high.
     Sm,
     /// 32 px high.
@@ -458,8 +172,9 @@ pub(crate) enum Size {
 }
 
 impl Size {
-    fn height(self) -> f32 {
+    pub(crate) fn height(self) -> f32 {
         match self {
+            Self::Xs => 24.0,
             Self::Sm => crate::theme::ROW_HEIGHT,
             Self::Default => crate::theme::CONTROL_HEIGHT,
             Self::Lg => 40.0,
@@ -470,13 +185,17 @@ impl Size {
     /// between icon and text.
     pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
+            Self::Xs => (SPACE_8, SPACE_6, SPACE_4),
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
             Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
     fn text_size(self) -> f32 {
-        BODY_SIZE
+        match self {
+            Self::Xs => SUPPORTING_SIZE,
+            Self::Sm | Self::Default | Self::Lg => BODY_SIZE,
+        }
     }
 
     fn icon_size(self) -> f32 {
@@ -676,7 +395,7 @@ impl<'a> Btn<'a> {
         }
         let pressed = enabled && response.is_pointer_button_down_on();
         let hovered = enabled && response.hovered();
-        let corner = if self.icon_only || self.size != Size::Sm {
+        let corner = if self.icon_only || !matches!(self.size, Size::Xs | Size::Sm) {
             control_radius()
         } else {
             control_sm_radius()
@@ -1929,6 +1648,7 @@ pub(crate) struct BoundedModal {
     modal: egui::Modal,
     id: Id,
     frame: Frame,
+    centered: bool,
 }
 
 impl BoundedModal {
@@ -1936,7 +1656,12 @@ impl BoundedModal {
     /// backdrop of `backdrop`.
     pub(crate) fn new(id: Id, frame: Frame, backdrop: Color32) -> Self {
         let modal = egui::Modal::new(id).frame(frame).backdrop_color(backdrop);
-        Self { modal, id, frame }
+        Self {
+            modal,
+            id,
+            frame,
+            centered: true,
+        }
     }
 
     /// The same modal, placed at `offset` from `align` in the window
@@ -1945,16 +1670,26 @@ impl BoundedModal {
         let area = egui::Modal::default_area(self.id).anchor(align, offset);
         Self {
             modal: self.modal.area(area),
+            centered: false,
             ..self
         }
     }
 
-    /// [`egui::Modal::show`], with the modal's node bounded by its frame.
+    /// [`egui::Modal::show`], with the modal's node bounded by its frame. A
+    /// centered modal moves up when it would meet the corner's cards.
     pub(crate) fn show<R>(
-        self,
+        mut self,
         ctx: &egui::Context,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> egui::ModalResponse<R> {
+        let window = ctx.content_rect();
+        if self.centered
+            && let Some(last) = ctx.memory(|memory| memory.area_rect(self.id))
+        {
+            let middle = Rect::from_center_size(window.center(), last.size());
+            let offset = toasts::clear_of_cards(ctx, middle).min - middle.min;
+            self = self.anchor(egui::Align2::CENTER_CENTER, offset);
+        }
         #[expect(
             clippy::disallowed_methods,
             reason = "the one call that bounds the modal's node"
@@ -1964,7 +1699,13 @@ impl BoundedModal {
             (inner, ui.min_rect())
         });
         let (inner, content) = shown.inner;
-        set_bounds(ctx, self.id, self.frame.widget_rect(content));
+        let drawn = self.frame.widget_rect(content);
+        set_bounds(ctx, self.id, drawn);
+        // A modal as large as the window, as onboarding's is, moves what's
+        // in it instead.
+        if drawn.size() != window.size() {
+            toasts::dialog_drew(ctx, drawn);
+        }
         egui::ModalResponse {
             response: shown.response,
             backdrop_response: shown.backdrop_response,
@@ -2038,9 +1779,12 @@ mod tests {
         assert_eq!(callout.stroke, Stroke::new(HAIRLINE, light.border));
         assert_eq!(callout.inner_margin, margin_xy(SPACE_12, SPACE_8));
 
-        let bar = bar_frame(&ctx);
-        assert_eq!(bar.fill, light.popover);
-        assert_eq!(bar.inner_margin, margin_xy(SPACE_16, SPACE_8));
+        let toast = crate::theme::toast_frame(&ctx);
+        assert_eq!(toast.fill, light.surface);
+        assert_eq!(toast.corner_radius, card_radius());
+        assert_eq!(toast.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(toast.inner_margin, margin(SPACE_16));
+        assert_eq!(toast.shadow, crate::theme::toast_shadow(false));
 
         ctx.set_theme(egui::Theme::Dark);
         let dark = Palette::dark();

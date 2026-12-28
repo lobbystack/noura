@@ -30,6 +30,7 @@ use crate::{
         SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SUPPORTING_SIZE, Weight, control_radius,
         font, modal_frame, prefers_reduced_motion, surface_shadow,
     },
+    toasts,
 };
 
 /// The dialog's width, and its content's.
@@ -201,11 +202,12 @@ fn dialog(
     let arrived = part(turn.opened, ARRIVE);
     let turned = part(turn.since, TURN);
 
-    let roomy = window.height() >= ROOMY;
+    let high = toasts::height_for_dialog(&ctx, WIDTH).min(window.height());
+    let roomy = high >= ROOMY;
     let edge = if roomy { SPACE_32 } else { SPACE_12 };
     let inset = if roomy { SPACE_24 } else { SPACE_16 };
     let width = WIDTH.min(window.width() - edge * 2.0);
-    let tallest = window.height() - edge * 2.0;
+    let tallest = high - edge * 2.0;
     let known = turn.height > 0.0;
     let height = if known {
         let from = if turn.from > 0.0 {
@@ -222,6 +224,7 @@ fn dialog(
     let rise = (1.0 - arrived) * SPACE_12;
     let center = window.center() + vec2(0.0, rise);
     let rect = Rect::from_center_size(center, vec2(width, height.min(tallest)));
+    let rect = toasts::clear_of_cards(&ctx, rect);
 
     let mut action = None;
     let mut used = height;

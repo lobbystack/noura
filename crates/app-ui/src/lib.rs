@@ -49,6 +49,7 @@ mod side_panel;
 mod speech;
 mod tab_bar;
 pub mod theme;
+mod toasts;
 mod tree;
 mod updates;
 mod waiting;
@@ -497,6 +498,9 @@ impl NouraUi {
                 workspace::show(self, ui);
                 onboarding::flow::show_over_workspace(self, ui);
             }
+        }
+        if !matches!(self.app.screen(), Screen::Loading) {
+            toasts::show(self, ui);
         }
         // What waits for you sends no notification while a window you work
         // in shows it.

@@ -143,7 +143,6 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     // The tabs come after the sidebar, so the Tab key reaches them from
     // the file tree.
     title_bar_end(state, ui, row, side_panel_shown);
-    common::bottom_bars(state, ui);
     // A page — or the Inbox empty state when no tab is open — scrolls edge
     // to edge, so its header's line runs the page's whole width; its contents
     // keep the 24 px margin inside.

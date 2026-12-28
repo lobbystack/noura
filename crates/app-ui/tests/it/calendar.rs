@@ -829,8 +829,6 @@ fn text_you_type_in_an_event_never_overwrites_a_change_made_elsewhere() {
     assert!(!folder.join("Events/Mine.md").exists());
     wait_until(harness, |harness| harness.state().app().notice().is_some());
     harness.state_mut().app_mut().dismiss_notice();
-    // The page takes back the notice's room, and the popover moves.
-    settle(harness);
 
     // Another app deleted the event, so there's nothing to save it in.
     type_while_held(harness, CALENDAR_PAGE, title, "Mine");
