@@ -19,7 +19,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::{LARGE_TITLE_SIZE, Palette, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin};
+use crate::theme::{LARGE_TITLE_SIZE, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -105,30 +105,6 @@ fn code(ui: &mut Ui, code: &str) {
 }
 
 /// A device row's name, with its code muted beside it when it has one.
-fn device_row(ui: &mut Ui, name: &str, code: Option<&str>) {
-    let Some(code) = code else {
-        ui.label(RichText::new(name).strong());
-        return;
-    };
-    let mut job = egui::text::LayoutJob::default();
-    let style = ui.style();
-    RichText::new(name).strong().append_to(
-        &mut job,
-        style,
-        egui::FontSelection::Default,
-        egui::Align::Center,
-    );
-    RichText::new(format!(" {code}"))
-        .color(Palette::of(ui.ctx()).muted_foreground)
-        .append_to(
-            &mut job,
-            style,
-            egui::FontSelection::Default,
-            egui::Align::Center,
-        );
-    ui.add(egui::Label::new(job));
-}
-
 /// A new file name for the kit in `folder`.
 fn kit_file(folder: &Path) -> PathBuf {
     let first = folder.join("Noura recovery kit.noura-kit");
@@ -1538,7 +1514,6 @@ fn signed_in_section(
                 .iter()
                 .filter(|device| !device.removed)
                 .collect();
-            let show_codes = devices.len() > 1;
             for (index, device) in devices.into_iter().enumerate() {
                 if index > 0 {
                     ui.separator();
@@ -1559,9 +1534,7 @@ fn signed_in_section(
                     };
                     let text_width = (ui.available_width() - action_room).max(0.0);
                     crate::common::row_text(ui, text_width, |ui| {
-                        let code = (show_codes && !device.recovery)
-                            .then(|| app_core::account::short_id(&device.device));
-                        device_row(ui, &device.name_in(lang), code.as_deref());
+                        ui.label(RichText::new(device.name_in(lang)).strong());
                     });
                     if has_action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

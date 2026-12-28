@@ -494,8 +494,8 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     }));
     let harness = harness(app_data.path(), account);
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
-    devices.get_by_label("This computer 01010101");
-    devices.get_by_label("Device 02020202");
+    devices.get_by_label("This computer");
+    devices.get_by_label("Device");
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "Account")
@@ -507,11 +507,10 @@ fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     }
 }
 
-/// Every device row has its name and, when there is another device to tell
-/// it from, its code muted beside it on one line. A recovery kit has no
-/// code, and removed devices and revoked kits leave the list.
+/// Every device row shows its name on one line. Removed devices and
+/// revoked kits leave the list.
 #[test]
-fn each_device_row_shows_its_name_and_code_on_one_line() {
+fn each_device_row_shows_its_name() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     let device = |id: u8, recovery: bool, removed: bool| DeviceEntry {
@@ -540,37 +539,21 @@ fn each_device_row_shows_its_name_and_code_on_one_line() {
         .collect();
     assert_eq!(
         lines[lines.len() - 4..],
-        [
-            "This computer 01010101",
-            "Device 02020202",
-            "Device 03030303",
-            "Recovery kit"
-        ]
+        ["This computer", "Device", "Device", "Recovery kit"]
     );
     assert!(lines.len() <= 5, "{lines:?}");
-    assert!(devices.query_by_label("Removed device 05050505").is_none());
-    assert!(devices.query_by_label("Revoked recovery kit").is_none());
-}
-
-/// With only one device, there is no other to tell it from, so no code.
-#[test]
-fn one_device_shows_no_code() {
-    let app_data = tempfile::tempdir().unwrap();
-    let account = Arc::new(FakeAccount::default());
-    account.show(signed_in(SignedInView {
-        devices: vec![DeviceEntry {
-            device: Id([1; 16]),
-            fingerprint: LAPTOP.into(),
-            this_device: true,
-            recovery: false,
-            removed: false,
-        }],
-        ..SignedInView::default()
-    }));
-    let harness = harness(app_data.path(), account);
-    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
-    devices.get_by_label("This computer");
-    assert!(devices.query_by_label("This computer 01010101").is_none());
+    for code in [
+        "01010101",
+        "02020202",
+        "Removed device",
+        "Revoked recovery kit",
+    ] {
+        assert!(devices.query_by_label(code).is_none(), "{code}");
+        assert!(
+            !lines.iter().any(|line| line.contains(code)),
+            "{code}: {lines:?}"
+        );
+    }
 }
 
 #[test]
@@ -614,8 +597,8 @@ fn signed_in_shows_the_account_its_devices_and_their_actions() {
     let mut harness = harness(app_data.path(), account.clone());
     harness.get_by_label("https://sync.example.com");
     let devices = harness.get_by_role_and_label(Role::Group, "Devices");
-    devices.get_by_label("This computer 01010101");
-    devices.get_by_label("Device 02020202");
+    devices.get_by_label("This computer");
+    devices.get_by_label("Device");
     harness.get_by_label(KIT_WARNING);
     assert_no_fingerprint(&harness, LAPTOP);
     assert_no_fingerprint(&harness, PHONE);
