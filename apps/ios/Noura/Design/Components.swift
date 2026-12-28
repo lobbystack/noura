@@ -96,6 +96,20 @@ enum EditorSaveState: Equatable {
         case .failed(let message): return L10n.format("Save failed: %@", message)
         }
     }
+
+    /// What the editor shows of it. In a synced note the words go through
+    /// sync, which doesn't say yet when they're on disk, so only a problem
+    /// shows there.
+    func shown(inSyncedNote synced: Bool) -> EditorSaveState? {
+        if synced, case .failed = self { return self }
+        return synced ? nil : self
+    }
+
+    /// The text is back to what the file held. An older text may still be on
+    /// its way there.
+    static func backToSaved(at date: Date?, whileSaving: Bool) -> EditorSaveState {
+        whileSaving ? .saving : .saved(date)
+    }
 }
 
 extension View {

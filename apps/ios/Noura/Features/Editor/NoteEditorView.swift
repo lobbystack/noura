@@ -21,6 +21,7 @@ struct NoteEditorView: View {
     @State private var saveState: EditorSaveState = .loading
     @State private var lastSavedText = ""
     @State private var saveTask: Task<Void, Never>?
+    @State private var isSaving = false
     @State private var controller = MarkdownEditorController()
     @State private var showingProperties = false
     @State private var showingLinkPicker = false
@@ -161,10 +162,12 @@ struct NoteEditorView: View {
                 .accessibilityLabel(liveCursors.isEmpty ? L10n.tr("Live collaboration") : L10n.count(liveCursors.count, one: "Live with %d other person", other: "Live with %d other people"))
                 .accessibilityIdentifier("note-live-indicator")
             }
-            Image(systemName: saveState.symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(saveTint)
-                .accessibilityLabel(saveState.label)
+            if let shown = saveState.shown(inSyncedNote: isLive || app.syncStatus != .localOnly) {
+                Image(systemName: shown.symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(saveTint)
+                    .accessibilityLabel(shown.label)
+            }
 
             Button {
                 showingProperties = true
@@ -345,7 +348,7 @@ struct NoteEditorView: View {
         }
         if newValue == lastSavedText {
             saveTask?.cancel()
-            saveState = .saved(app.file(id: fileID)?.modifiedAt)
+            saveState = .backToSaved(at: app.file(id: fileID)?.modifiedAt, whileSaving: isSaving)
             return
         }
         saveState = .edited
@@ -419,6 +422,8 @@ struct NoteEditorView: View {
         }
         guard isLoaded, body != lastSavedText else { return }
         saveState = .saving
+        isSaving = true
+        defer { isSaving = false }
         do {
             try await app.saveNote(id: fileID, body: body)
             lastSavedText = body
