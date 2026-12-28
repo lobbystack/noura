@@ -881,6 +881,7 @@ mod tests {
             missing: BTreeMap::new(),
             move_due: BTreeMap::new(),
             crossing: BTreeMap::new(),
+            gone_at: BTreeMap::new(),
             wanted: BTreeSet::new(),
             moved_in: Vec::new(),
             chats_checked: BTreeSet::new(),

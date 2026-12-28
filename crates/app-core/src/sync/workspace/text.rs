@@ -3219,6 +3219,11 @@ impl WorkspaceSync {
             return Ok(false);
         }
         let required = self.text.required.contains(&rid);
+        // While its file is missing, a snapshot would take in what others
+        // write, and a delete covers this device's own records.
+        if !required && self.state.gone_at.contains_key(&rid) {
+            return Ok(false);
+        }
         // A device back from away catches up first, or it would repeat what
         // the others did meanwhile (§22).
         let within = self.text.pulled_within.unwrap_or(PULLED_WITHIN);

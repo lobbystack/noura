@@ -35,6 +35,14 @@ async fn following<B: Backend>(pair: &mut Pair<B>) {
     both(pair).await;
 }
 
+/// Notes that stay, so the ones a test deletes are fewer than half and wait
+/// only for the second look.
+fn others_stay<B: Backend>(pair: &Pair<B>) {
+    for n in 0..5 {
+        pair.a.write(&format!("Stay/N{n}.md"), b"# Stays\n");
+    }
+}
+
 async fn both<B: Backend>(pair: &mut Pair<B>) {
     for _ in 0..2 {
         pair.sync_a.round(&mut pair.service, 0).await.expect("a");
@@ -70,6 +78,7 @@ async fn a_round_with_no_news_walks_nothing() {
 async fn a_deleted_file_and_a_new_one_each_take_a_walk() {
     let mut pair = pair().await;
     pair.a.write("Other.md", b"# Other\n");
+    others_stay(&pair);
     following(&mut pair).await;
     let walks = pair.sync_a.walks();
     std::fs::remove_file(pair.a.path("Other.md")).unwrap();
@@ -127,6 +136,7 @@ async fn a_removed_folder_takes_a_walk() {
     let mut pair = pair().await;
     pair.a.write("Trip/One.md", b"# One\n");
     pair.a.write("Trip/Two.md", b"# Two\n");
+    others_stay(&pair);
     following(&mut pair).await;
     assert!(pair.b.files().contains_key("Trip/One.md"));
     std::fs::remove_dir_all(pair.a.path("Trip")).unwrap();
@@ -359,6 +369,7 @@ async fn a_note_renamed_as_sync_writes_it_takes_each_word_once() {
 async fn a_note_deleted_as_sync_writes_it_asks_and_one_deleted_later_goes_away() {
     for during in [true, false] {
         let mut pair = pair().await;
+        others_stay(&pair);
         let (_, _mine, mut theirs) = typing(&mut pair).await;
         they_type(&mut pair, &mut theirs, 6, " one").await;
         let path = pair.a.path("Plan.md");
@@ -491,6 +502,7 @@ async fn several_deleted_files_take_one_walk() {
     for name in names {
         pair.a.write(name, format!("# {name}\n").as_bytes());
     }
+    others_stay(&pair);
     following(&mut pair).await;
     let walks = pair.sync_a.walks();
     for name in names {

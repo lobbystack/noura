@@ -561,6 +561,249 @@ async fn a_note_missing_for_a_moment_stays_open_for_the_others() {
     assert_eq!(pair.sync_a.status().conflicts, 0);
 }
 
+/// Quits Noura on the laptop and starts it again.
+fn restart_a<B: Backend>(pair: &mut Pair<B>) {
+    pair.sync_a.lose_saves();
+    pair.a.reopen();
+    pair.sync_a = WorkspaceSync::open(
+        pair.a.engine.clone(),
+        pair.laptop.credentials.clone(),
+        pair.laptop.secrets(),
+        &pair.a.registry,
+    )
+    .expect("the journal opens");
+    pair.sync_a.follow_changes();
+}
+
+/// Has a file that is missing on the laptop wait until [`end_wait`].
+fn start_wait<B: Backend>(pair: &mut Pair<B>) {
+    pair.sync_a.follow_changes();
+    pair.sync_a.set_second_look(Duration::from_secs(3600));
+    pair.sync_a.set_walk_every(Duration::from_secs(3600));
+}
+
+fn end_wait<B: Backend>(pair: &mut Pair<B>) {
+    pair.sync_a.set_second_look(Duration::ZERO);
+    pair.sync_a.set_walk_every(Duration::ZERO);
+}
+
+/// The words are on both computers, and both ask about the delete.
+fn kept_and_asked<B: Backend>(pair: &Pair<B>, case: &str) {
+    for folder in [&pair.a, &pair.b] {
+        let files = folder.files();
+        let text = files.get(PLAN).map(|bytes| String::from_utf8_lossy(bytes));
+        assert_eq!(text.as_deref(), Some("# Plan still wanted\n"), "{case}");
+    }
+    let asks = [&pair.sync_a, &pair.sync_b].map(|sync| sync.status().conflicts);
+    assert_eq!(asks, [1, 1], "{case}");
+}
+
+/// You delete a note in another app, and someone writes in it before the
+/// file counts as deleted, also when you quit Noura during that wait. The
+/// delete covers only what your computer had when the file went missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_written_while_a_missing_note_waits_stay() {
+    for (live, quit, idle) in [
+        (true, false, false),
+        (true, false, true),
+        (true, true, false),
+        (false, false, false),
+        (false, true, false),
+    ] {
+        let case = format!("live {live}, quit {quit}, idle {idle}");
+        let mut pair = pair().await;
+        both_rounds(&mut pair).await;
+        let mut documents = None;
+        if live {
+            documents = Some(open_both(&mut pair).await);
+        }
+        start_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        std::fs::remove_file(pair.a.path(PLAN)).unwrap();
+        crate::sync_following::heard(&pair.a, &[PLAN]);
+        both_rounds(&mut pair).await;
+        assert!(pair.b.files().contains_key(PLAN), "{case}: no wait");
+        match &mut documents {
+            Some((_, b)) => type_at(b, 6, " still wanted"),
+            None => pair.b.write(PLAN, b"# Plan still wanted\n"),
+        }
+        both_rounds(&mut pair).await;
+        if idle {
+            // The note rests, and no snapshot takes the words in meanwhile.
+            let later = Instant::now() + IDLE_ANY_WRITER + Duration::from_secs(1);
+            pair.sync_a.text_tick(later).expect("a tick");
+            both_rounds(&mut pair).await;
+        }
+        if quit {
+            restart_a(&mut pair);
+            both_rounds(&mut pair).await;
+        }
+        assert!(pair.b.files().contains_key(PLAN), "{case}: no wait");
+        end_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        both_rounds(&mut pair).await;
+        kept_and_asked(&pair, &case);
+    }
+}
+
+/// The same when you deleted it while Noura was closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_written_in_a_note_deleted_while_noura_was_closed_stay() {
+    for live in [true, false] {
+        let case = format!("live {live}");
+        let mut pair = pair().await;
+        both_rounds(&mut pair).await;
+        let mut documents = None;
+        if live {
+            documents = Some(open_both(&mut pair).await);
+            pair.sync_a.close_text(PLAN).expect("closes");
+            both_rounds(&mut pair).await;
+        }
+        std::fs::remove_file(pair.a.path(PLAN)).unwrap();
+        match &mut documents {
+            Some((_, b)) => type_at(b, 6, " still wanted"),
+            None => pair.b.write(PLAN, b"# Plan still wanted\n"),
+        }
+        for _ in 0..3 {
+            let round = pair.sync_b.round(&mut pair.desktop.service, 0).await;
+            round.expect("a round");
+        }
+        restart_a(&mut pair);
+        both_rounds(&mut pair).await;
+        assert!(pair.b.files().contains_key(PLAN), "{case}: no wait");
+        end_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        both_rounds(&mut pair).await;
+        kept_and_asked(&pair, &case);
+    }
+}
+
+/// A delete that nobody wrote against still goes through after the wait,
+/// also when you quit Noura during it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_nobody_wrote_in_goes_away_after_the_wait() {
+    for (live, quit) in [(true, false), (true, true), (false, true)] {
+        let case = format!("live {live}, quit {quit}");
+        let mut pair = pair().await;
+        both_rounds(&mut pair).await;
+        if live {
+            let (_, mut b) = open_both(&mut pair).await;
+            type_at(&mut b, 6, " for Monday");
+            both_rounds(&mut pair).await;
+        }
+        start_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        std::fs::remove_file(pair.a.path(PLAN)).unwrap();
+        crate::sync_following::heard(&pair.a, &[PLAN]);
+        both_rounds(&mut pair).await;
+        if quit {
+            restart_a(&mut pair);
+            both_rounds(&mut pair).await;
+        }
+        assert!(pair.b.files().contains_key(PLAN), "{case}: no wait");
+        end_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        for (folder, sync) in [(&pair.a, &pair.sync_a), (&pair.b, &pair.sync_b)] {
+            assert!(!folder.files().contains_key(PLAN), "{case}");
+            assert_eq!(sync.status().conflicts, 0, "{case}");
+        }
+    }
+}
+
+/// Someone writes in a note that is missing on your computer for a while.
+/// When it comes back as it was, it takes the words, also after a restart
+/// and when it was in live editing before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_comes_back_takes_what_others_wrote_meanwhile() {
+    for (live, quit, noticed) in [
+        (false, false, true),
+        (false, true, true),
+        (false, false, false),
+        (true, false, true),
+        (true, true, true),
+        (true, false, false),
+    ] {
+        let case = format!("live {live}, quit {quit}, noticed {noticed}");
+        let mut pair = pair().await;
+        both_rounds(&mut pair).await;
+        let mut documents = None;
+        if live {
+            documents = Some(open_both(&mut pair).await);
+            pair.sync_a.close_text(PLAN).expect("closes");
+        }
+        start_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        let away = pair.a.app_data.path().join("Plan.md");
+        std::fs::rename(pair.a.path(PLAN), &away).unwrap();
+        // Otherwise the words arrive first.
+        if noticed {
+            crate::sync_following::heard(&pair.a, &[PLAN]);
+        }
+        both_rounds(&mut pair).await;
+        match &mut documents {
+            Some((_, b)) => type_at(b, 6, " still wanted"),
+            None => pair.b.write(PLAN, b"# Plan still wanted\n"),
+        }
+        both_rounds(&mut pair).await;
+        assert!(!pair.a.files().contains_key(PLAN), "{case}");
+
+        std::fs::rename(&away, pair.a.path(PLAN)).unwrap();
+        if quit {
+            restart_a(&mut pair);
+        } else {
+            crate::sync_following::heard(&pair.a, &[PLAN]);
+        }
+        end_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        for (folder, sync) in [(&pair.a, &pair.sync_a), (&pair.b, &pair.sync_b)] {
+            assert_eq!(read(folder, PLAN), "# Plan still wanted\n", "{case}");
+            assert_eq!(sync.status().conflicts, 0, "{case}");
+        }
+    }
+}
+
+/// You rename a note in another app, someone writes in it, you get those
+/// words, and then you delete it. Your computer had everything, so nobody is
+/// asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_renamed_and_later_deleted_elsewhere_asks_nothing() {
+    const NEW: &str = "Notes/Plan.md";
+    for live in [false, true] {
+        let mut pair = pair().await;
+        both_rounds(&mut pair).await;
+        let mut documents = None;
+        if live {
+            documents = Some(open_both(&mut pair).await);
+            pair.sync_a.close_text(PLAN).expect("closes");
+        }
+        start_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        std::fs::create_dir_all(pair.a.path("Notes")).unwrap();
+        std::fs::rename(pair.a.path(PLAN), pair.a.path(NEW)).unwrap();
+        crate::sync_following::heard(&pair.a, &[PLAN, NEW]);
+        both_rounds(&mut pair).await;
+        match &mut documents {
+            Some((_, b)) => {
+                b.poll();
+                type_at(b, 6, " with more");
+            }
+            None => pair.b.write(NEW, b"# Plan with more\n"),
+        }
+        both_rounds(&mut pair).await;
+        assert_eq!(read(&pair.a, NEW), "# Plan with more\n", "live {live}");
+
+        std::fs::remove_file(pair.a.path(NEW)).unwrap();
+        crate::sync_following::heard(&pair.a, &[NEW]);
+        both_rounds(&mut pair).await;
+        end_wait(&mut pair);
+        both_rounds(&mut pair).await;
+        for (folder, sync) in [(&pair.a, &pair.sync_a), (&pair.b, &pair.sync_b)] {
+            assert!(!folder.files().contains_key(NEW), "live {live}");
+            assert_eq!(sync.status().conflicts, 0, "live {live}");
+        }
+    }
+}
+
 /// Words typed in a note that someone else deleted without having seen
 /// them stay on disk, and both devices ask about the delete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

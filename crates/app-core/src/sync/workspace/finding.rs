@@ -16,6 +16,7 @@ use sync_protocol::types::Id;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::TryRecvError;
 
+use super::state::Local;
 use super::{SkipWhy, SyncError, WorkspaceSync, core};
 
 /// How often a following device walks the workspace anyway, the app's own
@@ -74,6 +75,8 @@ pub(super) struct Finding {
     /// The objects a wait ended for whose files are still missing, such as
     /// one this device may not delete.
     settled: BTreeSet<Id>,
+    /// The missing objects whose files are there again.
+    pub(super) returned: BTreeSet<Id>,
     /// When a round should look at the missing files again.
     next_look: Option<Instant>,
     /// How long the second look waits, when a test sets it.
@@ -89,8 +92,8 @@ struct Wait {
     pause: Duration,
     /// The objects whose files are missing.
     missing: BTreeSet<Id>,
-    /// The size of what may still be arriving.
-    arriving: u64,
+    /// The size and times of what may still be arriving.
+    arriving: (u64, i64),
     /// The files that were whole when the wait began, so that a change to
     /// one is an edit.
     whole: BTreeSet<String>,
@@ -236,6 +239,33 @@ impl WorkspaceSync {
         self.finding.next_look.take()
     }
 
+    /// Settles the objects whose files came back: they hold what this device
+    /// had, and others may have written since.
+    pub(super) fn settle_returned(&mut self) {
+        let mut returned = std::mem::take(&mut self.finding.returned);
+        // A file that moved is there again as soon as its move is signed.
+        returned.extend(self.state.gone_at.keys().filter(|rid| {
+            let object = self.state.objects.get(rid);
+            let local = object.and_then(|object| object.local.as_ref());
+            local.is_none_or(|local| matches!(super::stat(&self.engine, &local.path), Ok(Some(_))))
+        }));
+        for rid in returned {
+            let domain = self.object_domain(&rid);
+            let settled = self.in_domain(domain, |sync| {
+                sync.settle(rid, &BTreeMap::new())?;
+                // A note in text mode follows its document.
+                sync.text_settle(rid)
+            });
+            match settled {
+                Ok(()) => {
+                    self.state.gone_at.remove(&rid);
+                }
+                // The next look tries again.
+                Err(error) => tracing::warn!(%error, "a file that came back stays as it is"),
+            }
+        }
+    }
+
     /// Whether files are missing that may still come back.
     pub(super) fn waits_for_files(&self) -> bool {
         self.finding.wait.is_some()
@@ -286,6 +316,15 @@ impl WorkspaceSync {
         }
         let first = !std::mem::replace(&mut self.finding.looked, true);
         let mut missing = self.missing_files(listing);
+        for rid in &missing {
+            if !self.state.gone_at.contains_key(rid) {
+                let covers = self.delete_covers(rid);
+                self.state.gone_at.insert(*rid, covers);
+            }
+        }
+        let returned = self.state.gone_at.keys().copied();
+        self.finding.returned = returned.filter(|rid| !missing.contains(rid)).collect();
+        let most = 2 * missing.len() >= self.files_known();
         self.finding.settled.retain(|rid| missing.contains(rid));
         missing.retain(|rid| !self.finding.settled.contains(rid));
         if missing.is_empty() {
@@ -294,7 +333,7 @@ impl WorkspaceSync {
         }
         let before = self.finding.wait.take();
         let second_look = self.finding.second_look.unwrap_or(SECOND_LOOK).min(every);
-        let mut pause = if back || first || missing.len() > FEW {
+        let mut pause = if back || first || most || missing.len() > FEW {
             every
         } else {
             second_look
@@ -302,13 +341,15 @@ impl WorkspaceSync {
         let mut since = Instant::now();
         let whole = match &before {
             Some(wait) if !back => wait.whole.clone(),
-            _ => self.whole_files(listing),
+            _ => self.whole_files(listing, back || first),
         };
         // Notes take no time to copy, and you type in them meanwhile.
-        let sizes = listing.files.iter().filter(|file| {
+        let coming = listing.files.iter().filter(|file| {
             !file.relative_path.ends_with(".md") && !whole.contains(&file.relative_path)
         });
-        let arriving = sizes.map(|file| file.size).sum();
+        let arriving = coming.fold((0, 0), |(size, time): (u64, i64), file| {
+            (size + file.size, time.wrapping_add(file.modified_ns))
+        });
         if let Some(wait) = before {
             pause = pause.max(wait.pause.min(every));
             if !back && wait.missing == missing && wait.arriving == arriving {
@@ -358,19 +399,34 @@ impl WorkspaceSync {
         missing.map(|(rid, _)| *rid).collect()
     }
 
+    /// How many files the journal maps, without the app's own in `.noura`,
+    /// which may leave last.
+    fn files_known(&self) -> usize {
+        let objects = self.state.objects.values();
+        let paths = objects.filter_map(|object| Some(&object.local.as_ref()?.path));
+        paths.filter(|path| !path.starts_with(".noura/")).count()
+    }
+
     /// The files other than notes that are as large as the journal knows
-    /// them, or larger.
-    fn whole_files(&self, listing: &SyncedListing) -> BTreeSet<String> {
-        let known: BTreeMap<&str, u64> = self
+    /// them, or larger. One that may be on its way back, as `copied` says,
+    /// can have its whole size from the start, and has its time once it's
+    /// there.
+    fn whole_files(&self, listing: &SyncedListing, copied: bool) -> BTreeSet<String> {
+        let known: BTreeMap<&str, &Local> = self
             .state
             .objects
             .values()
             .filter_map(|object| object.local.as_ref())
-            .map(|local| (local.path.as_str(), local.size))
+            .map(|local| (local.path.as_str(), local))
             .collect();
         let whole = listing.files.iter().filter(|file| {
             let path = file.relative_path.as_str();
-            !path.ends_with(".md") && known.get(path).is_some_and(|size| *size <= file.size)
+            !path.ends_with(".md")
+                && known.get(path).is_some_and(|known| {
+                    known.size < file.size
+                        || (known.size == file.size
+                            && (!copied || known.modified_ns == file.modified_ns))
+                })
         });
         whole.map(|file| file.relative_path.clone()).collect()
     }

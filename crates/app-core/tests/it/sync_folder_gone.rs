@@ -450,6 +450,73 @@ async fn a_large_file_on_its_way_back_keeps_the_rest_waiting() {
     }
 }
 
+/// A copy can give a file its whole size before its content, as Windows
+/// does. The rest still waits until it's there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_large_file_with_its_whole_size_at_once_keeps_the_rest_waiting() {
+    use std::io::Write;
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.folder.write("Film.mov", &[7; 1_000_000]);
+    heard(&team.folder, &["Film.mov"]);
+    settle(&mut team).await;
+    take_away(&team.folder);
+    refused(round(&mut team).await);
+    let (from, to) = (away(&team.folder), team.folder.dir.path().to_owned());
+    std::fs::create_dir(&to).unwrap();
+    for back in [".noura", "Plan.md"] {
+        std::fs::rename(from.join(back), to.join(back)).unwrap();
+    }
+    let mut film = std::fs::File::create(to.join("Film.mov")).unwrap();
+    film.set_len(1_000_000).unwrap();
+    let wait = Duration::from_secs(2);
+    team.sync.set_walk_every(wait);
+    let started = Instant::now();
+    while started.elapsed() < 4 * wait {
+        film.write_all(&[7; 1000]).unwrap();
+        film.sync_all().unwrap();
+        round(&mut team).await.expect("a round");
+        others(&mut team).await;
+        everyone_has(&team, &FILES);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// A few notes leave for a slow disk, and `.noura` with its many files
+/// takes longer than the second look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_small_workspace_whose_settings_leave_last_deletes_nothing() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.sync.set_second_look(Duration::ZERO);
+    for path in FILES {
+        std::fs::remove_file(team.folder.path(path)).unwrap();
+        heard(&team.folder, &[path]);
+    }
+    for _ in 0..3 {
+        round(&mut team).await.expect("a round");
+    }
+    std::fs::remove_dir_all(team.folder.dir.path()).unwrap();
+    refused(round(&mut team).await);
+    others(&mut team).await;
+    everyone_has(&team, &FILES);
+}
+
+/// In a workspace that small, a note you delete in Noura still goes at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_of_two_notes_deleted_in_noura_goes_at_once() {
+    let server = Server::start().await;
+    let mut team = shared(&server).await;
+    team.folder.engine.trash_path("Notes/Soup.md").unwrap();
+    settle(&mut team).await;
+    team.sync.set_second_look(Duration::from_secs(3600));
+    team.sync.set_walk_every(Duration::from_secs(3600));
+    team.folder.engine.trash_path("Garden.md").unwrap();
+    settle(&mut team).await;
+    assert!(!team.grantee_folder.path("Garden.md").exists());
+    everyone_has(&team, &["Plan.md"]);
+}
+
 /// The folder was copied back only in part while Noura was closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_half_there_at_start_deletes_nothing() {

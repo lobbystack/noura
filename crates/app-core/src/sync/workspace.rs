@@ -569,6 +569,7 @@ impl WorkspaceSync {
             moved_away: Vec::new(),
             move_due: BTreeMap::new(),
             crossing: BTreeMap::new(),
+            gone_at: BTreeMap::new(),
             wanted: BTreeSet::new(),
             moved_in: Vec::new(),
             chats_checked: BTreeSet::new(),
@@ -2907,6 +2908,7 @@ impl WorkspaceSync {
                         let covers = sync.delete_covers(&rid);
                         sync.sign_delete(rid, covers, gone)
                     })?;
+                    self.state.gone_at.remove(&rid);
                     self.end_text(rid)?;
                     signed += 1;
                 }
@@ -2970,6 +2972,7 @@ impl WorkspaceSync {
         self.state
             .crossing
             .retain(|rid, _| waits.contains(rid) || look.gone(rid).is_none());
+        self.settle_returned();
         self.save()?;
         if let Some(files) = everything {
             // Everyone in the workspace has such bytes, whatever waits.
@@ -3091,8 +3094,18 @@ impl WorkspaceSync {
     }
 
     /// The covers of a delete of `rid`: a note's whole lineage, since its
-    /// patches go with it, and an edit's covers for any other object.
-    fn delete_covers(&self, rid: &Id) -> Vec<Cover> {
+    /// patches go with it, and an edit's covers for any other object. When
+    /// its file waited before it counted as deleted, they are the ones from
+    /// before the wait, so what others wrote meanwhile meets the delete as
+    /// an edit (§15).
+    pub(super) fn delete_covers(&self, rid: &Id) -> Vec<Cover> {
+        if let Some(covers) = self.state.gone_at.get(rid).filter(|c| !c.is_empty()) {
+            let had = covers.iter().map(|cover| OpKey {
+                device: cover.device,
+                counter: cover.counter,
+            });
+            return self.covers_of(rid, &had.collect());
+        }
         let text = self.in_text_mode(rid)
             || self.state.objects.get(rid).is_some_and(|object| {
                 object

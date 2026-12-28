@@ -156,6 +156,11 @@ pub struct State {
     /// may be it (§9).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub missing: BTreeMap<Id, BTreeSet<u64>>,
+    /// What this device had of each object when its file went missing. A
+    /// delete covers no more than that, so what others wrote since stays
+    /// (§15).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gone_at: BTreeMap<Id, Vec<Cover>>,
     /// The objects whose synced version this device downloads again, since
     /// the file that took its place went to the trash (§9).
     #[serde(default)]
