@@ -265,13 +265,10 @@ struct FileBrowserScreen: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label(isRoot ? L10n.tr("This workspace is empty") : L10n.tr("This folder is empty"), systemImage: "folder")
-        } actions: {
-            Button(L10n.tr("New note")) { createNote() }
-                .primaryButton()
-                .disabled(isCreatingNote)
-        }
+        ContentUnavailableView(
+            isRoot ? L10n.tr("This workspace is empty") : L10n.tr("This folder is empty"),
+            systemImage: "folder"
+        )
     }
 
     @ToolbarContentBuilder

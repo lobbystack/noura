@@ -136,6 +136,41 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(found.waitForExistence(timeout: 15), "The first note should survive a relaunch")
     }
 
+    /// The New button makes the note, so an empty page repeats it nowhere.
+    @MainActor
+    func testAnEmptyPageLeavesNewNotesToTheNewButton() throws {
+        let app = launchEnglishApp()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25))
+        makeWorkspace(app)
+
+        let empty = app.staticTexts["This workspace is empty"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["New note"].exists)
+        XCTAssertTrue(newButton(app).isHittable)
+        XCTAssertEqual(newButton(app).label, "New")
+        newButton(app).tap()
+        XCTAssertTrue(app.buttons["Note"].waitForExistence(timeout: 5))
+        app.buttons["Folder"].tap()
+        let name = app.textFields["Folder name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Recipes")
+        app.buttons["Create"].tap()
+
+        let folder = app.staticTexts["Recipes"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10))
+        folder.tap()
+        XCTAssertTrue(app.staticTexts["This folder is empty"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["New note"].exists)
+        let add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        let note = app.buttons["New Note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 15), "The + menu should make the note")
+    }
+
     /// The key screen names who gets what Chat sends, before you connect and
     /// again after you disconnect.
     @MainActor
@@ -594,6 +629,23 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(settingsItem.waitForExistence(timeout: 5), "Settings menu item should appear")
         settingsItem.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8), "Settings sheet should open")
+    }
+
+    /// Makes an empty workspace and opens it.
+    @MainActor
+    private func makeWorkspace(_ app: XCUIApplication) {
+        app.buttons["workspace-menu-button"].firstMatch.tap()
+        let change = app.buttons["Switch workspace"]
+        XCTAssertTrue(change.waitForExistence(timeout: 5))
+        change.tap()
+        let new = app.buttons["New workspace"]
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        new.tap()
+        let name = app.textFields["Workspace name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Empty \(Int(Date().timeIntervalSince1970))")
+        app.buttons["Create"].tap()
     }
 
     /// The iPad shows a sidebar in place of the tab bar.
