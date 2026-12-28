@@ -504,24 +504,15 @@ impl Usage {
     }
 }
 
-/// What ended sync for this computer, naming who made the change.
+/// What ended sync for this computer, in plain words.
 pub fn ended_line(ended: &crate::sync::workspace::Ended) -> String {
-    let short = |id: &sync_protocol::types::Id| id.to_hex().chars().take(8).collect::<String>();
-    let who = match &ended.by_account {
-        Some(account) => format!("Account {}", short(account)),
-        None => "Another account".to_owned(),
-    };
-    let what = if ended.account_removed {
-        "removed your account from this workspace"
+    if ended.account_removed {
+        "Another device removed your account from this workspace. Sync stopped.".to_owned()
     } else if ended.domain_deleted {
-        "deleted this part of the workspace"
+        "Another device deleted this part of the workspace. Sync stopped.".to_owned()
     } else {
-        "took this computer's access to the workspace"
-    };
-    format!(
-        "{who} {what}, from device {}. Sync stopped. Your files stay here.",
-        short(&ended.by_device)
-    )
+        "Another device took this computer's access to the workspace. Sync stopped.".to_owned()
+    }
 }
 
 /// One line of the list of files sync leaves out.
@@ -805,6 +796,39 @@ mod tests {
         let notice = restore_notice(&status).expect("a notice");
         assert_eq!(notice.written_again, ["Late.md"]);
         assert_eq!(restore_notice(&Status::default()), None);
+    }
+
+    #[test]
+    fn what_ended_sync_reads_in_plain_words_in_each_language() {
+        let ended = |account_removed, domain_deleted| crate::sync::workspace::Ended {
+            revision: 1,
+            by_device: sync_protocol::types::Id([0x3f; 16]),
+            by_account: Some(sync_protocol::types::Id([0x1c; 16])),
+            account_removed,
+            domain_deleted,
+        };
+        let line = ended_line(&ended(true, false));
+        assert_eq!(
+            line,
+            "Another device removed your account from this workspace. Sync stopped."
+        );
+        assert!(!line.contains("3f3f3f3f") && !line.contains("1c1c1c1c"));
+        assert_eq!(
+            Lang::Fr.message(&line),
+            "Un autre appareil a retiré votre compte de cet espace de travail. La synchronisation s'est arrêtée."
+        );
+        assert_eq!(
+            Lang::Es.message(&line),
+            "Otro dispositivo quitó tu cuenta de este espacio de trabajo. La sincronización se detuvo."
+        );
+        assert_eq!(
+            ended_line(&ended(false, true)),
+            "Another device deleted this part of the workspace. Sync stopped."
+        );
+        assert_eq!(
+            ended_line(&ended(false, false)),
+            "Another device took this computer's access to the workspace. Sync stopped."
+        );
     }
 
     #[test]
