@@ -449,17 +449,19 @@ pub(crate) fn show(
     let show_name = shows_name(ui, app, note, tab);
     if show_name {
         header(ui, app, note, tab, inline_action.as_ref());
-    } else if let Some((node_id, label)) = &inline_action {
-        inline_action_row(ui, app, note, tab, node_id, label);
     }
-    // A panel of one button, such as Open task, sits in the header above.
-    if inline_action.is_none()
-        && let Some(view) = &plugin_view
-    {
-        plugin_panel(ui, app, note, (window, tab), view);
-    }
+    // The toolbar has the same place in every note, so what only some notes
+    // show comes after it.
+    bars(ui, app, note);
     properties_notice(ui, app, tab);
     file_notice(ui, app, tab);
+    match (&inline_action, &plugin_view) {
+        // A panel of one button, such as Open task, sits in the header.
+        (Some(_), _) if show_name => {}
+        (Some((node_id, label)), _) => inline_action_row(ui, app, note, tab, node_id, label),
+        (None, Some(view)) => plugin_panel(ui, app, note, (window, tab), view),
+        (None, None) => {}
+    }
     body(ui, app, note, tab);
     note.pdfs.frame_done();
     // An embed's Open in tab button opens its PDF at the page its link
@@ -626,8 +628,14 @@ fn header(
     let mut draft = note.name.clone().unwrap_or_else(|| shown.clone());
     // The name on one 24 px line over the toolbar, whose line closes the
     // header, starting where the text starts, as the note's title: it
-    // rises by half that line.
-    ui.add_space(-NAME_LINE / 2.0);
+    // rises by half that line. A button beside it stands out as far above
+    // the line as below, so the toolbar stays where it is without one.
+    let over = if inline_action.is_some() {
+        (ROW_HEIGHT - NAME_LINE) / 2.0
+    } else {
+        0.0
+    };
+    ui.add_space(-NAME_LINE / 2.0 - over);
     let indent = text_indent(ui, app, note);
     let mut rect = ui.available_rect_before_wrap();
     rect.min.x += indent;
@@ -648,17 +656,28 @@ fn header(
             .horizontal(|ui| {
                 if let Some((_, label)) = inline_action {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        open_clicked = Btn::new(label)
+                        let button = Btn::new(label)
                             .icon(crate::icons::ARROW_UP_RIGHT)
                             .variant(Variant::Outline)
                             .size(Size::Sm)
-                            .show(ui)
-                            .clicked();
+                            .show(ui);
+                        open_clicked = button.clicked();
                         ui.add_space(SPACE_8);
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            name_input(ui, id, &mut draft, &palette)
-                        })
-                        .inner
+                        // The name keeps a line of its usual height, centered
+                        // on the button.
+                        let line = egui::Rect::from_center_size(
+                            egui::pos2(
+                                ui.available_rect_before_wrap().center().x,
+                                button.rect.center().y,
+                            ),
+                            egui::vec2(ui.available_width(), NAME_LINE),
+                        );
+                        let builder = UiBuilder::new()
+                            .max_rect(line)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center));
+                        let mut ui = ui.new_child(builder);
+                        ui.spacing_mut().interact_size.y = NAME_LINE;
+                        name_input(&mut ui, id, &mut draft, &palette)
                     })
                     .inner
                 } else {
@@ -719,7 +738,7 @@ fn header(
             &PluginEvent::Pressed(node_id.to_owned()),
         );
     }
-    ui.add_space(SPACE_8);
+    ui.add_space(SPACE_8 - over);
 }
 
 /// The editable file name field with subtle hover and focus affordances.
@@ -764,13 +783,8 @@ fn name_input(ui: &mut Ui, id: Id, draft: &mut String, palette: &Palette) -> egu
 /// How far right of the note's pane its text starts: the column the line
 /// width setting allows, centered, and the editor's margin inside it.
 fn text_indent(ui: &Ui, app: &App, note: &OpenNote) -> f32 {
-    let available = ui.available_width();
-    let width = app
-        .preferences()
-        .line_width
-        .points()
-        .map_or(available, |points| points.min(available));
-    (available - width) / 2.0 + note.editor.edit.renderer.layout.margin
+    let left = ui.available_rect_before_wrap().left();
+    column(ui, app).left() - left + note.editor.edit.renderer.layout.margin
 }
 
 /// What keeps the note's edits off the disk: another app's edit of the
@@ -1138,10 +1152,8 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
     ui.add_space(SPACE_8);
 }
 
-/// The editor, as wide as the line width setting lets it run, centered,
-/// with its text at the text size setting.
-fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
-    let lang = app.lang();
+/// The formatting toolbar and the find bar, as wide as the text.
+fn bars(ui: &mut Ui, app: &App, note: &mut OpenNote) {
     // F2 in the text moves to the name field.
     if note.editor.focused(ui.ctx())
         && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2))
@@ -1149,30 +1161,50 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
         note.focus_name = true;
         ui.ctx().request_repaint();
     }
+    if note.editor.has_bars() {
+        let builder = UiBuilder::new().max_rect(column(ui, app));
+        ui.bounded_scope(builder, |ui| note.editor.show_bars(ui));
+    } else {
+        note.editor.show_bars(ui);
+    }
+}
+
+/// What's left of the note's pane, as wide as the line width setting lets
+/// the text run, centered.
+fn column(ui: &Ui, app: &App) -> egui::Rect {
     let available = ui.available_rect_before_wrap();
-    let preferences = app.preferences();
-    let width = preferences
+    let width = app
+        .preferences()
         .line_width
         .points()
         .map_or(available.width(), |points| points.min(available.width()));
-    note.editor.edit.renderer.layout.max_width = width;
+    let left = available.left() + (available.width() - width) / 2.0;
+    egui::Rect::from_min_size(
+        egui::pos2(left, available.top()),
+        egui::vec2(width, available.height()),
+    )
+}
+
+/// The text, with its size and font from the settings.
+fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
+    let lang = app.lang();
+    let rect = column(ui, app);
+    let preferences = app.preferences();
+    note.editor.edit.renderer.layout.max_width = rect.width();
     note.editor.set_text_size(preferences.text_size.points());
     note.editor.set_font(match preferences.editor_font {
         app_core::EditorFont::Sans => editor_egui::EditorFont::Sans,
         app_core::EditorFont::Serif => editor_egui::EditorFont::Serif,
         app_core::EditorFont::Mono => editor_egui::EditorFont::Mono,
     });
-    let left = available.left() + (available.width() - width) / 2.0;
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(left, available.top()),
-        egui::vec2(width, available.height()),
-    );
     let builder = UiBuilder::new()
         .max_rect(rect)
         .accessibility_role(Role::Document)
         .accessibility_label(lang.pick("Note text", "Texte de la note", "Texto de la nota"));
     // The editor reports itself as the note's text field, "Note text".
-    let response = ui.bounded_scope(builder, |ui| note.editor.show(ui)).inner;
+    let response = ui
+        .bounded_scope(builder, |ui| note.editor.show_note(ui))
+        .inner;
     if let Some(id) = note.give_focus_back.take() {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
@@ -1202,8 +1234,8 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
 }
 
 /// The properties panel the plugin that holds the object's type draws,
-/// under the note's name in line with its text. A tall one scrolls and
-/// leaves the text its half of the note.
+/// under the toolbar in line with the text. A tall one scrolls and leaves
+/// the text its half of the note.
 fn plugin_panel(
     ui: &mut Ui,
     app: &mut App,

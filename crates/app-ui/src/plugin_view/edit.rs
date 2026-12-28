@@ -558,7 +558,7 @@ enum Mark {
 }
 
 /// How tall a chip is.
-const CHIP_HEIGHT: f32 = 28.0;
+pub(super) const CHIP_HEIGHT: f32 = 28.0;
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;

@@ -484,7 +484,7 @@ fn named_with_shortcut(name: &str, command: Command, apple: bool) -> String {
 
 impl Editor {
     /// Whether the note takes formatting: an editable Markdown note.
-    fn formattable(&self) -> bool {
+    pub(crate) fn formattable(&self) -> bool {
         let renderer = &self.edit.renderer;
         self.chrome.toolbars && !renderer.readonly && !renderer.plaintext
     }

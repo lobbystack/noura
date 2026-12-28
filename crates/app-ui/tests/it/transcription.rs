@@ -56,6 +56,16 @@ fn opened() -> Option<Opened> {
 
 /// [`opened`] in the window `window` makes for its app data.
 fn opened_in(window: impl FnOnce(&Path, Arc<FakeSystem>) -> Ui) -> Option<Opened> {
+    // Dictation holds the speech settings too, when it's on.
+    let shipped = [plugins::TASKS, plugins::DICTATION, plugins::TRANSCRIPTION];
+    opened_with(&shipped, window)
+}
+
+/// [`opened_in`] with the plugins `shipped` on.
+fn opened_with(
+    shipped: &[plugins::Shipped],
+    window: impl FnOnce(&Path, Arc<FakeSystem>) -> Ui,
+) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
@@ -72,9 +82,7 @@ fn opened_in(window: impl FnOnce(&Path, Arc<FakeSystem>) -> Ui) -> Option<Opened
     let model = app_data.path().join(MODEL);
     std::fs::create_dir_all(model.parent().unwrap()).unwrap();
     std::fs::write(model, b"GGUF").unwrap();
-    // Dictation holds the speech settings too, when it's on.
-    let shipped = [plugins::TASKS, plugins::DICTATION, plugins::TRANSCRIPTION];
-    plugins::install_shipped(app_data.path(), parent.path(), &shipped, true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), shipped, true)?;
     let system = FakeSystem::new(Platform::current());
     let mut harness = window(app_data.path(), system.clone());
     settle(&mut harness);
@@ -106,8 +114,8 @@ fn open(harness: &mut Ui, path: &str) {
 /// before the plugin drew it.
 fn panel(harness: &Ui) -> Vec<String> {
     let mut found = Vec::new();
-    // Its name in English and in French.
-    let shown = ["Properties", "Propriétés"]
+    // Its name in each language.
+    let shown = ["Properties", "Propriétés", "Propiedades"]
         .into_iter()
         .find_map(|name| harness.query_by_role_and_label(Role::Group, name));
     let Some(panel) = shown else {
@@ -787,6 +795,169 @@ fn a_transcription_renders_before_while_and_after_it_records() {
             wait_until(harness, |harness| has(&panel(harness), "Button: Résumer"));
             harness.run_steps(20);
             save(harness, &name("7-french"), theme);
+        }
+    }
+}
+
+/// The toolbar in an ordinary note, a project's and a meeting's, and over
+/// the find bar. `renders.rs` says how to run it.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn the_toolbar_renders_in_the_same_place_in_every_note() {
+    use crate::renders::save;
+    let shipped = [plugins::TASKS, plugins::PROJECTS, plugins::TRANSCRIPTION];
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(mut opened) = opened_with(&shipped, |app_data, system| {
+            let app = App::launch_with(app_data, system);
+            scenes::window(app, Platform::current(), theme, true, 0.25, ())
+        }) else {
+            return;
+        };
+        let project = "---\nid: project_01jbcdefghjkmnpqrstvwxyz0e\ntype: project\n\
+                       status: active\ncreated: 2026-11-16T14:00:00Z\n\
+                       updated: 2026-11-16T14:00:00Z\n---\nWhat we ship this spring.\n";
+        files::write(&opened.folder, "Projects/Launch.md", project);
+        files::write(
+            &opened.folder,
+            "Ideas.md",
+            "A list of ideas for the spring.\n",
+        );
+        let harness = &mut opened.harness;
+        harness.state_mut().app_mut().rescan();
+        harness.set_size([1280.0, 800.0].into());
+        settle(harness);
+        for (path, name) in [
+            ("Ideas.md", "toolbar-ordinary"),
+            ("Projects/Launch.md", "toolbar-project"),
+        ] {
+            let app = harness.state_mut().app_mut();
+            app.open_file(path, app_core::OpenAs::Kept);
+            harness.run_steps(8);
+            wait_until(harness, |harness| {
+                !harness.state().app().is_plugin_work_pending()
+                    && harness.query_by_role(Role::Toolbar).is_some()
+            });
+            harness.run_steps(20);
+            save(harness, name, theme);
+        }
+        open(harness, "Meetings/Standup/Standup.md");
+        wait_until(harness, |harness| has(&panel(harness), "Button: Summarize"));
+        harness.run_steps(20);
+        save(harness, "toolbar-meeting", theme);
+        harness
+            .get_by_role(Role::Toolbar)
+            .get_by_role_and_label(Role::Button, "Find")
+            .click();
+        harness.run_steps(8);
+        harness
+            .get_by_role_and_label(Role::TextInput, "Find in note")
+            .type_text("Friday");
+        harness.run_steps(20);
+        save(harness, "toolbar-meeting-find", theme);
+    }
+}
+
+/// The words the panel shows for a meeting with a Summary: no project, no
+/// attendees, the button and its status.
+const WORDS: [(app_core::LanguageChoice, [&str; 4]); 3] = [
+    (
+        app_core::LanguageChoice::En,
+        ["No project", "Attendees", "Summarize", "Summary added"],
+    ),
+    (
+        app_core::LanguageChoice::Fr,
+        ["Aucun projet", "Participants", "Résumer", "Résumé ajouté"],
+    ),
+    (
+        app_core::LanguageChoice::Es,
+        [
+            "Sin proyecto",
+            "Participantes",
+            "Resumir",
+            "Resumen agregado",
+        ],
+    ),
+];
+
+/// Where `words` start in `within`: the left edge of the first letter's
+/// place, on the line the letters stand on.
+fn starts(harness: &Ui, words: &str, within: Rect) -> egui::Pos2 {
+    fn visit(shape: &egui::Shape, words: &str, within: Rect, found: &mut Vec<egui::Pos2>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    visit(shape, words, within, found);
+                }
+            }
+            egui::Shape::Text(text) if text.galley.text().starts_with(words) => {
+                let row = &text.galley.rows[0];
+                let start = text.pos + row.pos.to_vec2() + row.glyphs[0].pos.to_vec2();
+                if within.contains(start) {
+                    found.push(start);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        visit(&clipped.shape, words, within, &mut found);
+    }
+    found.dedup();
+    assert_eq!(found.len(), 1, "{words}: {found:?}");
+    found[0]
+}
+
+/// What a meeting shows over its text starts where the text does, and what
+/// shares a row stands on one line, in each language.
+#[test]
+fn a_meetings_details_line_up_with_each_other_and_its_text() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    open(harness, "Meetings/Standup/Standup.md");
+    for size in [[1200.0, 760.0], [760.0, 760.0]] {
+        harness.set_size(size.into());
+        for (language, [project, attendees, summarize, added]) in WORDS {
+            harness.state_mut().app_mut().set_language(language);
+            let button = format!("Button: {summarize}");
+            wait_until(harness, |harness| has(&panel(harness), &button));
+            harness.run_steps(8);
+            let note = harness.ctx.viewport_rect();
+            let note = note.with_min_x(harness.get_by_role(Role::Toolbar).rect().left());
+            // The editor paints its own text, and says where each run of it is.
+            let text = harness
+                .get_by_role(Role::Document)
+                .query_all_by_role(Role::TextRun)
+                .next()
+                .expect("the note has text")
+                .rect()
+                .min;
+            let project = starts(harness, project, note);
+            let attendees = starts(harness, attendees, note);
+            let words = starts(harness, summarize, note);
+            let added = starts(harness, added, note);
+            let button = harness
+                .get_by_role_and_label(Role::Button, summarize)
+                .rect();
+            let at = format!("{size:?} {language:?}");
+            assert!(
+                (project.x - text.x).abs() < 0.01,
+                "{at}: {project:?} {text:?}"
+            );
+            assert!(
+                (button.left() - text.x).abs() < 0.01,
+                "{at}: {button:?} {text:?}"
+            );
+            assert!(
+                (project.y - attendees.y).abs() < 0.01,
+                "{at}: {project:?} {attendees:?}"
+            );
+            assert!(
+                (words.y - added.y).abs() < 0.01,
+                "{at}: {words:?} {added:?}"
+            );
         }
     }
 }
