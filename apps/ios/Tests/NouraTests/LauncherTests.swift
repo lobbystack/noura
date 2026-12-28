@@ -137,6 +137,19 @@ final class LauncherTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: garden.path))
     }
 
+    func testALostFolderOfNourasOwnCanBeChosenAgainToo() async throws {
+        let first = launcher()
+        await first.start()
+        let opened = try XCTUnwrap(model(first))
+        opened.suspendFilePresentation()
+        try FileManager.default.removeItem(at: documents.appendingPathComponent("Noura"))
+
+        let second = launcher()
+        await second.start()
+        XCTAssertEqual(failure(second)?.message, "Noura couldn't find “Noura” on this device.")
+        XCTAssertEqual(failure(second)?.canChooseAgain, true)
+    }
+
     func testABookmarkTellsWhichServiceAFolderBelongsTo() throws {
         func service(_ text: String) -> String? { WorkspaceFolders.service(in: Data(text.utf8)) }
         XCTAssertEqual(service("path\0fp:/a+b_c=/com.apple.FileProvider.LocalStorage//fid=48\0"), "com.apple.FileProvider.LocalStorage")

@@ -337,9 +337,10 @@ final class FFINouraStore: NouraStore {
             )
         }
         let message: String
+        let isGone = !FileManager.default.fileExists(atPath: last.path)
         if tooSlow {
             message = L10n.format("“%@” took too long to open.", last.name)
-        } else if !FileManager.default.fileExists(atPath: last.path) {
+        } else if isGone {
             message = L10n.format("Noura couldn't find “%@” on this device.", last.name)
         } else {
             message = L10n.format("Noura couldn't open “%@”.", last.name)
@@ -348,7 +349,7 @@ final class FFINouraStore: NouraStore {
             message: message,
             choices: choices.filter { $0.id != last.workspaceId },
             canCreate: true,
-            canChooseAgain: folders.isChosen(last.path)
+            canChooseAgain: isGone || folders.isChosen(last.path)
         )
     }
 
