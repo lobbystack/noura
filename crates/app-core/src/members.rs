@@ -521,16 +521,9 @@ impl MembersScreen {
                 let files: Vec<_> = held.iter().filter(|f| f.folder == folder).collect();
                 let readers = files.iter().flat_map(|f| &f.readers).copied();
                 let reach: BTreeSet<Id> = readers.collect();
-                let count = match files.len() {
-                    1 => "1 file".to_owned(),
-                    n => format!("{n} files"),
-                };
                 HeldEntry {
                     folder: folder.to_owned(),
-                    label: format!(
-                        "{count} in {folder} wait for you. Confirming shows them to {}.",
-                        people(reach.len())
-                    ),
+                    label: held_label(files.len(), folder, &people(reach.len())),
                     people: reach,
                 }
             })
@@ -546,6 +539,17 @@ impl MembersScreen {
             )),
         };
         self
+    }
+}
+
+/// What a held folder's row says before translation: one file or several,
+/// and the people who would newly read them.
+fn held_label(files: usize, folder: &str, people: &str) -> String {
+    match files {
+        1 => format!("1 file in {folder} waits for you. Confirming shows it to {people}."),
+        count => {
+            format!("{count} files in {folder} wait for you. Confirming shows them to {people}.")
+        }
     }
 }
 
@@ -726,4 +730,40 @@ impl MembersBackend for NoMembers {
     fn act(&self, _action: MembersAction) {}
 
     fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::held_label;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn a_single_held_file_waits_in_the_singular() {
+        let one = held_label(1, "Pay", "1 more person");
+        assert_eq!(
+            one,
+            "1 file in Pay waits for you. Confirming shows it to 1 more person."
+        );
+        let two = held_label(2, "Pay", "2 more people");
+        assert_eq!(
+            two,
+            "2 files in Pay wait for you. Confirming shows them to 2 more people."
+        );
+        assert_eq!(
+            Lang::Fr.message(&one),
+            "1 fichier dans Pay vous attend. Confirmer le montre à 1 personne de plus."
+        );
+        assert_eq!(
+            Lang::Es.message(&one),
+            "1 archivo en Pay te espera. Al confirmar, se muestra a 1 persona más."
+        );
+        assert_eq!(
+            Lang::Fr.message(&two),
+            "2 fichiers dans Pay vous attendent. Confirmer les montre à 2 personnes de plus."
+        );
+        assert_eq!(
+            Lang::Es.message(&two),
+            "2 archivos en Pay te esperan. Al confirmar, se muestran a 2 personas más."
+        );
+    }
 }

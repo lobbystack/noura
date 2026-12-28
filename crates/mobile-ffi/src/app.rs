@@ -3561,6 +3561,50 @@ mod tests {
         );
     }
 
+    /// The phone shows the waiting files and the moved-in warning in the
+    /// language chosen in Noura.
+    #[test]
+    fn members_lines_speak_the_language_of_the_phone() {
+        use app_core::i18n::Lang;
+        use app_core::members::{HeldEntry, MembersScreen};
+
+        let screen = MembersScreen {
+            held: vec![HeldEntry {
+                folder: "Pay".to_owned(),
+                label: "1 file in Pay waits for you. Confirming shows it to 1 more person."
+                    .to_owned(),
+                people: Default::default(),
+            }],
+            moved_in: Some(
+                "You moved Pay.md into a restricted folder. Anyone who reads its old folder keeps its earlier versions."
+                    .to_owned(),
+            ),
+            ..MembersScreen::default()
+        };
+        let fr = snapshot::members_screen(&screen, Lang::Fr);
+        assert_eq!(
+            fr.held[0].label,
+            "1 fichier dans Pay vous attend. Confirmer le montre à 1 personne de plus."
+        );
+        assert_eq!(
+            fr.moved_in.as_deref(),
+            Some(
+                "Vous avez déplacé Pay.md dans un dossier restreint. Toute personne qui lit son ancien dossier garde ses versions antérieures."
+            )
+        );
+        let es = snapshot::members_screen(&screen, Lang::Es);
+        assert_eq!(
+            es.held[0].label,
+            "1 archivo en Pay te espera. Al confirmar, se muestra a 1 persona más."
+        );
+        assert_eq!(
+            es.moved_in.as_deref(),
+            Some(
+                "Moviste Pay.md a una carpeta restringida. Quien lea su carpeta anterior conserva sus versiones anteriores."
+            )
+        );
+    }
+
     fn launch_temp() -> (tempfile::TempDir, Arc<MobileApp>) {
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path().join("docs/Workspace");

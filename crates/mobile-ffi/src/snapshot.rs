@@ -1835,11 +1835,14 @@ pub(crate) fn members_screen(
             .iter()
             .map(|entry| MemberHeldSnapshot {
                 folder: entry.folder.clone(),
-                label: entry.label.clone(),
+                label: lang.message(&entry.label).into_owned(),
                 shown: entry.mark(),
             })
             .collect(),
-        moved_in: screen.moved_in.clone(),
+        moved_in: screen
+            .moved_in
+            .as_deref()
+            .map(|line| lang.message(line).into_owned()),
         copy_link: screen.copy.as_ref().map(|link| link.0.to_string()),
         notice: screen.notice.clone(),
         problem: screen.problem.clone(),
