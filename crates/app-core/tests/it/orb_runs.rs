@@ -743,3 +743,30 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
         "{resumed:?}"
     );
 }
+
+/// A page asks for an Orb's runs each time it draws, so however many there
+/// are, the chat they share reads once for them all.
+#[test]
+fn a_list_of_runs_reads_their_chat_once() {
+    const CHAT: &str = "chat_01jd8x3k9q2m7v4c6b1n0p5r8c";
+    let mut files = orbs::meetings(&[], &[], "2026-11-16T06:00:00Z");
+    for number in 0..60 {
+        let run = format!("orb-run_01jd8x3k9q2m7v4c6b1n0r{number:04}");
+        let at = format!("2026-11-15T10:{number:02}:00Z");
+        files.push((
+            format!("Orbs/Meetings/Runs/2026-11-15/{run}.md"),
+            format!(
+                "---\nid: {run}\ntype: orb-run\norb_id: {MEETINGS}\nchat_id: {CHAT}\n\
+                 title: null\nstarted_by: schedule\nstatus: succeeded\nquiet: false\n\
+                 started: {at}\nfinished: {at}\ncreated: {at}\nupdated: {at}\n---\n"
+            )
+            .into_bytes(),
+        ));
+    }
+    let fixture = fixture_with(&files);
+    let app = app_with(&fixture, Scripted::new(|_| Reply::Text("Done.".to_owned())));
+    let (_, before) = app.chat_draws();
+    assert_eq!(app.orb_runs(MEETINGS, 100).unwrap().len(), 60);
+    let (_, after) = app.chat_draws();
+    assert_eq!(after - before, 1);
+}
