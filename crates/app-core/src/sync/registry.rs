@@ -178,14 +178,15 @@ impl Registry {
         self.save()
     }
 
-    /// Notes which workspace is in the entry's folder, for one written before
-    /// Noura kept that. The folder's journal says it's the right one.
-    pub fn note_local(&mut self, entry: &SyncedFolder) -> Result<(), SyncError> {
-        let Some(id) = local_id(&entry.folder).filter(|_| entry.local.is_none()) else {
+    /// Notes that the entry's folder synced the workspace `local`, for one
+    /// written before Noura kept that. The caller's sync names it, since the
+    /// folder may hold another workspace by now.
+    pub fn note_local(&mut self, entry: &SyncedFolder, local: String) -> Result<(), SyncError> {
+        if entry.local.is_some() {
             return Ok(());
-        };
+        }
         self.update(&entry.server, &entry.account, &entry.workspace, |entry| {
-            entry.local = Some(id);
+            entry.local = Some(local);
         })
     }
 
@@ -247,6 +248,31 @@ mod tests {
         assert!(entry.paused, "a pause holds across relaunch");
         assert_eq!(entry.workspace, Id([3; 16]));
         assert!(reopened.of_folder(folder.path()).is_none());
+    }
+
+    /// Noura 0.8.1 didn't note which workspace synced. When Noura does, a new
+    /// one may have taken the folder's place.
+    #[test]
+    fn an_old_entry_takes_the_workspace_that_synced_and_not_a_new_one() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = data.path().join("Garden");
+        let make = || {
+            std::fs::create_dir(&folder).unwrap();
+            local_core::WorkspaceEngine::create_with_app_data(&folder, data.path()).unwrap()
+        };
+        let synced = make().manifest().id;
+        let mut registry = Registry::open(data.path()).unwrap();
+        registry
+            .connect("https://sync.example", Id([1; 16]), Id([2; 16]), &folder)
+            .unwrap();
+        registry.folders[0].local = None;
+        std::fs::remove_dir_all(&folder).unwrap();
+        make();
+
+        let entry = registry.folders()[0].clone();
+        registry.note_local(&entry, synced).unwrap();
+
+        assert!(registry.of_folder(&folder).is_none());
     }
 
     #[test]
