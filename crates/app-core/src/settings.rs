@@ -233,11 +233,6 @@ pub fn about_link_title_in(title: &str, lang: crate::i18n::Lang) -> &str {
             "Signaler un problème",
             "Informar de un problema",
         ),
-        "Report by email" => lang.pick(
-            "Report by email",
-            "Signaler par courriel",
-            "Informar por correo",
-        ),
         "Privacy policy" => lang.pick(
             "Privacy policy",
             "Politique de confidentialité",
@@ -389,7 +384,7 @@ impl AboutLink {
 }
 
 /// The About section's links, in the order it lists them.
-pub const ABOUT_LINKS: [AboutLink; 7] = [
+pub const ABOUT_LINKS: [AboutLink; 6] = [
     AboutLink {
         title: "Website",
         url: "https://noura.app/",
@@ -398,14 +393,10 @@ pub const ABOUT_LINKS: [AboutLink; 7] = [
         title: "Source code",
         url: "https://github.com/lobbystack/noura",
     },
-    AboutLink {
-        title: "Report a problem",
-        url: "https://github.com/lobbystack/noura/issues",
-    },
     // The message starts with a subject alone. Anything about you, your
     // computer or your files is yours to type.
     AboutLink {
-        title: "Report by email",
+        title: "Report a problem",
         url: "mailto:hello@noura.app?subject=Problem%20with%20Noura",
     },
     AboutLink {

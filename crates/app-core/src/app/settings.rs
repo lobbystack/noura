@@ -438,7 +438,7 @@ impl App {
     }
 
     /// Open one of About's links. Third-party licenses opens the list the
-    /// package ships when there is one, Report by email opens a new message
+    /// package ships when there is one, Report a problem opens a new message
     /// in the mail app, and every other link goes to the browser through
     /// [`App::open_link`].
     pub fn open_about_link(&mut self, link: &AboutLink) {

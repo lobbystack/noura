@@ -325,10 +325,6 @@ fn about_names_the_version_and_license_and_hands_each_link_to_the_browser() {
             ("Source code", "https://github.com/lobbystack/noura"),
             (
                 "Report a problem",
-                "https://github.com/lobbystack/noura/issues"
-            ),
-            (
-                "Report by email",
                 "mailto:hello@noura.app?subject=Problem%20with%20Noura"
             ),
             ("Privacy policy", "https://noura.app/privacy/"),

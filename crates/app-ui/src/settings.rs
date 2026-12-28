@@ -1231,18 +1231,28 @@ fn about(ui: &mut Ui, app: &mut App) {
             );
         });
     ui.add_space(SPACE_24);
-    ui.spacing_mut().item_spacing.y = SPACE_8;
     let lang = app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label(lang.pick("Links", "Liens", "Enlaces"));
     ui.bounded_scope(builder, |ui| {
-        for link in &ABOUT_LINKS {
-            let title = about_link_title_in(link.title, lang);
-            if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
-                opened = Some(link);
+        common::section_card(ui.ctx()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (index, link) in ABOUT_LINKS.iter().enumerate() {
+                if index > 0 {
+                    let y = ui.cursor().top();
+                    let line = Stroke::new(HAIRLINE, palette.border);
+                    ui.painter().hline(ui.max_rect().x_range(), y, line);
+                }
+                Frame::new().inner_margin(margin(SPACE_4)).show(ui, |ui| {
+                    let title = about_link_title_in(link.title, lang);
+                    if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
+                        opened = Some(link);
+                    }
+                });
             }
-        }
+        });
     });
     if copy {
         app.copy_diagnostics();

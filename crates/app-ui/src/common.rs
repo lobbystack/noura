@@ -1051,50 +1051,40 @@ pub(crate) fn empty_state_with(
     });
 }
 
-/// A bordered row that opens `url`: its title and an arrow pointing out.
+/// A row of a card that opens `url`: its title and an arrow pointing out.
 /// It reads as a link named `title`.
 pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     let palette = Palette::of(ui.ctx());
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, title));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let corner = control_radius();
-        let pressed = response.is_pointer_button_down_on();
-        let fill = if pressed {
-            mix(palette.accent, palette.foreground, 0.05)
+        let corner = control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            let fill = mix(palette.control_hover, palette.foreground, 0.04);
+            painter.rect_filled(rect, corner, fill);
         } else if response.hovered() {
-            palette.muted
-        } else {
-            Color32::TRANSPARENT
-        };
-        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
-        painter.rect(
-            paint_rect,
-            corner,
-            fill,
-            Stroke::new(HAIRLINE, palette.border),
-            egui::StrokeKind::Inside,
-        );
+            painter.rect_filled(rect, corner, palette.control_hover);
+        }
         if response.has_focus() {
-            focus_ring(painter, paint_rect, corner, &palette);
+            focus_ring(painter, rect, corner, &palette);
         }
         let galley = painter.layout_no_wrap(title.to_owned(), font, palette.foreground);
         painter.galley(
-            egui::pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0),
+            egui::pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
             galley,
             palette.foreground,
         );
         let square = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 14.0 - 8.0, rect.center().y),
+            egui::pos2(rect.right() - 12.0 - 8.0, rect.center().y),
             vec2(ICON_SMALL, ICON_SMALL),
         );
         icons::paint(
             painter,
             icons::ARROW_UP_RIGHT,
             square,
-            palette.foreground,
+            palette.muted_foreground,
             false,
         );
     }

@@ -409,6 +409,16 @@ fn about_links_open_in_the_browser_and_diagnostics_reach_the_clipboard() {
     harness.get_by_label(app_core::VERSION);
     harness.get_by_label("MIT");
 
+    // One card holds a row for each link, as close as rows of a list.
+    let rows: Vec<egui::Rect> = ABOUT_LINKS
+        .iter()
+        .map(|link| harness.get_by_role_and_label(Role::Link, link.title).rect())
+        .collect();
+    for pair in rows.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!((0.0..=10.0).contains(&gap), "{gap} between two links");
+        assert!(pair[0].height() <= 40.0, "{pair:?}");
+    }
     for link in &ABOUT_LINKS {
         harness
             .get_by_role_and_label(Role::Link, link.title)
