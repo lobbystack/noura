@@ -109,20 +109,25 @@ fn add_word(harness: &mut Ui, word: &str) {
 }
 
 #[test]
-fn the_page_holds_the_indicator_sounds_and_custom_words() {
+fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
 
-    // This headless desktop shows no indicator, so the page says so where
-    // its positions go. Nothing else is a choice between buttons.
-    page(harness).get_by_label("The indicator can't show on this desktop.");
-    let groups: Vec<String> = page(harness)
-        .query_all(By::new().role(Role::RadioGroup))
-        .filter_map(|group| group.accesskit_node().label())
+    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    let modes: Vec<String> = shortcut
+        .query_all(By::new().role(Role::RadioButton))
+        .filter_map(|button| button.accesskit_node().label())
         .collect();
-    assert_eq!(groups, [""; 0]);
+    assert_eq!(modes, ["Hold or tap", "Hold", "Toggle"]);
+    // This headless desktop shows no indicator, so the page says so where
+    // its positions go.
+    page(harness).get_by_label("The indicator can't show on this desktop.");
+    assert!(
+        page(harness).query_by_label("Paste with").is_none(),
+        "the paste method is no longer a setting"
+    );
     assert!(
         page(harness)
             .query_by_role_and_label(Role::ListBox, "Custom words")
@@ -135,6 +140,10 @@ fn the_page_holds_the_indicator_sounds_and_custom_words() {
     );
 
     page(harness)
+        .get_by_role_and_label(Role::RadioButton, "Toggle")
+        .click();
+    settle(harness);
+    page(harness)
         .get_by_role_and_label(Role::CheckBox, "Sounds")
         .click();
     settle(harness);
@@ -142,6 +151,7 @@ fn the_page_holds_the_indicator_sounds_and_custom_words() {
     add_word(harness, "ChargeBee");
 
     let text = file(&opened);
+    assert!(text.contains("activation: toggle"), "{text}");
     assert!(text.contains("sounds: false"), "{text}");
     assert!(text.contains("- Noura"), "{text}");
     assert!(text.contains("- ChargeBee"), "{text}");
@@ -166,19 +176,19 @@ fn the_page_holds_the_indicator_sounds_and_custom_words() {
     );
 }
 
-/// A version before 0.8.2 may have saved how the shortcut works and how the
-/// text goes in. Noura says nothing about them and leaves them in the file.
+/// A version before 0.8.2 may have saved how the text goes in. Noura says
+/// nothing about it and leaves it in the file; the shortcut mode is kept.
 #[test]
-fn choices_from_an_older_version_stay_in_the_file_unused() {
+fn an_old_paste_choice_stays_in_the_file_unused() {
     let old = "activation: toggle\npaste: typing\nsounds: true\n";
     let Some(mut opened) = opened_with(Some(old)) else {
         return;
     };
     let harness = &mut opened.harness;
     assert!(page(harness).query_by_role(Role::Alert).is_none());
-    for gone in ["Shortcut mode", "Paste with"] {
-        assert!(page(harness).query_by_label(gone).is_none(), "{gone}");
-    }
+    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    assert!(shortcut.rect().height() > 0.0);
+    assert!(page(harness).query_by_label("Paste with").is_none());
     add_word(harness, "Noura");
     assert_eq!(
         file(&opened),
@@ -253,9 +263,9 @@ fn change_keys_shows_the_keys_and_records_new_ones_where_you_press_it() {
     assert_eq!(keys(harness), [declared]);
 
     let change = page(harness).get_by_role_and_label(Role::Button, "Change keys");
-    let sounds = page(harness).get_by_role_and_label(Role::CheckBox, "Sounds");
+    let mode = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
     assert!(
-        change.rect().bottom() <= sounds.rect().top(),
+        change.rect().bottom() <= mode.rect().top(),
         "the keys come first on the page"
     );
     // In view, so a press of the mouse reaches it.

@@ -34,14 +34,20 @@ Noura bundles a catalog of 64 commercially licensed speech recognition models (`
 
 Each model row displays language grades, a four-bar CPU speed meter, and disk size. To free space later, click the trash icon beside a downloaded model and confirm **Delete**.
 
-## Use and change the global shortcut
+## Configure the global shortcut and activation mode
 
-Hold the global dictation shortcut in any app while you speak, and release it to stop. Or tap it to start, and press it again to stop. The default shortcut depends on your system:
+Press the global dictation shortcut from any app to start speaking. The default shortcut depends on your system:
 
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows and Linux**: <kbd>Ctrl+Space</kbd>
 
 To change the shortcut, open **Settings > Plugins > Dictation**, click **Change keys**, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
+
+Choose how the shortcut controls recording:
+
+- **Hold or tap** (default): Hold for 300 ms or longer and release to stop, or tap briefly to keep recording until the next press.
+- **Hold**: Record only while the shortcut is held down.
+- **Toggle**: Press once to start and press again to stop.
 
 Noura inserts the text through the clipboard, then restores what the clipboard held. If the clipboard isn’t available, Noura types the text instead.
 

@@ -34,14 +34,20 @@ Noura incluye un catálogo de 64 modelos de reconocimiento de voz con licencia c
 
 Cada fila muestra notas por idioma, un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio después, pulsa el icono de papelera junto al modelo descargado y confirma **Eliminar**.
 
-## Usar y cambiar el atajo global
+## Configurar el atajo global y el modo de activación
 
-En cualquier aplicación, mantén pulsado el atajo global de dictado mientras hablas y suéltalo para detener. También puedes tocarlo para empezar y pulsarlo de nuevo para detener. El atajo predeterminado depende de tu sistema:
+Pulsa el atajo global de dictado desde cualquier aplicación para empezar a hablar. El atajo predeterminado depende de tu sistema:
 
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows y Linux**: <kbd>Ctrl+Space</kbd>
 
 Para cambiar el atajo, abre **Ajustes > Complementos > Dictado**, haz clic en **Cambiar teclas** y pulsa la nueva combinación. Pulsa <kbd>Esc</kbd> para conservar la anterior o **Restablecer** para restaurar el valor predeterminado del plugin.
+
+Elige cómo controla la grabación el atajo:
+
+- **Mantener o tocar** (predeterminado): mantén pulsado 300 ms o más y suelta para detener, o haz una pulsación corta para seguir grabando hasta la siguiente pulsación.
+- **Mantener**: graba solo mientras mantienes pulsado el atajo.
+- **Alternar**: pulsa una vez para empezar y otra para detener.
 
 Noura inserta el texto mediante el portapapeles y después restaura lo que este contenía. Si el portapapeles no está disponible, Noura escribe el texto en su lugar.
 

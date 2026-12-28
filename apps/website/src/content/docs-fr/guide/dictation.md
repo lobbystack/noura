@@ -34,14 +34,20 @@ Noura propose un catalogue de 64 modèles de reconnaissance vocale sous licence 
 
 Chaque ligne affiche les notes par langue, une jauge de vitesse CPU à quatre barres et l’espace disque requis. Pour libérer de l’espace plus tard, cliquez sur l’icône de corbeille d’un modèle téléchargé et confirmez **Supprimer**.
 
-## Utiliser et modifier le raccourci global
+## Configurer le raccourci global et le mode d’activation
 
-Dans n’importe quelle application, maintenez le raccourci global de dictée pendant que vous parlez, puis relâchez-le pour arrêter. Vous pouvez aussi appuyer brièvement pour commencer, puis appuyer de nouveau pour arrêter. Le raccourci par défaut dépend de votre système :
+Appuyez sur le raccourci global de dictée depuis n’importe quelle application pour commencer à parler. Le raccourci par défaut dépend de votre système :
 
 - **macOS** : <kbd>Alt+Space</kbd> (Option+Espace)
 - **Windows et Linux** : <kbd>Ctrl+Space</kbd>
 
 Pour changer le raccourci, ouvrez **Réglages > Extensions > Dictée**, cliquez sur **Modifier les touches** et appuyez sur la nouvelle combinaison. Appuyez sur <kbd>Esc</kbd> pour garder l’ancien raccourci, ou cliquez sur **Réinitialiser** pour rétablir la valeur par défaut.
+
+Choisissez comment le raccourci pilote l’enregistrement :
+
+- **Maintenir ou appuyer** (par défaut) : maintenez au moins 300 ms puis relâchez pour arrêter, ou appuyez brièvement pour continuer jusqu’au prochain appui.
+- **Maintenir** : enregistre uniquement tant que le raccourci reste enfoncé.
+- **Basculer** : un premier appui démarre l’enregistrement et un second l’arrête.
 
 Noura insère le texte par le presse-papiers, puis rétablit ce que celui-ci contenait. Si le presse-papiers n’est pas disponible, Noura saisit le texte à la place.
 

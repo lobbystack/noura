@@ -1,16 +1,18 @@
-//! Dictation's settings: your custom words, where the indicator shows and
-//! whether sounds play. Dictation works across the whole computer, so they
-//! belong to this device, the same in every workspace, and Noura keeps
-//! them in its app data as `plugin-settings/dictation.yaml`. A value the
-//! plugin can't read counts as its default. Versions before 0.8.2 also kept
-//! `activation` and `paste` there. The plugin leaves those as it leaves any
-//! key it doesn't know.
+//! Dictation's settings: your custom words, how the shortcut starts and
+//! stops a recording, where the indicator shows and whether sounds play.
+//! Dictation works across the whole computer, so they belong to this device,
+//! the same in every workspace, and Noura keeps them in its app data as
+//! `plugin-settings/dictation.yaml`. A value the plugin can't read counts as
+//! its default. Versions before 0.8.2 also kept `paste` there; the plugin
+//! leaves it as it leaves any key it doesn't know.
 
 use plugin_sdk::{
     locale::{self, Lang},
     recording_signals::{Position, Signals},
 };
 use serde_json::{Value, json};
+
+use crate::activation::Mode;
 
 /// Where the indicator shows while you dictate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -57,6 +59,7 @@ impl Indicator {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     pub(crate) words: Vec<String>,
+    pub(crate) activation: Mode,
     pub(crate) indicator: Indicator,
     pub(crate) sounds: bool,
 }
@@ -65,6 +68,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             words: Vec::new(),
+            activation: Mode::default(),
             indicator: Indicator::default(),
             sounds: true,
         }
@@ -73,7 +77,7 @@ impl Default for Settings {
 
 impl Settings {
     /// The keys the settings take.
-    pub(crate) const KEYS: [&'static str; 3] = ["words", "indicator", "sounds"];
+    pub(crate) const KEYS: [&'static str; 4] = ["words", "activation", "indicator", "sounds"];
 
     pub(crate) fn signals(&self) -> Signals {
         Signals {
@@ -97,6 +101,10 @@ impl Settings {
         }
         Self {
             words,
+            activation: value["activation"]
+                .as_str()
+                .and_then(Mode::from_value)
+                .unwrap_or_default(),
             indicator: value["indicator"]
                 .as_str()
                 .and_then(Indicator::from_value)
@@ -109,7 +117,8 @@ impl Settings {
     pub(crate) fn to_properties(&self) -> String {
         json!({
             "words": self.words,
-            "indicator": self.indicator.value(),
+            "activation": self.activation.value(),
+             "indicator": self.indicator.value(),
             "sounds": self.sounds,
         })
         .to_string()
@@ -121,6 +130,7 @@ impl Settings {
 pub(crate) enum Change {
     AddWord(String),
     RemoveWord(String),
+    Activation(Mode),
     Indicator(Indicator),
     Sounds(bool),
 }
@@ -150,6 +160,7 @@ impl Change {
                 changed.words.push(word);
             }
             Self::RemoveWord(word) => changed.words.retain(|known| known != word),
+            Self::Activation(mode) => changed.activation = *mode,
             Self::Indicator(indicator) => changed.indicator = *indicator,
             Self::Sounds(on) => changed.sounds = *on,
         }
@@ -162,11 +173,13 @@ mod tests {
     use serde_json::json;
 
     use super::{Change, Indicator, Settings};
+    use crate::activation::Mode;
 
     #[test]
     fn no_settings_are_the_defaults() {
         let defaults = Settings::from_properties("{}");
         assert_eq!(defaults, Settings::default());
+        assert_eq!(defaults.activation, Mode::HoldOrToggle);
         assert_eq!(defaults.indicator, Indicator::Top);
         assert!(defaults.sounds);
     }
@@ -175,6 +188,7 @@ mod tests {
     fn what_the_plugin_writes_reads_back() {
         let settings = Settings {
             words: vec!["Noura".into(), "ChargeBee".into()],
+            activation: Mode::Toggle,
             indicator: Indicator::Bottom,
             sounds: false,
         };
@@ -183,6 +197,7 @@ mod tests {
             written,
             json!({
                 "words": ["Noura", "ChargeBee"],
+                "activation": "toggle",
                 "indicator": "bottom",
                 "sounds": false,
             })
@@ -192,16 +207,16 @@ mod tests {
             settings
         );
     }
-
-    /// Versions before 0.8.2 let you choose how the shortcut works and how
-    /// the text goes in. An old choice changes nothing.
+    /// Versions before 0.8.2 let you choose how the text goes in. An old
+    /// choice changes nothing and stays in the file.
     #[test]
-    fn choices_from_before_082_change_nothing() {
-        let old = json!({ "activation": "toggle", "paste": "typing" }).to_string();
+    fn an_old_paste_choice_changes_nothing() {
+        let old = json!({ "paste": "typing" }).to_string();
         assert_eq!(Settings::from_properties(&old), Settings::default());
-        for key in ["activation", "paste"] {
-            assert!(!Settings::KEYS.contains(&key), "{key} stays in the file");
-        }
+        assert!(
+            !Settings::KEYS.contains(&"paste"),
+            "paste stays in the file"
+        );
     }
 
     #[test]
@@ -209,12 +224,15 @@ mod tests {
         let settings = Settings::from_properties(
             &json!({
                 "words": ["Noura", 7, "  Noura ", "<b>", ""],
+                "activation": "sometimes",
+                "paste": "typing",
                 "indicator": "left",
                 "sounds": "loud",
             })
             .to_string(),
         );
         assert_eq!(settings.words, ["Noura", "b"]);
+        assert_eq!(settings.activation, Mode::HoldOrToggle);
         assert_eq!(settings.indicator, Indicator::Top);
         assert!(settings.sounds);
         assert_eq!(Settings::from_properties("not json"), Settings::default());
