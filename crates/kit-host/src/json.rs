@@ -188,7 +188,6 @@ fn kind(kind: &ViewKind) -> Value {
             label,
             options,
             chosen,
-            mark: _,
         } => tagged(
             "picker",
             json!({

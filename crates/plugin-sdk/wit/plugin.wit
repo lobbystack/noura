@@ -299,20 +299,6 @@ interface buttons {
   // label, as it did before this interface: it knows words such as `New`
   // in English, French and Spanish.
   set-icon: func(node: string, icon: icon);
-
-  // How a picker marks its options that have a color.
-  enum picker-mark {
-    // A flag, for how urgent something is.
-    flag,
-    // A round dot, for any other color, such as a status or a calendar.
-    dot,
-  }
-
-  // Say which mark the picker `node` of the view being drawn has. Call it
-  // each time you draw the picker, from the function that returns the
-  // view. A picker you say nothing about shows flags, as it did before
-  // this function.
-  set-picker-mark: func(node: string, mark: picker-mark);
 }
 
 // The links between the open workspace's files. Needs the
@@ -2267,8 +2253,7 @@ interface ui {
     // Unique within the picker.
     id: string,
     label: string,
-    // A mark in this color before the label: a priority's flag, or a dot
-    // when the plugin asks for one with `set-picker-mark`.
+    // A mark in this color before the label, such as a priority's flag.
     color: option<color>,
   }
 

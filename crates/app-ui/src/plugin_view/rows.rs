@@ -1350,9 +1350,9 @@ fn paint_dragged_row(
             Some(&row.label),
         );
     } else if let Some(color) = row.color {
-        paint_dot(
-            &painter,
-            pos2(rect.left() + DOT_MIDDLE, rect.center().y),
+        painter.circle_filled(
+            pos2(rect.left() + 17.0, rect.center().y),
+            4.5,
             crate::theme::plugin_color(ui.ctx(), color),
         );
     }
@@ -1500,23 +1500,11 @@ pub(super) fn paint_checkbox_box(
 /// The dot in `color` before the label of an item without a checkbox,
 /// where a checkbox would sit.
 fn dot(ui: &Ui, rect: Rect, color: PluginColor) {
+    let center = pos2(rect.left() + 17.0, rect.center().y);
     if ui.is_rect_visible(rect) {
-        let center = pos2(rect.left() + DOT_MIDDLE, rect.center().y);
-        paint_dot(
-            ui.painter(),
-            center,
-            crate::theme::plugin_color(ui.ctx(), color),
-        );
+        ui.painter()
+            .circle_filled(center, 4.5, crate::theme::plugin_color(ui.ctx(), color));
     }
-}
-
-/// How far a row's dot has its middle from the row's left edge.
-pub(super) const DOT_MIDDLE: f32 = 17.0;
-
-/// The round dot that shows what `color` stands for, such as a status or a
-/// calendar.
-pub(super) fn paint_dot(painter: &egui::Painter, center: Pos2, color: Color32) {
-    painter.circle_filled(center, 4.5, color);
 }
 
 /// The name field an item shows in its place, after its checkbox.

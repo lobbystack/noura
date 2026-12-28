@@ -75,11 +75,6 @@ test('a page says when it wants to be drawn again', async () => {
 	expect(host.redrawAfter).toBe(1);
 });
 
-test('a picker shows the mark the plugin gives it', async () => {
-	await host.view('probe');
-	expect(host.pickerMarks.get('course')).toBe('dot');
-});
-
 test('the objects the plugin writes show in the mock workspace', async () => {
 	expect(await host.objectTypes()).toEqual(['probe-note']);
 	await probe('create-object');

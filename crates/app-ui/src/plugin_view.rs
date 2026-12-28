@@ -1367,7 +1367,6 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             label,
             options,
             chosen,
-            ..
         } => edit::picker(ui, node, label, (options, chosen.as_deref()), kit),
         ViewKind::GroupedPicker { .. } => grouped_picker::grouped_picker(ui, node, kit),
         // Their list, table, board or menu draws them, and the view draws

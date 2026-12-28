@@ -13,7 +13,6 @@ use jiff::{
 };
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
-    buttons::{self, PickerMark},
     locale::{self, Lang},
     objects::{self, Changes, NewObject, Object},
 };
@@ -513,7 +512,6 @@ fn event_details(
             &options,
             Some(chosen),
         );
-        buttons::set_picker_mark(CALENDAR, PickerMark::Dot);
     }
     view.editable(
         popover,

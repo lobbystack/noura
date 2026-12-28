@@ -1,9 +1,0 @@
-id = "urgency"
-name = "Urgency"
-version = "1.0.0"
-interface-version = "0.1.1"
-entry = "urgency.wasm"
-platforms = ["desktop"]
-
-[[capabilities]]
-name = "views"

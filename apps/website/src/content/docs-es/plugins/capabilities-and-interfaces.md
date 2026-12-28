@@ -41,7 +41,7 @@ Cada interfaz de `noura:plugin@0.1.1` cuenta con una página de referencia y un 
 Los plugins invocan estos módulos para leer estado o usar servicios del núcleo:
 
 - [ai](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/ai.md): proveedores de IA configurados, chats del espacio de trabajo, prompts sueltos y Orbs.
-- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md): dar iconos a los botones de tu plugin, y una bandera o un punto a sus selectores (sin capacidad requerida).
+- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md): dar iconos a los botones de tu plugin (sin capacidad requerida).
 - [clock](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/clock.md): instante actual y zona horaria del dispositivo (sin capacidad requerida).
 - [command-calls](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/command-calls.md): invocar comandos exportados por otros plugins.
 - [config](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config.md): cargar y guardar ajustes YAML con ámbito de plugin (sin capacidad requerida).
@@ -115,6 +115,6 @@ Cada llamada de plugin se ejecuta en su propio hilo bajo límites estrictos de e
 
 Guarda los ajustes mediante `config` en lugar de crear archivos entre las notas del usuario. Los ajustes del espacio de trabajo viven en `.noura/settings/<plugin-id>.yaml` y se sincronizan; los del dispositivo viven en `plugin-settings/<plugin-id>.yaml` en los datos de la aplicación y nunca salen del equipo. Cada archivo tiene un límite de `1 MiB`, ordena claves de forma determinista y usa escrituras atómicas con comprobación de revisión para que ediciones simultáneas fallen con `settings-changed` en lugar de sobrescribirse.
 
-La versión de interfaz aparece en cada nombre de módulo, como `noura:plugin/workspace@0.1.1`, y coincide con `interface-version` en `plugin.toml`. Noura 0.8.0 añade la versión `0.1.1`, Noura 0.8.2 la versión `0.1.2`, y ambas siguen ejecutando los plugins compilados contra versiones anteriores. Las versiones futuras también mantendrán operativas las anteriores.
+La versión de interfaz aparece en cada nombre de módulo, como `noura:plugin/workspace@0.1.1`, y coincide con `interface-version` en `plugin.toml`. Noura 0.8.0 añade la versión `0.1.1` y sigue ejecutando los plugins compilados contra `0.1.0`. Las versiones futuras también mantendrán operativas las anteriores.
 
 Para entender cómo gestiona Noura plugins y permisos, lee [Descripción general de plugins](/es/docs/plugins/overview/). Para crear tu primer plugin en TypeScript o Rust, sigue [Crear un plugin](/es/docs/plugins/build/).

@@ -842,19 +842,6 @@ What a button is for, which picks its icon.
   <p>No icon, whatever the label says.
 
 
-#### <a id="picker_mark"></a>`enum picker-mark`
-
-How a picker marks its options that have a color.
-
-##### Enum Cases
-
-- <a id="picker_mark.flag"></a>`flag`
-  <p>A flag, for how urgent something is.
-
-- <a id="picker_mark.dot"></a>`dot`
-  <p>A round dot, for any other color, such as a status or a calendar.
-
-
 ----
 
 ### Functions
@@ -871,18 +858,6 @@ in English, French and Spanish.
 
 - <a id="set_icon.node"></a>`node`: `string`
 - <a id="set_icon.icon"></a>`icon`: [`icon`](#icon)
-
-#### <a id="set_picker_mark"></a>`set-picker-mark: func`
-
-Say which mark the picker `node` of the view being drawn has. Call it
-each time you draw the picker, from the function that returns the
-view. A picker you say nothing about shows flags, as it did before
-this function.
-
-##### Params
-
-- <a id="set_picker_mark.node"></a>`node`: `string`
-- <a id="set_picker_mark.mark"></a>`mark`: [`picker-mark`](#picker_mark)
 
 ## <a id="noura_plugin_navigation_0_1_2"></a>Import interface noura:plugin/navigation@0.1.2
 
@@ -4354,8 +4329,7 @@ An option of a picker.
 
 - <a id="picker_option.label"></a>`label`: `string`
 - <a id="picker_option.color"></a>`color`: option<[`color`](#color)>
-  <p>A mark in this color before the label: a priority's flag, or a dot
-  when the plugin asks for one with `set-picker-mark`.
+  <p>A mark in this color before the label, such as a priority's flag.
 
 
 #### <a id="picker"></a>`record picker`

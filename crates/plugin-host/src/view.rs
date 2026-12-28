@@ -27,7 +27,7 @@ use std::{
 use crate::{
     ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
     EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind,
-    PickerMark, PickerOption, PickerSection, Picture, Value, VirtualRow,
+    PickerOption, PickerSection, Picture, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -49,14 +49,12 @@ pub struct View {
     redraw_after: Option<Duration>,
 }
 
-/// What a plugin drew: a view's nodes, the icons and marks it gave the
-/// buttons and pickers among them, by node ID, and how long until it asked
-/// to draw again.
+/// What a plugin drew: a view's nodes, the icons it gave the buttons
+/// among them, by node ID, and how long until it asked to draw again.
 #[derive(Debug, Clone, Default)]
 pub struct Drawn {
     pub nodes: Vec<Node>,
     pub icons: HashMap<String, ButtonIcon>,
-    pub marks: HashMap<String, PickerMark>,
     /// The graph it drew, and the ID of the panel it's in.
     pub graph: Option<(String, Arc<Picture>)>,
     pub redraw_after: Option<Duration>,
@@ -253,8 +251,6 @@ pub enum ViewKind {
         label: String,
         options: Vec<PickerOption>,
         chosen: Option<String>,
-        /// What stands before an option that has a color.
-        mark: PickerMark,
     },
     /// A button that shows the chosen option and opens a popup with a
     /// search field over `sections` of options, each under its heading.
@@ -446,36 +442,25 @@ impl View {
     }
 
     /// Check what a plugin drew, as [`Self::from_nodes`] does, give its
-    /// buttons their icons and its pickers their marks, and put its graph in
-    /// its panel. An icon or a mark for a node the view doesn't have counts
-    /// for nothing.
+    /// buttons their icons and put its graph in its panel.
     pub fn from_drawn(drawn: Drawn) -> Result<Self, ViewError> {
         fn give(
             node: &mut ViewNode,
             icons: &HashMap<String, ButtonIcon>,
-            marks: &HashMap<String, PickerMark>,
             entries: &HashSet<String>,
         ) {
             match &mut node.kind {
                 ViewKind::Button { .. } => node.icon = icons.get(&node.id).copied(),
-                ViewKind::Picker { mark, .. } => {
-                    *mark = marks.get(&node.id).copied().unwrap_or(PickerMark::Flag);
-                }
                 ViewKind::Entry { changeable, .. } => *changeable = entries.contains(&node.id),
                 _ => {}
             }
             for child in &mut node.children {
-                give(child, icons, marks, entries);
+                give(child, icons, entries);
             }
         }
         let mut view = Self::from_nodes(drawn.nodes)?;
-        if !drawn.icons.is_empty() || !drawn.marks.is_empty() || !drawn.changeable.is_empty() {
-            give(
-                &mut view.root,
-                &drawn.icons,
-                &drawn.marks,
-                &drawn.changeable,
-            );
+        if !drawn.icons.is_empty() || !drawn.changeable.is_empty() {
+            give(&mut view.root, &drawn.icons, &drawn.changeable);
         }
         if let Some((node, graph)) = drawn.graph {
             let fits = view.root.children.last().is_some_and(|last| {
@@ -1527,7 +1512,6 @@ fn build(
             label: picker.label.clone(),
             options: picker.options.clone(),
             chosen: picker.chosen.clone(),
-            mark: PickerMark::Flag,
         },
         NodeKind::GroupedPicker(picker) => ViewKind::GroupedPicker {
             label: picker.label.clone(),

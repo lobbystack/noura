@@ -41,7 +41,7 @@ Each interface in `noura:plugin@0.1.1` has a reference page and a CI-checked exa
 Plugins call these modules to read state or invoke kernel services:
 
 - [ai](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/ai.md): configured AI providers, workspace chats, one-off prompts, and Orbs.
-- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md): give your plugin’s buttons their icons and its pickers a flag or a dot (no capability required).
+- [buttons](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/buttons.md): give your plugin’s buttons their icons (no capability required).
 - [clock](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/clock.md): current instant and device time zone (no capability required).
 - [command-calls](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/command-calls.md): invoke commands exported by other plugins.
 - [config](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config.md): load and save plugin-scoped YAML settings (no capability required).
@@ -115,6 +115,6 @@ Every plugin call runs on its own thread under strict runtime limits.
 
 Store plugin settings through `config` rather than creating files among user notes. Workspace settings live at `.noura/settings/<plugin-id>.yaml` and sync with the workspace; device settings live at `plugin-settings/<plugin-id>.yaml` in app data and never leave the device. Each file is capped at `1 MiB`, sorts keys deterministically, and uses revision-checked atomic writes so concurrent edits fail with `settings-changed` instead of silently overwriting each other.
 
-The interface version appears in every module name, such as `noura:plugin/workspace@0.1.1`, and matches `interface-version` in `plugin.toml`. Noura 0.8.0 adds `0.1.1`, Noura 0.8.2 adds `0.1.2`, and both still run plugins built against earlier versions. Future interface releases keep older versions running too.
+The interface version appears in every module name, such as `noura:plugin/workspace@0.1.1`, and matches `interface-version` in `plugin.toml`. Noura 0.8.0 adds `0.1.1` and still runs plugins built against `0.1.0`. Future interface releases keep older versions running too.
 
 To understand how Noura manages plugins and permissions, read [Plugins Overview](/docs/plugins/overview/). To build your first plugin in TypeScript or Rust, follow [Build a Plugin](/docs/plugins/build/).
