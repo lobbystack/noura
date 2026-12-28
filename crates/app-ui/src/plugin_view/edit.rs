@@ -560,6 +560,9 @@ enum Mark {
 /// How tall a chip is.
 pub(super) const CHIP_HEIGHT: f32 = 28.0;
 
+/// How far a chip's text starts after its flag does.
+pub(super) const CHIP_LEAD: f32 = 20.0;
+
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
 
@@ -572,7 +575,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if mark.is_some() { 20.0 } else { 0.0 };
+    let lead = if mark.is_some() { CHIP_LEAD } else { 0.0 };
     let trail = if caret { 16.0 } else { 0.0 };
     let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -1033,7 +1036,7 @@ pub(super) fn picker_width(
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if flagged { 20.0 } else { 0.0 };
+    let lead = if flagged { CHIP_LEAD } else { 0.0 };
     // As `chip` lays it out, with its caret.
     8.0 + lead + text.size().x + 16.0 + 8.0
 }

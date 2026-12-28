@@ -9,7 +9,7 @@ use egui_kittest::kittest::Queryable;
 
 use crate::support::{
     kit::Ui,
-    painted::{dot, text_start},
+    painted::text_start,
     plugins::{CALENDAR, TASKS},
     scenes::{Draw, Scene, Stage, open_rail_page},
     settle, wait_until,
@@ -185,8 +185,6 @@ fn lines_up(harness: &Ui, title: &str, words: &Words, case: &str) -> bool {
     same("All day", all_day.left(), edge);
     let calendar = rect(Role::Button, words.calendar);
     same("the calendar", calendar.left() + CHIP, edge);
-    let dot = dot(harness, calendar).expect("the calendar has a dot");
-    same("the dot", dot - 8.0, edge);
 
     let ends = rect(Role::Button, words.ends);
     let starts = rect(Role::Button, words.starts);

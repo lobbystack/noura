@@ -6,6 +6,7 @@ pub mod files;
 pub mod images;
 pub mod kit;
 pub mod orbs;
+pub mod painted;
 pub mod pane;
 pub mod plugins;
 pub mod scenes;

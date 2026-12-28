@@ -13,6 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     files::project,
     kit::{Ui, focused, labels},
+    painted::text_start,
     plugins::{PROJECTS, TASKS},
     press, press_with,
     scenes::{self, Draw, Scene, Stage, open_rail_page},
