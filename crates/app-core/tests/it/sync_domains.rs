@@ -15,7 +15,10 @@ use editor_core::text_mode::{CollabDocument, Utf16Splice};
 use sync_protocol::matching::MARKER;
 use sync_protocol::records::{Access, Level, Role, marker_content};
 use sync_store::Backend;
-use sync_support::{Desktop, Folder, Proxy, Server, first_desktop, invite, invite_and_join};
+use sync_support::{
+    Desktop, Folder, Proxy, Server, approve, downloaded_folder, first_desktop, invite,
+    invite_and_join,
+};
 
 /// The owner's desktop with a synced folder holding `Plan.md`.
 async fn owner<B: Backend>(server: &Server<B>) -> (Desktop, WorkspaceSync, Folder) {
@@ -1333,4 +1336,56 @@ async fn a_folder_of_an_open_workspace_stays_with_it() {
             .of_folder(team.folder.engine.root())
             .is_some_and(|entry| entry.workspace == team.sync.workspace())
     );
+}
+
+/// A new device of your account gets every folder you restricted, although
+/// the account side opened the workspace before you restricted it, and also
+/// once the folder's key rotated since (§8, §9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_device_reads_a_folder_restricted_since_the_account_opened_the_workspace() {
+    let server = Server::start().await;
+    let (mut desktop, mut sync, folder) = owner(&server).await;
+    let mut ben = first_desktop(&server, "ben@example.com").await;
+    let mut book = InvitationBook::open(desktop.state.path(), desktop.id()).unwrap();
+    let _joined = invite_and_join(&mut desktop, &mut sync, &mut book, &mut ben, Role::Editor).await;
+    settle(&mut sync, &mut desktop).await;
+    let workspace = sync.workspace();
+    let read_by = |account, level| Access { account, level };
+    let own = read_by(desktop.credentials.account, Level::Manage);
+    let bens = read_by(ben.credentials.account, Level::Read);
+    // The account side's own view of the workspace, which stays open.
+    let mut opened = [desktop
+        .service
+        .open_workspace(workspace)
+        .await
+        .expect("opened")];
+
+    folder.write("Pay/Salaries.md", b"secret\n");
+    let domain = sync
+        .restrict_folder(&mut desktop.service, "Pay", &[bens])
+        .await
+        .expect("restricted");
+    settle(&mut sync, &mut desktop).await;
+    let mut laptop = approve(&server, &mut desktop, &mut opened).await;
+    let (copy, mut copy_sync) =
+        downloaded_folder(&mut laptop.service, workspace, "Field notes").await;
+    settle(&mut copy_sync, &mut laptop).await;
+    assert!(
+        copy.files().contains_key("Pay/Salaries.md"),
+        "after a restriction"
+    );
+
+    // Without Ben, the folder gets another key.
+    sync.set_access(&mut desktop.service, domain, &[own])
+        .await
+        .expect("Ben is off the list");
+    folder.write("Pay/Later.md", b"written under the next key\n");
+    settle(&mut sync, &mut desktop).await;
+    let mut tablet = approve(&server, &mut desktop, &mut opened).await;
+    let (copy, mut copy_sync) =
+        downloaded_folder(&mut tablet.service, workspace, "Field notes").await;
+    settle(&mut copy_sync, &mut tablet).await;
+    let files = copy.files();
+    assert!(files.contains_key("Pay/Salaries.md"), "after a rotation");
+    assert!(files.contains_key("Pay/Later.md"), "after a rotation");
 }
