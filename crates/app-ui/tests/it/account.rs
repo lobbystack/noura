@@ -882,7 +882,7 @@ fn deleting_an_account_confirms_first() {
 fn a_device_that_couldnt_connect_offers_to_try_again() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
-    let problem = "Your sync session ended. Sign in again; this device keeps its keys.";
+    let problem = "The sync server can't be reached. Try again in a moment.";
     account.show(AccountScreen {
         server: "https://sync.example.com".into(),
         problem: Some(problem.into()),
@@ -904,6 +904,37 @@ fn a_device_that_couldnt_connect_offers_to_try_again() {
         vec![AccountAction::Retry, AccountAction::SignIn]
     );
     assert!(harness.unnamed_widgets().is_empty());
+}
+
+#[test]
+fn a_session_that_ended_asks_to_sign_in_again_without_try_again() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let problem = app_core::account::SESSION_ENDED;
+    account.show(AccountScreen {
+        server: "https://sync.example.com".into(),
+        problem: Some(problem.into()),
+        can_retry: true,
+        ..AccountScreen::default()
+    });
+    let harness = harness(app_data.path(), account);
+    harness.get_by_role_and_label(Role::Alert, problem);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_label("This computer couldn\u{2019}t connect.")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Connect again")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, CONTINUE);
 }
 
 #[test]

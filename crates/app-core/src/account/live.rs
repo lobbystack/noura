@@ -1293,7 +1293,8 @@ impl Driver {
         self.drop_service();
         self.shared.update(|screen| {
             screen.busy = false;
-            screen.can_retry = true;
+            screen.can_retry = false;
+            screen.reconnecting = false;
             screen.problem = Some(super::SESSION_ENDED.to_owned());
             screen.phase = AccountPhase::SignedOut;
         });

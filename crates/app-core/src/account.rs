@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 
 /// What the screens say when the server no longer takes this computer's
 /// session.
-pub(crate) const SESSION_ENDED: &str =
+pub const SESSION_ENDED: &str =
     "Your sync session ended. Sign in again; this device keeps its keys.";
 
 /// What Settings > Sync shows over the sign-in button when another profile

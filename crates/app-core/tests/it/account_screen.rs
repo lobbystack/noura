@@ -1289,7 +1289,8 @@ fn the_app_turns_a_folder_on_after_the_server_lost_its_secret() {
 
     // The lost session ends first, or the code goes away with it.
     wait_for(&account, "the offer to sign in", |s| {
-        s.can_retry && matches!(s.phase, AccountPhase::SignedOut)
+        matches!(s.phase, AccountPhase::SignedOut)
+            && s.problem.as_deref().is_some_and(|p| p.contains("session"))
     });
     AccountBackend::act(&account, AccountAction::SignIn);
     let screen = wait_for(&account, "the sign-in code", |s| {
@@ -2531,14 +2532,12 @@ fn a_session_lost_while_running_offers_to_sign_in_again() {
         )))
         .unwrap();
     let screen = wait_for(&account, "the offer to sign in", |s| {
-        s.can_retry && matches!(s.phase, AccountPhase::SignedOut)
+        matches!(s.phase, AccountPhase::SignedOut)
+            && s.problem.as_deref().is_some_and(|p| p.contains("session"))
     });
     assert!(
-        screen
-            .problem
-            .as_deref()
-            .is_some_and(|p| p.contains("session")),
-        "{screen:?}"
+        !screen.can_retry,
+        "a session that ended asks to sign in again, not to retry: {screen:?}"
     );
     wait_for_folder(&account, "the folder let go", |s| {
         s.phase == FolderSyncPhase::Unavailable

@@ -10,7 +10,7 @@ use app_core::App;
 use app_core::account::live::DEFAULT_SERVER;
 use app_core::account::{
     AccountAction, AccountPhase, AccountScreen, InvitationStage, InvitationView, RecoveryView,
-    SIGN_IN_AGAIN, SignedInView,
+    SESSION_ENDED, SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
@@ -885,7 +885,7 @@ fn signed_out(
             }
         }
     });
-    if screen.can_retry {
+    if screen.can_retry && screen.problem.as_deref() != Some(SESSION_ENDED) {
         group(
             ui,
             lang.pick("Connect again", "Se reconnecter", "Conectar de nuevo"),
