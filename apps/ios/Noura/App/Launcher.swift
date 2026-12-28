@@ -55,9 +55,15 @@ final class Launcher {
         }
     }
 
-    func createWorkspace(name: String) async {
+    /// Someone moved, renamed or deleted the open workspace's folder. Follows
+    /// it, or says that it's gone.
+    func findFolder() async {
+        await attempt { store in try await store.prepare(retrying: true) }
+    }
+
+    func openFolder(_ folder: URL) async {
         await attempt { store in
-            _ = try await store.createWorkspace(name: name)
+            _ = try await store.openFolder(folder)
             try await store.prepare()
         }
     }
@@ -74,6 +80,7 @@ final class Launcher {
             let store = try await runningStore()
             try await open(store)
             let model = AppModel(store: store)
+            model.onFolderLost = { [weak self] in await self?.findFolder() }
             await model.start()
             report = nil
             phase = .ready(model)
@@ -87,7 +94,8 @@ final class Launcher {
                     ? L10n.tr("Noura couldn't read its data on this device.")
                     : error.localizedDescription,
                 choices: previous?.choices ?? [],
-                canCreate: previous?.canCreate ?? false
+                canCreate: previous?.canCreate ?? false,
+                canChooseAgain: previous?.canChooseAgain ?? false
             ))
         }
     }

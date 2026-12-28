@@ -24,6 +24,10 @@ final class DirectoryFilePresenter: NSObject, NSFilePresenter, @unchecked Sendab
         onExternalChange(url)
     }
 
+    func presentedItemDidMove(to newURL: URL) {
+        onExternalChange(newURL)
+    }
+
     func presentedSubitemDidAppear(at url: URL) {
         guard shouldReport(url: url) else { return }
         onExternalChange(url)
@@ -48,6 +52,7 @@ final class DirectoryFilePresenter: NSObject, NSFilePresenter, @unchecked Sendab
 
     func accommodatePresentedItemDeletion(completionHandler: @escaping (Error?) -> Void) {
         completionHandler(nil)
+        presentedItemDidChange()
     }
 
     func accommodatePresentedSubitemDeletion(at url: URL, completionHandler: @escaping (Error?) -> Void) {

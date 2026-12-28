@@ -209,7 +209,7 @@ final class DemoNouraStoreTests: XCTestCase {
         let fieldTasks = await store.tasks()
         XCTAssertTrue(fieldTasks.contains { $0.title == "Sort market photos" })
 
-        let created = try await store.createWorkspace(name: "Scratch")
+        let created = try await store.openFolder(URL(fileURLWithPath: "/Scratch"))
         XCTAssertEqual(created.name, "Scratch")
         let currentAfterCreate = await store.currentWorkspace()
         XCTAssertEqual(currentAfterCreate.id, created.id)

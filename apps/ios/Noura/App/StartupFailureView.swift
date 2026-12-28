@@ -7,8 +7,7 @@ struct StartupFailureView: View {
     let report: URL?
     let launcher: Launcher
 
-    @State private var isNaming = false
-    @State private var name = ""
+    @State private var isChoosing = false
 
     var body: some View {
         ScrollView {
@@ -53,7 +52,10 @@ struct StartupFailureView: View {
                             Divider()
                         }
                         if failure.canCreate {
-                            row(L10n.tr("New workspace"), symbol: "plus") { isNaming = true }
+                            row(
+                                failure.canChooseAgain ? L10n.tr("Choose folder") : L10n.tr("New workspace"),
+                                symbol: failure.canChooseAgain ? "folder.badge.questionmark" : "plus"
+                            ) { isChoosing = true }
                                 .accessibilityIdentifier("startup-new-workspace")
                         }
                     }
@@ -66,14 +68,8 @@ struct StartupFailureView: View {
         }
         .defaultScrollAnchor(.center)
         .background(Theme.groupedBackground)
-        .alert(L10n.tr("New workspace"), isPresented: $isNaming) {
-            TextField(L10n.tr("Workspace name"), text: $name)
-            Button(L10n.tr("Cancel"), role: .cancel) {}
-            Button(L10n.tr("Create")) {
-                let chosen = name
-                name = ""
-                Task { await launcher.createWorkspace(name: chosen) }
-            }
+        .workspaceFolderPicker(isPresented: $isChoosing) { folder in
+            Task { await launcher.openFolder(folder) }
         }
     }
 

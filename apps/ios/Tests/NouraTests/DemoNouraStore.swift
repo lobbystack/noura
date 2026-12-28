@@ -101,12 +101,10 @@ final class DemoNouraStore: NouraStore {
         persist()
     }
 
-    func createWorkspace(name: String) async throws -> WorkspaceSummary {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+    func openFolder(_ folder: URL) async throws -> WorkspaceSummary {
         let summary = WorkspaceSummary(
             id: newID("ws"),
-            name: trimmed,
+            name: folder.lastPathComponent,
             detail: "On this device",
             kind: .local
         )

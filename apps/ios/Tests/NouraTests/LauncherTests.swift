@@ -40,7 +40,142 @@ final class LauncherTests: XCTestCase {
     /// Makes a workspace the way the app does, then lets its kernel go.
     private func makeWorkspace(_ name: String) async throws {
         let store = try await FFINouraStore.boot(documentsURL: documents, appDataURL: appData)
-        _ = try await store.createWorkspace(name: name)
+        _ = try await store.openFolder(try folder(name, in: documents))
+    }
+
+    private func folder(_ name: String, in parent: URL) throws -> URL {
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// A folder on this iPhone outside the Noura folder of these tests.
+    private func elsewhere() throws -> URL {
+        let documents = try XCTUnwrap(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let folder = try folder("noura-elsewhere-\(UUID().uuidString)", in: documents)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testAChosenFolderOpensAgainAndIsFollowedWhenItMoves() async throws {
+        let place = try elsewhere()
+        let garden = try folder("Garden", in: place)
+        let soup = Data("no title\r\n\r\n  odd   spacing  \r\n".utf8)
+        try soup.write(to: garden.appendingPathComponent("soup.md"))
+
+        let first = launcher()
+        await first.start()
+        let opened = try XCTUnwrap(model(first))
+        _ = try await opened.openFolder(garden)
+        XCTAssertEqual(opened.currentWorkspace?.name, "Garden")
+        XCTAssertEqual(try Data(contentsOf: garden.appendingPathComponent("soup.md")), soup)
+        opened.suspendFilePresentation()
+
+        // Renamed while Noura was open.
+        let yard = place.appendingPathComponent("Yard", isDirectory: true)
+        try FileManager.default.moveItem(at: garden, to: yard)
+        await opened.ingestSharedInboxAndReconcile(triggerRefresh: true)
+        let followed = try XCTUnwrap(model(first))
+        XCTAssertEqual(followed.currentWorkspace?.name, "Yard")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: garden.path))
+        followed.suspendFilePresentation()
+
+        // And moved while it was closed.
+        let field = try folder("Deep", in: place).appendingPathComponent("Field", isDirectory: true)
+        try FileManager.default.moveItem(at: yard, to: field)
+        let second = launcher()
+        await second.start()
+        let again = try XCTUnwrap(model(second))
+        XCTAssertEqual(again.currentWorkspace?.name, "Field")
+        XCTAssertEqual(try Data(contentsOf: field.appendingPathComponent("soup.md")), soup)
+        XCTAssertEqual(try names(), ["Noura"])
+        again.suspendFilePresentation()
+    }
+
+    func testALostChosenFolderCanBeChosenAgain() async throws {
+        let place = try elsewhere()
+        let garden = try folder("Garden", in: place)
+        let first = launcher()
+        await first.start()
+        let opened = try XCTUnwrap(model(first))
+        let id = try await opened.openFolder(garden).id
+        opened.suspendFilePresentation()
+
+        // Gone while Noura is open: nothing takes its place.
+        try FileManager.default.removeItem(at: appData.appendingPathComponent("workspace-folders.json"))
+        let away = place.appendingPathComponent("Away", isDirectory: true)
+        try FileManager.default.moveItem(at: garden, to: away)
+        await opened.ingestSharedInboxAndReconcile(triggerRefresh: true)
+        XCTAssertEqual(failure(first)?.message, "Noura couldn't find “Garden” on this device.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: garden.path))
+
+        let second = launcher()
+        await second.start()
+        XCTAssertEqual(failure(second)?.message, "Noura couldn't find “Garden” on this device.")
+        XCTAssertEqual(try names(), ["Noura"])
+
+        await second.openFolder(away)
+        let again = try XCTUnwrap(model(second))
+        XCTAssertEqual(again.currentWorkspace?.id, id)
+        XCTAssertEqual(again.currentWorkspace?.name, "Away")
+        again.suspendFilePresentation()
+    }
+
+    func testALostFolderOffersToChooseItAgain() async throws {
+        let garden = try folder("Garden", in: try elsewhere())
+        let first = launcher()
+        await first.start()
+        let opened = try XCTUnwrap(model(first))
+        _ = try await opened.openFolder(garden)
+        opened.suspendFilePresentation()
+        try FileManager.default.removeItem(at: garden)
+
+        let second = launcher()
+        await second.start()
+        XCTAssertEqual(failure(second)?.canChooseAgain, true)
+        XCTAssertEqual(failure(second)?.choices.map(\.name), ["Noura"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: garden.path))
+    }
+
+    func testABookmarkTellsWhichServiceAFolderBelongsTo() throws {
+        func service(_ text: String) -> String? { WorkspaceFolders.service(in: Data(text.utf8)) }
+        XCTAssertEqual(service("path\0fp:/a+b_c=/com.apple.FileProvider.LocalStorage//fid=48\0"), "com.apple.FileProvider.LocalStorage")
+        XCTAssertEqual(service("path\0fp:/a+b_c=/com.example.cloud//id\0"), "com.example.cloud")
+        XCTAssertNil(service("path/com.apple.FileProvider.LocalStorage"))
+        // What iOS really writes for a folder on this device.
+        let bookmark = try elsewhere().bookmarkData()
+        XCTAssertEqual(WorkspaceFolders.service(in: bookmark), "com.apple.FileProvider.LocalStorage")
+    }
+
+    func testAFolderWithAFileOnlyInTheCloudIsRefused() async throws {
+        let folder = try folder("Notes", in: try elsewhere())
+        let folders = WorkspaceFolders(documents: documents, appData: appData)
+        XCTAssertTrue(folders.isOnThisDevice(folder))
+        let deep = try self.folder("Deep", in: folder)
+        try Data().write(to: deep.appendingPathComponent(".Plan.md.icloud"))
+        XCTAssertFalse(folders.isOnThisDevice(folder))
+    }
+
+    func testAFolderNouraCannotKeepSafeIsRefused() async throws {
+        let store = try await FFINouraStore.boot(documentsURL: documents, appDataURL: appData)
+        func refusal(_ folder: URL) async -> String? {
+            do { _ = try await store.openFolder(folder) } catch { return error.localizedDescription }
+            return nil
+        }
+        // Neither Noura's folder nor another place on this iPhone.
+        let cloud = try folder("Cloud", in: root)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let message = await refusal(cloud)
+        XCTAssertEqual(message, isPad ? "Choose a folder on this iPad." : "Choose a folder on this iPhone.")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cloud.path), [])
+
+        let garden = try folder("Garden", in: documents)
+        _ = try await store.openFolder(garden)
+        for nested in [documents, try folder("Notes", in: garden)] {
+            let message = await refusal(nested)
+            XCTAssertEqual(message, "A workspace can't hold another one.")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: nested.appendingPathComponent(".noura").path))
+        }
     }
 
     func testAFirstLaunchMakesOneWorkspace() async throws {

@@ -364,10 +364,14 @@ struct WorkspaceSwitcherSheet: View {
                     Button(L10n.tr("Done")) { dismiss() }
                 }
             }
-            .sheet(isPresented: $showingNewWorkspace) {
-                NameEntrySheet(title: "New Workspace", placeholder: "Workspace name", confirmLabel: "Create", initialValue: "") { name in
-                    _ = try await app.createWorkspace(name: name)
-                    dismiss()
+            .workspaceFolderPicker(isPresented: $showingNewWorkspace) { folder in
+                Task {
+                    do {
+                        try await app.openFolder(folder)
+                        dismiss()
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
                 }
             }
             .errorAlert($errorMessage)

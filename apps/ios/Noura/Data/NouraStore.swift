@@ -18,7 +18,11 @@ protocol NouraStore: AnyObject {
     func workspaces() async -> [WorkspaceSummary]
     func currentWorkspace() async -> WorkspaceSummary
     func selectWorkspace(id: String) async throws
-    func createWorkspace(name: String) async throws -> WorkspaceSummary
+    /// Opens the workspace in a folder the person chose, or makes one around
+    /// the files in it.
+    func openFolder(_ folder: URL) async throws -> WorkspaceSummary
+    /// Whether the open workspace's folder is still where it was.
+    func isWorkspaceFolderThere() async -> Bool
 
     // Inbox and files
     func inbox() async -> InboxState
@@ -222,6 +226,7 @@ extension NouraStore {
         throw NouraStoreError.notSupported("AI providers are not available in this store.")
     }
     func takeProviderRequest() async -> Bool { false }
+    func isWorkspaceFolderThere() async -> Bool { true }
 
     func members() async -> MembersView? { nil }
     func performMembers(_ command: MembersCommand) async throws {}

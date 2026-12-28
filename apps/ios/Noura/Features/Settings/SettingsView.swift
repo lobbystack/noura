@@ -269,9 +269,13 @@ struct WorkspacesSettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(L10n.tr("Workspaces"))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingNewWorkspace) {
-            NameEntrySheet(title: "New Workspace", placeholder: "Workspace name", confirmLabel: "Create", initialValue: "") { name in
-                _ = try await app.createWorkspace(name: name)
+        .workspaceFolderPicker(isPresented: $showingNewWorkspace) { folder in
+            Task {
+                do {
+                    try await app.openFolder(folder)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
             }
         }
         .errorAlert($errorMessage)

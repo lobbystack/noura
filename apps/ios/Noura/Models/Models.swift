@@ -725,6 +725,9 @@ struct StartupFailure: LocalizedError, Equatable {
     var choices: [StartupChoice] = []
     /// Whether a new workspace is a way out.
     var canCreate = false
+    /// Whether the lost folder is one the person chose, so they can choose it
+    /// again.
+    var canChooseAgain = false
 
     var errorDescription: String? { message }
 }

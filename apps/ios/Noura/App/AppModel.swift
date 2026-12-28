@@ -174,6 +174,9 @@ final class AppModel {
         await self?.reconcilePresentedChanges()
     }
 
+    /// Called when the open workspace's folder isn't where it was.
+    @ObservationIgnored var onFolderLost: (() async -> Void)?
+
     init(store: any NouraStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
@@ -284,6 +287,12 @@ final class AppModel {
     /// Moves any canonical Markdown captures staged by the Share Extension into
     /// the active workspace and runs `local-core` reconciliation when needed.
     func ingestSharedInboxAndReconcile(triggerRefresh: Bool) async {
+        // Writing into a folder that moved away would make a new one there.
+        guard await store.isWorkspaceFolderThere() else {
+            suspendFilePresentation()
+            await onFolderLost?()
+            return
+        }
         var didIngest = false
         if let sharedInbox = NouraAppGroup.sharedInboxDirectoryURL() {
             if let rootPath = store.activeWorkspaceRootPath {
@@ -794,9 +803,10 @@ final class AppModel {
     }
 
     @discardableResult
-    func createWorkspace(name: String) async throws -> WorkspaceSummary {
-        let workspace = try await store.createWorkspace(name: name)
+    func openFolder(_ folder: URL) async throws -> WorkspaceSummary {
+        let workspace = try await store.openFolder(folder)
         await refreshAll()
+        updatePresentedDirectories()
         return workspace
     }
 

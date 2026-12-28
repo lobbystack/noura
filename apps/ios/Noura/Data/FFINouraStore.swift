@@ -170,6 +170,7 @@ final class FFINouraStore: NouraStore {
     private let box: KernelBox
     private let documentsPath: String
     private let appDataPath: String
+    private let folders: WorkspaceFolders
     private var snapshot: AppSnapshot?
     private var listenerID: UInt64?
 
@@ -204,6 +205,10 @@ final class FFINouraStore: NouraStore {
         self.box = KernelBox(app)
         self.documentsPath = documentsPath
         self.appDataPath = appDataPath
+        self.folders = WorkspaceFolders(
+            documents: URL(fileURLWithPath: documentsPath, isDirectory: true),
+            appData: URL(fileURLWithPath: appDataPath, isDirectory: true)
+        )
     }
 
     /// Launches the kernel, opens the first workspace and starts the plugins.
@@ -227,11 +232,44 @@ final class FFINouraStore: NouraStore {
             tablet: tablet
         )
         let platform = FFIPlatformBridge()
+        let folders = WorkspaceFolders(documents: documentsURL, appData: appDataURL)
         let app = try await FFIKernelQueue.run {
+            Self.follow(folders.open(), appDataPath: appDataURL.path)
             relocateWorkspaces(appDataPath: appDataURL.path, documentsPath: documentsURL.path)
             return try MobileApp.launch(config: config, platform: platform)
         }
         return FFINouraStore(app: app, documentsPath: documentsURL.path, appDataPath: appDataURL.path)
+    }
+
+    nonisolated private static func follow(_ moves: [WorkspaceFolders.Move], appDataPath: String) {
+        guard !moves.isEmpty else { return }
+        moveWorkspaces(appDataPath: appDataPath, moved: moves.map { MovedFolder(from: $0.from, to: $0.to) })
+    }
+
+    /// Whether the open workspace's folder is still where it was. Without one
+    /// open, there is nothing to miss.
+    func isWorkspaceFolderThere() async -> Bool {
+        guard let root = activeWorkspaceRootPath else { return true }
+        return await read("workspace-folder") { isWorkspaceThere(folderPath: root) } ?? true
+    }
+
+    /// Follows the folder of the open workspace to its new place, or throws a
+    /// `StartupFailure` when nobody knows where it is.
+    private func findWorkspaceFolder() async throws {
+        guard await !isWorkspaceFolderThere(), let lost = snapshot?.workspace else { return }
+        let (folders, appDataPath) = (folders, appDataPath)
+        let place = await read("folders") {
+            let moves = folders.open()
+            Self.follow(moves, appDataPath: appDataPath)
+            return moves.first { $0.from == lost.root }?.to
+        }
+        guard let place = place ?? nil else { throw await startupFailure() }
+        do {
+            snapshot = try await FFIKernelQueue.run { [box] in try box.app.openWorkspace(folderPath: place) }
+            forgetNotes()
+        } catch {
+            throw await startupFailure()
+        }
     }
 
     /// Waits for the last workspace, or makes the first one when this device
@@ -239,8 +277,14 @@ final class FFINouraStore: NouraStore {
     /// there is no workspace to show. `retrying` opens the last workspace
     /// again after a failure.
     func prepare(retrying: Bool = false) async throws {
+        if snapshot?.workspace != nil {
+            try await findWorkspaceFolder()
+            return try await startPlugins()
+        }
+        let (folders, appDataPath) = (folders, appDataPath)
         do {
             snapshot = try await FFIKernelQueue.run { [box] in
+                if retrying { Self.follow(folders.open(), appDataPath: appDataPath) }
                 _ = try box.app.waitForReady(timeoutMs: 30_000)
                 let first = box.app.snapshot()
                 guard retrying, first.workspace == nil, !first.recents.isEmpty else { return first }
@@ -301,7 +345,12 @@ final class FFINouraStore: NouraStore {
         } else {
             message = L10n.format("Noura couldn't open “%@”.", last.name)
         }
-        return StartupFailure(message: message, choices: choices.filter { $0.id != last.workspaceId }, canCreate: true)
+        return StartupFailure(
+            message: message,
+            choices: choices.filter { $0.id != last.workspaceId },
+            canCreate: true,
+            canChooseAgain: folders.isChosen(last.path)
+        )
     }
 
     /// Every other workspace this device knows: the recent ones, then the
@@ -604,33 +653,37 @@ final class FFINouraStore: NouraStore {
                 }
                 snapshot = opened
             }
-            sessions.removeAll()
-            liveDocs.removeAll()
-            aliases.removeAll()
+            forgetNotes()
         } catch {
             throw mapError(error)
         }
     }
 
-    func createWorkspace(name: String) async throws -> WorkspaceSummary {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
-        // The shell asks for a name; the kernel takes a folder path. Create the
-        // folder inside the app's Documents container. A document picker can
-        // replace this when workspaces move outside the sandbox.
-        let folderName = trimmed.replacingOccurrences(of: "/", with: "-")
-        let folderURL = URL(fileURLWithPath: documentsPath).appendingPathComponent(folderName, isDirectory: true)
-        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+    private func forgetNotes() {
+        sessions.removeAll()
+        liveDocs.removeAll()
+        aliases.removeAll()
+    }
+
+    func openFolder(_ folder: URL) async throws -> WorkspaceSummary {
+        guard folders.isOnThisDevice(folder) else {
+            let isPad = UIDevice.current.userInterfaceIdiom == .pad
+            throw NouraStoreError.kernel(L10n.tr(isPad ? "Choose a folder on this iPad." : "Choose a folder on this iPhone."))
+        }
+        let isNew = !folders.isChosen(folder.path)
         do {
+            try folders.keep(folder)
             let opened: AppSnapshot = try await FFIKernelQueue.run { [box] in
-                try box.app.createWorkspace(folderPath: folderURL.path)
+                try box.app.openChosenFolder(folderPath: folder.path)
             }
             snapshot = opened
+            forgetNotes()
             guard let workspace = opened.workspace else {
                 throw NouraStoreError.kernel(L10n.tr("The workspace didn't open."))
             }
             return workspaceSummary(workspace)
         } catch {
+            if isNew { folders.forget(folder) }
             throw mapError(error)
         }
     }
