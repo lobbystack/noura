@@ -1176,10 +1176,25 @@ final class AppModel {
         await reporting { try await store.flushForBackground() }
     }
 
+    /// Ask sync to save what you typed in synced notes to disk now.
+    func saveTyping() -> TypingSave {
+        store.saveTyping()
+    }
+
+    /// Flushes open notes and pending writes while the main thread waits, as
+    /// iOS ends Noura.
+    func flushForTermination() {
+        store.flushForTermination()
+    }
+
     // MARK: - Live text collaboration
 
     func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {
         try await store.liveNoteLocalEdit(id: id, from: old, to: new)
+    }
+
+    func sendLiveNoteEdit(id: String, from old: String, to new: String, failed: @escaping @MainActor () -> Void) {
+        store.sendLiveNoteEdit(id: id, from: old, to: new, failed: failed)
     }
 
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {

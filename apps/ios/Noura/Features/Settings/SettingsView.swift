@@ -295,6 +295,11 @@ struct WorkspacesSettingsView: View {
 
 // MARK: - Sync & account
 
+private enum StartOverAction {
+    case sync
+    case resetWait(Int)
+}
+
 struct SyncSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var serverDraft = ""
@@ -305,7 +310,8 @@ struct SyncSettingsView: View {
     @State private var kitImport: RecoveryKitImport?
     @State private var kitImportError: String?
     @State private var sharingKitURL: URL?
-    @State private var showingDeleteSyncedCopy = false
+    @State private var showingTurnOffSync = false
+    @State private var startOverAction: StartOverAction?
     @State private var showingDeleteAccount = false
     @State private var deleteAccountError: String?
     @FocusState private var serverFocused: Bool
@@ -373,13 +379,43 @@ struct SyncSettingsView: View {
         } message: {
             Text(kitImportError ?? "")
         }
-        .alert(L10n.tr("Delete synced copy?"), isPresented: $showingDeleteSyncedCopy) {
-            Button(L10n.tr("Delete synced copy"), role: .destructive) {
-                Task { await app.performSync(.deleteSyncedCopy) }
+        .sheet(isPresented: $showingTurnOffSync) {
+            TurnOffSyncSheet(
+                canDelete: canDeleteRemote(app.sync),
+                busy: app.sync.busy,
+                onThisComputer: {
+                    showingTurnOffSync = false
+                    Task { await app.performSync(.turnOff) }
+                },
+                onDeleteSyncedCopy: {
+                    showingTurnOffSync = false
+                    Task { await app.performSync(.deleteSyncedCopy) }
+                }
+            )
+        }
+        .alert(L10n.tr("Start over?"), isPresented: Binding(
+            get: { startOverAction != nil },
+            set: { if !$0 { startOverAction = nil } }
+        )) {
+            Button(L10n.tr("Start over"), role: .destructive) {
+                let action = startOverAction
+                startOverAction = nil
+                switch action {
+                case .sync:
+                    Task { await app.performSync(.setUpAgain) }
+                case .resetWait(let index):
+                    Task { await app.performAccount(.setUpAfterReset(index)) }
+                case nil:
+                    break
+                }
             }
-            Button(L10n.tr("Cancel"), role: .cancel) {}
+            Button(L10n.tr("Cancel"), role: .cancel) { startOverAction = nil }
         } message: {
-            Text(L10n.tr("This removes the workspace from Noura's servers and stops syncing it on every device."))
+            Text(
+                L10n.tr("Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.")
+                + "\n\n"
+                + L10n.tr("Closing the old workspace on the server can't be undone.")
+            )
         }
         .alert(L10n.tr("Delete account?"), isPresented: $showingDeleteAccount) {
             Button(L10n.tr("Delete account"), role: .destructive) {
@@ -940,12 +976,7 @@ struct SyncSettingsView: View {
         Section(L10n.tr("Devices")) {
             ForEach(view.devices) { device in
                 HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(device.title)
-                        Text(device.how)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(device.title)
                     Spacer(minLength: 8)
                     if !device.thisDevice && !device.removed {
                         Button(L10n.tr("Remove"), role: .destructive) {
@@ -1079,8 +1110,8 @@ struct SyncSettingsView: View {
                             }
                             .disabled(wait.confirmed)
                         } else if wait.setUpAgain {
-                            Button(L10n.tr("Set up sync again")) {
-                                Task { await app.performAccount(.setUpAfterReset(index)) }
+                            Button(L10n.tr("Start over"), role: .destructive) {
+                                startOverAction = .resetWait(index)
                             }
                         } else {
                             Text(L10n.tr("Waiting for a member to accept the reset."))
@@ -1208,11 +1239,11 @@ struct SyncSettingsView: View {
         Section {
             LabeledContent(L10n.tr("Status"), value: sync.summaryLabel)
                 .accessibilityIdentifier("sync-status-row")
-            if sync.phase == .on || sync.phase == .paused || sync.phase == .unreachable {
-                LabeledContent(L10n.tr("Waiting to upload"), value: "\(sync.pending)")
-            }
-            if let lastSuccess = sync.lastSuccess {
-                LabeledContent(L10n.tr("Last synced"), value: lastSuccess)
+            if let lastSynced = sync.lastSynced {
+                Text(lastSynced)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("sync-last-synced")
             }
             if let lastError = sync.lastError {
                 Text(lastError)
@@ -1247,12 +1278,14 @@ struct SyncSettingsView: View {
                     }
                 }
                 if notice.setUpAgain {
-                    Button(L10n.tr("Set up sync again")) {
-                        Task { await app.performSync(.setUpAgain) }
+                    Button(L10n.tr("Start over"), role: .destructive) {
+                        startOverAction = .sync
                     }
                 }
-                Button(L10n.tr("Dismiss")) {
-                    Task { await app.performSync(.dismissRestore) }
+                if !notice.resetDevices && !notice.setUpAgain {
+                    Button(L10n.tr("Dismiss")) {
+                        Task { await app.performSync(.dismissRestore) }
+                    }
                 }
             }
         }
@@ -1331,17 +1364,26 @@ struct SyncSettingsView: View {
         }
 
         if !sync.heldRoots.isEmpty {
-            Section(L10n.tr("Folders waiting for confirmation")) {
+            Section(L10n.tr("Folders waiting for you")) {
                 ForEach(sync.heldRoots) { root in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(root.folder).font(.subheadline.weight(.medium))
-                        Text(L10n.format("%1$d files would be visible to %2$d people.", root.files.count, Int(root.people)))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button(L10n.tr("Share these files")) {
+                        Text(root.line)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(root.files, id: \.self) { file in
+                            Text(file)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button(root.syncLabel) {
                             Task { await app.performSync(.confirmFolder(root.folder)) }
                         }
                         .buttonStyle(.bordered)
+                        if let restore = root.restore, let label = root.restoreLabel {
+                            Button(label) {
+                                Task { await app.performSync(.restoreMarker(restore)) }
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                 }
             }
@@ -1367,7 +1409,7 @@ struct SyncSettingsView: View {
         }
 
         if !sync.archived.isEmpty {
-            Section(L10n.tr("Earlier versions")) {
+            Section(L10n.tr("Other versions")) {
                 ForEach(sync.archived) { archived in
                     HStack {
                         Text(archived.path)
@@ -1413,7 +1455,7 @@ struct SyncSettingsView: View {
                     Text(overPlan).font(.footnote).foregroundStyle(.orange)
                 }
                 if sync.waitingForSpace > 0 {
-                    Text(L10n.count(sync.waitingForSpace, one: "%d change waits for space on the server.", other: "%d changes wait for space on the server."))
+                    Text(L10n.count(sync.waitingForSpace, one: "%d change waits for space", other: "%d changes wait for space"))
                         .font(.footnote)
                 }
             }
@@ -1427,17 +1469,6 @@ struct SyncSettingsView: View {
             }
         }
 
-        if canDeleteRemote(sync) {
-            Section {
-                Button(role: .destructive) {
-                    showingDeleteSyncedCopy = true
-                } label: {
-                    Label(L10n.tr("Delete synced copy"), systemImage: "trash")
-                }
-                .disabled(sync.busy)
-                .accessibilityIdentifier("sync-delete-synced-copy-button")
-            }
-        }
     }
 
     private func canDeleteRemote(_ sync: SyncState) -> Bool {
@@ -1478,11 +1509,12 @@ struct SyncSettingsView: View {
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("sync-pause-button")
                 Button(role: .destructive) {
-                    Task { await app.performSync(.turnOff) }
+                    showingTurnOffSync = true
                 } label: {
-                    Label(L10n.tr("Turn off"), systemImage: "xmark.circle")
+                    Label(L10n.tr("Turn off sync"), systemImage: "xmark.circle")
                 }
                 .buttonStyle(.borderless)
+                .disabled(sync.busy)
                 .accessibilityIdentifier("sync-turn-off-button")
             }
         case .paused:
@@ -1495,11 +1527,13 @@ struct SyncSettingsView: View {
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("sync-resume-button")
                 Button(role: .destructive) {
-                    Task { await app.performSync(.turnOff) }
+                    showingTurnOffSync = true
                 } label: {
-                    Label(L10n.tr("Turn off"), systemImage: "xmark.circle")
+                    Label(L10n.tr("Turn off sync"), systemImage: "xmark.circle")
                 }
                 .buttonStyle(.borderless)
+                .disabled(sync.busy)
+                .accessibilityIdentifier("sync-turn-off-button-paused")
             }
         case .unreachable:
             if !app.account.canRetry {
@@ -1518,11 +1552,11 @@ struct SyncSettingsView: View {
             }
             .accessibilityIdentifier("sync-connect-button")
         case .accountLost:
-            if app.account.phase.isSignedIn || sync.canSetUpAgain {
-                Button {
-                    Task { await app.performSync(.setUpAgain) }
+            if sync.canSetUpAgain && sync.restore?.setUpAgain != true {
+                Button(role: .destructive) {
+                    startOverAction = .sync
                 } label: {
-                    Label(L10n.tr("Set up sync again"), systemImage: "arrow.triangle.2.circlepath")
+                    Label(L10n.tr("Start over"), systemImage: "arrow.triangle.2.circlepath")
                 }
                 .accessibilityIdentifier("sync-set-up-again-button")
             }
@@ -1834,6 +1868,94 @@ struct HeldVersionRow: View {
                 Text(option.label).fixedSize()
             }
             .tint(destructive ? .red : nil)
+        }
+    }
+}
+
+
+/// The Turn off sync question. Both choices say what they do; Cancel has the
+/// keyboard focus and closes the sheet, as Escape and back do.
+private struct TurnOffSyncSheet: View {
+    let canDelete: Bool
+    let busy: Bool
+    let onThisComputer: () -> Void
+    let onDeleteSyncedCopy: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Choice?
+
+    private enum Choice: Hashable {
+        case thisComputer
+        case delete
+        case cancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(L10n.tr("Turn off sync?"))
+                .font(.headline)
+            choice(
+                L10n.tr("This computer only"),
+                help: L10n.tr("Stops syncing here. The server copy stays."),
+                destructive: false,
+                focusedOn: .thisComputer,
+                action: {
+                    dismiss()
+                    onThisComputer()
+                }
+            )
+            .accessibilityIdentifier("turn-off-sync-this-computer")
+            if canDelete {
+                choice(
+                    L10n.tr("Delete synced copy"),
+                    help: L10n.tr("Stops syncing on every device. Your files stay. This can't be undone."),
+                    destructive: true,
+                    focusedOn: .delete,
+                    action: {
+                        dismiss()
+                        onDeleteSyncedCopy()
+                    }
+                )
+                .accessibilityIdentifier("turn-off-sync-delete-synced-copy")
+            }
+            Spacer(minLength: 0)
+            Button(L10n.tr("Cancel"), role: .cancel) {
+                dismiss()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .focused($focused, equals: .cancel)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("turn-off-sync-cancel")
+        }
+        .padding(24)
+        .presentationDetents([.medium])
+        .onAppear { focused = .cancel }
+    }
+
+    @ViewBuilder
+    private func choice(
+        _ title: String,
+        help: String,
+        destructive: Bool,
+        focusedOn: Choice,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(role: destructive ? .destructive : nil, action: action) {
+                Text(title)
+                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(busy)
+            .focused($focused, equals: focusedOn)
+            Text(help)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -328,16 +328,12 @@ struct NoteEditorView: View {
         previousText = newValue
         if newValue != oldValue {
             lastTypingAt = Date()
-            Task { @MainActor in
-                do {
-                    try await app.liveNoteLocalEdit(id: fileID, from: oldValue, to: newValue)
-                } catch {
-                    guard isLive else { return }
-                    liveEditFailed = true
-                    lastSavedText = oldValue
-                    saveState = .edited
-                    scheduleSave()
-                }
+            app.sendLiveNoteEdit(id: fileID, from: oldValue, to: newValue) {
+                guard isLive else { return }
+                liveEditFailed = true
+                lastSavedText = oldValue
+                saveState = .edited
+                scheduleSave()
             }
         }
         if isLive, !liveEditFailed {

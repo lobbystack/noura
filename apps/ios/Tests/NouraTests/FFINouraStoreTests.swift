@@ -503,6 +503,30 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertTrue(app.report(notice))
     }
 
+    /// A letter goes to the kernel's queue at once, before a save asked for
+    /// straight after it, and sync's save answers.
+    func testTypingThenLeavingKeepsTheLastLetterAndTypingSaveAnswers() async throws {
+        let (store, _) = try await launchIsolatedStore()
+        let suffix = String(UUID().uuidString.prefix(4))
+        let note = try await store.createNote(parentID: nil, title: "Immediate \(suffix)", body: "")
+        _ = await store.liveNotePoll(id: note.id, shown: "", selection: nil, typing: true)
+        var failed = false
+        store.sendLiveNoteEdit(id: note.id, from: "", to: "Last letter") { failed = true }
+        try await store.flushForBackground()
+        store.flushForTermination()
+        XCTAssertFalse(failed)
+        let saved = try await store.note(id: note.id)
+        XCTAssertEqual(saved.body, "Last letter")
+        let save = store.saveTyping()
+        let deadline = Date().addingTimeInterval(3)
+        var answer = save.onDisk()
+        while answer == nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 25_000_000)
+            answer = save.onDisk()
+        }
+        XCTAssertEqual(answer, true)
+    }
+
     private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-ffi-test-\(UUID().uuidString)", isDirectory: true)

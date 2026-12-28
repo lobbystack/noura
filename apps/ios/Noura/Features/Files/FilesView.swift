@@ -117,10 +117,6 @@ struct FileBrowserScreen: View {
         ) { node in
             Button(L10n.tr("Delete"), role: .destructive) { delete(node) }
             Button(L10n.tr("Cancel"), role: .cancel) {}
-        } message: { node in
-            if node.kind == .folder {
-                Text(L10n.tr("The folder and everything inside it will be removed."))
-            }
         }
         .errorAlert($errorMessage)
     }

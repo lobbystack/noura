@@ -1336,6 +1336,14 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func saveNote(tabId: UInt64, text: String, expectedRevision: String) throws  -> NoteSnapshot
     
     /**
+     * Ask sync to save what you typed in synced notes to disk now, as when
+     * Noura goes to the background or the system ends it. It returns at
+     * once; poll [`MobileTypingSave::on_disk`] for the answer. The call
+     * doesn't take the window's lock, so a waiting save can't hold up the app.
+     */
+    func saveTyping()  -> MobileTypingSave
+    
+    /**
      * Full-text search through `local-core`'s rebuildable SQLite index.
      */
     func search(request: SearchRequest) throws  -> SearchResults
@@ -2740,6 +2748,21 @@ open func saveNote(tabId: UInt64, text: String, expectedRevision: String)throws 
         FfiConverterUInt64.lower(tabId),
         FfiConverterString.lower(text),
         FfiConverterString.lower(expectedRevision),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ask sync to save what you typed in synced notes to disk now, as when
+     * Noura goes to the background or the system ends it. It returns at
+     * once; poll [`MobileTypingSave::on_disk`] for the answer. The call
+     * doesn't take the window's lock, so a waiting save can't hold up the app.
+     */
+open func saveTyping() -> MobileTypingSave  {
+    return try!  FfiConverterTypeMobileTypingSave_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_save_typing(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -4368,6 +4391,137 @@ public func FfiConverterTypeMobileTextDocument_lift(_ handle: UInt64) throws -> 
 
 
 /**
+ * What became of asking sync to save what you typed in a synced note.
+ */
+public protocol MobileTypingSaveProtocol: AnyObject, Sendable {
+    
+    /**
+     * Whether every word typed before the call is on disk, or `None` while
+     * the sync thread is at it.
+     */
+    func onDisk()  -> Bool?
+    
+}
+/**
+ * What became of asking sync to save what you typed in a synced note.
+ */
+open class MobileTypingSave: MobileTypingSaveProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_mobile_ffi_fn_clone_mobiletypingsave(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_mobile_ffi_fn_free_mobiletypingsave(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Whether every word typed before the call is on disk, or `None` while
+     * the sync thread is at it.
+     */
+open func onDisk() -> Bool?  {
+    return try!  FfiConverterOptionBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletypingsave_on_disk(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMobileTypingSave: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = MobileTypingSave
+
+    public static func lift(_ handle: UInt64) throws -> MobileTypingSave {
+        return MobileTypingSave(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: MobileTypingSave) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MobileTypingSave {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MobileTypingSave, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMobileTypingSave_lift(_ handle: UInt64) throws -> MobileTypingSave {
+    return try FfiConverterTypeMobileTypingSave.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMobileTypingSave_lower(_ value: MobileTypingSave) -> UInt64 {
+    return FfiConverterTypeMobileTypingSave.lower(value)
+}
+
+
+
+
+
+
+/**
  * Side effects the app-core kernel asks the native shell to carry out.
  *
  * The callback fires on a Rust worker thread; Swift should dispatch the
@@ -4952,18 +5106,16 @@ public struct AccountDeviceSnapshot: Equatable, Hashable {
     public var device: String
     public var fingerprint: String
     public var title: String
-    public var how: String
     public var thisDevice: Bool
     public var recovery: Bool
     public var removed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(device: String, fingerprint: String, title: String, how: String, thisDevice: Bool, recovery: Bool, removed: Bool) {
+    public init(device: String, fingerprint: String, title: String, thisDevice: Bool, recovery: Bool, removed: Bool) {
         self.device = device
         self.fingerprint = fingerprint
         self.title = title
-        self.how = how
         self.thisDevice = thisDevice
         self.recovery = recovery
         self.removed = removed
@@ -4988,7 +5140,6 @@ public struct FfiConverterTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
                 device: FfiConverterString.read(from: &buf), 
                 fingerprint: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
-                how: FfiConverterString.read(from: &buf), 
                 thisDevice: FfiConverterBool.read(from: &buf), 
                 recovery: FfiConverterBool.read(from: &buf), 
                 removed: FfiConverterBool.read(from: &buf)
@@ -4999,7 +5150,6 @@ public struct FfiConverterTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
         FfiConverterString.write(value.device, into: &buf)
         FfiConverterString.write(value.fingerprint, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.how, into: &buf)
         FfiConverterBool.write(value.thisDevice, into: &buf)
         FfiConverterBool.write(value.recovery, into: &buf)
         FfiConverterBool.write(value.removed, into: &buf)
@@ -13136,18 +13286,62 @@ public func FfiConverterTypeSyncHeldChoiceSnapshot_lift(_ buf: RustBuffer) throw
  * A folder whose files wait for confirmation.
  */
 public struct SyncHeldRootSnapshot: Equatable, Hashable {
+    /**
+     * The folder's path in the workspace, empty for the workspace folder.
+     */
     public var folder: String
+    /**
+     * The folder's name as the line shows it.
+     */
+    public var shownFolder: String
     public var files: [String]
     public var people: UInt32
+    /**
+     * The `.noura-domain` file to restore, when it was removed.
+     */
     public var restore: String?
+    /**
+     * The line that says what waits and who would see the files.
+     */
+    public var line: String
+    /**
+     * The button that syncs the files.
+     */
+    public var syncLabel: String
+    /**
+     * The button that puts the `.noura-domain` file back, when it can.
+     */
+    public var restoreLabel: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(folder: String, files: [String], people: UInt32, restore: String?) {
+    public init(
+        /**
+         * The folder's path in the workspace, empty for the workspace folder.
+         */folder: String, 
+        /**
+         * The folder's name as the line shows it.
+         */shownFolder: String, files: [String], people: UInt32, 
+        /**
+         * The `.noura-domain` file to restore, when it was removed.
+         */restore: String?, 
+        /**
+         * The line that says what waits and who would see the files.
+         */line: String, 
+        /**
+         * The button that syncs the files.
+         */syncLabel: String, 
+        /**
+         * The button that puts the `.noura-domain` file back, when it can.
+         */restoreLabel: String?) {
         self.folder = folder
+        self.shownFolder = shownFolder
         self.files = files
         self.people = people
         self.restore = restore
+        self.line = line
+        self.syncLabel = syncLabel
+        self.restoreLabel = restoreLabel
     }
 
     
@@ -13167,17 +13361,25 @@ public struct FfiConverterTypeSyncHeldRootSnapshot: FfiConverterRustBuffer {
         return
             try SyncHeldRootSnapshot(
                 folder: FfiConverterString.read(from: &buf), 
+                shownFolder: FfiConverterString.read(from: &buf), 
                 files: FfiConverterSequenceString.read(from: &buf), 
                 people: FfiConverterUInt32.read(from: &buf), 
-                restore: FfiConverterOptionString.read(from: &buf)
+                restore: FfiConverterOptionString.read(from: &buf), 
+                line: FfiConverterString.read(from: &buf), 
+                syncLabel: FfiConverterString.read(from: &buf), 
+                restoreLabel: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: SyncHeldRootSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.shownFolder, into: &buf)
         FfiConverterSequenceString.write(value.files, into: &buf)
         FfiConverterUInt32.write(value.people, into: &buf)
         FfiConverterOptionString.write(value.restore, into: &buf)
+        FfiConverterString.write(value.line, into: &buf)
+        FfiConverterString.write(value.syncLabel, into: &buf)
+        FfiConverterOptionString.write(value.restoreLabel, into: &buf)
     }
 }
 
@@ -13392,6 +13594,14 @@ public struct SyncSnapshot: Equatable, Hashable {
     public var onAccount: [SyncWorkspaceOptionSnapshot]
     public var lastError: String?
     public var lastSuccess: String?
+    /**
+     * Where sync stands, in the kernel's own words for the phone.
+     */
+    public var standingLabel: String
+    /**
+     * When sync last went through, while it stands still.
+     */
+    public var lastSynced: String?
     public var busy: Bool
 
     // Default memberwise initializers are never public by default, so we
@@ -13399,7 +13609,13 @@ public struct SyncSnapshot: Equatable, Hashable {
     public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], 
         /**
          * What the group of held versions says.
-         */heldTitle: String, held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, canDeleteRemote: Bool, deleted: Bool, deletingSyncedCopy: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
+         */heldTitle: String, held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, canDeleteRemote: Bool, deleted: Bool, deletingSyncedCopy: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, 
+        /**
+         * Where sync stands, in the kernel's own words for the phone.
+         */standingLabel: String, 
+        /**
+         * When sync last went through, while it stands still.
+         */lastSynced: String?, busy: Bool) {
         self.phase = phase
         self.pending = pending
         self.conflicts = conflicts
@@ -13428,6 +13644,8 @@ public struct SyncSnapshot: Equatable, Hashable {
         self.onAccount = onAccount
         self.lastError = lastError
         self.lastSuccess = lastSuccess
+        self.standingLabel = standingLabel
+        self.lastSynced = lastSynced
         self.busy = busy
     }
 
@@ -13475,6 +13693,8 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
                 onAccount: FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.read(from: &buf), 
                 lastError: FfiConverterOptionString.read(from: &buf), 
                 lastSuccess: FfiConverterOptionString.read(from: &buf), 
+                standingLabel: FfiConverterString.read(from: &buf), 
+                lastSynced: FfiConverterOptionString.read(from: &buf), 
                 busy: FfiConverterBool.read(from: &buf)
         )
     }
@@ -13508,6 +13728,8 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.write(value.onAccount, into: &buf)
         FfiConverterOptionString.write(value.lastError, into: &buf)
         FfiConverterOptionString.write(value.lastSuccess, into: &buf)
+        FfiConverterString.write(value.standingLabel, into: &buf)
+        FfiConverterOptionString.write(value.lastSynced, into: &buf)
         FfiConverterBool.write(value.busy, into: &buf)
     }
 }
@@ -21783,6 +22005,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_save_note() != 50417) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_save_typing() != 12660) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_search() != 14660) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21922,6 +22147,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_undo() != 30367) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletypingsave_on_disk() != 24893) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_apply_external_text() != 51523) {

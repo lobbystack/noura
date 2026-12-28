@@ -270,4 +270,48 @@ final class DemoNouraStoreTests: XCTestCase {
         XCTAssertEqual(L10n.tr("Save to Noura", lang: .fr), "Enregistrer dans Noura")
         XCTAssertEqual(L10n.tr("Save to Noura", lang: .es), "Guardar en Noura")
     }
+
+    /// The desktop 0.8.2 wording for turning sync off, starting over and
+    /// leaving a workspace is on the phone in all three languages.
+    func testSyncDialogTextsMatchDesktopWording() {
+        XCTAssertEqual(L10n.tr("Turn off sync?", lang: .en), "Turn off sync?")
+        XCTAssertEqual(L10n.tr("Turn off sync?", lang: .fr), "Désactiver la synchronisation ?")
+        XCTAssertEqual(L10n.tr("Turn off sync?", lang: .es), "¿Desactivar la sincronización?")
+        XCTAssertEqual(L10n.tr("This computer only", lang: .fr), "Cet ordinateur uniquement")
+        XCTAssertEqual(L10n.tr("This computer only", lang: .es), "Solo este equipo")
+        XCTAssertEqual(
+            L10n.tr("Stops syncing here. The server copy stays.", lang: .fr),
+            "Arrête la synchronisation ici. La copie sur le serveur reste."
+        )
+        XCTAssertEqual(
+            L10n.tr("Stops syncing on every device. Your files stay. This can't be undone.", lang: .es),
+            "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan. No se puede deshacer."
+        )
+        XCTAssertEqual(L10n.tr("Start over?", lang: .fr), "Repartir de zéro ?")
+        XCTAssertEqual(L10n.tr("Start over", lang: .es), "Empezar de nuevo")
+        XCTAssertEqual(
+            L10n.tr("Your devices stop syncing this workspace.", lang: .fr),
+            "Vos appareils arrêtent de synchroniser cet espace de travail."
+        )
+        XCTAssertEqual(L10n.tr("Other versions", lang: .es), "Otras versiones")
+        XCTAssertEqual(L10n.tr("Folders waiting for you", lang: .fr), "Dossiers en attente")
+        XCTAssertEqual(
+            L10n.tr("%d changes wait for space", lang: .fr),
+            "%d modifications attendent qu'il y ait de l'espace"
+        )
+        XCTAssertEqual(
+            L10n.tr("%d change waits for space", lang: .es),
+            "%d cambio espera a que haya espacio"
+        )
+        XCTAssertEqual(
+            AccessLevelView.full.detail,
+            "Acts without asking, outside the workspace too. Payments still ask."
+        )
+        var sync = SyncState()
+        sync.phase = .on
+        sync.standingLabel = "Up to date"
+        XCTAssertEqual(sync.summaryLabel, "Up to date")
+        sync.phase = .off
+        XCTAssertEqual(sync.summaryLabel, L10n.tr("Not synced"))
+    }
 }

@@ -43,9 +43,13 @@ struct NouraApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 saveOnLeaving()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                saveOnTerminate()
+            }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
+                    LeavingFront.returnedToFront()
                     model?.resumeFilePresentation()
                     let returned = wasInBackground
                     wasInBackground = false
@@ -87,8 +91,13 @@ struct NouraApp: App {
     }
 
     private func saveOnLeaving() {
-        let model = model
-        LeavingFront.save { await model?.flushForBackground() }
+        guard let model else { return }
+        LeavingFront.save({ await model.flushForBackground() }, saveTyping: { model.saveTyping() })
+    }
+
+    private func saveOnTerminate() {
+        guard let model else { return }
+        LeavingFront.terminate(flush: { model.flushForTermination() }, saveTyping: { model.saveTyping() })
     }
 
     private var preferredScheme: ColorScheme? {

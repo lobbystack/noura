@@ -297,7 +297,6 @@ struct AccountDeviceView: Identifiable, Hashable, Sendable {
     let device: String
     let fingerprint: String
     let title: String
-    let how: String
     let thisDevice: Bool
     let recovery: Bool
     let removed: Bool
@@ -583,9 +582,13 @@ struct SyncHeldChoiceView: Identifiable, Hashable, Sendable {
 
 struct SyncHeldRootView: Identifiable, Hashable, Sendable {
     let folder: String
+    let shownFolder: String
     let files: [String]
     let people: Int
     let restore: String?
+    let line: String
+    let syncLabel: String
+    let restoreLabel: String?
     var id: String { folder }
 }
 
@@ -638,17 +641,18 @@ struct SyncState: Hashable, Sendable {
     var onAccount: [SyncWorkspaceOptionView] = []
     var lastError: String?
     var lastSuccess: String?
+    var standingLabel: String = ""
+    var lastSynced: String?
     var busy: Bool = false
 
     var summaryLabel: String {
         switch phase {
-        case .on:
-            if !conflicts.isEmpty { return L10n.tr("Needs review") }
-            if pending > 0 { return L10n.format("Syncing %d", Int(pending)) }
-            return L10n.tr("Synced")
-        case .paused: return L10n.tr("Paused")
-        case .unreachable: return L10n.tr("Offline")
-        default: return phase.label
+        case .on, .paused:
+            return standingLabel.isEmpty ? phase.label : standingLabel
+        case .unreachable:
+            return L10n.tr("Offline")
+        default:
+            return phase.label
         }
     }
 }

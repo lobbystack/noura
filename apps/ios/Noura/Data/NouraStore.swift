@@ -1,5 +1,21 @@
 import Foundation
 
+/// What became of asking sync to save what you typed in a synced note.
+final class TypingSave {
+    private let check: () -> Bool?
+
+    init(_ check: @escaping () -> Bool?) {
+        self.check = check
+    }
+
+    /// Whether every word typed before the call is on disk, or nil while the
+    /// sync thread is at it. A false answer can come while the words are on
+    /// disk; it is never shown as an error.
+    func onDisk() -> Bool? {
+        check()
+    }
+}
+
 /// The data contract between the SwiftUI shell and the Noura kernel.
 ///
 /// `FFINouraStore` implements it over the UniFFI client, and is the only
@@ -68,9 +84,17 @@ protocol NouraStore: AnyObject {
     func performSync(_ command: SyncCommand) async throws
     func backgroundRefresh() async
     func flushForBackground() async throws
+    /// Ask sync to save what you typed in synced notes now, without waiting.
+    func saveTyping() -> TypingSave
+    /// Flush open notes and pending writes from the main thread, as iOS ends
+    /// Noura. It returns once the kernel's queue is empty.
+    func flushForTermination()
 
     // Live text collaboration (§22)
     func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws
+    /// Hand one edit to the kernel's queue at once, in the order typed, and
+    /// report a refusal on the main actor.
+    func sendLiveNoteEdit(id: String, from old: String, to new: String, failed: @escaping @MainActor () -> Void)
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate
     func liveNoteClosed(id: String) async
 
@@ -153,7 +177,10 @@ extension NouraStore {
     func performSync(_ command: SyncCommand) async throws {}
     func backgroundRefresh() async {}
     func flushForBackground() async throws {}
+    func saveTyping() -> TypingSave { TypingSave { true } }
+    func flushForTermination() {}
     func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {}
+    func sendLiveNoteEdit(id: String, from old: String, to new: String, failed: @escaping @MainActor () -> Void) {}
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
         LiveNoteUpdate()
     }

@@ -1302,14 +1302,44 @@ final class FFINouraStore: NouraStore {
         try await act { [box] in try box.app.flush() }
     }
 
+    func saveTyping() -> TypingSave {
+        let save = box.app.saveTyping()
+        return TypingSave { save.onDisk() }
+    }
+
+    /// Runs on the main thread as iOS ends Noura; it waits for work already on
+    /// the kernel's queue, so the last edits are in before the save is asked.
+    func flushForTermination() {
+        let box = box
+        FFIKernelQueue.queue.sync {
+            _ = try? box.app.flush()
+        }
+    }
+
     // MARK: - Live text collaboration
 
     func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {
         guard old != new else { return }
         let path = resolvedPath(for: id)
+        let splice = Self.minimalSplice(from: old, to: new)
+        if let session = sessions[path] {
+            let tabId = session.tabId
+            let doc = liveDocs[tabId]
+            try await act { [box] in
+                if let doc, let splice {
+                    doc.edit(
+                        start: UInt32(splice.start),
+                        removed: UInt32(splice.removed),
+                        inserted: splice.inserted
+                    )
+                }
+                _ = try box.app.editNote(tabId: tabId, text: new)
+            }
+            remember(text: new, tabId: tabId)
+            return
+        }
         let session = try await openSession(for: path)
         let doc = liveDocs[session.tabId]
-        let splice = Self.minimalSplice(from: old, to: new)
         try await act { [box] in
             if let doc, let splice {
                 doc.edit(
@@ -1321,6 +1351,64 @@ final class FFINouraStore: NouraStore {
             _ = try box.app.editNote(tabId: session.tabId, text: new)
         }
         remember(text: new, tabId: session.tabId)
+    }
+
+    /// Put one edit on the kernel's queue at once, without waiting for the
+    /// main actor, so a save asked for right after a letter can't overtake it.
+    func sendLiveNoteEdit(id: String, from old: String, to new: String, failed: @escaping @MainActor () -> Void) {
+        guard old != new else { return }
+        let path = resolvedPath(for: id)
+        let splice = Self.minimalSplice(from: old, to: new)
+        let box = box
+        if let session = sessions[path] {
+            let tabId = session.tabId
+            let doc = liveDocs[tabId]
+            FFIKernelQueue.queue.async {
+                var refused = false
+                if let doc, let splice {
+                    doc.edit(
+                        start: UInt32(splice.start),
+                        removed: UInt32(splice.removed),
+                        inserted: splice.inserted
+                    )
+                }
+                do {
+                    _ = try box.app.editNote(tabId: tabId, text: new)
+                } catch {
+                    refused = true
+                }
+                Task { @MainActor in
+                    if refused {
+                        failed()
+                    } else {
+                        self.remember(text: new, tabId: tabId)
+                    }
+                }
+            }
+            return
+        }
+        // The note's session isn't known yet: open it and send the edit in
+        // one step, so the queue keeps the typed order.
+        FFIKernelQueue.queue.async {
+            var opened: NoteSnapshot?
+            var refused = false
+            do {
+                let result = try box.app.openFile(relativePath: path, kept: true)
+                guard let note = result.note else { throw NouraStoreError.notFound }
+                opened = note
+                _ = try box.app.editNote(tabId: note.tabId, text: new)
+            } catch {
+                refused = true
+            }
+            Task { @MainActor in
+                if let opened {
+                    self.remember(opened)
+                }
+                if refused {
+                    failed()
+                }
+            }
+        }
     }
 
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
@@ -2455,8 +2543,7 @@ final class FFINouraStore: NouraStore {
                 AccountDeviceView(
                     device: $0.device,
                     fingerprint: $0.fingerprint,
-                    title: words($0.title),
-                    how: words($0.how),
+                    title: $0.title,
                     thisDevice: $0.thisDevice,
                     recovery: $0.recovery,
                     removed: $0.removed
@@ -2580,7 +2667,16 @@ final class FFINouraStore: NouraStore {
             )
         }
         state.heldRoots = snapshot.heldRoots.map {
-            SyncHeldRootView(folder: $0.folder, files: $0.files, people: Int($0.people), restore: $0.restore)
+            SyncHeldRootView(
+                folder: $0.folder,
+                shownFolder: $0.shownFolder,
+                files: $0.files,
+                people: Int($0.people),
+                restore: $0.restore,
+                line: $0.line,
+                syncLabel: $0.syncLabel,
+                restoreLabel: $0.restoreLabel
+            )
         }
         state.archived = snapshot.archived.map {
             SyncArchivedView(index: Int($0.index), path: $0.path)
@@ -2614,6 +2710,8 @@ final class FFINouraStore: NouraStore {
         }
         state.lastError = snapshot.lastError.map(words)
         state.lastSuccess = snapshot.lastSuccess
+        state.standingLabel = snapshot.standingLabel
+        state.lastSynced = snapshot.lastSynced
         state.busy = snapshot.busy
         return state
     }

@@ -51,6 +51,23 @@ final class LeavingFrontTests: XCTestCase {
         XCTAssertEqual(field.text, "Buy")
     }
 
+    /// iOS is ending Noura: fields hand over, the queue empties, then sync is
+    /// asked once and its answer watched.
+    func testTerminatingNouraFlushesThenAsksOnce() {
+        var calls: [String] = []
+        LeavingFront.terminate(flush: {
+            calls.append("flush")
+        }, saveTyping: {
+            calls.append("ask")
+            return TypingSave {
+                calls.append("disk")
+                return true
+            }
+        })
+        XCTAssertEqual(calls, ["flush", "ask", "disk"])
+        XCTAssertFalse(LeavingFront.isTerminating)
+    }
+
     private func window(_ view: some View) -> UIWindow {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 400))
         window.rootViewController = UIHostingController(rootView: view)

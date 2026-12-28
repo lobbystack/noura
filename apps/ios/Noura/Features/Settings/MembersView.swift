@@ -391,7 +391,7 @@ struct MembersScreen: View {
             }
             Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.tr("You lose access to its synced files on this device."))
+            Text(L10n.tr("Your devices stop syncing this workspace."))
         }
     }
 }
