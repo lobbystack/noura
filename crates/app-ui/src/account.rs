@@ -1414,9 +1414,11 @@ fn signed_in_section(
     dialogs: &mut Dialogs,
     lang: Lang,
 ) {
-    group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
-        ui.add(egui::Label::new(&screen.server).selectable(true));
-    });
+    if ![DEFAULT_SERVER, ""].contains(&screen.server.trim()) {
+        group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
+            ui.add(egui::Label::new(&screen.server).selectable(true));
+        });
+    }
     if let Some(plan) = &view.plan {
         plan_group(ui, plan, actions, lang);
     }

@@ -574,6 +574,36 @@ fn one_device_shows_no_code() {
 }
 
 #[test]
+fn the_default_server_card_is_omitted() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let server = app_core::account::live::DEFAULT_SERVER;
+    account.show(AccountScreen {
+        server: server.into(),
+        phase: AccountPhase::SignedIn(Box::new(SignedInView {
+            devices: devices(),
+            ..SignedInView::default()
+        })),
+        ..AccountScreen::default()
+    });
+    let mut harness = harness(app_data.path(), account.clone());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Server")
+            .is_none()
+    );
+    assert!(harness.query_by_label(server).is_none());
+
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Server");
+    harness.get_by_label("https://sync.example.com");
+}
+
+#[test]
 fn signed_in_shows_the_account_its_devices_and_their_actions() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
