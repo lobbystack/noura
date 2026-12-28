@@ -173,6 +173,11 @@ struct PluginPageScreen: View {
         return root
     }
 
+    /// Whether the list beside the page has the plugin's own New project.
+    private var sideListOffersNew: Bool {
+        fitsSidebar && loadedSidebarRoot?.children.contains { $0.id == "new-project" } == true
+    }
+
     var body: some View {
         Group {
             if pluginID == "calendar" {
@@ -279,7 +284,7 @@ struct PluginPageScreen: View {
                 WorkspaceMenuButton()
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if pluginID == "projects" {
+                if pluginID == "projects", !sideListOffersNew {
                     Button {
                         app.showingQuickNewProject = true
                     } label: {
