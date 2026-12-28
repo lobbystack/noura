@@ -608,6 +608,48 @@ async fn a_push_that_failed_after_the_fetch_starts_with_a_fetch() {
     }
 }
 
+/// On a slow drive the checks between a fetch and a push take longer than
+/// the fetch stands. Something goes out after each fetch all the same, but
+/// not once the workspace's folder went away meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(not(windows))]
+async fn slow_checks_before_a_push_stop_nothing() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    shared_files(&mut team).await;
+    restrict(&mut team, Level::Write, Reached::Moves).await;
+    team.settle().await;
+    team.sync
+        .slow_checks(std::time::Duration::from_millis(2100));
+    team.folder.write("Later.md", b"later\n");
+    team.folder.write("Pay/Later.md", b"later, inside\n");
+    let folder = team.folder.dir.path().to_owned();
+    let away = team.folder.app_data.path().join("Away");
+    let leaves = std::thread::spawn({
+        let (folder, away) = (folder.clone(), away.clone());
+        move || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            std::fs::rename(folder, away).unwrap();
+        }
+    });
+    let round = team.sync.round(&mut team.owner.service, 0).await;
+    round.expect_err("the folder went away");
+    leaves.join().unwrap();
+    let round = team.grantee_sync.round(&mut team.grantee.service, 0).await;
+    round.expect("a round");
+    assert!(!team.grantee_folder.path("Later.md").exists());
+
+    std::fs::rename(&away, &folder).unwrap();
+    team.sync.capture().expect("a capture");
+    owner_rounds(&mut team, 1).await;
+    let round = team.grantee_sync.round(&mut team.grantee.service, 0).await;
+    round.expect("a round");
+    assert_eq!(team.sync.status().pending, 0);
+    for path in ["Later.md", "Pay/Later.md"] {
+        assert!(team.grantee_folder.path(path).exists(), "{path}");
+    }
+}
+
 /// Keeps `reader` from getting its key of any folder but the workspace.
 fn withhold_folder_keys(proxy: &Proxy, reader: Id, workspace: Id) {
     proxy.tamper(Box::new(move |path, body| {

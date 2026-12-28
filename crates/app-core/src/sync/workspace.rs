@@ -3454,6 +3454,7 @@ impl WorkspaceSync {
                 index += 1;
             } else {
                 sent = true;
+                self.sending.owed = false;
                 index += usize::from(self.upload_at(service, index, until).await?);
             }
             // An upload answered `over_plan`: nothing else goes now.
@@ -4095,6 +4096,7 @@ impl WorkspaceSync {
         waiting: &mut Option<SyncError>,
     ) -> Result<usize, SyncError> {
         let mut pushed = 0;
+        self.sending.owed = false;
         self.uploads_left = false;
         self.sending.waits = 0;
         self.sign_taken_back()?;
@@ -4131,6 +4133,7 @@ impl WorkspaceSync {
 
     /// Pushes the workspace domain's outbox alone, after a fetch.
     pub async fn push(&mut self, service: &mut SyncService) -> Result<usize, SyncError> {
+        self.sending.owed = false;
         if self.must_look()? {
             self.look_before_sending(service).await?;
         }
@@ -4218,8 +4221,7 @@ impl WorkspaceSync {
                 return Ok(acknowledged);
             }
             // Someone may have restricted a folder meanwhile (§9).
-            if !self.looked_lately() {
-                self.sending.cut = true;
+            if !self.may_send()? {
                 return Ok(acknowledged);
             }
             attempts += 1;

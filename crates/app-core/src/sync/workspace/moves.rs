@@ -1081,8 +1081,7 @@ impl WorkspaceSync {
                 return Ok(acknowledged);
             }
             // Someone may have restricted a folder meanwhile.
-            if !self.looked_lately() {
-                self.sending.cut = true;
+            if !self.may_send()? {
                 return Ok(acknowledged);
             }
             let records: Vec<RecordRef> = batch.iter().cloned().map(RecordRef::Operation).collect();

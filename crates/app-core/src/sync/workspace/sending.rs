@@ -60,6 +60,13 @@ pub(super) struct Sending {
     /// Whether what waits goes out though the last fetch failed or left
     /// something behind.
     anyway: bool,
+    /// Whether one push may still go out after the last fetch, however long
+    /// ago it was: on a slow drive the checks between the two can take
+    /// longer than a fetch stands, and nothing would ever go out.
+    pub(super) owed: bool,
+    /// How long those checks take, when a test sets it.
+    #[cfg(feature = "test-hooks")]
+    pub(super) checks: Duration,
     /// How many fetches before a push failed in a row.
     pub(super) failed: u32,
     /// The restricted folders whose key didn't come yet.
@@ -90,6 +97,7 @@ impl WorkspaceSync {
     pub(super) fn looked_lately(&self) -> bool {
         let look = self.sending.look;
         self.sending.anyway
+            || self.sending.owed
             || look.is_some_and(|(at, revision)| {
                 revision == self.accepted_revision() && at.within(LOOK_HOLDS)
             })
@@ -105,6 +113,27 @@ impl WorkspaceSync {
     pub(super) fn look_again(&mut self) {
         self.sending.look = None;
         self.sending.anyway = false;
+        self.sending.owed = false;
+    }
+
+    /// Whether the next push may go out: the last fetch is recent enough, or
+    /// nothing went out after it yet. It fails while the workspace's folder
+    /// is away.
+    pub(super) fn may_send(&mut self) -> Result<bool, SyncError> {
+        if !self.looked_lately() {
+            self.sending.cut = true;
+            return Ok(false);
+        }
+        self.refuse_missing_folder()?;
+        self.sending.owed = false;
+        Ok(true)
+    }
+
+    /// Makes the checks between a fetch and a push take `time`, as on a slow
+    /// drive.
+    #[cfg(feature = "test-hooks")]
+    pub fn slow_checks(&mut self, time: Duration) {
+        self.sending.checks = time;
     }
 
     /// Waits out a rate limit of the server's. What waits goes out only
@@ -218,7 +247,10 @@ impl WorkspaceSync {
         }
         // It may have gone during the fetch.
         self.refuse_missing_folder()?;
-        self.sending.anyway = !self.looked_lately();
+        self.sending.anyway = self.sending.look.is_none();
+        self.sending.owed = true;
+        #[cfg(feature = "test-hooks")]
+        std::thread::sleep(self.sending.checks);
         self.settle_moved_away()?;
         self.take_back_everywhere()?;
         self.sign_taken_back()
