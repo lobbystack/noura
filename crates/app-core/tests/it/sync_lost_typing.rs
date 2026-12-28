@@ -1880,6 +1880,42 @@ fn unsaved_words_wait_when_the_note_moves_to_more_people_with_an_edit() {
     typed_while_shared(true);
 }
 
+/// You edit a restricted note in another app while its owner edits it too and
+/// moves it to where everyone reads. A yes sends your version to the note's
+/// new place and doesn't bring the note back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_waits_where_its_owner_moved_the_note() {
+    let server = Server::start().await;
+    let mut team = Box::pin(team(&server)).await;
+    let note = |end: &str| format!("{ID}{SHARED}{end}\n");
+    team.folder.write(OPEN, note("").as_bytes());
+    team.settle().await;
+    team.restrict(Level::Write).await;
+    team.settle().await;
+    team.grantee_folder.write(OPEN, note("mine").as_bytes());
+    team.folder.write(OPEN, note("owner").as_bytes());
+    rename(&team.folder, OPEN, "Open.md");
+    owner_rounds(&mut team, 1).await;
+    let asked = team.sync.moves_for_review().to_vec();
+    assert_eq!(asked.len(), 1, "the owner is asked");
+    team.sync.confirm_move_as_asked(asked[0].rid);
+    team.settle().await;
+
+    let shared = |team: &Team| read(&team.outsider_folder, "Open.md");
+    assert_eq!(shared(&team), Some(note("owner")));
+    let held = team.grantee_sync.held();
+    assert_eq!(held.len(), 1, "it asks");
+    assert_eq!(held[0].1, "Open.md");
+    let sync = &mut team.grantee_sync;
+    sync.resolve_held(held[0].0, HeldChoice::KeepMine)
+        .expect("yes");
+    team.settle().await;
+    team.settle().await;
+    assert_eq!(shared(&team), Some(note("mine")));
+    assert_eq!(read(&team.folder, "Open.md"), Some(note("mine")));
+    assert_eq!(read(&team.folder, OPEN), None);
+}
+
 /// You type in a restricted note and move it out yourself in another app.
 /// Your answer about the move covers what you typed.
 #[test]

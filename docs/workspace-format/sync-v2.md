@@ -429,7 +429,7 @@ The same rule covers bytes that reach a wider domain any other way. Just before 
 - it appeared at the path that an object left when it moved to such a domain, and no other object has used that path since;
 - it belongs to an object that moved to such a domain while another device's edit kept it alive in the source domain.
 
-Bytes that the wider domain's readers could already read go out without a question, and so does a copy you make while the original stays where it is. A copy of a file that waits for your answer waits too, and each of the two gets its own answer. Otherwise only the file in question waits. You choose between the trash and sending it to the wider domain. A file with no letter or digit in it ties to nothing.
+Bytes that the wider domain's readers could already read go out without a question, and so does a copy you make while the original stays where it is. A copy of a file that waits for your answer waits too, and each of the two gets its own answer. Otherwise only the file in question waits. You choose between the trash and sending it to the wider domain. When someone moves a note to the wider domain while you have an edit in it that they haven't seen, your file goes to the note's new place and waits there. Your yes sends the edit there and moves nothing back. A file with no letter or digit in it ties to nothing.
 
 An open note that ends up in this state leaves its document: what you type goes into the file, no update leaves the device, and the file shows as held while you type. The answer to a conflict is sealed for the domain the object is in, never for a wider one.
 

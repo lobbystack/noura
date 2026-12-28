@@ -611,7 +611,7 @@ impl WorkspaceSync {
                     || (!c.object_id.is_empty() && c.object_id == source.object_id)
             })
         });
-        let created = state.map(|(key, c)| (key, c.revision));
+        let created = state.map(|(key, c)| (key, c.revision, c.path.clone()));
         // The same file at the same path is the state the device's edits
         // build on.
         let base = source.local.as_ref().and_then(|local| {
@@ -644,8 +644,9 @@ impl WorkspaceSync {
             let from = self.state.objects.get(&origin.rid).and_then(|o| o.domain);
             let to = self.state.objects.get(&moved).and_then(|o| o.domain);
             let edit = match (&local, created) {
-                (Some(local), Some((key, revision))) if self.reaches_more(from, to) => {
-                    self.edit_past(local, revision).map(|edit| (edit, key))
+                (Some(local), Some((key, revision, path))) if self.reaches_more(from, to) => {
+                    let edit = self.edit_past(local, revision);
+                    edit.map(|edit| (self.wait_at(edit, &path, from), key))
                 }
                 _ => None,
             };
@@ -682,6 +683,21 @@ impl WorkspaceSync {
                 (!gone).then(|| local.clone())
             }
         }
+    }
+
+    /// Moves `edit`, which waits for your answer, to `path`, where the owner
+    /// moved its note out of `from`: at the old place, a yes would bring the
+    /// note back there for everyone.
+    fn wait_at(&mut self, edit: Local, path: &str, from: Option<Id>) -> Local {
+        if edit.path == path {
+            return edit;
+        }
+        // A chat can read the file as soon as it's there.
+        if let Some(from) = from {
+            self.engine.expect_restricted_at(path, &from.to_hex());
+            self.authors_dirty = true;
+        }
+        self.carry_edit(&edit, path).unwrap_or(edit)
     }
 
     /// Whether a window that shows `source` may go on with `moved`, which a
