@@ -3041,6 +3041,43 @@ impl WorkspaceSync {
         saved
     }
 
+    /// [`Self::save_typing`] for sync that goes on afterwards, as when an app
+    /// goes to the background.
+    ///
+    /// True means that each word you typed before the call is in a record
+    /// this device signed and keeps on its disk. Words it can't sign now stay
+    /// in the document, and this returns false. In the note's file they would
+    /// count as an edit of another app, and come twice.
+    pub fn sign_typing(&mut self) -> bool {
+        let mut saved = self.settle_documents();
+        if self.is_left_behind() {
+            return saved && !self.text.sessions.values().any(Session::holds_typing);
+        }
+        let ready = self.resend_lost_text().map(|_| ());
+        let ready = ready.and_then(|()| self.settle_text());
+        saved &= ready.is_ok();
+        log_typing(ready);
+        for rid in self.text.sessions.keys().copied().collect::<Vec<_>>() {
+            // You may type on meanwhile, so what counts is what was there.
+            let typed = self.text.sessions.get(&rid);
+            let typed = typed.is_some_and(Session::holds_typing);
+            if !self.signs_text(&rid) || self.is_left_copy(&rid) {
+                saved &= !typed;
+                continue;
+            }
+            let sent = self.send_text(rid);
+            saved &= matches!(sent, Ok(signed) if signed > 0 || !typed);
+            log_typing(sent.and_then(|_| self.follow_document(rid)));
+        }
+        if !saved {
+            return false;
+        }
+        let stored = self.save();
+        saved &= stored.is_ok();
+        log_typing(stored);
+        saved
+    }
+
     /// [`Self::save_typing`] after a round was dropped halfway, as when Noura
     /// quits while the server doesn't answer. This sync can't go on after
     /// it.

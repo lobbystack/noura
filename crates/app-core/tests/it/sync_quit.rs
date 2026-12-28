@@ -92,6 +92,8 @@ struct Plan {
     together: bool,
     /// When the line hangs from, in milliseconds after you start to type.
     hangs_after: Option<u64>,
+    /// Whether the app asks for a save twice while you type.
+    saves: bool,
 }
 
 /// When things happened, in milliseconds before the quit began.
@@ -241,6 +243,7 @@ fn types_and_ends() {
     asked.read_line(&mut told).unwrap();
     let start = Instant::now();
     let mut typed = Vec::new();
+    let (mut saves, mut asked_at, mut answered) = (Vec::new(), 0, false);
     for index in 0..plan.words {
         frames(
             &mut window,
@@ -248,7 +251,24 @@ fn types_and_ends() {
         );
         window.type_words(&word(plan.run, index));
         typed.push(Instant::now());
+        let asks = plan.saves && !answered && index >= 20;
+        if asks && saves.is_empty() {
+            saves = vec![window.account.save_typing(), window.account.save_typing()];
+            asked_at = index;
+        }
+        let answers: Vec<_> = saves.iter().filter_map(|save| save.on_disk()).collect();
+        if asks && answers.len() == saves.len() {
+            saves.clear();
+            // A slow computer may answer no, and then the app asks again.
+            answered = answers == [true; 2];
+            let text = std::fs::read_to_string(&path).unwrap();
+            for index in (0..=asked_at).filter(|_| answered) {
+                assert!(text.contains(&word(plan.run, index)), "{index}: {text}");
+            }
+            assert!(window.document.is_some(), "the note stays open");
+        }
     }
+    assert_eq!(answered, plan.saves, "it answers while you type on");
     let last = *typed.last().unwrap();
     frames(&mut window, last + Duration::from_millis(plan.pause));
 
@@ -710,14 +730,23 @@ const PLAN: Plan = Plan {
     paused: false,
     together: false,
     hangs_after: None,
+    saves: false,
 };
 
-/// The journal takes the record of your words and then fails to keep it, as
-/// on a full disk. The words go to the note's file, and nobody gets them
-/// twice.
+/// Noura restarts afterwards, or goes on, as on a phone.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn words_whose_record_doesnt_save_come_once() {
+    for restarts in [true, false] {
+        a_record_that_doesnt_save(restarts).await;
+    }
+}
+
+/// The journal takes the record of your words and then fails to keep it, as
+/// on a full disk. Nobody gets them twice. When Noura quits they go to the
+/// note's file.
+#[cfg(unix)]
+async fn a_record_that_doesnt_save(restarts: bool) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let mut pair = pair().await;
@@ -751,23 +780,31 @@ async fn words_whose_record_doesnt_save_come_once() {
     };
     mode(0o555);
     type_first(&mut document, "last ");
-    let saved = pair.sync_b.save_typing_for_testing(false);
+    let saved = if restarts {
+        pair.sync_b.save_typing_for_testing(false)
+    } else {
+        pair.sync_b.sign_typing()
+    };
     mode(0o755);
     assert!(!saved, "sync couldn't note the words");
     let path = pair.b.path(NOTE);
-    let mut text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(text.matches("last ").count(), 1, "{text}");
-    text.push_str("closed\n");
-    std::fs::write(&path, text).unwrap();
-    pair.sync_b.lose_saves();
-    drop(document);
-    pair.sync_b = WorkspaceSync::open(
-        pair.b.engine.clone(),
-        pair.desktop.credentials.clone(),
-        pair.desktop.secrets(),
-        &pair.b.registry,
-    )
-    .expect("the journal opens");
+    if restarts {
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("last ").count(), 1, "{text}");
+        text.push_str("closed\n");
+        std::fs::write(&path, text).unwrap();
+        pair.sync_b.lose_saves();
+        drop(document);
+        pair.sync_b = WorkspaceSync::open(
+            pair.b.engine.clone(),
+            pair.desktop.credentials.clone(),
+            pair.desktop.secrets(),
+            &pair.b.registry,
+        )
+        .expect("the journal opens");
+    } else {
+        type_first(&mut document, "closed ");
+    }
     for _ in 0..3 {
         rounds(&mut pair).await;
     }
@@ -826,6 +863,14 @@ fn what_you_typed_last_outlasts_a_quit() {
             },
             Line::Up,
         ),
+        (
+            Plan {
+                saves: true,
+                words: 80,
+                ..PLAN
+            },
+            Line::Up,
+        ),
     ];
     let mut desks = Desks::new(Duration::from_millis(25));
     let mut running = desks.start();
@@ -878,6 +923,14 @@ fn how_much_a_quit_loses() {
                 ..long
             },
             Line::Hangs,
+        ),
+        "saves" => (
+            Plan {
+                saves: true,
+                words: 80,
+                ..PLAN
+            },
+            Line::Up,
         ),
         "together" => (
             Plan {

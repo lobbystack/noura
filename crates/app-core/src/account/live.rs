@@ -119,6 +119,8 @@ struct Shared {
     leaving: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
     /// The notes whose last words only the thread can save.
     open_notes: Arc<OpenNotes>,
+    /// The [`LiveAccount::save_typing`] the thread hasn't started on yet.
+    typing_save: Mutex<Option<TypingSave>>,
     /// Where the windows reach text-mode notes.
     text: Arc<crate::text_bridge::TextBridge>,
     /// Where the open workspace's runs take their leases, while it syncs
@@ -150,6 +152,8 @@ enum Message {
     Attach(Option<Arc<local_core::WorkspaceEngine>>),
     /// A window waits for a turn of the note documents.
     TextWork,
+    /// Save what you typed, and say whether it's on disk.
+    SaveTyping(tokio::sync::watch::Sender<Option<bool>>),
     /// Moves the clock of waiting requests, for a test.
     #[cfg(feature = "test-hooks")]
     MoveRequestClock(Duration),
@@ -160,6 +164,20 @@ enum Message {
 }
 
 impl Shared {
+    /// Ends the wait of a round, unless a tick does so within half a second.
+    /// That asks less of the server than the whole round this would start.
+    fn end_wait(&self) {
+        if !self.open_notes.ticking.load(Ordering::SeqCst) {
+            self.interrupt.notify_one();
+        }
+    }
+
+    fn waiting_save(&self) -> std::sync::MutexGuard<'_, Option<TypingSave>> {
+        self.typing_save
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn show_members(&self, screen: MembersScreen) {
         let mut shown = self.members.lock().unwrap_or_else(PoisonError::into_inner);
         if *shown == screen {
@@ -235,6 +253,24 @@ pub struct LiveAccount {
     driver: Option<std::thread::JoinHandle<()>>,
 }
 
+/// What became of a [`LiveAccount::save_typing`].
+#[derive(Clone, Debug)]
+pub struct TypingSave {
+    asked: Instant,
+    said: tokio::sync::watch::Receiver<Option<bool>>,
+}
+
+impl TypingSave {
+    /// Whether every word you typed before the call is on disk, or `None`
+    /// while the thread is at it. `Some(false)` also comes after
+    /// [`LAST_WORDS`] without an answer, as while a request hangs. The words
+    /// stay in their documents then, and may reach the disk later.
+    pub fn on_disk(&self) -> Option<bool> {
+        let gave_up = self.asked.elapsed() >= LAST_WORDS || self.said.has_changed().is_err();
+        self.said.borrow().or(gave_up.then_some(false))
+    }
+}
+
 /// Runs what the thread does, until the app lets go of the account and
 /// [`FINISH_WITHIN`] passed.
 struct Work {
@@ -286,12 +322,8 @@ impl Drop for LiveAccount {
             &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
             closed,
         ));
+        self.shared.end_wait();
         let notes = &self.shared.open_notes;
-        // The next tick ends such a round within half a second, and asks
-        // less of the server than the whole round this would start.
-        if !notes.ticking.load(Ordering::SeqCst) {
-            self.shared.interrupt.notify_one();
-        }
         if !notes.any.load(Ordering::SeqCst) || self.thread == Some(std::thread::current().id()) {
             return;
         }
@@ -324,6 +356,7 @@ impl LiveAccount {
             interrupt: tokio::sync::Notify::new(),
             leaving: tokio::sync::watch::Sender::new(None),
             open_notes: Arc::default(),
+            typing_save: Mutex::default(),
             text: Arc::default(),
             lease_site: Mutex::new(None),
             run_blob_site: Mutex::new(None),
@@ -412,6 +445,30 @@ impl LiveAccount {
 }
 
 impl LiveAccount {
+    /// Saves what you typed in the synced notes to the disk now, as when an
+    /// app goes to the background. It returns at once, and the notes stay
+    /// open. A call while one waits for the thread shares its answer.
+    ///
+    /// It covers the words the synced notes' documents hold. A note that
+    /// isn't in its document saves as any other note does.
+    pub fn save_typing(&self) -> TypingSave {
+        let mut waiting = self.shared.waiting_save();
+        if let Some(save) = waiting.as_ref().filter(|save| save.on_disk().is_none()) {
+            return save.clone();
+        }
+        let (says, said) = tokio::sync::watch::channel(None);
+        let save = TypingSave {
+            asked: Instant::now(),
+            said,
+        };
+        *waiting = Some(save.clone());
+        let actions = self.actions.lock();
+        let actions = actions.unwrap_or_else(PoisonError::into_inner);
+        let _ = actions.send(Message::SaveTyping(says));
+        self.shared.end_wait();
+        save
+    }
+
     /// Hands the backend's thread a message and ends the wait of a pull in
     /// flight, so the message doesn't wait for it.
     fn send(&self, message: Message) {
@@ -1051,6 +1108,11 @@ impl Driver {
                     self.folder
                         .attach(engine, self.service.as_ref(), &self.store, &self.app_data);
                     self.show_reset_waits();
+                }
+                Ok(Message::SaveTyping(says)) => {
+                    // Words typed from here on need a save of their own.
+                    self.shared.waiting_save().take();
+                    says.send_replace(Some(self.folder.sign_typing()));
                 }
                 // The last turn took it.
                 Err(RecvTimeoutError::Timeout) | Ok(Message::TextWork) if work.is_leaving() => {}

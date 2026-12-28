@@ -554,6 +554,11 @@ impl Folder {
         self.typing_sync().is_none_or(WorkspaceSync::save_typing)
     }
 
+    /// [`Self::save_typing`] for sync that goes on afterwards.
+    pub(super) fn sign_typing(&mut self) -> bool {
+        self.typing_sync().is_none_or(WorkspaceSync::sign_typing)
+    }
+
     /// [`Self::save_typing`] after the quit dropped a round halfway. The
     /// thread has to end after it.
     pub(super) fn save_typing_of_dropped_round(&mut self) -> bool {
