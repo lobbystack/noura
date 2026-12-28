@@ -1171,7 +1171,8 @@ impl eframe::App for Windows {
     /// with Quit in the Dock or at logout. winit ends Noura then without
     /// asking, and Noura doesn't take the system's quit request itself
     /// yet, so the notes save here, and a note that can't save loses the
-    /// edits that aren't on disk. On macOS that request is the quit Apple
+    /// edits that aren't on disk. Text that a plugin didn't take waits for
+    /// the next start. On macOS that request is the quit Apple
     /// event, which `NSAppleEventManager` could hand to Noura's own Quit,
     /// which asks. Typing during an update's install saves here too.
     fn on_exit(&mut self) {

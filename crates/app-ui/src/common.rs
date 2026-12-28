@@ -409,14 +409,14 @@ fn notice(state: &mut NouraUi, ui: &mut Ui, room: Rect) -> f32 {
         Some(NoticeAct::Undo) => state.app.undo_notice(),
         Some(NoticeAct::CopyText(text)) => {
             ui.ctx().copy_text(text);
-            state.app.dismiss_notice();
+            state.app.close_notice();
         }
         Some(NoticeAct::CreateNote) => state.app.create_linked_note(),
         Some(NoticeAct::Review(page)) => {
             state.app.dismiss_notice();
             state.app.open_settings_at(page);
         }
-        Some(NoticeAct::Dismiss) => state.app.dismiss_notice(),
+        Some(NoticeAct::Dismiss) => state.app.close_notice(),
         None => {}
     }
     let pointed = ui.ctx().rect_contains_pointer(bar.layer_id, bar.rect);

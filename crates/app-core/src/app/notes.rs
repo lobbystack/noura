@@ -412,9 +412,11 @@ impl App {
     /// Save every open note now and wait for the saves, as the app ends
     /// without asking, as when the system quits Noura at logout. Nothing
     /// can ask about a save that fails then: its edits stay off the disk.
+    /// Text a plugin didn't take waits for the next start.
     /// Returns whether every note is on disk.
     pub fn save_notes_before_exit(&mut self) -> bool {
         let deadline = Instant::now() + EXIT_SAVE_TIMEOUT;
+        self.gather_unsaved();
         let mut typing = self.send_all_typing();
         if let Some(leaving) = &mut self.leaving {
             typing.append(&mut leaving.typing);
@@ -459,6 +461,9 @@ impl App {
         if !typing.is_empty() {
             self.wait_for_typing(&typing);
         }
+        // What a plugin said last, and what it didn't take in time.
+        self.poll_plugins();
+        self.keep_unsaved();
         let saved = !self.has_unsaved_notes();
         if !saved {
             tracing::warn!("the app ended with a note that couldn't save");

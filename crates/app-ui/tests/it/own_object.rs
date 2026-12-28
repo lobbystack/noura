@@ -14,11 +14,11 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 
 use crate::support::{
-    files, kit,
+    FakePicker, files, harness, kit,
     kit::Ui,
     plugins, press, press_with, read_only,
     scenes::{self, Scene},
-    settle, wait_until,
+    settle, test_window, wait_until,
 };
 
 /// How many frames of a 60th of a second the mouse button stays down: a
@@ -1505,6 +1505,164 @@ fn text_you_still_type_is_saved_when_noura_ends_behind_another_app() {
             std::fs::read_to_string(&own).unwrap().contains("Typed.")
         });
     }
+}
+
+/// The notice's title and text to copy in `ui`.
+fn unsaved(ui: &Ui) -> Option<(String, String)> {
+    let app = ui.state().app();
+    let title = app.notice()?.title.clone();
+    Some((title, app.notice_text()?.to_owned()))
+}
+
+/// The notice that offers to copy `text`.
+fn offers(text: &str) -> Option<(String, String)> {
+    Some(("Your text wasn't saved".to_owned(), text.to_owned()))
+}
+
+/// The system ends Noura while you type in a field that another app wrote:
+/// that change stays, and at each start the notice offers your text until you
+/// copy or dismiss it.
+pub(crate) fn waits_for_the_next_start(
+    ui: &mut Ui,
+    app_data: &Path,
+    own: &Path,
+    theirs: &str,
+    typed: &str,
+) {
+    ui.state_mut().save_before_exit();
+    // Something else you do can take the notice away too, which says nothing
+    // about the text.
+    for ending in ["Later", "Replaced", "Copy text"] {
+        let mut next = harness(app_data, FakePicker::default());
+        wait_until(&mut next, |ui| ui.state().app().notice().is_some());
+        settle(&mut next);
+        assert_eq!(unsaved(&next), offers(typed), "{ending}");
+        assert_eq!(std::fs::read_to_string(own).unwrap(), theirs);
+        if ending == "Replaced" {
+            next.state_mut().app_mut().dismiss_notice();
+        }
+        if ending == "Copy text" {
+            next.get_by_role_and_label(Role::Button, ending).click();
+            settle(&mut next);
+            assert!(next.state().app().notice().is_none());
+        }
+        next.state_mut().save_before_exit();
+    }
+    let mut next = harness(app_data, FakePicker::default());
+    settle(&mut next);
+    assert!(next.state().app().workspace().is_some());
+    assert_eq!(unsaved(&next), None);
+}
+
+/// You left the field just before, you're still in it, or the notice shows
+/// already: it's the same.
+#[test]
+fn text_a_task_didnt_take_waits_for_the_next_start_when_the_system_ends_noura() {
+    for when in ["left", "typing", "told"] {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let ui = &mut scene.harness;
+        select_task(ui, OWN);
+        type_over(ui, "Description", "Typed.");
+        let own = task_path(&scene.folder, OWN);
+        let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+        std::fs::write(&own, &theirs).unwrap();
+        if when != "typing" {
+            ui.key_press(Key::Tab);
+            ui.step();
+        }
+        if when == "told" {
+            wait_until(ui, |ui| ui.state().app().notice().is_some());
+        }
+        waits_for_the_next_start(ui, &scene.app_data, &own, &theirs, "Typed.");
+    }
+}
+
+/// The same for an event.
+#[test]
+fn text_an_event_didnt_take_waits_for_the_next_start_when_the_system_ends_noura() {
+    let Some(mut scene) = events() else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    open_event(ui, DENTIST, "Dentist");
+    type_over(ui, "Notes", "Typed.");
+    let own = scene.folder.join("Events/Dentist.md");
+    let theirs = std::fs::read_to_string(&own)
+        .unwrap()
+        .replace("Same.", "Theirs.");
+    std::fs::write(&own, &theirs).unwrap();
+    waits_for_the_next_start(ui, &scene.app_data, &own, &theirs, "Typed.");
+}
+
+/// A plugin that's stuck when the system ends Noura holds it no longer than
+/// before, and your text waits for the next start.
+#[test]
+fn text_a_stuck_plugin_didnt_take_waits_for_the_next_start() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+    let start = Instant::now();
+    ui.state_mut().save_before_exit();
+    assert!(start.elapsed() < LIMIT + Duration::from_secs(1));
+    let mut next = harness(&scene.app_data, FakePicker::default());
+    wait_until(&mut next, |ui| ui.state().app().notice().is_some());
+    assert_eq!(unsaved(&next), offers("Typed."));
+}
+
+/// Two windows held text when the system ended Noura: the notice offers one
+/// after the other.
+#[test]
+fn every_window_s_text_waits_for_the_next_start() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "First.");
+    let theirs = files::task("b", "status: todo\n", "Theirs.\n");
+    std::fs::write(task_path(&scene.folder, OWN), &theirs).unwrap();
+    let second = ui.state_mut().app_mut().new_window().unwrap();
+    let platform = app_core::Platform::current();
+    let mut second = test_window(second, platform, FakePicker::default(), ());
+    kit::open_page(&mut second, "Tasks");
+    select_task(&mut second, OTHER);
+    type_over(&mut second, "Description", "Second.");
+    let theirs = files::task("a", "status: todo\n", "Theirs.\n");
+    std::fs::write(task_path(&scene.folder, OTHER), &theirs).unwrap();
+    ui.state_mut().save_before_exit();
+    second.state_mut().save_before_exit();
+
+    let mut next = harness(&scene.app_data, FakePicker::default());
+    wait_until(&mut next, |ui| ui.state().app().notice().is_some());
+    for text in ["First.", "Second."] {
+        settle(&mut next);
+        assert_eq!(unsaved(&next), offers(text));
+        next.get_by_role_and_label(Role::Button, "Dismiss").click();
+    }
+    settle(&mut next);
+    assert!(next.state().app().notice().is_none());
+}
+
+/// Nothing shows at the next start for text the system's quit saved.
+#[test]
+fn text_saved_as_the_system_ends_noura_says_nothing_at_the_next_start() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let ui = &mut scene.harness;
+    select_task(ui, OWN);
+    type_over(ui, "Description", "Typed.");
+    ui.state_mut().save_before_exit();
+    let mut next = harness(&scene.app_data, FakePicker::default());
+    settle(&mut next);
+    assert!(next.state().app().workspace().is_some());
+    assert!(next.state().app().notice().is_none());
 }
 
 /// How long Noura waits, at most, for a plugin to save what you still typed.

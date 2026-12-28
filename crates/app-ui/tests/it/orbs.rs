@@ -1751,6 +1751,27 @@ fn instructions_you_still_type_wait_in_the_notice_when_another_app_changes_them(
     }
 }
 
+/// The same when the system ends Noura before you leave the field, with the
+/// notice showing or not: it shows again at the next start.
+#[test]
+fn instructions_an_orb_didnt_take_wait_for_the_next_start() {
+    for (waits, told) in [(false, false), (false, true), (true, true)] {
+        let Some(mut opened) = garden(waits) else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        type_instructions(harness, Some("Mine."));
+        let theirs = orb_file(&opened.root, "Garden") + "Theirs.\n";
+        let own = opened.root.join("Orbs/Garden/Garden.md");
+        std::fs::write(&own, &theirs).unwrap();
+        if told {
+            wait_until(harness, |ui| ui.state().app().notice_text().is_some());
+        }
+        let app_data = opened._folders.0.path();
+        own_object::waits_for_the_next_start(harness, app_data, &own, &theirs, "Mine.");
+    }
+}
+
 /// Without a change to that text elsewhere, yours is saved, also when another
 /// app changed something else in the file.
 #[test]

@@ -95,6 +95,8 @@ pub struct Scene {
     pub harness: Ui,
     /// The workspace's folder.
     pub folder: PathBuf,
+    /// The app data folder.
+    pub app_data: PathBuf,
     /// What the app asked the computer to do.
     pub system: Arc<FakeSystem>,
 }
@@ -273,6 +275,7 @@ impl Stage {
         for change in self.launch {
             change(&mut app);
         }
+        let app_data = self.app_data.path().to_owned();
         let keep = (self.app_data, self.parent);
         let mut harness = match how {
             Draw::Test => test_window(app, platform, FakePicker::default(), keep),
@@ -282,6 +285,7 @@ impl Stage {
         Scene {
             harness,
             folder: self.folder,
+            app_data,
             system,
         }
     }

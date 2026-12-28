@@ -3229,6 +3229,7 @@ fn the_notices_render_in_light_and_dark() {
             mut harness,
             folder,
             system,
+            ..
         } = stage.draw(Draw::Window { theme, gpu: true });
         system
             .trash_works

@@ -16,7 +16,7 @@ use std::{
 use jiff::{civil::Date, tz::TimeZone};
 use plugin_host::{Event, Field, Naming, View, ViewKind, ViewNode, VirtualRow};
 
-use super::{App, Change};
+use super::{App, Change, unsaved::UnsavedText};
 use crate::{
     AppError, EntryMove, NoticeKind, OpenAs, PluginDownloads, PluginFrame, PluginInstall,
     PluginRow, PluginTool, PluginView, SettingsGroup, TabId,
@@ -803,18 +803,28 @@ impl App {
     /// Say that the text you `typed` wasn't saved, since its field changed
     /// elsewhere, and offer to copy it.
     fn show_changed_elsewhere(&mut self, typed: String) {
-        self.show_notice(
-            "Your text wasn't saved",
-            AppError::new("revision_conflict", "It changed elsewhere."),
-            None,
-        );
-        self.notice_text = Some(typed);
+        self.show_unsaved(UnsavedText {
+            text: typed,
+            changed_elsewhere: true,
+        });
     }
 
     fn show_not_saved(&mut self, typed: String) {
-        let late = AppError::new("plugin_timeout", "");
-        self.show_notice("Your text wasn't saved", late, None);
-        self.notice_text = Some(typed);
+        self.show_unsaved(UnsavedText {
+            text: typed,
+            changed_elsewhere: false,
+        });
+    }
+
+    /// Say that `text` wasn't saved, and offer to copy it.
+    pub(super) fn show_unsaved(&mut self, text: UnsavedText) {
+        let why = if text.changed_elsewhere {
+            AppError::new("revision_conflict", "It changed elsewhere.")
+        } else {
+            AppError::new("plugin_timeout", "")
+        };
+        self.show_notice("Your text wasn't saved", why, None);
+        self.notice_text = Some(text);
     }
 
     /// Say what the plugins didn't take in time once the quit that waited for
@@ -1037,6 +1047,7 @@ impl App {
     pub(super) fn poll_plugins(&mut self) -> bool {
         let downloaded = self.poll_plugin_download();
         let (frame, openings) = self.session.plugins().poll(Some(self.key));
+        self.note_unsaved(&openings);
         let downloaded = self.poll_plugin_installing() || downloaded;
         let (version, acts, types) = (frame.version(), frame.acts(), frame.types_generation());
         if types != self.types_seen {
