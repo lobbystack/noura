@@ -88,6 +88,28 @@ fn section_icon(id: &str) -> Icon {
     }
 }
 
+/// Fade the ends of the section in `rect` where more of it is out of view,
+/// `above` and `below`, as egui's scroll areas do. The fade stops where the
+/// sheet's right corners start to turn, beside the contents.
+fn fade_ends(ui: &Ui, rect: Rect, (above, below): (f32, f32), strength: f32) {
+    let size = ui.spacing().scroll.fade.size;
+    let fill = ui.stack().bg_color();
+    let right = rect.right() - f32::from(modal_radius().se);
+    let ends = [
+        (above, rect.top(), egui::Direction::TopDown),
+        (below, rect.bottom() - size, egui::Direction::BottomUp),
+    ];
+    for (more, top, direction) in ends {
+        if more > 0.0 {
+            let end = Rect::from_min_max(pos2(rect.left(), top), pos2(right, top + size));
+            let fill = fill.gamma_multiply((more / size).min(1.0) * strength);
+            let colors = [fill, egui::Color32::TRANSPARENT];
+            ui.painter()
+                .add(egui::Shape::gradient_rect(end, direction, colors));
+        }
+    }
+}
+
 /// Draw Settings while it is open, with plugin pages from `pass`. Once it
 /// closes, the keyboard goes back where it was, or to the rail's Settings
 /// button when nothing had it.
@@ -167,12 +189,17 @@ pub(crate) fn show(
                     .max_rect(content_rect)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
-            ScrollArea::vertical()
+            // egui's fade is square, so it would stick out of the sheet's
+            // round corners.
+            let fade = std::mem::take(&mut content_ui.spacing_mut().scroll.fade.strength);
+            let edge = if rect.width() < ROOMY { SPACE_24 } else { 40.0 };
+            let scrolled = ScrollArea::vertical()
                 .id_salt(("settings-content", &settings.section))
                 .auto_shrink(false)
                 .show(&mut content_ui, |ui| {
-                    let width = (ui.available_width() - 80.0).clamp(0.0, CONTENT_WIDTH);
-                    let side = ((ui.available_width() - width) / 2.0).clamp(40.0, i8::MAX as f32);
+                    ui.spacing_mut().scroll.fade.strength = fade;
+                    let width = (ui.available_width() - 2.0 * edge).clamp(0.0, CONTENT_WIDTH);
+                    let side = ((ui.available_width() - width) / 2.0).clamp(edge, i8::MAX as f32);
                     // The section's title shares the baseline of the
                     // sheet's own title across the sidebar.
                     Frame::new()
@@ -187,6 +214,9 @@ pub(crate) fn show(
                             content(ui, app, pass, &settings, view, dialogs, spelling);
                         });
                 });
+            let hidden = scrolled.content_size.y - scrolled.inner_rect.height();
+            let above = scrolled.state.clamped_offset().y;
+            fade_ends(&content_ui, content_rect, (above, hidden - above), fade);
             // The close button sits over the sheet's top right corner.
             let close_rect = Rect::from_min_size(
                 pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
