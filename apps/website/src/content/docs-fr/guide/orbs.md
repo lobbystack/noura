@@ -35,7 +35,7 @@ Vous pouvez aussi enregistrer des consignes réutilisables sous forme de compét
 
 Chaque fichier Orb porte une autorisation de capacité signée par l’un de vos appareils sous `.noura/grants/`. Si une modification ou une extension élargit ce que l’Orb demande, Noura met l’Orb en pause et affiche chaque ajout (`+`) et retrait (`-`) jusqu’à ce que vous cliquiez sur **Approuver** ou **Garder en pause**.
 
-> [!TIP] Chaque fichier créé, modifié ou supprimé par un Orb est sauvegardé sous `.noura/undo`, qui reste local et ne se synchronise jamais (nettoyé après 30 jours ou au-delà de `500 MB`). Cliquez sur **Défaire les modifications** sur une exécution terminée pour restaurer les fichiers non modifiés depuis.
+> [!TIP] Chaque fichier créé, modifié ou supprimé par un Orb est sauvegardé sous `.noura/undo`, qui reste local et ne se synchronise jamais (nettoyé après 30 jours ou au-delà de `500 MB`). Pour restaurer les fichiers non modifiés depuis, ouvrez l’exécution depuis l’**Activité** de l’Orb et cliquez sur **Défaire les modifications**.
 
 ## Modes d’approbation : bac à sable ou Accès complet
 

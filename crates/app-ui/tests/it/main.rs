@@ -45,6 +45,7 @@ mod note_typing;
 mod notices;
 mod onboarding;
 mod onboarding_film;
+mod orb_conversation;
 mod orbs;
 mod orbs_home;
 mod orbs_settings;

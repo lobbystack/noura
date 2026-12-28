@@ -218,8 +218,7 @@ pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, tag: &str) ->
 /// The line that says what started a run, as people read it in the locale
 /// `tag`. The message that starts a scheduled run tells the model when in
 /// digits, as `Weekdays at 3:00 · 2026-12-26 03:00`, which reads
-/// `Weekdays at 3:00 · Today at 3:00 AM`. The Orbs plugin's
-/// `look::start_line` words the same for its page.
+/// `Weekdays at 3:00 · Today at 3:00 AM`.
 pub fn start_line(line: &str, now: Timestamp, zone: &TimeZone, tag: &str) -> String {
     let when = line.rsplit_once(" \u{b7} ").and_then(|(what, at)| {
         let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", at).ok()?;
