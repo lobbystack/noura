@@ -302,6 +302,109 @@ async fn turning_sync_off_stops_it_and_leaves_the_files() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_on_again_open_and_resume_report_syncing_until_caught_up() {
+    use app_core::folder_sync::{FolderSyncScreen, Standing};
+
+    let Pair {
+        server: _server,
+        proxy,
+        laptop,
+        mut service,
+        mut a,
+        sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+
+    let synced_before = sync_a.status().last_success.expect("already synced once");
+    sync_a.turn_off(&mut a.registry).expect("sync turns off");
+    a.write("WhileOff.md", b"# Added while sync was off\n");
+
+    // Turning sync back on preserves the persisted last_success for offline
+    // "Last synced ..." display, yet reports Syncing until a round completes.
+    let mut sync_a = WorkspaceSync::turn_on_again(
+        a.engine.clone(),
+        laptop.credentials.clone(),
+        laptop.secrets(),
+        &mut a.registry,
+    )
+    .expect("sync turns on again");
+    let status = sync_a.status();
+    assert_eq!(status.last_success, Some(synced_before));
+    assert_eq!(status.pending, 0);
+    assert!(status.syncing, "has not caught up yet");
+    assert_eq!(
+        FolderSyncScreen::of(&status, false).standing(),
+        Standing::Syncing
+    );
+
+    // If the first round fails offline, the persisted last_success stays intact.
+    cut_off(&proxy);
+    assert!(sync_a.round(&mut service, 0).await.is_err());
+    assert_eq!(sync_a.status().last_success, Some(synced_before));
+    assert!(sync_a.status().syncing);
+
+    // Once back online and caught up, standing transitions to UpToDate.
+    proxy.honest();
+    sync_a.round(&mut service, 0).await.expect("catch-up round");
+    let status = sync_a.status();
+    assert!(!status.syncing);
+    assert_eq!(status.pending, 0);
+    assert_eq!(status.progress, None);
+    assert_eq!(
+        FolderSyncScreen::of(&status, false).standing(),
+        Standing::UpToDate
+    );
+
+    // Pausing with no local edits and resuming must also report Syncing
+    // until the catch-up round completes.
+    sync_a.set_paused(&mut a.registry, true).expect("paused");
+    assert_eq!(
+        FolderSyncScreen::of(&sync_a.status(), sync_a.paused()).standing(),
+        Standing::Paused
+    );
+    sync_a.set_paused(&mut a.registry, false).expect("resumed");
+    assert!(sync_a.status().syncing);
+    assert_eq!(
+        FolderSyncScreen::of(&sync_a.status(), sync_a.paused()).standing(),
+        Standing::Syncing
+    );
+    sync_a.round(&mut service, 0).await.expect("resume round");
+    assert_eq!(
+        FolderSyncScreen::of(&sync_a.status(), sync_a.paused()).standing(),
+        Standing::UpToDate
+    );
+
+    // Reopening at launch starts in Syncing until the first round completes.
+    drop(sync_a);
+    a.reopen();
+    let mut sync_a = WorkspaceSync::open(
+        a.engine.clone(),
+        laptop.credentials.clone(),
+        laptop.secrets(),
+        &a.registry,
+    )
+    .expect("reopen journal");
+    assert!(sync_a.status().syncing);
+    assert!(sync_a.status().last_success.is_some());
+    assert_eq!(
+        FolderSyncScreen::of(&sync_a.status(), false).standing(),
+        Standing::Syncing
+    );
+    sync_a.round(&mut service, 0).await.expect("launch round");
+    assert_eq!(
+        FolderSyncScreen::of(&sync_a.status(), false).standing(),
+        Standing::UpToDate
+    );
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("peer round");
+    assert_eq!(b.files(), a.files());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_waiting_pull_returns_once_another_desktop_pushes() {
     use app_core::sync::workspace::PULL_WAIT_SECONDS;
     use std::time::{Duration, Instant};

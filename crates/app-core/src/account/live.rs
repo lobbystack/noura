@@ -26,7 +26,9 @@ use super::{
     RecoveryView, RemovalView, RequestEntry, SIGN_IN_AGAIN, SignOutView, SignedInView, fingerprint,
     link_words, policy_change_words, problem_text, short_id,
 };
-use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
+use crate::folder_sync::{
+    FolderSyncAction, FolderSyncBackend, FolderSyncPhase, FolderSyncScreen, SyncProgress,
+};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
@@ -228,6 +230,27 @@ impl Shared {
         }
     }
 
+    fn show_folder_progress(&self, progress: Option<SyncProgress>) {
+        let mut shown = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        if shown.phase != FolderSyncPhase::On || shown.ended.is_some() {
+            return;
+        }
+        let mut changed = false;
+        if progress.is_some() && !shown.syncing {
+            shown.syncing = true;
+            changed = true;
+        }
+        if shown.progress != progress {
+            shown.progress = progress;
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        drop(shown);
+        self.wake();
+    }
+
     fn update(&self, change: impl FnOnce(&mut AccountScreen)) {
         change(&mut self.screen.lock().unwrap_or_else(PoisonError::into_inner));
         let wake = self
@@ -381,6 +404,12 @@ impl LiveAccount {
                 shared.interrupt.notify_one();
             }
         }));
+        let progress_shared = Arc::downgrade(&shared);
+        let progress_sink: crate::sync::workspace::ProgressSink = Arc::new(move |progress| {
+            if let Some(shared) = progress_shared.upgrade() {
+                shared.show_folder_progress(progress);
+            }
+        });
         let driver = Driver {
             shared: shared.clone(),
             app_data,
@@ -400,7 +429,7 @@ impl LiveAccount {
             last_part: None,
             members_last: false,
             upkeep: Upkeep::default(),
-            folder: Folder::telling(shared.open_notes.clone()),
+            folder: Folder::telling(shared.open_notes.clone(), Some(progress_sink)),
             sharing: Sharing::default(),
             membership: Membership::default(),
             invited: None,
@@ -1045,8 +1074,10 @@ impl Driver {
                 return;
             }
             // While a note is open, its edits and cursors can't wait a tick,
-            // and neither can what the realtime channel brings.
-            let wait = if self.folder.followed() {
+            // and neither can catch-up work or what the realtime channel brings.
+            let wait = if self.folder.followed()
+                || (self.service.is_some() && self.folder.needs_round())
+            {
                 LIVE_WAIT
             } else if self.folder.text_active() || self.shared.text.has_work() {
                 TEXT_WAIT
