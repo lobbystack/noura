@@ -670,3 +670,156 @@ async fn the_device_page_limits_code_entries() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_device_pages_localize_for_en_fr_and_es() {
+    let site = site().await;
+    let anonymous = site.client(None);
+    let (_, cookie) = site.signed_in("ada@example.com").await;
+
+    for (
+        accept,
+        lang,
+        sign_in_heading,
+        signed_out_body,
+        signed_in_body,
+        confirm_heading,
+        done_heading,
+    ) in [
+        (
+            "en-US",
+            "en",
+            "Sign in a device",
+            "Sign in to your account first.",
+            "Enter the code that Noura shows on your computer.",
+            "Sign in this device?",
+            "Device signed in",
+        ),
+        (
+            "fr-CA,en;q=0.8",
+            "fr",
+            "Connecter un appareil",
+            "Connectez-vous d\u{2019}abord à votre compte.",
+            "Saisissez le code que Noura affiche sur votre ordinateur.",
+            "Connecter cet appareil ?",
+            "Appareil connecté",
+        ),
+        (
+            "es-MX,es;q=0.9",
+            "es",
+            "Conectar un dispositivo",
+            "Inicia sesión primero en tu cuenta.",
+            "Ingresa el código que muestra Noura en tu equipo.",
+            "¿Conectar este dispositivo?",
+            "Dispositivo conectado",
+        ),
+    ] {
+        let signed_out = site
+            .http
+            .get(format!("{}/device", site.base))
+            .header("accept-language", accept)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            signed_out.contains(&format!("<html lang=\"{lang}\">")),
+            "{signed_out}"
+        );
+        assert!(signed_out.contains(sign_in_heading), "{signed_out}");
+        assert!(signed_out.contains(signed_out_body), "{signed_out}");
+        assert!(
+            signed_out.contains("class=\"lang-switcher\""),
+            "{signed_out}"
+        );
+        assert!(
+            signed_out.contains("/account/language?to=fr&amp;back=/device"),
+            "{signed_out}"
+        );
+
+        let signed_in = site
+            .http
+            .get(format!("{}/device", site.base))
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            signed_in.contains(&format!("<html lang=\"{lang}\">")),
+            "{signed_in}"
+        );
+        assert!(signed_in.contains(signed_in_body), "{signed_in}");
+
+        let grant: DeviceAuthorizeResponse = anonymous
+            .post("/v2/device/authorize", Vec::new())
+            .await
+            .decode();
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([("user_code", grant.user_code.as_str())])
+            .finish();
+        let confirm = site
+            .http
+            .post(format!("{}/device", site.base))
+            .header("origin", &site.base)
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(confirm.contains(confirm_heading), "{confirm}");
+
+        let user_code = hidden(&confirm, "user_code");
+        let expires = hidden(&confirm, "expires");
+        let confirmation = hidden(&confirm, "confirmation");
+        let decide_body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("user_code", user_code.as_str()),
+                ("expires", expires.as_str()),
+                ("confirmation", confirmation.as_str()),
+                ("decision", "approve"),
+            ])
+            .finish();
+        let done = site
+            .http
+            .post(format!("{}/device/decide", site.base))
+            .header("origin", &site.base)
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(decide_body)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(done.contains(done_heading), "{done}");
+    }
+
+    // Switching language from /device returns to /device.
+    let switched = site
+        .http
+        .get(format!("{}/account/language?to=es&back=/device", site.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(switched.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        switched
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok()),
+        Some("/device")
+    );
+}

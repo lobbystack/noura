@@ -773,6 +773,38 @@ mod tests {
         );
         let undo = own_item(&MenuItem::System(SystemItem::Undo), Lang::Fr).unwrap();
         assert_eq!(undo.label, "Annuler");
+        let fr_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Fr))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            fr_labels,
+            [
+                "Annuler",
+                "Rétablir",
+                "Couper",
+                "Copier",
+                "Coller",
+                "Tout sélectionner",
+            ]
+        );
+        let es_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Es))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            es_labels,
+            [
+                "Deshacer",
+                "Rehacer",
+                "Cortar",
+                "Copiar",
+                "Pegar",
+                "Seleccionar todo",
+            ]
+        );
     }
 
     #[test]

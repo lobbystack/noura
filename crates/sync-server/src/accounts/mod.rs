@@ -264,9 +264,9 @@ impl Accounts {
     }
 
     /// What the pages say while mail is down for everyone, or empty.
-    fn mail_notice(&self) -> &'static str {
+    fn mail_notice(&self, lang: lang::Lang) -> &'static str {
         if self.mail_health.is_down(Instant::now()) {
-            pages::MAIL_DOWN
+            pages::mail_down(lang)
         } else {
             ""
         }
@@ -464,14 +464,41 @@ pub fn routes<B: Backend>() -> Router<AppState<B>> {
 /// included, loads no script, since the link's fragment holds the secret.
 async fn invite_page<B: Backend>(
     State(state): State<AppState<B>>,
+    headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Response {
-    let page = |status, heading, text| html(status, &pages::Invite { heading, text });
+    let lang = lang::negotiate(&headers);
+    let back = format!("/invite/{token}");
+    let lang_back = if lang::is_safe_back(&back) {
+        back.as_str()
+    } else {
+        "/account/sign-in"
+    };
+    let page = |status, heading, text| {
+        html(
+            status,
+            &pages::Invite {
+                lang: lang.code(),
+                lang_nav_label: pages::lang_nav_label(lang),
+                lang_back,
+                heading,
+                text,
+            },
+        )
+    };
     let gone = || {
         page(
             StatusCode::NOT_FOUND,
-            "This invitation doesn't open",
-            "The person who invited you revoked it, or it expired after seven days. Ask them for a new link.",
+            lang.pick(
+                "This invitation doesn't open",
+                "Cette invitation ne s\u{2019}ouvre pas",
+                "Esta invitación no se puede abrir",
+            ),
+            lang.pick(
+                "The person who invited you revoked it, or it expired after seven days. Ask them for a new link.",
+                "La personne qui vous a invité l\u{2019}a révoquée, ou elle a expiré après sept jours. Demandez-lui un nouveau lien.",
+                "La persona que te invitó la revocó o caducó después de siete días. Pídele un enlace nuevo.",
+            ),
         )
     };
     let Ok(token) = from_base64url::<16>(&token) else {
@@ -480,15 +507,31 @@ async fn invite_page<B: Backend>(
     match state.store.invitation_context(token).await {
         Ok(_) => page(
             StatusCode::OK,
-            "Open this invitation in Noura",
-            "Someone invited you to a Noura workspace. Copy this page's address and paste it in the Noura desktop app, under Settings > Account, to see who invited you and join.",
+            lang.pick(
+                "Open this invitation in Noura",
+                "Ouvrir cette invitation dans Noura",
+                "Abrir esta invitación en Noura",
+            ),
+            lang.pick(
+                "Someone invited you to a Noura workspace. Copy this page's address and paste it in the Noura desktop app, under Settings > Account, to see who invited you and join.",
+                "Quelqu\u{2019}un vous a invité à un espace de travail Noura. Copiez l\u{2019}adresse de cette page et collez-la dans l\u{2019}application de bureau Noura, sous Réglages > Compte, pour voir qui vous a invité et rejoindre l\u{2019}espace.",
+                "Alguien te invitó a un espacio de trabajo de Noura. Copia la dirección de esta página y pégala en la aplicación de escritorio de Noura, en Ajustes > Cuenta, para ver quién te invitó y unirte.",
+            ),
         ),
         Err(sync_store::Error::Refused(_)) => gone(),
         Err(error) => {
             let mut response = page(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Something went wrong",
-                "The server couldn't finish. Try again in a moment.",
+                lang.pick(
+                    "Something went wrong",
+                    "Un problème est survenu",
+                    "Algo salió mal",
+                ),
+                lang.pick(
+                    "The server couldn't finish. Try again in a moment.",
+                    "Le serveur n\u{2019}a pas pu terminer l\u{2019}opération. Réessayez dans un instant.",
+                    "El servidor no pudo terminar. Inténtalo de nuevo en un momento.",
+                ),
             );
             response
                 .extensions_mut()
@@ -503,13 +546,24 @@ async fn invite_page<B: Backend>(
 /// link's keys never reaches the server.
 async fn share_page<B: Backend>(
     State(state): State<AppState<B>>,
+    headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     let gone = || {
         message(
+            lang,
             StatusCode::NOT_FOUND,
-            "This link doesn't open",
-            "The link expired, or someone revoked it. Ask the person who shared it for a new one.",
+            lang.pick(
+                "This link doesn't open",
+                "Ce lien ne s\u{2019}ouvre pas",
+                "Este enlace no se puede abrir",
+            ),
+            lang.pick(
+                "The link expired, or someone revoked it. Ask the person who shared it for a new one.",
+                "Le lien a expiré ou a été révoqué. Demandez un nouveau lien à la personne qui l\u{2019}a partagé.",
+                "El enlace caducó o alguien lo revocó. Pide uno nuevo a la persona que lo compartió.",
+            ),
         )
     };
     let Ok(token) = from_base64url::<16>(&token) else {
@@ -521,26 +575,80 @@ async fn share_page<B: Backend>(
             html(StatusCode::OK, &pages::Share { id })
         }
         Err(sync_store::Error::Refused(_)) => gone(),
-        Err(error) => failure(error),
+        Err(error) => failure_in(lang, error),
     }
+}
+
+fn device_sign_in_page(lang: lang::Lang) -> Response {
+    let title = lang.pick(
+        "Sign in a device",
+        "Connecter un appareil",
+        "Conectar un dispositivo",
+    );
+    html(
+        StatusCode::OK,
+        &pages::DeviceSignIn {
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/device",
+            title,
+            heading: title,
+            body: lang.pick(
+                "Sign in to your account first. Then come back to this page and enter the code that Noura shows on your computer.",
+                "Connectez-vous d\u{2019}abord à votre compte. Revenez ensuite sur cette page et saisissez le code que Noura affiche sur votre ordinateur.",
+                "Inicia sesión primero en tu cuenta. Luego vuelve a esta página e ingresa el código que muestra Noura en tu equipo.",
+            ),
+            sign_in_link: lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
+        },
+    )
+}
+
+fn device_form_page(lang: lang::Lang, status: StatusCode, error: &str) -> Response {
+    let title = lang.pick(
+        "Sign in a device",
+        "Connecter un appareil",
+        "Conectar un dispositivo",
+    );
+    html(
+        status,
+        &pages::Device {
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/device",
+            title,
+            heading: title,
+            body: lang.pick(
+                "Enter the code that Noura shows on your computer.",
+                "Saisissez le code que Noura affiche sur votre ordinateur.",
+                "Ingresa el código que muestra Noura en tu equipo.",
+            ),
+            code_label: lang.pick("Code", "Code", "Código"),
+            submit_button: lang.pick("Continue", "Continuer", "Continuar"),
+            error,
+        },
+    )
 }
 
 /// `GET /device`: the device page (§7), where you enter the code the
 /// desktop app shows once you're signed in.
 async fn device_page<B: Backend>(State(state): State<AppState<B>>, headers: HeaderMap) -> Response {
+    let lang = lang::negotiate(&headers);
     match signed_in(&state.store, &headers).await {
-        Ok(Some(_)) => html(StatusCode::OK, &pages::Device { error: "" }),
-        Ok(None) => html(StatusCode::OK, &pages::DeviceSignIn),
-        Err(error) => failure(error),
+        Ok(Some(_)) => device_form_page(lang, StatusCode::OK, ""),
+        Ok(None) => device_sign_in_page(lang),
+        Err(error) => failure_in(lang, error),
     }
 }
 
-fn unknown_code() -> Response {
-    html(
+fn unknown_code(lang: lang::Lang) -> Response {
+    device_form_page(
+        lang,
         StatusCode::BAD_REQUEST,
-        &pages::Device {
-            error: "That code doesn't work. Check it against your computer, or sign in again there for a new code. A code works once, within 10 minutes.",
-        },
+        lang.pick(
+            "That code doesn't work. Check it against your computer, or sign in again there for a new code. A code works once, within 10 minutes.",
+            "Ce code ne fonctionne pas. Vérifiez-le sur votre ordinateur ou relancez la connexion pour obtenir un nouveau code. Un code fonctionne une fois, pendant 10 minutes.",
+            "Ese código no funciona. Compruébalo en tu equipo o vuelve a iniciar sesión allí para obtener uno nuevo. Cada código sirve una sola vez durante 10 minutos.",
+        ),
     )
 }
 
@@ -557,13 +665,14 @@ async fn device_code<B: Backend>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     if !same_origin(&state.accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     let account = match signed_in(&state.store, &headers).await {
         Ok(Some((account, _))) => account,
-        Ok(None) => return html(StatusCode::OK, &pages::DeviceSignIn),
-        Err(error) => return failure(error),
+        Ok(None) => return device_sign_in_page(lang),
+        Err(error) => return failure_in(lang, error),
     };
     // RFC 8628 §5.1: each signed-in account tries a few codes per window,
     // so nobody guesses another computer's code.
@@ -573,46 +682,78 @@ async fn device_code<B: Backend>(
     match sync_store::Limiter::take(&*limiter, &key, 1, DEVICE_CODE_ENTRIES).await {
         Ok(sync_store::Taken::Allowed) => {}
         Ok(sync_store::Taken::Refused { .. }) => {
-            return html(
+            return device_form_page(
+                lang,
                 StatusCode::TOO_MANY_REQUESTS,
-                &pages::Device {
-                    error: "You entered too many codes. Wait 10 minutes, then enter the code your computer shows.",
-                },
+                lang.pick(
+                    "You entered too many codes. Wait 10 minutes, then enter the code your computer shows.",
+                    "Vous avez saisi trop de codes. Patientez 10 minutes, puis saisissez le code affiché sur votre ordinateur.",
+                    "Ingresaste demasiados códigos. Espera 10 minutos y vuelve a ingresar el código que muestra tu equipo.",
+                ),
             );
         }
-        Err(error) => return failure(error),
+        Err(error) => return failure_in(lang, error),
     }
     let Some(code) = read_body(body)
         .await
         .and_then(|b| field(&b, "user_code"))
         .and_then(|c| sync_store::devices::normalize_user_code(&c))
     else {
-        return unknown_code();
+        return unknown_code(lang);
     };
     match state.store.device_grant_waits(&code).await {
         Ok(true) => {}
-        Ok(false) => return unknown_code(),
-        Err(error) => return failure(error),
+        Ok(false) => return unknown_code(lang),
+        Err(error) => return failure_in(lang, error),
     }
     let email = match state.store.account_email(account).await {
         Ok(Some(email)) => email,
-        Ok(None) => return html(StatusCode::OK, &pages::DeviceSignIn),
-        Err(error) => return failure(error),
+        Ok(None) => return device_sign_in_page(lang),
+        Err(error) => return failure_in(lang, error),
     };
     // The decision form carries a confirmation of this entry, so a
     // decision always follows a code entry that the limit above counted.
     let expires = state.store.clock().now() + sync_store::SIGN_IN_TTL;
     let confirmation = match state.store.device_confirmation(account, &code, expires) {
         Ok(confirmation) => to_base64url(&confirmation.0),
-        Err(error) => return failure(error),
+        Err(error) => return failure_in(lang, error),
+    };
+    let prompt = match lang {
+        lang::Lang::En => format!("Noura asks to sign in as {email} with this code:"),
+        lang::Lang::Fr => {
+            format!("Noura demande à se connecter en tant que {email} avec ce code :")
+        }
+        lang::Lang::Es => {
+            format!("Noura solicita iniciar sesión como {email} con este código:")
+        }
     };
     html(
         StatusCode::OK,
         &pages::DeviceConfirm {
-            email: &email,
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/device",
+            title: lang.pick(
+                "Sign in a device",
+                "Connecter un appareil",
+                "Conectar un dispositivo",
+            ),
+            heading: lang.pick(
+                "Sign in this device?",
+                "Connecter cet appareil ?",
+                "¿Conectar este dispositivo?",
+            ),
+            prompt,
             code: &sync_store::devices::user_code_text(&code),
+            warning: lang.pick(
+                "Approve only if you started this sign-in and your computer shows the same code.",
+                "Approuvez uniquement si vous avez lancé cette connexion et que votre ordinateur affiche le même code.",
+                "Aprueba solo si iniciaste esta sesión y tu equipo muestra el mismo código.",
+            ),
             expires,
             confirmation: &confirmation,
+            approve_button: lang.pick("Sign in", "Connecter", "Conectar"),
+            deny_button: lang.pick("Don't sign in", "Ne pas connecter", "No conectar"),
         },
     )
 }
@@ -623,42 +764,43 @@ async fn device_decide<B: Backend>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     if !same_origin(&state.accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     let account = match signed_in(&state.store, &headers).await {
         Ok(Some((account, _))) => account,
-        Ok(None) => return html(StatusCode::OK, &pages::DeviceSignIn),
-        Err(error) => return failure(error),
+        Ok(None) => return device_sign_in_page(lang),
+        Err(error) => return failure_in(lang, error),
     };
     let Some(body) = read_body(body).await else {
-        return unknown_code();
+        return unknown_code(lang);
     };
     let (Some(code), Some(decision)) = (
         field(&body, "user_code").and_then(|c| sync_store::devices::normalize_user_code(&c)),
         field(&body, "decision"),
     ) else {
-        return unknown_code();
+        return unknown_code(lang);
     };
     let approve = match decision.as_str() {
         "approve" => true,
         "deny" => false,
-        _ => return unknown_code(),
+        _ => return unknown_code(lang),
     };
     // Only a code entered on the page, which counts against its limit,
     // leads to a decision (RFC 8628 §5.1).
     let expires = field(&body, "expires").and_then(|e| e.parse::<u64>().ok());
     let confirmation = field(&body, "confirmation").and_then(|c| from_base64url::<32>(&c).ok());
     let (Some(expires), Some(confirmation)) = (expires, confirmation) else {
-        return unknown_code();
+        return unknown_code(lang);
     };
     match state
         .store
         .device_confirmed(account, &code, expires, &confirmation)
     {
         Ok(true) => {}
-        Ok(false) => return unknown_code(),
-        Err(error) => return failure(error),
+        Ok(false) => return unknown_code(lang),
+        Err(error) => return failure_in(lang, error),
     }
     match state
         .store
@@ -666,17 +808,35 @@ async fn device_decide<B: Backend>(
         .await
     {
         Ok(true) if approve => message(
+            lang,
             StatusCode::OK,
-            "Device signed in",
-            "Go back to Noura on your computer. You can close this page.",
+            lang.pick(
+                "Device signed in",
+                "Appareil connecté",
+                "Dispositivo conectado",
+            ),
+            lang.pick(
+                "Go back to Noura on your computer. You can close this page.",
+                "Retournez dans Noura sur votre ordinateur. Vous pouvez fermer cette page.",
+                "Vuelve a Noura en tu equipo. Ya puedes cerrar esta página.",
+            ),
         ),
         Ok(true) => message(
+            lang,
             StatusCode::OK,
-            "Sign-in refused",
-            "Noura on that computer stays signed out.",
+            lang.pick(
+                "Sign-in refused",
+                "Connexion refusée",
+                "Inicio de sesión rechazado",
+            ),
+            lang.pick(
+                "Noura on that computer stays signed out.",
+                "Noura reste déconnecté sur cet ordinateur.",
+                "Noura sigue sin iniciar sesión en ese equipo.",
+            ),
         ),
-        Ok(false) => unknown_code(),
-        Err(error) => failure(error),
+        Ok(false) => unknown_code(lang),
+        Err(error) => failure_in(lang, error),
     }
 }
 
@@ -720,6 +880,7 @@ pub(crate) fn too_many_sign_ins(route: &str, retry_after: std::time::Duration) -
         )
     } else {
         message(
+            lang::Lang::En,
             status,
             "Too many sign-in attempts",
             "Wait a minute, then try again.",
@@ -746,17 +907,40 @@ fn html(status: StatusCode, page: &impl Template) -> Response {
     }
 }
 
-fn message(status: StatusCode, heading: &str, text: &str) -> Response {
-    html(status, &pages::Message { heading, text })
+fn message(lang: lang::Lang, status: StatusCode, heading: &str, text: &str) -> Response {
+    html(
+        status,
+        &pages::Message {
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/account/sign-in",
+            heading,
+            text,
+            back_label: pages::back_to_sign_in(lang),
+        },
+    )
 }
 
 /// A store or template failure: a generic page, with the cause for the
 /// request log.
 fn failure(cause: impl std::fmt::Display) -> Response {
+    failure_in(lang::Lang::En, cause)
+}
+
+fn failure_in(lang: lang::Lang, cause: impl std::fmt::Display) -> Response {
     let mut response = message(
+        lang,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Something went wrong",
-        "The server couldn't finish. Try again in a moment.",
+        lang.pick(
+            "Something went wrong",
+            "Un problème est survenu",
+            "Algo salió mal",
+        ),
+        lang.pick(
+            "The server couldn't finish. Try again in a moment.",
+            "Le serveur n\u{2019}a pas pu terminer l\u{2019}opération. Réessayez dans un instant.",
+            "El servidor no pudo terminar. Inténtalo de nuevo en un momento.",
+        ),
     );
     response
         .extensions_mut()
@@ -872,10 +1056,19 @@ fn same_origin(accounts: &Accounts, headers: &HeaderMap) -> bool {
 }
 
 fn cross_origin() -> Response {
+    cross_origin_in(lang::Lang::En)
+}
+
+fn cross_origin_in(lang: lang::Lang) -> Response {
     message(
+        lang,
         StatusCode::FORBIDDEN,
-        "Request refused",
-        "This form only works from this server's own pages.",
+        lang.pick("Request refused", "Demande refusée", "Solicitud rechazada"),
+        lang.pick(
+            "This form only works from this server's own pages.",
+            "Ce formulaire fonctionne uniquement à partir des pages de ce serveur.",
+            "Este formulario solo funciona desde las páginas de este servidor.",
+        ),
     )
 }
 
@@ -908,25 +1101,106 @@ async fn root_redirect() -> Response {
     redirect("/account")
 }
 
-async fn sign_in_page<B: Backend>(State(state): State<AppState<B>>) -> Response {
-    let mail_notice = state.accounts.mail_notice();
-    html(StatusCode::OK, &pages::SignIn { mail_notice })
+async fn sign_in_page<B: Backend>(
+    State(state): State<AppState<B>>,
+    headers: HeaderMap,
+) -> Response {
+    let lang = lang::negotiate(&headers);
+    let title = lang.pick("Sign in", "Connexion", "Iniciar sesión");
+    html(
+        StatusCode::OK,
+        &pages::SignIn {
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/account/sign-in",
+            title,
+            heading: title,
+            passkey_button: lang.pick(
+                "Sign in with a passkey",
+                "Se connecter avec une clé d\u{2019}accès",
+                "Iniciar sesión con una clave de acceso",
+            ),
+            or_label: lang.pick("or", "ou", "o"),
+            email_label: lang.pick("Email", "Courriel", "Correo electrónico"),
+            submit_button: lang.pick(
+                "Email me a sign-in link",
+                "Recevoir un lien de connexion par courriel",
+                "Enviarme un enlace de inicio de sesión",
+            ),
+            aside_prompt: lang.pick("New to Noura?", "Nouveau sur Noura ?", "¿Nuevo en Noura?"),
+            create_account_link: lang.pick(
+                "Create an account",
+                "Créer un compte",
+                "Crear una cuenta",
+            ),
+            mail_notice: state.accounts.mail_notice(lang),
+        },
+    )
 }
 
-async fn sign_up_page<B: Backend>(State(state): State<AppState<B>>) -> Response {
+async fn sign_up_page<B: Backend>(
+    State(state): State<AppState<B>>,
+    headers: HeaderMap,
+) -> Response {
+    let lang = lang::negotiate(&headers);
+    let default_terms = lang.pick(
+        "https://noura.app/terms/",
+        "https://noura.app/fr/terms/",
+        "https://noura.app/es/terms/",
+    );
     let terms_url = state
         .accounts
         .merchant()
-        .map(|m| m.terms_en.as_str())
+        .map(|m| m.terms(lang))
         .filter(|s| !s.is_empty())
-        .unwrap_or("https://noura.app/terms/");
-    let privacy_url = "https://noura.app/privacy/";
+        .unwrap_or(default_terms);
+    let privacy_url = lang.pick(
+        "https://noura.app/privacy/",
+        "https://noura.app/fr/privacy/",
+        "https://noura.app/es/privacy/",
+    );
+    let title = lang.pick("Create an account", "Créer un compte", "Crear una cuenta");
     html(
         StatusCode::OK,
         &pages::SignUp {
+            lang: lang.code(),
+            lang_nav_label: pages::lang_nav_label(lang),
+            lang_back: "/account/sign-up",
+            title,
+            heading: title,
+            email_label: lang.pick("Email", "Courriel", "Correo electrónico"),
+            terms_prefix: lang.pick("I agree to the ", "J\u{2019}accepte les ", "Acepto los "),
             terms_url,
+            terms_label: lang.pick(
+                "Terms of Service",
+                "Conditions d\u{2019}utilisation",
+                "Términos de servicio",
+            ),
+            terms_and: lang.pick(" and ", " et la ", " y la "),
             privacy_url,
-            mail_notice: state.accounts.mail_notice(),
+            privacy_label: lang.pick(
+                "Privacy Policy",
+                "Politique de confidentialité",
+                "Política de privacidad",
+            ),
+            terms_suffix: ".",
+            passkey_button: lang.pick(
+                "Create a passkey",
+                "Créer une clé d\u{2019}accès",
+                "Crear una clave de acceso",
+            ),
+            submit_button: lang.pick(
+                "Email me a sign-up link",
+                "Recevoir un lien d\u{2019}inscription par courriel",
+                "Enviarme un enlace de registro",
+            ),
+            aside_prompt: lang.pick(
+                "Have an account?",
+                "Vous avez déjà un compte ?",
+                "¿Ya tienes cuenta?",
+            ),
+            sign_in_link: lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
+            mail_notice: state.accounts.mail_notice(lang),
         },
     )
 }
@@ -1028,6 +1302,7 @@ async fn account_page<B: Backend>(
         StatusCode::OK,
         &pages::Account {
             lang: lang.code(),
+            lang_back: "/account",
             title: lang.pick("Your account", "Votre compte", "Su cuenta"),
             account_nav_label: lang.pick("Account", "Compte", "Cuenta"),
             billing_nav_label: lang.pick(
@@ -1116,39 +1391,88 @@ async fn email_link<B: Backend>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     let accounts = &state.accounts;
     if !same_origin(accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     let Some(body) = read_body(body).await else {
         return message(
+            lang,
             StatusCode::PAYLOAD_TOO_LARGE,
-            "Request refused",
-            "The form is too large.",
+            lang.pick("Request refused", "Demande refusée", "Solicitud rechazada"),
+            lang.pick(
+                "The form is too large.",
+                "Le formulaire est trop volumineux.",
+                "El formulario es demasiado grande.",
+            ),
         );
     };
     let Some(email) = field(&body, "email").as_deref().and_then(normalize_email) else {
         return message(
+            lang,
             StatusCode::BAD_REQUEST,
-            "Check the address",
-            "Enter an email address, such as you@example.com.",
+            lang.pick(
+                "Check the address",
+                "Vérifiez l\u{2019}adresse",
+                "Revisa la dirección",
+            ),
+            lang.pick(
+                "Enter an email address, such as you@example.com.",
+                "Saisissez une adresse courriel, par exemple vous@example.com.",
+                "Ingresa una dirección de correo, como tu@example.com.",
+            ),
         );
     };
     if field(&body, "flow").as_deref() == Some("sign-up")
         && field(&body, "terms").as_deref() != Some("yes")
     {
         return message(
+            lang,
             StatusCode::BAD_REQUEST,
-            "Accept the terms",
-            "Agree to the Terms of Service and Privacy Policy to create an account.",
+            lang.pick(
+                "Accept the terms",
+                "Acceptez les conditions",
+                "Acepta los términos",
+            ),
+            lang.pick(
+                "Agree to the Terms of Service and Privacy Policy to create an account.",
+                "Acceptez les Conditions d\u{2019}utilisation et la Politique de confidentialité pour créer un compte.",
+                "Acepta los Términos de servicio y la Política de privacidad para crear una cuenta.",
+            ),
         );
     }
     if accounts.blocks(&email) {
-        return refused_domain();
+        return refused_domain(lang);
     }
     let page = pages::CheckEmail {
+        lang: lang.code(),
+        lang_nav_label: pages::lang_nav_label(lang),
+        lang_back: "/account/sign-in",
+        heading: lang.pick(
+            "Check your email",
+            "Vérifiez vos courriels",
+            "Revisa tu correo",
+        ),
+        body_before: lang.pick("Check ", "Vérifiez ", "Revisa "),
         email: &email,
-        mail_notice: accounts.mail_notice(),
+        body_after: lang.pick(
+            " for your sign-in link. It expires in 10 minutes.",
+            " pour trouver votre lien de connexion. Il expire dans 10 minutes.",
+            " para encontrar tu enlace de inicio de sesión. Caduca en 10 minutos.",
+        ),
+        mail_down_heading: lang.pick(
+            "We can't send email",
+            "Envoi de courriel impossible",
+            "No podemos enviar correos",
+        ),
+        mail_down_body: lang.pick(
+            "Try again later. Noura works without an account.",
+            "Réessayez plus tard. Noura fonctionne sans compte.",
+            "Inténtalo más tarde. Noura funciona sin cuenta.",
+        ),
+        back_label: pages::back_to_sign_in(lang),
+        mail_notice: accounts.mail_notice(lang),
     };
     let answer = html(StatusCode::OK, &page);
     if accounts.allowlist.admits(&email) {
@@ -1171,11 +1495,20 @@ async fn email_link<B: Backend>(
 }
 
 /// The answer for an address at a domain the sign-up checks refuse.
-fn refused_domain() -> Response {
+fn refused_domain(lang: lang::Lang) -> Response {
     message(
+        lang,
         StatusCode::BAD_REQUEST,
-        "Use another address",
-        "Noura doesn't take addresses at disposable email services.",
+        lang.pick(
+            "Use another address",
+            "Utilisez une autre adresse",
+            "Usa otra dirección",
+        ),
+        lang.pick(
+            "Noura doesn't take addresses at disposable email services.",
+            "Noura n\u{2019}accepte pas les adresses de services de courriel jetables.",
+            "Noura no acepta direcciones de servicios de correo desechables.",
+        ),
     )
 }
 
@@ -1313,16 +1646,33 @@ async fn mail_sign_in_link<B: Backend>(
 
 /// `GET /account/email-link`: the page a sign-in link opens. It posts the
 /// link's token by itself, and opening it uses nothing.
-async fn email_link_page(RawQuery(query): RawQuery) -> Response {
+async fn email_link_page(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let lang = lang::negotiate(&headers);
     let token = field(query.unwrap_or_default().as_bytes(), "token").unwrap_or_default();
-    html(StatusCode::OK, &pages::EmailLink { token: &token })
+    html(
+        StatusCode::OK,
+        &pages::EmailLink {
+            lang: lang.code(),
+            token: &token,
+            button: lang.pick("Continue", "Continuer", "Continuar"),
+        },
+    )
 }
 
-fn expired_link() -> Response {
+fn expired_link(lang: lang::Lang) -> Response {
     message(
+        lang,
         StatusCode::BAD_REQUEST,
-        "This link doesn't work anymore",
-        "A link works once, within 10 minutes of being sent. Ask for a new one.",
+        lang.pick(
+            "This link doesn't work anymore",
+            "Ce lien ne fonctionne plus",
+            "Este enlace ya no funciona",
+        ),
+        lang.pick(
+            "A link works once, within 10 minutes of being sent. Ask for a new one.",
+            "Un lien fonctionne une fois, dans les 10 minutes suivant son envoi. Demandez-en un nouveau.",
+            "Cada enlace sirve una sola vez dentro de los 10 minutos posteriores a su envío. Pide uno nuevo.",
+        ),
     )
 }
 
@@ -1351,13 +1701,14 @@ async fn use_email_link<B: Backend>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     let accounts = &state.accounts;
     if !same_origin(accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     let body = read_body(body).await.unwrap_or_default();
     let Some(token) = token_of(field(&body, "token")) else {
-        return expired_link();
+        return expired_link(lang);
     };
     if field(&body, "switch").is_none() {
         match switches_to(&state.store, &headers, &token).await {
@@ -1365,39 +1716,54 @@ async fn use_email_link<B: Backend>(
                 return html(
                     StatusCode::OK,
                     &pages::Continue {
-                        heading: "Sign in to Noura",
+                        lang: lang.code(),
+                        heading: lang.pick(
+                            "Sign in to Noura",
+                            "Se connecter à Noura",
+                            "Iniciar sesión en Noura",
+                        ),
                         action: "/account/email-link/use",
                         token: &to_base64url(&token),
-                        button: "Continue",
+                        button: lang.pick("Continue", "Continuer", "Continuar"),
                         switch_to: &email,
                     },
                 );
             }
             Ok(None) => {}
-            Err(error) => return failure(error),
+            Err(error) => return failure_in(lang, error),
         }
     }
     match state.store.sign_in_with_magic_link(&token).await {
         Ok(Some((_, session))) => {
             with_cookie(redirect("/account"), session_cookie(accounts, &session))
         }
-        Ok(None) => expired_link(),
-        Err(error) => failure(error),
+        Ok(None) => expired_link(lang),
+        Err(error) => failure_in(lang, error),
     }
 }
 
 /// `GET /account/confirm`: anyone can start a passkey sign-up with someone
 /// else's email, so a person has to press the button before that passkey
 /// opens the account.
-async fn confirm_page(RawQuery(query): RawQuery) -> Response {
+async fn confirm_page(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let lang = lang::negotiate(&headers);
     let token = field(query.unwrap_or_default().as_bytes(), "token").unwrap_or_default();
     html(
         StatusCode::OK,
         &pages::Continue {
-            heading: "Confirm your email",
+            lang: lang.code(),
+            heading: lang.pick(
+                "Confirm your email",
+                "Confirmez votre courriel",
+                "Confirma tu correo",
+            ),
             action: "/account/confirm",
             token: &token,
-            button: "Confirm and sign in",
+            button: lang.pick(
+                "Confirm and sign in",
+                "Confirmer et se connecter",
+                "Confirmar e iniciar sesión",
+            ),
             switch_to: "",
         },
     )
@@ -1410,35 +1776,37 @@ async fn confirm<B: Backend>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let lang = lang::negotiate(&headers);
     let accounts = &state.accounts;
     if !same_origin(accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     let Some(token) = read_body(body)
         .await
         .and_then(|b| token_of(field(&b, "token")))
     else {
-        return expired_link();
+        return expired_link(lang);
     };
     match state.store.confirm_passkey(&token).await {
         Ok(Some((_, session))) => {
             with_cookie(redirect("/account"), session_cookie(accounts, &session))
         }
-        Ok(None) => expired_link(),
-        Err(error) => failure(error),
+        Ok(None) => expired_link(lang),
+        Err(error) => failure_in(lang, error),
     }
 }
 
 /// `POST /account/sign-out`: ends the web session.
 async fn sign_out<B: Backend>(State(state): State<AppState<B>>, headers: HeaderMap) -> Response {
+    let lang = lang::negotiate(&headers);
     let accounts = &state.accounts;
     if !same_origin(accounts, &headers) {
-        return cross_origin();
+        return cross_origin_in(lang);
     }
     if let Some(token) = cookie_token(&headers)
         && let Err(error) = state.store.end_web_session(&token).await
     {
-        return failure(error);
+        return failure_in(lang, error);
     }
     with_cookie(redirect("/account/sign-in"), cleared_cookie(accounts))
 }
@@ -1633,9 +2001,10 @@ async fn sign_up_finish<B: Backend>(
         return passkey_refused();
     };
     let email = row.email.unwrap_or_default();
+    let lang = lang::negotiate(&headers);
     // The form shows this line.
-    let line = match accounts.mail_notice() {
-        "" => pages::CONFIRM_EMAIL,
+    let line = match accounts.mail_notice(lang) {
+        "" => pages::confirm_email(lang),
         notice => notice,
     };
     if accounts.allowlist.admits(&email) {

@@ -107,13 +107,19 @@ pub(crate) fn new_project(
     body: &str,
     properties: Map<String, Value>,
 ) -> Result<Object, Error> {
+    let entries: Vec<plugin_sdk::workspace::Entry> = plugin_sdk::workspace::list_entries()
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .collect();
+    let root = names::root_folder(&entries);
     let properties = Value::Object(properties).to_string();
     let mut taken = None;
     for name in names::candidates(title) {
         let created = objects::create(&NewObject {
             object_type: PROJECT.to_owned(),
             title: name.clone(),
-            path: Some(names::project_path(&name)),
+            path: Some(names::project_path_in(&root, &name)),
             body: body.to_owned(),
             properties: properties.clone(),
         });

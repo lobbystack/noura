@@ -567,8 +567,8 @@ fn member_row(
 ) {
     let palette = Palette::of(ui.ctx());
     let gap_tight = crate::theme::spacing(ui.ctx()).gap_tight;
-    let translated = lang.message(&member.label);
-    let (who, detail) = split_member_label(&translated);
+    let member_label = member.label_in(lang);
+    let (who, detail) = split_member_label(&member_label);
     let current_role = role_label(member.role, lang);
     let has_menu = !member.roles.is_empty() || member.transferable;
     let remove_only = !has_menu && member.removable;
@@ -577,7 +577,7 @@ fn member_row(
     let role_aria = lang.pick("Role", "Rôle", "Rol");
 
     ui.push_id(member.account.0, |ui| {
-        group(ui, &translated, |ui| {
+        group(ui, &member_label, |ui| {
             common::centered_row(ui, ROW_HEIGHT, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let right_width = if has_menu {
@@ -1084,10 +1084,10 @@ fn folder_row(
         "Supprimer la restriction",
         "Eliminar restricción",
     );
-    let folder_title = lang.message(&folder.label);
+    let folder_title = folder.label_in(lang);
 
     ui.push_id(folder.domain.0, |ui| {
-        group(ui, &folder_title, |ui| {
+        group(ui, folder_title.as_ref(), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_8;
             common::centered_row(ui, ROW_HEIGHT, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -1123,8 +1123,8 @@ fn folder_row(
             });
 
             for grant in &folder.grants {
-                let translated = lang.message(&grant.label);
-                let (who, level) = split_first_comma(&translated);
+                let grant_label = grant.label_in(lang);
+                let (who, level) = split_first_comma(&grant_label);
                 common::centered_row(ui, ROW_HEIGHT, |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let action_width = if grant.removable {
@@ -1183,7 +1183,7 @@ fn folder_row(
                             .find(|candidate| candidate.account == account)
                     });
                 if let Some(candidate) = selected {
-                    let candidate_name = lang.message(&candidate.label);
+                    let candidate_name = candidate.label_in(lang);
                     if let Some(warning) = &candidate.returning {
                         alert(ui, warning);
                     }
@@ -1201,7 +1201,7 @@ fn folder_row(
                             + SPACE_8 * 3.0;
                         let text_width = (ui.available_width() - action_width).max(0.0);
                         common::row_text(ui, text_width, |ui| {
-                            ui.add(egui::Label::new(candidate_name.as_ref()).wrap());
+                            ui.add(egui::Label::new(candidate_name.as_str()).wrap());
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -1248,11 +1248,11 @@ fn folder_row(
                                 .max_height(240.0)
                                 .show(ui, |ui| {
                                     for candidate in &folder.candidates {
-                                        let name = lang.message(&candidate.label);
+                                        let name = candidate.label_in(lang);
                                         if common::menu_item(
                                             ui,
                                             None,
-                                            name.as_ref(),
+                                            name.as_str(),
                                             None,
                                             false,
                                             idle,

@@ -592,12 +592,12 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 let current_label = current_language.title_in(lang);
                 let trigger = common::dropdown(ui, current_label, language_title);
                 egui::Popup::menu(&trigger)
-                    .width(220.0)
+                    .width(236.0)
                     .frame(common::menu_frame(ui.ctx()))
                     .align(egui::RectAlign::BOTTOM_END)
                     .gap(SPACE_4)
                     .show(|ui| {
-                        ui.set_width(212.0);
+                        ui.set_width(228.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for choice in LanguageChoice::ALL {
                             if common::menu_item(

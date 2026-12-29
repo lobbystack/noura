@@ -552,28 +552,107 @@ fn zoom_keys_zoom_the_pdf_while_its_tab_is_active_and_the_interface_elsewhere() 
     assert_eq!(zoom(&app), PdfZoom::Scale(0.9));
 }
 
-/// A plugin names its page in your language, and so do the words before it.
+/// A plugin names its page in your language, and so do the words before it,
+/// using natural French contractions for built-in pages.
 #[test]
 fn every_go_to_command_is_in_your_language() {
     let fixture = Fixture::new(&[("A.md", b"a")]);
     let mut app = fixture.app();
     app.register_page("test-tasks", "Tâches");
-    for (language, start) in [
-        (app_core::LanguageChoice::En, "Go to "),
-        (app_core::LanguageChoice::Fr, "Aller à "),
-        (app_core::LanguageChoice::Es, "Ir a "),
-    ] {
-        app.set_language(language);
-        let labels: Vec<String> = app
-            .commands()
+    app.register_page("test-calendar", "Calendrier");
+    app.register_page("test-custom", "Hello");
+
+    app.set_language(app_core::LanguageChoice::En);
+    let en_labels: Vec<String> = app
+        .commands()
+        .into_iter()
+        .filter(|command| command.id.starts_with(command_id::GO_TO_PAGE))
+        .map(|command| command.label)
+        .collect();
+    assert!(
+        en_labels.contains(&"Go to Files".to_owned()),
+        "{en_labels:?}"
+    );
+    assert!(
+        en_labels.contains(&"Go to Tâches".to_owned()),
+        "{en_labels:?}"
+    );
+
+    app.set_language(app_core::LanguageChoice::Fr);
+    let fr_labels: Vec<String> = app
+        .commands()
+        .into_iter()
+        .filter(|command| command.id.starts_with(command_id::GO_TO_PAGE))
+        .map(|command| command.label)
+        .collect();
+    assert!(
+        fr_labels.contains(&"Aller aux Fichiers".to_owned()),
+        "{fr_labels:?}"
+    );
+    assert!(
+        fr_labels.contains(&"Aller au Calendrier".to_owned()),
+        "{fr_labels:?}"
+    );
+    assert!(
+        fr_labels.contains(&"Aller aux Tâches".to_owned()),
+        "{fr_labels:?}"
+    );
+    assert!(
+        fr_labels.contains(&"Aller à Hello".to_owned()),
+        "{fr_labels:?}"
+    );
+
+    app.set_language(app_core::LanguageChoice::Es);
+    let es_labels: Vec<String> = app
+        .commands()
+        .into_iter()
+        .filter(|command| command.id.starts_with(command_id::GO_TO_PAGE))
+        .map(|command| command.label)
+        .collect();
+    assert!(
+        es_labels.contains(&"Ir a Archivos".to_owned()),
+        "{es_labels:?}"
+    );
+    assert!(
+        es_labels.contains(&"Ir a Calendrier".to_owned()),
+        "{es_labels:?}"
+    );
+}
+
+#[test]
+fn writing_shortcuts_translate_cut_copy_paste_and_select_all() {
+    let fixture = Fixture::new(&[("A.md", b"a")]);
+    let mut app = fixture.app();
+
+    let writing_labels = |app: &App| -> Vec<String> {
+        app.shortcut_groups()
             .into_iter()
-            .filter(|command| command.id.starts_with(command_id::GO_TO_PAGE))
-            .map(|command| command.label)
-            .collect();
-        assert!(labels.contains(&format!("{start}Tâches")), "{labels:?}");
-        assert!(
-            labels.iter().all(|label| label.starts_with(start)),
-            "{labels:?}"
-        );
+            .find(|group| group.area == app_core::Area::Writing)
+            .map(|group| group.entries.into_iter().map(|entry| entry.label).collect())
+            .unwrap_or_default()
+    };
+
+    app.set_language(app_core::LanguageChoice::En);
+    let en = writing_labels(&app);
+    for expected in ["Cut", "Copy", "Paste", "Select All"] {
+        assert!(en.iter().any(|label| label == expected), "{en:?}");
+    }
+
+    app.set_language(app_core::LanguageChoice::Fr);
+    let fr = writing_labels(&app);
+    for expected in ["Couper", "Copier", "Coller", "Tout sélectionner"] {
+        assert!(fr.iter().any(|label| label == expected), "{fr:?}");
+    }
+    for english in ["Cut", "Copy", "Paste", "Select All"] {
+        assert!(!fr.iter().any(|label| label == english), "{fr:?}");
+    }
+
+    app.set_language(app_core::LanguageChoice::Es);
+    let es = writing_labels(&app);
+    for expected in ["Cortar", "Copiar", "Pegar", "Seleccionar todo"] {
+        assert!(es.iter().any(|label| label == expected), "{es:?}");
+    }
+    for english in ["Cut", "Copy", "Paste", "Select All"] {
+        assert!(!es.iter().any(|label| label == english), "{es:?}");
     }
 }

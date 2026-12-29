@@ -399,8 +399,26 @@ impl WorkspaceEngine {
     /// reserved for instructions counts as taken, so a task titled `AGENTS`
     /// becomes `Tasks/AGENTS 1.md`, never an `AGENTS.md` a run would load.
     fn free_object_path(&self, object_type: &str, title: &str) -> String {
+        self.free_object_path_in(
+            &workspace_format::type_folder(object_type),
+            title,
+            "Untitled",
+        )
+    }
+
+    /// The default path for a new object titled `title` in `folder`, or the
+    /// first of `title 1`, `title 2` and so on whose file doesn't exist yet.
+    /// When `title` normalizes to empty, `untitled` stands in for it. A path
+    /// reserved for instructions counts as taken.
+    pub fn free_object_path_in(&self, folder: &str, title: &str, untitled: &str) -> String {
         let base = workspace_format::normalize_file_name(title);
-        let base = if base.is_empty() { "Untitled" } else { &base };
+        let fallback = workspace_format::normalize_file_name(untitled);
+        let fallback = if fallback.is_empty() {
+            "Untitled"
+        } else {
+            &fallback
+        };
+        let base = if base.is_empty() { fallback } else { &base };
         let mut candidate = String::new();
         for number in 0u32..10_000 {
             let suffix = match number {
@@ -410,10 +428,8 @@ impl WorkspaceEngine {
             let room = workspace_format::MAX_FILE_NAME_CHARS - suffix.chars().count();
             let stem: String = base.chars().take(room).collect();
             let name = format!("{}{suffix}", stem.trim_end());
-            candidate = crate::path::match_existing_folder_case(
-                &self.root,
-                &workspace_format::default_managed_object_path(object_type, &name),
-            );
+            candidate =
+                crate::path::match_existing_folder_case(&self.root, &format!("{folder}/{name}.md"));
             if std::fs::symlink_metadata(self.root.join(&candidate)).is_err()
                 && !workspace_format::is_instruction_path(&candidate)
             {

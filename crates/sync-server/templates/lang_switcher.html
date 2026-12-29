@@ -1,0 +1,27 @@
+<details class="lang-switcher">
+<summary class="switcher-trigger" aria-label="{{ lang_nav_label }}: {% if lang == "fr" %}Français{% else if lang == "es" %}Español{% else %}English{% endif %}">
+<span class="switcher-segment switcher-label">
+<span class="flag-badge" aria-hidden="true">
+{% if lang == "fr" %}<svg viewBox="0 0 20 20" aria-hidden="true"><rect width="6.7" height="20" x="0" fill="#214694"/><rect width="6.6" height="20" x="6.7" fill="#ffffff"/><rect width="6.7" height="20" x="13.3" fill="#d6313e"/></svg>{% else if lang == "es" %}<svg viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="5" y="0" fill="#c7282f"/><rect width="20" height="10" y="5" fill="#f3c422"/><rect width="20" height="5" y="15" fill="#c7282f"/><rect x="5.4" y="8" width="2.4" height="3.6" rx="1" fill="#b43a2f"/><rect x="5.9" y="8.8" width="1.4" height="1.8" rx="0.4" fill="#e6b235"/></svg>{% else %}<svg viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="#ffffff"/><rect y="0" width="20" height="2.2" fill="#d22f3c"/><rect y="4.4" width="20" height="2.2" fill="#d22f3c"/><rect y="8.8" width="20" height="2.2" fill="#d22f3c"/><rect y="13.2" width="20" height="2.2" fill="#d22f3c"/><rect y="17.6" width="20" height="2.4" fill="#d22f3c"/><rect width="10.2" height="11" fill="#234890"/><circle cx="2.5" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="5.2" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="7.9" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="3.85" cy="5.4" r="0.7" fill="#ffffff"/><circle cx="6.55" cy="5.4" r="0.7" fill="#ffffff"/><circle cx="2.5" cy="8.2" r="0.7" fill="#ffffff"/><circle cx="5.2" cy="8.2" r="0.7" fill="#ffffff"/><circle cx="7.9" cy="8.2" r="0.7" fill="#ffffff"/></svg>{% endif %}
+</span>
+<span class="switcher-text">{% if lang == "fr" %}Français{% else if lang == "es" %}Español{% else %}English{% endif %}</span>
+</span>
+<span class="switcher-segment switcher-chevron" aria-hidden="true">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+</span>
+</summary>
+<div class="switcher-menu" role="list" aria-label="{{ lang_nav_label }}">
+<a class="switcher-option{% if lang == "en" %} is-selected{% endif %}" href="/account/language?to=en&amp;back={{ lang_back }}" hreflang="en" lang="en"{% if lang == "en" %} aria-current="true"{% endif %}>
+<span class="switcher-option-label"><span class="flag-badge" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="#ffffff"/><rect y="0" width="20" height="2.2" fill="#d22f3c"/><rect y="4.4" width="20" height="2.2" fill="#d22f3c"/><rect y="8.8" width="20" height="2.2" fill="#d22f3c"/><rect y="13.2" width="20" height="2.2" fill="#d22f3c"/><rect y="17.6" width="20" height="2.4" fill="#d22f3c"/><rect width="10.2" height="11" fill="#234890"/><circle cx="2.5" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="5.2" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="7.9" cy="2.6" r="0.7" fill="#ffffff"/><circle cx="3.85" cy="5.4" r="0.7" fill="#ffffff"/><circle cx="6.55" cy="5.4" r="0.7" fill="#ffffff"/><circle cx="2.5" cy="8.2" r="0.7" fill="#ffffff"/><circle cx="5.2" cy="8.2" r="0.7" fill="#ffffff"/><circle cx="7.9" cy="8.2" r="0.7" fill="#ffffff"/></svg></span><span>English</span></span>
+{% if lang == "en" %}<svg class="switcher-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>{% endif %}
+</a>
+<a class="switcher-option{% if lang == "fr" %} is-selected{% endif %}" href="/account/language?to=fr&amp;back={{ lang_back }}" hreflang="fr" lang="fr"{% if lang == "fr" %} aria-current="true"{% endif %}>
+<span class="switcher-option-label"><span class="flag-badge" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true"><rect width="6.7" height="20" x="0" fill="#214694"/><rect width="6.6" height="20" x="6.7" fill="#ffffff"/><rect width="6.7" height="20" x="13.3" fill="#d6313e"/></svg></span><span>Français</span></span>
+{% if lang == "fr" %}<svg class="switcher-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>{% endif %}
+</a>
+<a class="switcher-option{% if lang == "es" %} is-selected{% endif %}" href="/account/language?to=es&amp;back={{ lang_back }}" hreflang="es" lang="es"{% if lang == "es" %} aria-current="true"{% endif %}>
+<span class="switcher-option-label"><span class="flag-badge" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="5" y="0" fill="#c7282f"/><rect width="20" height="10" y="5" fill="#f3c422"/><rect width="20" height="5" y="15" fill="#c7282f"/><rect x="5.4" y="8" width="2.4" height="3.6" rx="1" fill="#b43a2f"/><rect x="5.9" y="8.8" width="1.4" height="1.8" rx="0.4" fill="#e6b235"/></svg></span><span>Español</span></span>
+{% if lang == "es" %}<svg class="switcher-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>{% endif %}
+</a>
+</div>
+</details>

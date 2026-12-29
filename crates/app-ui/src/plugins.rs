@@ -339,7 +339,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                     ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
                 let label = match lang {
                     Lang::En => format!("{} settings", row.name),
-                    Lang::Fr => format!("Réglages de {}", row.name),
+                    Lang::Fr => format!("Réglages {}", app_core::i18n::fr_de(&row.name)),
                     Lang::Es => format!("Ajustes de {}", row.name),
                 };
                 response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));

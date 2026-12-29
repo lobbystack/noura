@@ -15,8 +15,40 @@ use crate::{
     types::{TRANSCRIPT, TRANSCRIPTION},
 };
 
-/// The folder new Transcriptions go in without a project.
-pub(crate) const MEETINGS: &str = "Meetings";
+/// The folder new Transcriptions go in without a project, in the active
+/// language unless an existing localized or English folder is already there.
+pub(crate) fn meetings_folder() -> String {
+    let preferred = plugin_sdk::locale::lang().pick("Meetings", "Réunions", "Reuniones");
+    let entries: Vec<workspace::Entry> = workspace::list_entries()
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .collect();
+    let top_folders: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry.kind == workspace::EntryKind::Folder && !entry.path.contains('/'))
+        .map(|entry| entry.path.as_str())
+        .collect();
+    let find = |wanted: &str| {
+        let lower = wanted.to_lowercase();
+        let mut found: Vec<&str> = top_folders
+            .iter()
+            .copied()
+            .filter(|name| name.to_lowercase() == lower)
+            .collect();
+        found.sort();
+        found.first().copied()
+    };
+    if let Some(found) = find(preferred) {
+        return found.to_owned();
+    }
+    for known in ["Meetings", "Réunions", "Reuniones"] {
+        if let Some(found) = find(known) {
+            return found.to_owned();
+        }
+    }
+    preferred.to_owned()
+}
 
 /// The Transcript's file name in a Transcription's folder.
 pub(crate) const TRANSCRIPT_FILE: &str = "Transcript.md";
@@ -152,9 +184,9 @@ pub(crate) fn create(project: Option<&str>) -> Result<Object, Error> {
     let settings = Settings::read();
     let base = match (settings.folder, project) {
         (FolderRule::Project, Some(project)) => {
-            project_folder(project).unwrap_or_else(|| MEETINGS.to_owned())
+            project_folder(project).unwrap_or_else(meetings_folder)
         }
-        _ => MEETINGS.to_owned(),
+        _ => meetings_folder(),
     };
     let (folder, title) = free_folder(&base, &new_title());
     let mut set = Map::new();

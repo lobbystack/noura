@@ -1449,7 +1449,9 @@ impl Plugins {
         ));
         let ticks = Arc::new(Ticks::default());
         let objects: Arc<dyn WorkspaceObjects> = Arc::new(
-            ObjectStore::new(id, workspace.clone(), self.types.clone()).noting(ticks.clone()),
+            ObjectStore::new(id, workspace.clone(), self.types.clone())
+                .with_locale(self.locale.clone())
+                .noting(ticks.clone()),
         );
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
         let navigation: Arc<dyn Navigation> = navigator.clone();

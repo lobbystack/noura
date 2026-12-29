@@ -1,16 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Sign in{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>Sign in</h1>
+<h1>{{ heading }}</h1>
 <form class="passkey-only" data-passkey="sign-in" hidden>
-<button type="button" data-passkey-start>Sign in with a passkey</button>
+<button type="button" data-passkey-start>{{ passkey_button }}</button>
 <p class="status" data-status role="status"></p>
-<div class="auth-divider" aria-hidden="true"><span>or</span></div>
+<div class="auth-divider" aria-hidden="true"><span>{{ or_label }}</span></div>
 </form>
 {% include "mail_notice.html" %}<form method="post" action="/account/email-link">
-<label for="email">Email</label>
+<label for="email">{{ email_label }}</label>
 <input id="email" name="email" type="email" autocomplete="username" required>
-<button type="submit" class="link-button">Email me a sign-in link</button>
+<button type="submit" class="link-button">{{ submit_button }}</button>
 </form>
-<p class="aside">New to Noura? <a href="/account/sign-up">Create an account</a></p>
+<p class="aside">{{ aside_prompt }} <a href="/account/sign-up">{{ create_account_link }}</a></p>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

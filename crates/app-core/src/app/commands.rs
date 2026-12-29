@@ -7,7 +7,7 @@ use super::{App, Change, SearchScope};
 use crate::{
     Area, Command, CommandSource, Key, KeyPress, Layer, Menu, Overlay, Platform, Shortcut,
     ShortcutEntry, ShortcutGroup, Tab,
-    commands::{Covered, KernelCommand, area_keys, command_id},
+    commands::{Covered, KernelCommand, area_keys_in, command_id},
     layout::FILES_SECTION,
     menus::{self, Listed, MenuGroup},
     plugins::{COMMAND_PREFIX, PluginInput, split_page_id},
@@ -263,11 +263,7 @@ fn localized_command_label(
             // A plugin names its page in your language already.
             _ => label.strip_prefix("Go to ")?,
         };
-        return Some(match lang {
-            crate::i18n::Lang::En => format!("Go to {page_title}"),
-            crate::i18n::Lang::Fr => format!("Aller à {page_title}"),
-            crate::i18n::Lang::Es => format!("Ir a {page_title}"),
-        });
+        return Some(lang.go_to_page(page_title));
     }
     let label = match id {
         command_id::NEW_NOTE => lang.pick("New note", "Nouvelle note", "Nueva nota"),
@@ -641,8 +637,8 @@ impl App {
     /// part of the window handles while it has the keyboard.
     pub fn shortcut_groups(&self) -> Vec<ShortcutGroup> {
         let commands = self.commands();
-        let areas = area_keys(self.platform());
         let lang = self.lang();
+        let areas = area_keys_in(self.platform(), lang);
         Area::ALL
             .into_iter()
             .map(|area| {

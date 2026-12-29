@@ -2,23 +2,80 @@
 
 use askama::Template;
 
+use super::lang::Lang;
+
 /// What the pages say while the server can't send mail to anyone.
-pub const MAIL_DOWN: &str =
-    "We can't send email right now. Try again later. Noura works without an account.";
+pub fn mail_down(lang: Lang) -> &'static str {
+    lang.pick(
+        "We can't send email right now. Try again later. Noura works without an account.",
+        "Nous ne pouvons pas envoyer de courriel pour le moment. Réessayez plus tard. Noura fonctionne sans compte.",
+        "No podemos enviar correos en este momento. Inténtalo más tarde. Noura funciona sin cuenta.",
+    )
+}
+
+/// What the passkey sign-up's form says to every address, unless mail is
+/// down.
+pub fn confirm_email(lang: Lang) -> &'static str {
+    lang.pick(
+        "Check your email for the link that confirms your address.",
+        "Vérifiez vos courriels pour le lien qui confirme votre adresse.",
+        "Revisa tu correo para encontrar el enlace que confirma tu dirección.",
+    )
+}
+
+/// The accessible label for the language switcher in `lang`.
+pub fn lang_nav_label(lang: Lang) -> &'static str {
+    lang.pick("Language", "Langue", "Idioma")
+}
+
+/// The "Back to sign in" link text in `lang`.
+pub fn back_to_sign_in(lang: Lang) -> &'static str {
+    lang.pick(
+        "Back to sign in",
+        "Retour à la connexion",
+        "Volver a iniciar sesión",
+    )
+}
 
 #[derive(Template)]
 #[template(path = "sign_in.html")]
-pub struct SignIn {
-    /// [`MAIL_DOWN`] while mail is down, or empty.
+pub struct SignIn<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub title: &'a str,
+    pub heading: &'a str,
+    pub passkey_button: &'a str,
+    pub or_label: &'a str,
+    pub email_label: &'a str,
+    pub submit_button: &'a str,
+    pub aside_prompt: &'a str,
+    pub create_account_link: &'a str,
+    /// [`mail_down`] while mail is down, or empty.
     pub mail_notice: &'static str,
 }
 
 #[derive(Template)]
 #[template(path = "sign_up.html")]
 pub struct SignUp<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub title: &'a str,
+    pub heading: &'a str,
+    pub email_label: &'a str,
+    pub terms_prefix: &'a str,
     pub terms_url: &'a str,
+    pub terms_label: &'a str,
+    pub terms_and: &'a str,
     pub privacy_url: &'a str,
-    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub privacy_label: &'a str,
+    pub terms_suffix: &'a str,
+    pub passkey_button: &'a str,
+    pub submit_button: &'a str,
+    pub aside_prompt: &'a str,
+    pub sign_in_link: &'a str,
+    /// [`mail_down`] while mail is down, or empty.
     pub mail_notice: &'static str,
 }
 
@@ -27,21 +84,28 @@ pub struct SignUp<'a> {
 #[derive(Template)]
 #[template(path = "check_email.html")]
 pub struct CheckEmail<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub heading: &'a str,
+    pub body_before: &'a str,
     pub email: &'a str,
-    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub body_after: &'a str,
+    pub mail_down_heading: &'a str,
+    pub mail_down_body: &'a str,
+    pub back_label: &'a str,
+    /// [`mail_down`] while mail is down, or empty.
     pub mail_notice: &'static str,
 }
-
-/// What the passkey sign-up's form says to every address, unless mail is
-/// down.
-pub const CONFIRM_EMAIL: &str = "Check your email for the link that confirms your address.";
 
 /// The page a sign-in link opens: an empty one whose script posts the link's
 /// token, so a mail scanner that fetches the link uses nothing.
 #[derive(Template)]
 #[template(path = "email_link.html")]
 pub struct EmailLink<'a> {
+    pub lang: &'a str,
     pub token: &'a str,
+    pub button: &'a str,
 }
 
 /// The page of a mailed link that waits for a person: one button that posts
@@ -49,6 +113,7 @@ pub struct EmailLink<'a> {
 #[derive(Template)]
 #[template(path = "continue.html")]
 pub struct Continue<'a> {
+    pub lang: &'a str,
     pub heading: &'a str,
     pub action: &'a str,
     pub token: &'a str,
@@ -62,6 +127,7 @@ pub struct Continue<'a> {
 #[template(path = "account.html")]
 pub struct Account<'a> {
     pub lang: &'a str,
+    pub lang_back: &'a str,
     pub title: &'a str,
     pub account_nav_label: &'a str,
     pub billing_nav_label: &'a str,
@@ -141,6 +207,7 @@ pub struct Back<'a> {
 #[template(path = "confirm.html")]
 pub struct Confirm<'a> {
     pub lang: &'a str,
+    pub lang_back: &'a str,
     pub heading: &'a str,
     pub lines: &'a [String],
     pub action: &'a str,
@@ -162,8 +229,12 @@ pub struct Notice<'a> {
 #[derive(Template)]
 #[template(path = "message.html")]
 pub struct Message<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
     pub heading: &'a str,
     pub text: &'a str,
+    pub back_label: &'a str,
 }
 
 /// The device page (§7): where a signed-in person enters the user code
@@ -171,22 +242,46 @@ pub struct Message<'a> {
 #[derive(Template)]
 #[template(path = "device.html")]
 pub struct Device<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub title: &'a str,
+    pub heading: &'a str,
+    pub body: &'a str,
+    pub code_label: &'a str,
+    pub submit_button: &'a str,
     pub error: &'a str,
 }
 
 /// The device page before you sign in.
 #[derive(Template)]
 #[template(path = "device_sign_in.html")]
-pub struct DeviceSignIn;
+pub struct DeviceSignIn<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub title: &'a str,
+    pub heading: &'a str,
+    pub body: &'a str,
+    pub sign_in_link: &'a str,
+}
 
 /// The device page's confirmation: the code again, with approve and deny.
 #[derive(Template)]
 #[template(path = "device_confirm.html")]
 pub struct DeviceConfirm<'a> {
-    pub email: &'a str,
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
+    pub title: &'a str,
+    pub heading: &'a str,
+    pub prompt: String,
     pub code: &'a str,
+    pub warning: &'a str,
     pub expires: u64,
     pub confirmation: &'a str,
+    pub approve_button: &'a str,
+    pub deny_button: &'a str,
 }
 
 /// The invitation page (§11): it tells a browser visitor to open the link
@@ -195,6 +290,9 @@ pub struct DeviceConfirm<'a> {
 #[derive(Template)]
 #[template(path = "invite.html")]
 pub struct Invite<'a> {
+    pub lang: &'a str,
+    pub lang_nav_label: &'a str,
+    pub lang_back: &'a str,
     pub heading: &'a str,
     pub text: &'a str,
 }

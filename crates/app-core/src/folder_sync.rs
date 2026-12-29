@@ -61,6 +61,26 @@ pub struct BranchEntry {
     pub key: OpKey,
 }
 
+impl BranchEntry {
+    /// Localizes only Noura's synthetic branch labels (`"This computer"`,
+    /// `"Your other device"`, `"The other person"`, `"Device <8hex>"`); a
+    /// member's own display name stays verbatim.
+    pub fn name_in(&self, lang: Lang) -> std::borrow::Cow<'_, str> {
+        let synthetic = matches!(
+            self.name.as_str(),
+            "This computer" | "Your other device" | "The other person"
+        ) || self
+            .name
+            .strip_prefix("Device ")
+            .is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        if synthetic {
+            lang.message(&self.name)
+        } else {
+            std::borrow::Cow::Borrowed(&self.name)
+        }
+    }
+}
+
 /// A file whose devices disagree, waiting for you to choose (§16).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConflictEntry {
@@ -839,5 +859,33 @@ mod tests {
         });
         assert_eq!(line, "Notes/CON: its path can't be carried");
         assert!(local_time(0).starts_with("19"));
+    }
+
+    #[test]
+    fn conflict_branch_names_translate_synthetic_labels_but_keep_member_names() {
+        let make = |name: &str| BranchEntry {
+            name: name.to_owned(),
+            label: "Keep".to_owned(),
+            deletes: false,
+            only: Vec::new(),
+            key: OpKey {
+                device: Id([1; 16]),
+                counter: 1,
+            },
+        };
+        assert_eq!(make("This computer").name_in(Lang::Fr), "Cet ordinateur");
+        assert_eq!(
+            make("Your other device").name_in(Lang::Es),
+            "Tu otro dispositivo"
+        );
+        assert_eq!(
+            make("Device 1234abcd").name_in(Lang::Fr),
+            "Appareil 1234abcd"
+        );
+        // Member names that match Noura UI strings must never be translated.
+        for member_name in ["Editor", "General", "Undo", "Sign in", "You"] {
+            assert_eq!(make(member_name).name_in(Lang::Fr), member_name);
+            assert_eq!(make(member_name).name_in(Lang::Es), member_name);
+        }
     }
 }

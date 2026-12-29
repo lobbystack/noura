@@ -313,11 +313,11 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["A member", "Un membre", "Un miembro"],
     ["A title is required.", "Un titre est requis.", "Se necesita un título."],
     ["A plugin the AI run relied on was turned off", "Une extension utilisée par l'exécution de l'IA a été désactivée", "Se desactivó un complemento que usaba la ejecución de IA"],
-    ["{path}: this computer couldn't read an edit from {device}, so it left the edit out.", "{path!} : cet ordinateur n'a pas pu lire une modification de {device!} et l'a laissée de côté.", "{path!}: este equipo no pudo leer un cambio de {device!}, así que lo omitió."],
-    ["{path}: this computer left out an edit from {device}, because it would land in different places on different computers.", "{path!} : cet ordinateur a laissé de côté une modification de {device!}, car elle aboutirait à des endroits différents selon l'ordinateur.", "{path!}: este equipo omitió un cambio de {device!}, porque quedaría en lugares distintos según el equipo."],
-    ["{path}: a version from {device} disagreed with this computer's records, and Noura rebuilt the note.", "{path!} : une version de {device!} différait des données de cet ordinateur, et Noura a reconstruit la note.", "{path!}: una versión de {device!} no coincidía con los registros de este equipo, y Noura reconstruyó la nota."],
-    ["{path}: some edits wait for an earlier edit this computer couldn't read.", "{path!} : des modifications attendent une modification antérieure que cet ordinateur n'a pas pu lire.", "{path!}: algunos cambios esperan un cambio anterior que este equipo no pudo leer."],
-    ["{path}: an edit from {device} arrived after the note started over, so Noura didn't merge it.", "{path!} : une modification de {device!} est arrivée après la réinitialisation de la note, et Noura ne l'a pas fusionnée.", "{path!}: un cambio de {device!} llegó después de que la nota empezara de cero, así que Noura no lo combinó."],
+    ["{path}: this computer couldn't read an edit from {device}, so it left the edit out.", "{path} : cet ordinateur n'a pas pu lire une modification de {device!} et l'a laissée de côté.", "{path}: este equipo no pudo leer un cambio de {device!}, así que lo omitió."],
+    ["{path}: this computer left out an edit from {device}, because it would land in different places on different computers.", "{path} : cet ordinateur a laissé de côté une modification de {device!}, car elle aboutirait à des endroits différents selon l'ordinateur.", "{path}: este equipo omitió un cambio de {device!}, porque quedaría en lugares distintos según el equipo."],
+    ["{path}: a version from {device} disagreed with this computer's records, and Noura rebuilt the note.", "{path} : une version de {device!} différait des données de cet ordinateur, et Noura a reconstruit la note.", "{path}: una versión de {device!} no coincidía con los registros de este equipo, y Noura reconstruyó la nota."],
+    ["{path}: some edits wait for an earlier edit this computer couldn't read.", "{path} : des modifications attendent une modification antérieure que cet ordinateur n'a pas pu lire.", "{path}: algunos cambios esperan un cambio anterior que este equipo no pudo leer."],
+    ["{path}: an edit from {device} arrived after the note started over, so Noura didn't merge it.", "{path} : une modification de {device!} est arrivée après la réinitialisation de la note, et Noura ne l'a pas fusionnée.", "{path}: un cambio de {device!} llegó después de que la nota empezara de cero, así que Noura no lo combinó."],
     ["And {more} more.", "Et {more} de plus.", "Y {more} más."],
     ["The sync server can't be reached.", "Impossible de joindre le serveur de synchronisation.", "No se puede conectar con el servidor de sincronización."],
     ["The server keeps refusing a change, so sending stopped.", "Le serveur refuse toujours une modification : l'envoi s'est arrêté.", "El servidor sigue rechazando un cambio, así que el envío se detuvo."],
@@ -339,7 +339,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Keep the other person's version", "Garder la version de l'autre personne", "Conservar la versión de la otra persona"],
     ["Keep {0}'s version", "Garder la version de {0}", "Conservar la versión de {0}"],
     ["Keep the version from device {0}", "Garder la version de l'appareil {0}", "Conservar la versión del dispositivo {0}"],
-    ["{path}: a version from device {1} couldn't be read, so this computer keeps the last version that could.", "{path!} : une version de l'appareil {1} n'a pas pu être lue, et cet ordinateur garde la dernière version lisible.", "{path!}: no se pudo leer una versión del dispositivo {1}, así que este equipo conserva la última que sí pudo leer."],
+    ["{path}: a version from device {1} couldn't be read, so this computer keeps the last version that could.", "{path} : une version de l'appareil {1} n'a pas pu être lue, et cet ordinateur garde la dernière version lisible.", "{path}: no se pudo leer una versión del dispositivo {1}, así que este equipo conserva la última que sí pudo leer."],
     ["Choose a folder first.", "Choisissez d'abord un dossier.", "Primero elige una carpeta."],
     ["Can't read that workspace yet. Try again in a moment.", "Cet espace de travail n'est pas encore lisible. Réessayez dans un instant.", "Aún no se puede leer ese espacio de trabajo. Inténtalo de nuevo en un momento."],
     ["This computer keeps that workspace in {0}. Open that folder.", "Cet ordinateur garde cet espace de travail dans {0}. Ouvrez ce dossier.", "Este equipo guarda ese espacio de trabajo en {0}. Abre esa carpeta."],
@@ -1325,30 +1325,61 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura stopped saving it before the write finished.", "Noura a cessé d'enregistrer avant la fin de l'écriture.", "Noura dejó de guardarlo antes de terminar la escritura."],
     ["{0} use the same ID. Remove the id line from the copy.", "{0} utilisent le même identifiant. Retirez la ligne id de la copie.", "{0} usan el mismo ID. Quita la línea id de la copia."],
     ["{0} use the same ID. Remove the id line from the copies.", "{0} utilisent le même identifiant. Retirez la ligne id des copies.", "{0} usan el mismo ID. Quita la línea id de las copias."],
+    // local-core/src/engine/scan.rs
+    ["Some files couldn't be checked. They stay as they were until the next check.", "Certains fichiers n'ont pas pu être vérifiés. Ils restent tels quels jusqu'à la prochaine vérification.", "Algunos archivos no se pudieron comprobar. Quedan tal como estaban hasta la próxima comprobación."],
+    ["A file or folder name here has characters Noura can't represent, so Noura leaves it as it is. Rename it in another app to use it in Noura.", "Un nom de fichier ou de dossier ici contient des caractères que Noura ne peut pas représenter. Noura le laisse tel quel. Renommez-le dans une autre application pour l'utiliser dans Noura.", "Un nombre de archivo o carpeta aquí tiene caracteres que Noura no puede representar, así que lo deja como está. Cámbialo en otra aplicación para usarlo en Noura."],
+    ["This file can't be read. Check that you have permission to open it.", "Ce fichier ne peut pas être lu. Vérifiez que vous avez l'autorisation de l'ouvrir.", "Este archivo no se puede leer. Comprueba que tienes permiso para abrirlo."],
+    ["This folder can't be opened. Check that you have permission to open it.", "Ce dossier ne peut pas être ouvert. Vérifiez que vous avez l'autorisation de l'ouvrir.", "Esta carpeta no se puede abrir. Comprueba que tienes permiso para abrirla."],
     // folder_sync.rs, the files sync skips
-    ["{path!}: a link to another place", "{path!} : un lien vers un autre endroit", "{path!}: un enlace a otro lugar"],
-    ["{path!}: a name here has characters sync can't carry", "{path!} : un nom ici contient des caractères que la synchronisation ne prend pas en charge", "{path!}: un nombre aquí tiene caracteres que la sincronización no admite"],
-    ["{path!}: its path can't be carried", "{path!} : son chemin ne peut pas être synchronisé", "{path!}: su ruta no se puede sincronizar"],
-    ["{path!}: Noura can't read it", "{path!} : Noura ne peut pas le lire", "{path!}: Noura no puede leerlo"],
-    ["{path!}: it isn't downloaded from the cloud yet", "{path!} : il n'est pas encore téléchargé depuis le nuage", "{path!}: aún no se ha descargado de la nube"],
-    ["{path!}: another file has the same ID", "{path!} : un autre fichier a le même identifiant", "{path!}: otro archivo tiene el mismo ID"],
-    ["{path!}: it's above the limit of 2 GiB for one file", "{path!} : il dépasse la limite de 2 Gio par fichier", "{path!}: supera el límite de 2 GiB por archivo"],
-    ["{path!}: it's larger than this workspace's plan allows for one file", "{path!} : il dépasse la taille par fichier permise par le forfait de cet espace de travail", "{path!}: supera el tamaño por archivo que permite el plan de este espacio de trabajo"],
-    ["{path!}: it waits until you confirm who may see this folder", "{path!} : il attend que vous confirmiez qui peut voir ce dossier", "{path!}: espera a que confirmes quién puede ver esta carpeta"],
-    ["{path!}: it moved into or out of a restricted folder", "{path!} : il est entré dans un dossier restreint ou en est sorti", "{path!}: entró en una carpeta restringida o salió de ella"],
-    ["{path!}: your role can't edit here, so your change stays on this computer", "{path!} : votre rôle ne permet pas de modifier ici : votre modification reste sur cet ordinateur", "{path!}: tu rol no permite editar aquí, así que tu cambio se queda en este equipo"],
-    ["{path!}: it waits until Noura finishes bringing in changes", "{path!} : il attend que Noura finisse d'intégrer des modifications", "{path!}: espera a que Noura termine de incorporar cambios"],
+    ["The workspace folder: a link to another place", "Le dossier de l'espace de travail : un lien vers un autre endroit", "La carpeta del espacio de trabajo: un enlace a otro lugar"],
+    ["The workspace folder: a name here has characters sync can't carry", "Le dossier de l'espace de travail : un nom ici contient des caractères que la synchronisation ne prend pas en charge", "La carpeta del espacio de trabajo: un nombre aquí tiene caracteres que la sincronización no admite"],
+    ["The workspace folder: its path can't be carried", "Le dossier de l'espace de travail : son chemin ne peut pas être synchronisé", "La carpeta del espacio de trabajo: su ruta no se puede sincronizar"],
+    ["The workspace folder: Noura can't read it", "Le dossier de l'espace de travail : Noura ne peut pas le lire", "La carpeta del espacio de trabajo: Noura no puede leerlo"],
+    ["The workspace folder: it isn't downloaded from the cloud yet", "Le dossier de l'espace de travail : il n'est pas encore téléchargé depuis le nuage", "La carpeta del espacio de trabajo: aún no se ha descargado de la nube"],
+    ["The workspace folder: another file has the same ID", "Le dossier de l'espace de travail : un autre fichier a le même identifiant", "La carpeta del espacio de trabajo: otro archivo tiene el mismo ID"],
+    ["The workspace folder: it's above the limit of 2 GiB for one file", "Le dossier de l'espace de travail : il dépasse la limite de 2 Gio par fichier", "La carpeta del espacio de trabajo: supera el límite de 2 GiB por archivo"],
+    ["The workspace folder: it's larger than this workspace's plan allows for one file", "Le dossier de l'espace de travail : il dépasse la taille par fichier permise par le forfait de cet espace de travail", "La carpeta del espacio de trabajo: supera el tamaño por archivo que permite el plan de este espacio de trabajo"],
+    ["The workspace folder: it waits until you confirm who may see this folder", "Le dossier de l'espace de travail : il attend que vous confirmiez qui peut voir ce dossier", "La carpeta del espacio de trabajo: espera a que confirmes quién puede ver esta carpeta"],
+    ["The workspace folder: it moved into or out of a restricted folder", "Le dossier de l'espace de travail : il est entré dans un dossier restreint ou en est sorti", "La carpeta del espacio de trabajo: entró en una carpeta restringida o salió de ella"],
+    ["The workspace folder: your role can't edit here, so your change stays on this computer", "Le dossier de l'espace de travail : votre rôle ne permet pas de modifier ici : votre modification reste sur cet ordinateur", "La carpeta del espacio de trabajo: tu rol no permite editar aquí, así que tu cambio se queda en este equipo"],
+    ["The workspace folder: it waits until Noura finishes bringing in changes", "Le dossier de l'espace de travail : il attend que Noura finisse d'intégrer des modifications", "La carpeta del espacio de trabajo: espera a que Noura termine de incorporar cambios"],
+    ["{path}: a link to another place", "{path} : un lien vers un autre endroit", "{path}: un enlace a otro lugar"],
+    ["{path}: a name here has characters sync can't carry", "{path} : un nom ici contient des caractères que la synchronisation ne prend pas en charge", "{path}: un nombre aquí tiene caracteres que la sincronización no admite"],
+    ["{path}: its path can't be carried", "{path} : son chemin ne peut pas être synchronisé", "{path}: su ruta no se puede sincronizar"],
+    ["{path}: Noura can't read it", "{path} : Noura ne peut pas le lire", "{path}: Noura no puede leerlo"],
+    ["{path}: it isn't downloaded from the cloud yet", "{path} : il n'est pas encore téléchargé depuis le nuage", "{path}: aún no se ha descargado de la nube"],
+    ["{path}: another file has the same ID", "{path} : un autre fichier a le même identifiant", "{path}: otro archivo tiene el mismo ID"],
+    ["{path}: it's above the limit of 2 GiB for one file", "{path} : il dépasse la limite de 2 Gio par fichier", "{path}: supera el límite de 2 GiB por archivo"],
+    ["{path}: it's larger than this workspace's plan allows for one file", "{path} : il dépasse la taille par fichier permise par le forfait de cet espace de travail", "{path}: supera el tamaño por archivo que permite el plan de este espacio de trabajo"],
+    ["{path}: it waits until you confirm who may see this folder", "{path} : il attend que vous confirmiez qui peut voir ce dossier", "{path}: espera a que confirmes quién puede ver esta carpeta"],
+    ["{path}: it moved into or out of a restricted folder", "{path} : il est entré dans un dossier restreint ou en est sorti", "{path}: entró en una carpeta restringida o salió de ella"],
+    ["{path}: your role can't edit here, so your change stays on this computer", "{path} : votre rôle ne permet pas de modifier ici : votre modification reste sur cet ordinateur", "{path}: tu rol no permite editar aquí, así que tu cambio se queda en este equipo"],
+    ["{path}: it waits until Noura finishes bringing in changes", "{path} : il attend que Noura finisse d'intégrer des modifications", "{path}: espera a que Noura termine de incorporar cambios"],
     // More
     ["You", "Vous", "Tú"],
     ["1 device", "1 appareil", "1 dispositivo"],
     ["{0} devices", "{0} appareils", "{0} dispositivos"],
-    ["{0!}, owner, {1!}", "{0!}, propriétaire, {1!}", "{0!}, propietario, {1!}"],
-    ["{0!}, admin, {1!}", "{0!}, administrateur, {1!}", "{0!}, administrador, {1!}"],
-    ["{0!}, editor, {1!}", "{0!}, éditeur, {1!}", "{0!}, editor, {1!}"],
-    ["{0!}, viewer, {1!}", "{0!}, lecteur, {1!}", "{0!}, lector, {1!}"],
-    ["{0!}, can read", "{0!}, lecture", "{0!}, puede leer"],
-    ["{0!}, can edit", "{0!}, modification", "{0!}, puede editar"],
-    ["{0!}, manages", "{0!}, gestion", "{0!}, administra"],
+    ["You, owner, {1!}", "Vous, propriétaire, {1!}", "Tú, propietario, {1!}"],
+    ["You, admin, {1!}", "Vous, administrateur, {1!}", "Tú, administrador, {1!}"],
+    ["You, editor, {1!}", "Vous, éditeur, {1!}", "Tú, editor, {1!}"],
+    ["You, viewer, {1!}", "Vous, lecteur, {1!}", "Tú, lector, {1!}"],
+    ["Account {0}, owner, {1!}", "Compte {0}, propriétaire, {1!}", "Cuenta {0}, propietario, {1!}"],
+    ["Account {0}, admin, {1!}", "Compte {0}, administrateur, {1!}", "Cuenta {0}, administrador, {1!}"],
+    ["Account {0}, editor, {1!}", "Compte {0}, éditeur, {1!}", "Cuenta {0}, editor, {1!}"],
+    ["Account {0}, viewer, {1!}", "Compte {0}, lecteur, {1!}", "Cuenta {0}, lector, {1!}"],
+    ["{0}, owner, {1!}", "{0}, propriétaire, {1!}", "{0}, propietario, {1!}"],
+    ["{0}, admin, {1!}", "{0}, administrateur, {1!}", "{0}, administrador, {1!}"],
+    ["{0}, editor, {1!}", "{0}, éditeur, {1!}", "{0}, editor, {1!}"],
+    ["{0}, viewer, {1!}", "{0}, lecteur, {1!}", "{0}, lector, {1!}"],
+    ["You, can read", "Vous, lecture", "Tú, puede leer"],
+    ["You, can edit", "Vous, modification", "Tú, puede editar"],
+    ["You, manages", "Vous, gestion", "Tú, administra"],
+    ["Account {0}, can read", "Compte {0}, lecture", "Cuenta {0}, puede leer"],
+    ["Account {0}, can edit", "Compte {0}, modification", "Cuenta {0}, puede editar"],
+    ["Account {0}, manages", "Compte {0}, gestion", "Cuenta {0}, administra"],
+    ["{0}, can read", "{0}, lecture", "{0}, puede leer"],
+    ["{0}, can edit", "{0}, modification", "{0}, puede editar"],
+    ["{0}, manages", "{0}, gestion", "{0}, administra"],
     ["manages", "gestion", "administra"],
     ["{0!} invitation, {1!}, expires {2}", "Invitation de {0!}, {1!}, expire le {2}", "Invitación de {0!}, {1!}, caduca el {2}"],
     ["{0!} invitation, accepted", "Invitation de {0!}, acceptée", "Invitación de {0!}, aceptada"],
@@ -1417,6 +1448,15 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Only the workspace's owner or an admin can rename it.", "Seul le propriétaire ou un administrateur peut renommer l'espace de travail.", "Solo el propietario o un administrador puede cambiar el nombre del espacio de trabajo."],
     ["The .noura folder in {path} is a link", "Le dossier .noura dans {path} est un lien", "La carpeta .noura en {path} es un enlace"],
     ["The settings file .noura/workspace.yaml in {path} is a link", "Le fichier de réglages .noura/workspace.yaml dans {path} est un lien", "El archivo de ajustes .noura/workspace.yaml en {path} es un enlace"],
+    ["Go to Calendar", "Aller au Calendrier", "Ir a Calendario"],
+    ["Go to Chat", "Aller au Chat", "Ir a Chat"],
+    ["Go to Graph", "Aller au Graphe", "Ir a Grafo"],
+    ["Go to Files", "Aller aux Fichiers", "Ir a Archivos"],
+    ["Go to Tasks", "Aller aux Tâches", "Ir a Tareas"],
+    ["Go to Projects", "Aller aux Projets", "Ir a Proyectos"],
+    ["Go to Orbs", "Aller aux Orbs", "Ir a Orbs"],
+    ["Go to Transcription", "Aller à la Transcription", "Ir a Transcripción"],
+    ["Go to Dictation", "Aller à la Dictée", "Ir a Dictado"],
     ["Go to {0!}", "Aller à {0!}", "Ir a {0!}"],
     ["Open a page", "Ouvrir une page", "Abrir una página"],
     ["File tree", "Arborescence", "Árbol de archivos"],
@@ -1526,6 +1566,47 @@ mod tests {
         );
         assert_eq!(Lang::Fr.message(""), "");
         assert_eq!(Lang::Fr.action("Read Plan"), "Lire Plan");
+    }
+
+    #[test]
+    fn scan_incomplete_and_user_names_translate_safely() {
+        let scan_msg =
+            "Some files couldn't be checked. They stay as they were until the next check.";
+        assert_eq!(
+            Lang::Fr.message(scan_msg),
+            "Certains fichiers n'ont pas pu être vérifiés. Ils restent tels quels jusqu'à la prochaine vérification."
+        );
+        assert_eq!(
+            Lang::Es.message(scan_msg),
+            "Algunos archivos no se pudieron comprobar. Quedan tal como estaban hasta la próxima comprobación."
+        );
+
+        // User-named files, folders, and members matching UI labels stay verbatim.
+        assert_eq!(
+            Lang::Fr.message("Editor: a link to another place"),
+            "Editor : un lien vers un autre endroit"
+        );
+        assert_eq!(
+            Lang::Es.message("Editor: a link to another place"),
+            "Editor: un enlace a otro lugar"
+        );
+        assert_eq!(
+            Lang::Fr.message("The workspace folder: a link to another place"),
+            "Le dossier de l'espace de travail : un lien vers un autre endroit"
+        );
+        assert_eq!(
+            Lang::Fr.message("Editor, owner, 2 devices"),
+            "Editor, propriétaire, 2 appareils"
+        );
+        assert_eq!(
+            Lang::Fr.message("You, owner, 2 devices"),
+            "Vous, propriétaire, 2 appareils"
+        );
+        assert_eq!(
+            Lang::Fr.message("Account 09090909, can read"),
+            "Compte 09090909, lecture"
+        );
+        assert_eq!(Lang::Fr.message("Editor, can read"), "Editor, lecture");
     }
 
     #[test]

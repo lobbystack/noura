@@ -63,7 +63,7 @@ impl TextSize {
 
     pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Small => lang.pick("Small", "Petite", "Pequeña"),
+            Self::Small => lang.pick("Small", "Petite", "Pequeño"),
             Self::Default => lang.pick("Default", "Par défaut", "Normal"),
             Self::Large => lang.pick("Large", "Grande", "Grande"),
         }
@@ -191,11 +191,7 @@ impl LanguageChoice {
     /// The label shown in Settings, localized for `lang`.
     pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::System => lang.pick(
-                "System default",
-                "Par défaut (système)",
-                "Predeterminado del sistema",
-            ),
+            Self::System => lang.pick("System default", "Par défaut (système)", "Según el sistema"),
             Self::En => "English",
             Self::Fr => "Français",
             Self::Es => "Español",
@@ -419,5 +415,16 @@ mod tests {
         let loaded = store.load();
         assert_eq!(loaded.language, LanguageChoice::System);
         assert_eq!(loaded.zoom, 125);
+    }
+
+    #[test]
+    fn spanish_text_size_and_system_language_labels_are_grammatical_and_concise() {
+        use crate::i18n::Lang;
+        assert_eq!(TextSize::Small.title_in(Lang::Es), "Pequeño");
+        assert_eq!(TextSize::Small.title_in(Lang::Fr), "Petite");
+        assert_eq!(
+            LanguageChoice::System.title_in(Lang::Es),
+            "Según el sistema"
+        );
     }
 }

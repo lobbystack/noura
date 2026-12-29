@@ -40,7 +40,7 @@ fn alert(ui: &mut Ui, text: &str) {
 /// and the button that chooses it at the row's end. Returns whether you
 /// pressed it.
 fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
-    let name = lang.message(&branch.name);
+    let name = branch.name_in(lang);
     let label = lang.message(&branch.label);
     let text = if branch.deletes {
         lang.pick("Delete", "Supprimer", "Eliminar")
