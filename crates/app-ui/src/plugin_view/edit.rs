@@ -164,7 +164,7 @@ pub(super) fn editable(
     // Beside chips, a line is as tall as they are.
     let line = if kit.in_row {
         let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
-        ((CHIP_HEIGHT - row) / 2.0).round() as i8
+        ((CHIP_HEIGHT - row) / 2.0).floor().max(0.0) as i8
     } else {
         4
     };
@@ -223,7 +223,12 @@ pub(super) fn editable(
         Some(layouter) => field.layouter(layouter),
         None => field,
     };
+    let saved_interact_y = (style == EditableStyle::Line && kit.in_row)
+        .then(|| std::mem::replace(&mut ui.spacing_mut().interact_size.y, CHIP_HEIGHT));
     let mut output = field.show(ui);
+    if let Some(prev) = saved_interact_y {
+        ui.spacing_mut().interact_size.y = prev;
+    }
     // A title that takes the keyboard is selected, so typing replaces it.
     if take_focus && style == EditableStyle::Title {
         let all = CCursorRange::select_all(&output.galley);
@@ -296,11 +301,10 @@ pub(super) fn editable(
         } else {
             palette.foreground
         };
-        // Beside the text's row, which sits at the top of the field.
-        let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
-        let middle = rect.top() + f32::from(margin.top) + row / 2.0;
-        let square =
-            Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(ICON_SMALL));
+        let square = Rect::from_center_size(
+            pos2(rect.left() + 15.0, rect.center().y),
+            Vec2::splat(ICON_SMALL),
+        );
         icons::paint(ui.painter(), icon, square, color, false);
     }
     if response.gained_focus() || response.changed() {
