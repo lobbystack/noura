@@ -36,8 +36,10 @@ use crate::sync::{Secrets, SyncError, SyncService};
 /// How often the edits of open notes reach the disk while the server can't
 /// be reached, as often as they go out otherwise.
 const OFFLINE_TICK: std::time::Duration = std::time::Duration::from_millis(500);
-/// How long attachments go up before typing and other changes get a turn.
-const UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long attachments transfer before typing gets a turn while notes are open.
+const INTERACTIVE_UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long attachments transfer per turn while the app is idle.
+const BULK_UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(15);
 /// How many text review lines Settings lists.
 const TEXT_REVIEW_LINES: usize = 32;
 /// What Settings says after a device reports `sync_text_conflict`.
@@ -300,6 +302,8 @@ pub(super) struct Folder {
     owner_denied: bool,
     /// Receives live sync progress updates during rounds.
     progress_sink: Option<ProgressSink>,
+    /// Raised when interactive work wants an in-flight bulk transfer to yield.
+    yield_transfer: Option<Arc<AtomicBool>>,
 }
 
 /// What a failed round or action tells you in the Workspace sync section.
@@ -546,12 +550,18 @@ impl Folder {
         self.open_notes.set(false, false);
     }
 
-    /// A folder that keeps `open_notes` up to date and forwards live
-    /// progress updates to `progress_sink`.
-    pub(super) fn telling(open_notes: Arc<OpenNotes>, progress_sink: Option<ProgressSink>) -> Self {
+    /// A folder that keeps `open_notes` up to date, forwards live progress
+    /// updates to `progress_sink`, and yields bulk transfers on
+    /// `yield_transfer`.
+    pub(super) fn telling(
+        open_notes: Arc<OpenNotes>,
+        progress_sink: Option<ProgressSink>,
+        yield_transfer: Option<Arc<AtomicBool>>,
+    ) -> Self {
         Self {
             open_notes,
             progress_sink,
+            yield_transfer,
             ..Self::default()
         }
     }
@@ -679,6 +689,7 @@ impl Folder {
         // The sync this one replaces held the open notes' documents.
         self.free_notes();
         sync.set_progress_sink(self.progress_sink.clone());
+        sync.set_transfer_interrupt(self.yield_transfer.clone());
         self.has_entry = true;
         self.deleted = false;
         self.owner_cached = sync.may_set_up_again();
@@ -939,8 +950,13 @@ impl Folder {
         };
         text.set_served(true);
         sync.follow_changes();
-        sync.set_upload_turn(UPLOAD_TURN);
         text.serve(sync);
+        let interactive = sync.text_active() || text.has_work();
+        sync.set_upload_turn(if interactive {
+            INTERACTIVE_UPLOAD_TURN
+        } else {
+            BULK_UPLOAD_TURN
+        });
         self.open_notes
             .set(sync.text_active(), long.is_some() && self.live.connected());
         // A note that couldn't enter text mode asks again 2 seconds on, so
@@ -964,11 +980,23 @@ impl Folder {
         } else {
             let live = &mut self.live;
             let events = &mut self.heard;
+            let yield_flag = self.yield_transfer.clone();
             let changes = async {
                 loop {
                     match events.as_mut() {
                         Some(events) => match events.recv().await {
-                            Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            Ok(event) => {
+                                if event.source != local_core::EventSource::Sync
+                                    && let Some(flag) = &yield_flag
+                                {
+                                    flag.store(true, Ordering::Relaxed);
+                                }
+                                wake.notify_one();
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                if let Some(flag) = &yield_flag {
+                                    flag.store(true, Ordering::Relaxed);
+                                }
                                 wake.notify_one();
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => {

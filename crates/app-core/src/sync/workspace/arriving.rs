@@ -184,6 +184,7 @@ impl WorkspaceSync {
                     }
                 };
                 let workspace = self.state.workspace;
+                let interrupt = self.transfer_interrupt.clone();
                 let progress = &mut self.progress;
                 let result = service
                     .client()
@@ -192,6 +193,7 @@ impl WorkspaceSync {
                         &mut download,
                         Some(&awaited.revision),
                         Some(until),
+                        interrupt.as_deref(),
                         |offset, chunk| progress.note_download_blob_chunk(blob, offset, chunk),
                     )
                     .await;
@@ -201,7 +203,7 @@ impl WorkspaceSync {
                         self.arriving
                             .bodies
                             .insert(awaited.revision, Body::File(path));
-                        self.arriving.left = Instant::now() >= until;
+                        self.arriving.left = Instant::now() >= until || self.transfer_interrupted();
                     }
                     Ok(None) => {
                         self.arriving.download = Some(download);

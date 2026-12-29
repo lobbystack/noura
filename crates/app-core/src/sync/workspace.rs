@@ -46,6 +46,7 @@ mod unread;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use local_core::WorkspaceEngine;
 use sync_key_envelope::v2::unwrap;
@@ -227,6 +228,10 @@ const MAX_FILE_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 
 const ACCESS_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
 /// How often one push fetches again before it leaves the rest to the next.
 const MAX_LOOKS: usize = 64;
+/// Maximum number of blobs uploaded concurrently in one wave.
+const CONCURRENT_BLOBS: usize = 4;
+/// How often `upload_blobs` checkpoints completed uploads to the journal.
+const UPLOAD_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The sync state of one folder.
 pub struct WorkspaceSync {
@@ -295,6 +300,12 @@ pub struct WorkspaceSync {
     plan_checked: Option<std::time::Instant>,
     /// How long one round uploads attachments, or until they're up.
     upload_turn: Option<std::time::Duration>,
+    /// Raised by the app when interactive work, typing, or a local edit
+    /// wants an in-flight attachment transfer to yield at the next segment.
+    transfer_interrupt: Option<Arc<AtomicBool>>,
+    /// Server offsets of blobs created in this session that paused mid-upload,
+    /// so the next turn can resume directly with `PATCH`.
+    created_blobs: HashMap<Id, u64>,
     /// Whether the last round left an attachment on its way up.
     uploads_left: bool,
     /// The large attachments on their way down.
@@ -655,6 +666,8 @@ impl WorkspaceSync {
             usage_checked: None,
             plan_checked: None,
             upload_turn: None,
+            transfer_interrupt: None,
+            created_blobs: HashMap::new(),
             uploads_left: false,
             arriving: arriving::Arriving::default(),
             typing_only: false,
@@ -834,6 +847,8 @@ impl WorkspaceSync {
             usage_checked: None,
             plan_checked: None,
             upload_turn: None,
+            transfer_interrupt: None,
+            created_blobs: HashMap::new(),
             uploads_left: false,
             arriving: arriving::Arriving::default(),
             typing_only: false,
@@ -1049,7 +1064,7 @@ impl WorkspaceSync {
     }
 
     /// Registers a live progress sink that receives updates during rounds.
-    pub(crate) fn set_progress_sink(&mut self, sink: Option<ProgressSink>) {
+    pub fn set_progress_sink(&mut self, sink: Option<ProgressSink>) {
         self.progress.set_sink(sink);
     }
 
@@ -3585,33 +3600,280 @@ impl WorkspaceSync {
     }
 
     /// Uploads each blob of the outbox's records that hasn't reached the
-    /// server yet (§21). The ciphertext stays in the journal until the
-    /// server acknowledges the record that lists it. With an upload turn
-    /// set, attachments stop once it passed, and the ones still on their
-    /// way go behind the records that can go out now.
+    /// server yet (§21), up to [`CONCURRENT_BLOBS`] concurrently. The
+    /// ciphertext stays in the journal until the server acknowledges the
+    /// record that lists it. With an upload turn set, attachments stop once
+    /// it passed or an interrupt is raised, and the ones still on their way
+    /// go behind the records that can go out now.
     async fn upload_blobs(&mut self, service: &mut SyncService) -> Result<(), SyncError> {
+        use futures::stream::{FuturesUnordered, StreamExt};
+
+        struct Done {
+            index: usize,
+            blob: Id,
+            result: Result<(bool, u64), SyncError>,
+        }
+
         let until = self
             .upload_turn
             .map(|turn| std::time::Instant::now() + turn);
-        let mut index = 0;
         let mut sent = false;
         let checked = self.plan_checked;
-        while index < self.state.outbox.len() {
-            let outgoing = &self.state.outbox[index];
-            // Each turn sends at least one piece.
+        let mut dirty = false;
+        let mut last_save = std::time::Instant::now();
+        let mut cursor = 0usize;
+
+        loop {
+            let mut in_flight: FuturesUnordered<
+                std::pin::Pin<Box<dyn std::future::Future<Output = Done> + Send>>,
+            > = FuturesUnordered::new();
+            let mut active_indices = BTreeSet::new();
+            let mut active_blobs = BTreeSet::new();
+            let mut deferred_same_blob = false;
+            let mut needs_missing_file_prep = false;
+            let mut errors: Vec<(usize, Id, SyncError)> = Vec::new();
+            let (progress_tx, mut progress_rx) =
+                tokio::sync::mpsc::unbounded_channel::<(Id, u64, u64)>();
+
+            let drain_progress =
+                |progress: &mut progress::ProgressTracker,
+                 rx: &mut tokio::sync::mpsc::UnboundedReceiver<(Id, u64, u64)>| {
+                    while let Ok((blob_id, offset, bytes)) = rx.try_recv() {
+                        if bytes == 0 {
+                            progress.note_upload_resumed(blob_id, offset);
+                        } else {
+                            progress.note_upload_blob_sent(blob_id, offset, bytes);
+                        }
+                    }
+                };
+
+            loop {
+                while errors.is_empty()
+                    && !needs_missing_file_prep
+                    && in_flight.len() < CONCURRENT_BLOBS
+                    && cursor < self.state.outbox.len()
+                {
+                    let index = cursor;
+                    let may_wait = self.may_wait(index);
+                    let over = self.typing_only
+                        || (sent
+                            && (until.is_some_and(|u| std::time::Instant::now() >= u)
+                                || self.transfer_interrupted()));
+                    let Some(blob) = self.state.outbox[index]
+                        .upload
+                        .as_ref()
+                        .filter(|_| !self.state.outbox[index].uploaded)
+                        .cloned()
+                    else {
+                        cursor += 1;
+                        continue;
+                    };
+                    if over && may_wait {
+                        cursor += 1;
+                        continue;
+                    }
+                    if active_indices.contains(&index) {
+                        cursor += 1;
+                        continue;
+                    }
+                    if active_blobs.contains(&blob.blob) {
+                        deferred_same_blob = true;
+                        cursor += 1;
+                        continue;
+                    }
+                    let upload = state::upload_path(&blob.blob);
+                    let path = self.journal.dir().join(&upload);
+                    if !path.exists() {
+                        if !in_flight.is_empty() {
+                            needs_missing_file_prep = true;
+                            break;
+                        }
+                        if !self.seal_listed(index, &blob)? {
+                            self.created_blobs.remove(&blob.blob);
+                            self.give_up_blob(index)?;
+                            self.save()?;
+                            dirty = false;
+                            last_save = std::time::Instant::now();
+                            continue;
+                        }
+                    }
+
+                    sent = true;
+                    self.sending.owed = false;
+                    active_indices.insert(index);
+                    active_blobs.insert(blob.blob);
+                    cursor += 1;
+
+                    let mut client = service.client().clone();
+                    let workspace = self.state.workspace;
+                    let domain = self.state.domain;
+                    let known_offset = self.created_blobs.get(&blob.blob).copied();
+                    let worker_until = until.filter(|_| may_wait);
+                    let worker_interrupt =
+                        may_wait.then(|| self.transfer_interrupt.clone()).flatten();
+                    let tx = progress_tx.clone();
+                    let blob_id = blob.blob;
+
+                    in_flight.push(Box::pin(async move {
+                        let result = client
+                            .upload_blob_progress(
+                                workspace,
+                                domain,
+                                &blob,
+                                &path,
+                                known_offset,
+                                worker_until,
+                                worker_interrupt.as_deref(),
+                                |offset, bytes| {
+                                    let _ = tx.send((blob_id, offset, bytes));
+                                },
+                            )
+                            .await;
+                        Done {
+                            index,
+                            blob: blob_id,
+                            result,
+                        }
+                    }));
+                }
+
+                if in_flight.is_empty() {
+                    drain_progress(&mut self.progress, &mut progress_rx);
+                    break;
+                }
+
+                tokio::select! {
+                    biased;
+                    Some(done) = in_flight.next() => {
+                        drain_progress(&mut self.progress, &mut progress_rx);
+                        active_indices.remove(&done.index);
+                        active_blobs.remove(&done.blob);
+                        match done.result {
+                            Ok((complete, offset)) => {
+                                if complete {
+                                    self.created_blobs.remove(&done.blob);
+                                    for outgoing in &mut self.state.outbox {
+                                        if outgoing
+                                            .upload
+                                            .as_ref()
+                                            .is_some_and(|u| u.blob == done.blob)
+                                        {
+                                            outgoing.uploaded = true;
+                                        }
+                                    }
+                                    dirty = true;
+                                    if last_save.elapsed() >= UPLOAD_SAVE_EVERY
+                                        && errors.is_empty()
+                                    {
+                                        self.save()?;
+                                        dirty = false;
+                                        last_save = std::time::Instant::now();
+                                    }
+                                } else {
+                                    self.created_blobs.insert(done.blob, offset);
+                                }
+                            }
+                            Err(error) => {
+                                self.created_blobs.remove(&done.blob);
+                                errors.push((done.index, done.blob, error));
+                            }
+                        }
+                    }
+                    Some((blob_id, offset, bytes)) = progress_rx.recv() => {
+                        if bytes == 0 {
+                            self.progress.note_upload_resumed(blob_id, offset);
+                        } else {
+                            self.progress.note_upload_blob_sent(blob_id, offset, bytes);
+                        }
+                    }
+                }
+            }
+
+            if !errors.is_empty() {
+                errors.sort_by_key(|(index, _, _)| *index);
+                for (_, blob_id, error) in errors {
+                    let Some(pos) = self.state.outbox.iter().position(|o| {
+                        !o.uploaded && o.upload.as_ref().is_some_and(|u| u.blob == blob_id)
+                    }) else {
+                        continue;
+                    };
+                    match error {
+                        // One of the records behind it may be the delete that frees
+                        // the space (§20).
+                        SyncError::Refused { code, .. } if code == "quota_exceeded" => {
+                            self.wait_for_space(pos)?;
+                            dirty = true;
+                        }
+                        // The workspace takes nothing until it's back within its
+                        // owner's plan; the record waits where it is (§20).
+                        SyncError::Refused { code, .. } if code == "over_plan" => {
+                            self.over_plan_now();
+                            self.save()?;
+                            return Ok(());
+                        }
+                        // The file stays on this device, and captures leave it out
+                        // while it stays above the plan's largest file (§20).
+                        SyncError::Refused { code, detail, .. } if code == "file_too_large" => {
+                            self.state.max_file = detail
+                                .as_deref()
+                                .and_then(|d| FileTooLargeDetail::from_bytes(d).ok())
+                                .map(|d| d.max_file_bytes)
+                                .or(self.state.max_file);
+                            self.max_file_learned = Some(std::time::Instant::now());
+                            self.give_up_blob(pos)?;
+                            dirty = true;
+                        }
+                        SyncError::Refused { code, .. } if code == "forbidden" => {
+                            if let Err(error) =
+                                Box::pin(self.refused_at(service, pos, &code, None)).await
+                            {
+                                if dirty {
+                                    self.save()?;
+                                }
+                                return Err(error);
+                            }
+                            dirty = true;
+                        }
+                        error => {
+                            if error.waited_out() {
+                                service.client().forget_connections();
+                            }
+                            if dirty {
+                                self.save()?;
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                if dirty {
+                    self.save()?;
+                    dirty = false;
+                    last_save = std::time::Instant::now();
+                }
+                if self.plan_checked != checked {
+                    return Ok(());
+                }
+                cursor = 0;
+                continue;
+            }
+
+            if needs_missing_file_prep {
+                continue;
+            }
+
             let over = self.typing_only
-                || (sent && until.is_some_and(|until| std::time::Instant::now() >= until));
-            if outgoing.upload.is_none() || outgoing.uploaded || (over && self.may_wait(index)) {
-                index += 1;
-            } else {
-                sent = true;
-                self.sending.owed = false;
-                index += usize::from(self.upload_at(service, index, until).await?);
+                || (sent
+                    && (until.is_some_and(|u| std::time::Instant::now() >= u)
+                        || self.transfer_interrupted()));
+            if deferred_same_blob && !over {
+                cursor = 0;
+                continue;
             }
-            // An upload answered `over_plan`: nothing else goes now.
-            if self.plan_checked != checked {
-                return Ok(());
-            }
+            break;
+        }
+
+        if dirty {
+            self.save()?;
         }
         if self.attachments_wait() {
             self.uploads_left = true;
@@ -3624,6 +3886,20 @@ impl WorkspaceSync {
     /// changes through, instead of until they're all up.
     pub fn set_upload_turn(&mut self, turn: std::time::Duration) {
         self.upload_turn = Some(turn);
+    }
+
+    /// Sets an interrupt flag that makes in-flight attachment uploads and
+    /// downloads yield at the next segment boundary.
+    pub fn set_transfer_interrupt(&mut self, interrupt: Option<Arc<AtomicBool>>) {
+        self.transfer_interrupt = interrupt;
+    }
+
+    /// Whether interactive work asked an in-flight attachment transfer to
+    /// yield.
+    pub(super) fn transfer_interrupted(&self) -> bool {
+        self.transfer_interrupt
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
 
     /// Whether the last round left an attachment on its way up, so the
@@ -3737,19 +4013,29 @@ impl WorkspaceSync {
         let workspace = self.state.workspace;
         let domain = self.state.domain;
         let blob_id = blob.blob;
+        self.created_blobs.remove(&blob_id);
         let progress = &mut self.progress;
         let uploaded = service
             .client()
-            .upload_blob_progress(workspace, domain, &blob, &path, until, |offset, sent| {
-                if sent == 0 {
-                    progress.note_upload_resumed(blob_id, offset);
-                } else {
-                    progress.note_upload_blob_sent(blob_id, offset, sent);
-                }
-            })
+            .upload_blob_progress(
+                workspace,
+                domain,
+                &blob,
+                &path,
+                None,
+                until,
+                None,
+                |offset, sent| {
+                    if sent == 0 {
+                        progress.note_upload_resumed(blob_id, offset);
+                    } else {
+                        progress.note_upload_blob_sent(blob_id, offset, sent);
+                    }
+                },
+            )
             .await;
         let stayed = match uploaded {
-            Ok(complete) => {
+            Ok((complete, _)) => {
                 self.state.outbox[index].uploaded = complete;
                 true
             }

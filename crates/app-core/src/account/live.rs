@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -117,6 +117,9 @@ struct Shared {
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Ends a round's waiting pull when a message arrives.
     interrupt: tokio::sync::Notify,
+    /// Signals an in-flight bulk transfer to yield at the next segment
+    /// boundary for interactive work, typing, or user actions.
+    yield_transfer: Arc<AtomicBool>,
     /// When the app let go of the account. It stays set.
     leaving: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
     /// The notes whose last words only the thread can save.
@@ -340,6 +343,7 @@ impl Drop for LiveAccount {
     fn drop(&mut self) {
         let now = tokio::time::Instant::now();
         self.shared.leaving.send_replace(Some(now));
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         let (closed, _) = channel();
         drop(std::mem::replace(
             &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
@@ -377,6 +381,7 @@ impl LiveAccount {
             members: Mutex::new(MembersScreen::default()),
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
+            yield_transfer: Arc::new(AtomicBool::new(false)),
             leaving: tokio::sync::watch::Sender::new(None),
             open_notes: Arc::default(),
             typing_save: Mutex::default(),
@@ -401,6 +406,7 @@ impl LiveAccount {
                     .send(Message::TextWork);
             }
             if let Some(shared) = interrupted.upgrade() {
+                shared.yield_transfer.store(true, Ordering::Relaxed);
                 shared.interrupt.notify_one();
             }
         }));
@@ -429,7 +435,11 @@ impl LiveAccount {
             last_part: None,
             members_last: false,
             upkeep: Upkeep::default(),
-            folder: Folder::telling(shared.open_notes.clone(), Some(progress_sink)),
+            folder: Folder::telling(
+                shared.open_notes.clone(),
+                Some(progress_sink),
+                Some(shared.yield_transfer.clone()),
+            ),
             sharing: Sharing::default(),
             membership: Membership::default(),
             invited: None,
@@ -511,6 +521,7 @@ impl LiveAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .send(message);
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         self.shared.interrupt.notify_one();
     }
 }
@@ -1086,6 +1097,7 @@ impl Driver {
             } else {
                 TICK
             };
+            self.shared.yield_transfer.store(false, Ordering::Relaxed);
             match actions.recv_timeout(wait) {
                 Ok(Message::Account(action)) => {
                     work.run(Box::pin(self.handle(action)));
