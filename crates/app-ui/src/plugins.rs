@@ -518,7 +518,8 @@ fn details_page(
     let plugin_section = format!("plugin-settings:{}", row.id);
     let declared = pages.pass.frame.settings(&plugin_section).is_some();
     let shortcuts = crate::speech::has_shortcuts(app, &row.id);
-    if row.enabled && (declared || shortcuts) {
+    let dictation_sound = row.id == app_core::DICTATION_PLUGIN;
+    if row.enabled && (declared || shortcuts || dictation_sound) {
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
@@ -529,6 +530,12 @@ fn details_page(
                         crate::speech::divider(ui);
                     }
                     crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+                }
+                if dictation_sound {
+                    if shortcuts || declared {
+                        crate::speech::divider(ui);
+                    }
+                    crate::speech::sound_row(ui, app, pages.speech);
                 }
             });
         ui.add_space(SPACE_24);

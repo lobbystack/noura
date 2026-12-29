@@ -29,7 +29,9 @@ use speech::audio::{AudioBackend, FakeAudio, FakeBackend, Source};
 use speech::engine::{Engine, FakeEngine};
 use speech::paste::Paster;
 use speech::recording::{Change, State};
-use speech::signals::{Choice, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position};
+use speech::signals::{
+    Choice, DictationSound, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position,
+};
 use speech::state::PluginSpeech;
 use speech::{Event, Speech, SpeechConfig, SpeechError};
 
@@ -217,6 +219,9 @@ impl SpeechKernel {
             },
             microphone_watch: devices.microphone_watch,
         });
+        if !speech.has_saved_sound() && legacy_dictation_sounds_disabled(app_data) {
+            let _ = speech.set_sound(DictationSound::Off);
+        }
         let notifier = devices.notifier;
         let kernel = Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -899,4 +904,21 @@ impl SpeechKernel {
         }
         Ok(())
     }
+}
+
+/// Whether an older Dictation plugin settings file on this device had
+/// `sounds: false`, used once to carry that choice into `speech/state.json`.
+fn legacy_dictation_sounds_disabled(app_data: &std::path::Path) -> bool {
+    let path = app_data.join("plugin-settings/dictation.yaml");
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(settings) = workspace_format::parse_plugin_settings(&bytes) else {
+        return false;
+    };
+    let json = workspace_format::plugin_settings_to_json(&settings);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return false;
+    };
+    value.get("sounds").and_then(serde_json::Value::as_bool) == Some(false)
 }
