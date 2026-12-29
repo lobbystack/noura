@@ -16,8 +16,8 @@
 	path="fr/privacy/"
 >
 	<p class="note">
-		Noura fonctionne sur votre ordinateur, et vos notes, tâches et projets
-		restent dans des fichiers sur votre appareil. Si vous activez la
+		Noura fonctionne sur votre ordinateur, iPhone ou iPad, et vos notes, tâches
+		et projets restent dans des fichiers sur votre appareil. Si vous activez la
 		synchronisation, nous conservons une copie chiffrée que nous ne pouvons pas
 		lire. L’application ne nous envoie aucune donnée d’analyse, et nous ne
 		vendons ni ne louons aucun renseignement personnel.
@@ -25,9 +25,9 @@
 
 	<h2 id="who-we-are">Qui nous sommes</h2>
 	<p>
-		{legal.entity} (« Noura », « nous ») publie le site et l’application de bureau
-		Noura, et exploite la synchronisation Noura. Notre entreprise est située au Québec
-		(Canada).
+		{legal.entity} (« Noura », « nous ») publie le site Noura et les
+		applications Noura pour ordinateur, iPhone et iPad, et exploite la
+		synchronisation Noura. Notre entreprise est située au Québec (Canada).
 	</p>
 	<p>
 		{legal.privacyOfficerFr}, est responsable de la protection des
@@ -39,7 +39,7 @@
 	<h2 id="scope">Ce que couvre cette politique</h2>
 	<ul>
 		<li>Le site noura.app</li>
-		<li>L’application de bureau Noura pour macOS, Windows et Linux</li>
+		<li>Les applications Noura pour macOS, Windows, Linux, iPhone et iPad</li>
 		<li>La synchronisation Noura, le service hébergé à sync.noura.app</li>
 	</ul>
 	<p>
@@ -128,14 +128,24 @@
 		soit sur votre espace de travail. models.dev reçoit votre adresse IP et des
 		détails de base sur la requête.
 	</p>
+	<p>
+		Sur iPhone et iPad, Apple distribue l’application et ses mises à jour, et
+		toutes les extensions de Noura y sont déjà intégrées. L’application
+		télécharge la liste publique des modèles d’IA de models.dev environ une fois
+		par jour lorsqu’un fournisseur est connecté.
+	</p>
 
-	<h3>Quand vous utilisez l’application de bureau</h3>
+	<h3>Quand vous utilisez l’application</h3>
 	<p>
 		Votre espace de travail est un dossier sur votre appareil. À moins que vous
 		n’activiez la synchronisation, nous n’en recevons pas le contenu. Noura
 		conserve aussi ses réglages locaux et d’autres données d’application sur
 		votre appareil. L’application ne nous envoie aucune donnée d’utilisation ni
-		aucun rapport de plantage.
+		aucun rapport de plantage. Si vous testez Noura par TestFlight, Apple
+		recueille des rapports de plantage, des données d’utilisation et les
+		commentaires que vous envoyez, et les partage avec nous. La dictée, la
+		transcription, le navigateur des Orbs, la connexion ChatGPT et les serveurs
+		MCP ne sont offerts que sur ordinateur.
 	</p>
 	<ul>
 		<li>
@@ -154,6 +164,18 @@
 			synchronisés avec l’espace de travail si vous activez la synchronisation; seul
 			ce qu’une exécution envoie parvient au fournisseur. La politique de confidentialité
 			du fournisseur s’applique. Nous ne recevons rien de tout cela.
+		</li>
+		<li>
+			<strong>Clavardage et Orbs sur iPhone et iPad.</strong> Chat envoie vos
+			messages et les notes qu’il lit au fournisseur d’IA que vous connectez,
+			avec votre propre clé. L’écran où vous le connectez nomme cette
+			entreprise, et rien ne lui est envoyé avant que vous appuyiez sur Connect.
+			Disconnect retire la clé de l’appareil et arrête une réponse en cours. Les
+			Orbs ne s’exécutent pas sur iPhone ni sur iPad. Un message que vous
+			envoyez à un Orb depuis l’appareil passe par la synchronisation chiffrée
+			jusqu’à un ordinateur qui l’exécute, et cet ordinateur l’envoie à son
+			propre fournisseur d’IA. Dans un espace de travail partagé, il peut s’agir
+			de l’ordinateur et du fournisseur d’un autre membre.
 		</li>
 		<li>
 			<strong>Approbations, modes et exécutions.</strong> Les nouveaux Orbs et les
@@ -192,22 +214,25 @@
 			et les conditions des sites s’appliquent. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
-			<strong>Recherche sur le Web.</strong> La recherche sur le Web reste
-			activée jusqu’à ce que vous la désactiviez dans les réglages de l’IA.
-			Quand une conversation ou un Orb fait une recherche sur le Web, Noura
-			envoie la requête, de votre appareil, au fournisseur d’IA de cette
-			conversation si ce fournisseur fait lui-même ses recherches&nbsp;: OpenAI,
-			y compris votre forfait ChatGPT, Anthropic, DeepSeek, xAI ou OpenRouter.
-			Avec tout autre fournisseur, ou si cette recherche échoue, Noura envoie la
+			<strong>Recherche sur le Web.</strong> Sur un ordinateur, la recherche sur
+			le Web reste activée jusqu’à ce que vous la désactiviez dans les réglages
+			de l’IA. Sur iPhone et iPad, Chat peut effectuer des recherches sur le Web
+			lorsqu’un fournisseur est connecté. Quand une conversation ou un Orb fait
+			une recherche sur le Web, Noura envoie la requête, de votre appareil, au
+			fournisseur d’IA de cette conversation si ce fournisseur fait lui-même ses
+			recherches&nbsp;: OpenAI, y compris votre forfait ChatGPT, Anthropic,
+			DeepSeek, xAI ou OpenRouter. Avec tout autre fournisseur, Noura envoie la
 			requête à
 			<a href="https://exa.ai/privacy-policy">Exa</a>,
 			<a href="https://parallel.ai/privacy-policy">Parallel</a> ou
 			<a href="https://www.tavily.com/privacy">Tavily</a>, qui n’exigent aucun
-			compte. Chacun reçoit la requête et votre adresse IP, et les traite selon
-			sa propre politique de confidentialité (en anglais). Quand l’IA lit une
-			page Web, ce site reçoit votre adresse IP, comme il la recevrait de votre
-			navigateur, et le texte de la page est envoyé au fournisseur d’IA quand
-			l’IA le lit. Nous ne recevons rien de tout cela.
+			compte. Sur un ordinateur, elle le fait aussi si la recherche du
+			fournisseur échoue. Sur iPhone et iPad, elle ne le fait pas et la
+			recherche échoue à la place. Chacun reçoit la requête et votre adresse IP,
+			et les traite selon sa propre politique de confidentialité (en anglais).
+			Quand l’IA lit une page Web, ce site reçoit votre adresse IP, comme il la
+			recevrait de votre navigateur, et le texte de la page est envoyé au
+			fournisseur d’IA quand l’IA le lit. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
 			<strong>Dictée et transcription.</strong> La dictée et la transcription enregistrent
@@ -236,6 +261,12 @@
 			identifiants dans le gestionnaire d’identifiants de votre système
 			d’exploitation et communique directement de votre appareil avec les
 			serveurs que vous configurez; nous ne recevons jamais ces échanges.
+		</li>
+		<li>
+			<strong>Widgets et partage sur iPhone et iPad.</strong> Les widgets lisent
+			un bref résumé des tâches du jour et le titre de votre dernière note. Ce
+			que vous partagez vers Noura depuis une autre application attend sur
+			l’appareil jusqu’à ce que vous ouvriez Noura.
 		</li>
 	</ul>
 
@@ -356,9 +387,10 @@
 		dans le cadre d’une reprise après sinistre.
 	</p>
 	<p>
-		Dans Paramètres > Compte (Settings > Account), vous pouvez supprimer tout
-		votre compte de synchronisation avec <strong>Delete account</strong>, ou
-		nous écrire si vous ne pouvez pas ouvrir l’application. Si vous avez un
+		Dans Paramètres > Compte (Settings > Account), ou Settings > Sync &amp;
+		account sur iPhone et iPad, vous pouvez supprimer tout votre compte de
+		synchronisation avec <strong>Delete account</strong>, ou nous écrire si vous
+		ne pouvez pas ouvrir l’application. Si vous avez un
 		abonnement payant actif, nous l’annulons auprès de {processor} avant toute
 		suppression; si l’annulation échoue, le compte reste ouvert pour que vous ne
 		continuiez pas à payer pour un compte supprimé. La suppression de votre
