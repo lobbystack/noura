@@ -291,40 +291,40 @@ fn a_switch_meets_the_middle_of_its_text_when_a_problem_shows() {
 
 #[test]
 fn a_member_s_and_a_device_s_text_meets_the_middle_of_its_buttons() {
-    let rows = |harness: &Ui, texts: &[&str], buttons: &[&str]| {
-        for text in texts {
-            let lines: Vec<Rect> = text
-                .split('|')
-                .map(|line| harness.query_all_by_label(line).last().unwrap().rect())
-                .collect();
-            let block = lines.into_iter().reduce(|a, b| a.union(b)).unwrap();
-            let button = buttons
-                .iter()
-                .flat_map(|button| harness.query_all_by_role_and_label(Role::Button, button))
-                .map(|button| button.rect())
-                .min_by(|a, b| {
-                    let far = |rect: &Rect| (rect.center().y - block.center().y).abs();
-                    far(a).total_cmp(&far(b))
-                })
-                .unwrap();
-            assert_level(text, block, button.center().y);
-        }
-    };
     let app_data = tempfile::tempdir().unwrap();
     let members = crate::members::with_every_row(app_data.path());
-    rows(
-        &members,
-        &[
-            "Account 02020202, editor, 1 device",
-            "Account 03030303, viewer, 1 device",
-            "Account 02020202, can read",
-            "Account 03030303",
+    for (group_label, role, control) in [
+        ("Account 02020202, editor, 1 device", Role::ComboBox, "Role"),
+        ("Account 03030303, viewer, 1 device", Role::ComboBox, "Role"),
+        (
             "Salaries.md seems to come from a restricted folder. Moving it shows it to 1 more person.",
+            Role::Button,
+            "Move",
+        ),
+        (
             "2 files in Old wait for you. Confirming shows them to 3 more people.",
-        ],
-        &["Remove", "Remove access", "Move", "Confirm", "Can edit"],
-    );
+            Role::Button,
+            "Confirm",
+        ),
+    ] {
+        let group = members.get_by_role_and_label(Role::Group, group_label);
+        let control = group.get_by_role_and_label(role, control).rect();
+        assert_level(group_label, text_block(&group, &[]), control.center().y);
+    }
+    let pay = members.get_by_role_and_label(Role::Group, "Pay");
+    let grant_text = ["Account 02020202", "Can read"]
+        .into_iter()
+        .map(|line| pay.get_by_label(line).rect())
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    let remove_access = pay
+        .get_by_role_and_label(Role::Button, "Remove access")
+        .rect();
+    assert_level("Pay grant", grant_text, remove_access.center().y);
+
     let app_data = tempfile::tempdir().unwrap();
     let account = crate::account::with_devices(app_data.path());
-    rows(&account, &["Device"], &["Remove"]);
+    let device = account.query_all_by_label("Device").last().unwrap().rect();
+    let remove = account.get_by_role_and_label(Role::Button, "Remove").rect();
+    assert_level("Device", device, remove.center().y);
 }

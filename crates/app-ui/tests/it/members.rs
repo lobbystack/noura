@@ -1,9 +1,8 @@
 //! Settings' Members section through AccessKit (sync-v2.md §8, §11): a
-//! workspace that doesn't sync shows no People section; otherwise the section
-//! lists the members with the role changes and removal your role allows,
-//! and the open invitations with their role and status, Copy link and
-//! Revoke. A row leaves once the invitation ends, and removing a member
-//! asks first and says that copies they have stay with them.
+//! workspace that doesn't sync shows no People cards; otherwise Sync renders
+//! separate cards for People, Invitations, Restricted folders, and Leave
+//! workspace, with role dropdowns, an invite role picker, and confirmation
+//! dialogs before destructive actions.
 
 use crate::support;
 use std::sync::{Arc, Mutex};
@@ -16,7 +15,10 @@ use app_core::members::{
 use app_core::{App, settings_section};
 use app_ui::NouraUi;
 use egui::accesskit;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use support::FakePicker;
 
 #[derive(Default)]
@@ -94,11 +96,35 @@ fn admin_screen() -> MembersScreen {
         members: vec![
             MemberEntry {
                 you: true,
-                ..member(Id([1; 16]), "You, admin, 1 device", Role::Admin, vec![], false)
+                ..member(
+                    Id([1; 16]),
+                    "You, admin, 1 device",
+                    Role::Admin,
+                    vec![],
+                    false,
+                )
             },
-            member(Id([9; 16]), "Account 09090909, owner, 2 devices", Role::Owner, vec![], false),
-            member(BEN, "Account 02020202, editor, 1 device", Role::Editor, vec![Role::Viewer], true),
-            member(CLEO, "Account 03030303, viewer, 1 device", Role::Viewer, vec![Role::Editor], true),
+            member(
+                Id([9; 16]),
+                "Account 09090909, owner, 2 devices",
+                Role::Owner,
+                vec![],
+                false,
+            ),
+            member(
+                BEN,
+                "Account 02020202, editor, 1 device",
+                Role::Editor,
+                vec![Role::Viewer],
+                true,
+            ),
+            member(
+                CLEO,
+                "Account 03030303, viewer, 1 device",
+                Role::Viewer,
+                vec![Role::Editor],
+                true,
+            ),
         ],
         invitations: vec![
             invitation(
@@ -141,12 +167,23 @@ fn people_waits_until_the_workspace_syncs() {
                 .query_by_role_and_label(accesskit::Role::Group, "People")
                 .is_none()
         );
+        assert!(
+            harness
+                .query_by_role_and_label(accesskit::Role::Group, "Invitations")
+                .is_none()
+        );
         assert!(harness.query_by_label(why).is_none());
         assert_eq!(members.taken(), vec![MembersAction::Refresh]);
     }
     members.show(admin_screen());
     let harness = harness(app_data.path(), members.clone());
     harness.get_by_role_and_label(accesskit::Role::Group, "People");
+    harness.get_by_role_and_label(accesskit::Role::Group, "Invitations");
+    assert!(
+        harness.query_by_label_contains("Your role").is_none(),
+        "your role appears in your own row instead of a redundant summary line"
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
@@ -157,7 +194,8 @@ fn invitations_show_their_role_and_status_and_leave_once_they_end() {
     let mut harness = harness(app_data.path(), members.clone());
     assert_eq!(members.taken(), vec![MembersAction::Refresh]);
 
-    let pending = harness.get_by_role_and_label(
+    let invitations = harness.get_by_role_and_label(accesskit::Role::Group, "Invitations");
+    let pending = invitations.get_by_role_and_label(
         accesskit::Role::Group,
         "Editor invitation, waiting for them to accept, expires 2026-11-06 10:00",
     );
@@ -184,6 +222,14 @@ fn invitations_show_their_role_and_status_and_leave_once_they_end() {
     );
     accepted
         .get_by_role_and_label(accesskit::Role::Button, "Revoke")
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_role_and_label(
+            accesskit::Role::Group,
+            "Viewer invitation, accepted, waiting for approval, expires 2026-11-07 09:30",
+        )
+        .get_by_role_and_label(accesskit::Role::Button, "Revoke")
         .click();
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::Revoke(ACCEPTED)]);
@@ -197,7 +243,10 @@ fn invitations_show_their_role_and_status_and_leave_once_they_end() {
     });
     harness.run();
     harness.get_by_label("Invitation revoked");
-    harness.get_by_label("No open invitations.");
+    assert!(
+        harness.query_by_label("No open invitations.").is_none(),
+        "empty invitations stay clean without filler text"
+    );
     assert!(
         harness
             .query_by_role_and_label(
@@ -206,6 +255,7 @@ fn invitations_show_their_role_and_status_and_leave_once_they_end() {
             )
             .is_none()
     );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
@@ -215,12 +265,23 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     members.show(admin_screen());
     let mut harness = harness(app_data.path(), members.clone());
     members.taken();
+
+    // The invite role picker defaults to Editor and omits Admin for an admin.
+    let picker = harness.get_by_role_and_label(accesskit::Role::ComboBox, "Invite role");
+    assert_eq!(picker.accesskit_node().value().as_deref(), Some("Editor"));
+    picker.click();
+    harness.run();
     assert!(
         harness
-            .query_by_role_and_label(accesskit::Role::Button, "Invite admin")
+            .query_by_role_and_label(accesskit::Role::MenuItem, "Admin")
             .is_none(),
         "only the owner invites admins"
     );
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Editor")
+        .click();
+    harness.run();
+
     harness
         .get_by_role_and_label(accesskit::Role::TextInput, "Your name")
         .click();
@@ -230,7 +291,7 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
         .type_text("Cleo");
     harness.run();
     harness
-        .get_by_role_and_label(accesskit::Role::Button, "Invite editor")
+        .get_by_role_and_label(accesskit::Role::Button, "Invite")
         .click();
     harness.run();
     assert_eq!(
@@ -244,6 +305,27 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
         ]
     );
 
+    // Switch invite role to Viewer and invite again.
+    harness
+        .get_by_role_and_label(accesskit::Role::ComboBox, "Invite role")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Viewer")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::Button, "Invite")
+        .click();
+    harness.run();
+    assert_eq!(
+        members.taken(),
+        vec![MembersAction::Invite {
+            role: Role::Viewer,
+            your_name: "Cleo".into(),
+        }]
+    );
+
     // The new link goes to the clipboard once.
     members.show(MembersScreen {
         copy: Some(LinkText(
@@ -253,6 +335,7 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     });
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::Copied]);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
@@ -263,17 +346,42 @@ fn roles_change_and_a_removal_asks_first() {
     let mut harness = harness(app_data.path(), members.clone());
     members.taken();
 
+    // Non-actionable rows (yourself and Owner) show a role badge, no dropdown.
+    let you = harness.get_by_role_and_label(accesskit::Role::Group, "You, admin, 1 device");
+    you.get_by_label("Admin");
+    assert!(
+        you.query_by_role_and_label(accesskit::Role::ComboBox, "Role")
+            .is_none()
+    );
+
     let owner =
         harness.get_by_role_and_label(accesskit::Role::Group, "Account 09090909, owner, 2 devices");
+    owner.get_by_label("Owner");
     assert!(
         owner
-            .query_by_role_and_label(accesskit::Role::Button, "Remove")
+            .query_by_role_and_label(accesskit::Role::ComboBox, "Role")
             .is_none(),
-        "an admin doesn't remove the owner"
+        "an admin can't change or remove the owner"
     );
+
+    // Change Ben from Editor to Viewer via the role dropdown.
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Account 02020202, editor, 1 device")
-        .get_by_role_and_label(accesskit::Role::Button, "Make viewer")
+        .get_by_role_and_label(accesskit::Role::ComboBox, "Role")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(accesskit::Role::MenuItem, "Admin")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(accesskit::Role::MenuItem, "Make owner")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Viewer")
         .click();
     harness.run();
     assert_eq!(
@@ -284,9 +392,14 @@ fn roles_change_and_a_removal_asks_first() {
         }]
     );
 
+    // Remove Cleo via the role dropdown; it asks before removing.
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Account 03030303, viewer, 1 device")
-        .get_by_role_and_label(accesskit::Role::Button, "Remove")
+        .get_by_role_and_label(accesskit::Role::ComboBox, "Role")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Remove")
         .click();
     harness.run();
     assert!(
@@ -332,12 +445,47 @@ fn roles_change_and_a_removal_asks_first() {
         .click();
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::Leave]);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
-fn the_owner_transfers_ownership_before_leaving() {
+fn solo_owner_hides_leave_and_multi_member_owner_transfers_first() {
     let app_data = tempfile::tempdir().unwrap();
     let members = Arc::new(FakeMembers::default());
+
+    // Solo owner of a personal workspace: Leave workspace stays hidden.
+    members.show(MembersScreen {
+        you: Some(Role::Owner),
+        your_name: Some(String::new()),
+        members: vec![MemberEntry {
+            you: true,
+            ..member(
+                Id([1; 16]),
+                "You, owner, 1 device",
+                Role::Owner,
+                vec![],
+                false,
+            )
+        }],
+        invite_roles: vec![Role::Admin, Role::Editor, Role::Viewer],
+        may_leave: false,
+        ..MembersScreen::default()
+    });
+    let mut harness = harness(app_data.path(), members.clone());
+    members.taken();
+    assert!(
+        harness
+            .query_by_label("Make another member the owner first.")
+            .is_none(),
+        "a solo owner sees no transfer-before-leaving notice"
+    );
+    assert!(
+        harness.query_by_label("Leave workspace").is_none(),
+        "a solo owner sees no Leave workspace card"
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Once another member joins, the notice shows and Make owner lives in the role menu.
     members.show(MembersScreen {
         you: Some(Role::Owner),
         members: vec![
@@ -366,14 +514,29 @@ fn the_owner_transfers_ownership_before_leaving() {
         may_leave: false,
         ..MembersScreen::default()
     });
-    let mut harness = harness(app_data.path(), members.clone());
-    members.taken();
+    harness.run();
     harness.get_by_label("Make another member the owner first.");
-    harness.get_by_role_and_label(accesskit::Role::Button, "Invite admin");
-    let ben =
-        harness.get_by_role_and_label(accesskit::Role::Group, "Account 02020202, editor, 1 device");
-    ben.get_by_role_and_label(accesskit::Role::Button, "Make admin");
-    ben.get_by_role_and_label(accesskit::Role::Button, "Make owner")
+
+    // Owner can invite Admin from the invite role dropdown.
+    harness
+        .get_by_role_and_label(accesskit::Role::ComboBox, "Invite role")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(accesskit::Role::MenuItem, "Admin");
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Editor")
+        .click();
+    harness.run();
+
+    // Transfer ownership through Ben's role dropdown.
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "Account 02020202, editor, 1 device")
+        .get_by_role_and_label(accesskit::Role::ComboBox, "Role")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(accesskit::Role::MenuItem, "Admin");
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Make owner")
         .click();
     harness.run();
     harness
@@ -382,6 +545,7 @@ fn the_owner_transfers_ownership_before_leaving() {
         .click();
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::TransferOwner(BEN)]);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 const PAY: Id = Id([6; 16]);
@@ -429,6 +593,7 @@ pub(crate) fn with_every_row(app_data: &std::path::Path) -> Harness<'static, Nou
     members.show(MembersScreen {
         members: admin.members,
         invitations: admin.invitations,
+        invite_roles: admin.invite_roles,
         ..folders_screen()
     });
     harness(app_data, members)
@@ -477,6 +642,7 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
             people: [CLEO].into(),
         }]
     );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
@@ -487,11 +653,8 @@ fn taking_a_member_off_a_folder_says_what_they_lose_and_a_returning_grant_warns(
     let mut harness = harness(app_data.path(), members.clone());
     members.taken();
 
-    harness.get_by_role_and_label(
-        accesskit::Role::Alert,
-        "Had access before. Granted again, it can read what was written while it was away.",
-    );
-    harness
+    let restricted = harness.get_by_role_and_label(accesskit::Role::Group, "Restricted folders");
+    restricted
         .get_by_role_and_label(accesskit::Role::Group, "Pay")
         .get_by_role_and_label(accesskit::Role::Button, "Remove access")
         .click();
@@ -510,6 +673,48 @@ fn taking_a_member_off_a_folder_says_what_they_lose_and_a_returning_grant_warns(
             account: BEN
         }]
     );
+
+    // Picking a returning candidate from Add member shows the security alert before granting.
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "Pay")
+        .get_by_role_and_label(accesskit::Role::Button, "Add member")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Account 03030303")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(
+        accesskit::Role::Alert,
+        "Had access before. Granted again, it can read what was written while it was away.",
+    );
+
+    // Restricting a new folder works from the clean input row.
+    harness
+        .get_by_role_and_label(accesskit::Role::TextInput, "Folder to restrict")
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::TextInput, "Folder to restrict")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::TextInput, "Folder to restrict")
+        .type_text("Private");
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::Button, "Restrict")
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::Button, "Restrict")
+        .click();
+    harness.run();
+    assert_eq!(
+        members.taken(),
+        vec![MembersAction::Restrict("Private".into())]
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 #[test]
@@ -519,6 +724,15 @@ fn a_grant_reaches_the_backend() {
     members.show(folders_screen());
     let mut harness = harness(app_data.path(), members.clone());
     members.taken();
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "Pay")
+        .get_by_role_and_label(accesskit::Role::Button, "Add member")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::MenuItem, "Account 03030303")
+        .click();
+    harness.run();
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Pay")
         .get_by_role_and_label(accesskit::Role::Button, "Can edit")
@@ -532,6 +746,7 @@ fn a_grant_reaches_the_backend() {
             level: Level::Write
         }]
     );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 /// The files that wait for you read in your language.
@@ -633,4 +848,5 @@ fn the_inviting_computer_approves_a_new_member_after_the_code() {
         .click();
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::CancelApproval]);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }

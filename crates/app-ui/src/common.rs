@@ -1133,11 +1133,16 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
         .shadow(surface_shadow(dark))
 }
 
+/// How wide [`dropdown`] draws `choice`, so a row can leave it room.
+pub(crate) fn dropdown_width(ui: &Ui, choice: &str) -> f32 {
+    Btn::new(choice).size(Size::Sm).measure(ui) + SPACE_16
+}
+
 /// The button of a menu that picks one choice: the choice, then an arrow
 /// down. It reads as `label` with the choice as its value.
 pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
     let button = Btn::new(choice).size(Size::Sm);
-    let width = (button.measure(ui) + SPACE_16).min(ui.available_width());
+    let width = dropdown_width(ui, choice).min(ui.available_width());
     let trigger = button.width(width).show(ui);
     let caret = egui::Rect::from_center_size(
         egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
@@ -1288,7 +1293,12 @@ pub(crate) fn menu_item_with(
     checked: bool,
     enabled: bool,
 ) -> Response {
-    menu_row(ui, leading, text, detail, checked, enabled, None).0
+    menu_row(ui, leading, text, detail, checked, enabled, false, None).0
+}
+
+/// A menu item for a destructive action, drawn in the destructive color.
+pub(crate) fn destructive_menu_item(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    menu_row(ui, Leading::None, text, None, false, enabled, true, None).0
 }
 
 /// [`menu_item_with`] with an icon-only button at its trailing end, in the
@@ -1301,10 +1311,20 @@ pub(crate) fn menu_item_with_action(
     enabled: bool,
     action: MenuAction<'_>,
 ) -> (Response, Response) {
-    let (row, action) = menu_row(ui, leading, text, detail, false, enabled, Some(action));
+    let (row, action) = menu_row(
+        ui,
+        leading,
+        text,
+        detail,
+        false,
+        enabled,
+        false,
+        Some(action),
+    );
     (row, action.expect("the row drew its action"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn menu_row(
     ui: &mut Ui,
     leading: Leading<'_>,
@@ -1312,6 +1332,7 @@ fn menu_row(
     detail: Option<&str>,
     checked: bool,
     enabled: bool,
+    destructive: bool,
     action: Option<MenuAction<'_>>,
 ) -> (Response, Option<Response>) {
     let palette = Palette::of(ui.ctx());
@@ -1415,16 +1436,21 @@ fn menu_row(
         if has_leading {
             x += icon_room;
         }
+        let title_ink = if destructive {
+            palette.destructive
+        } else {
+            palette.foreground
+        };
         match detail {
             Some(detail) => {
                 let y = rect.top() + 6.0;
                 let below = y + title.size().y + 2.0;
-                painter.galley(egui::pos2(x, y), title, fade(palette.foreground));
+                painter.galley(egui::pos2(x, y), title, fade(title_ink));
                 painter.galley(egui::pos2(x, below), detail, fade(palette.muted_foreground));
             }
             None => {
                 let y = rect.center().y - title.size().y / 2.0;
-                painter.galley(egui::pos2(x, y), title, fade(palette.foreground));
+                painter.galley(egui::pos2(x, y), title, fade(title_ink));
             }
         }
         if checked {
