@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Orbs Home: a clean, messaging-style list of Orbs inspired by Grok Bot.
-/// Tapping any Orb opens its dedicated conversation screen.
+/// Messaging-style list of Orbs. Tapping any Orb opens its conversation.
 struct OrbsHomeScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.showsRootChrome) private var showsRootChrome
