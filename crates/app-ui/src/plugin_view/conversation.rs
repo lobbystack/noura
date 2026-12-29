@@ -1039,6 +1039,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         let keys = draft.keys(parts.stop.is_some());
                         let drawn = TextEdit::multiline(draft.text())
                             .id(text_id)
+                            .align(Align2::LEFT_TOP)
                             .hint_text(parts.label)
                             .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
                             .desired_rows(1)

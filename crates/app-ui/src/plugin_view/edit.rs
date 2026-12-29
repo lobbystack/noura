@@ -198,6 +198,7 @@ pub(super) fn editable(
         ),
         EditableStyle::Body => (
             TextEdit::multiline(&mut draft.text)
+                .align(Align2::LEFT_TOP)
                 .font(FontId::proportional(BODY_SIZE))
                 .desired_rows(3)
                 .lock_focus(false),

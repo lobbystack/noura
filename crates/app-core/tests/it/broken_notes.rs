@@ -43,7 +43,7 @@ fn broken() -> [(&'static str, String, &'static str); 4] {
         (
             "Invalid YAML.md",
             format!("---\nid: {ID}\ntype: note\ntags: [\n---\nBody\n"),
-            "The properties aren\u{2019}t valid YAML.",
+            "The properties aren\u{2019}t valid YAML, so fix the text between the --- lines at the top of the file.",
         ),
         (
             "No type.md",
@@ -465,7 +465,9 @@ fn shown_whole_under_the_notice(fixture: &Fixture, app: &mut App, tab: TabId, te
     assert!(note.shows_source());
     assert_eq!(
         note.broken_properties(),
-        Some("The properties aren\u{2019}t valid YAML.")
+        Some(
+            "The properties aren\u{2019}t valid YAML, so fix the text between the --- lines at the top of the file."
+        )
     );
     assert_eq!(note.object_id(), None);
     assert_eq!(note.object_id(), None);
@@ -546,7 +548,9 @@ fn a_merge_with_properties_another_app_broke_shows_the_whole_file_until_you_fix_
     assert!(note.shows_source());
     assert_eq!(
         note.broken_properties(),
-        Some("The properties aren\u{2019}t valid YAML.")
+        Some(
+            "The properties aren\u{2019}t valid YAML, so fix the text between the --- lines at the top of the file."
+        )
     );
     assert_eq!(note.object_id(), None);
     assert_eq!(note.text(), merged);

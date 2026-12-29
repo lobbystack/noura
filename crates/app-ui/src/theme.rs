@@ -766,6 +766,7 @@ impl StyleProvider<TextEditStyle> for Fields {
         } else {
             Palette::light()
         };
+        style.atom_layout.align2 = Some(egui::Align2::LEFT_CENTER);
         let frame = &mut style.atom_layout.frame;
         frame.corner_radius = control_radius();
         // Text sits centered in the field's height unless a custom margin is set.

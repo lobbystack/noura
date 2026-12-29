@@ -1030,7 +1030,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura doesn't have permission to change this file.", "Noura n'a pas l'autorisation de modifier ce fichier.", "Noura no tiene permiso para cambiar este archivo."],
     ["Noura couldn't write the file to the disk.", "Noura n'a pas pu écrire le fichier sur le disque.", "Noura no pudo escribir el archivo en el disco."],
     ["The properties have no closing --- line.", "Il manque la ligne --- à la fin des propriétés.", "A las propiedades les falta la línea --- de cierre."],
-    ["The properties aren’t valid YAML.", "Les propriétés ne sont pas du YAML valide.", "Las propiedades no son YAML válido."],
+    ["The properties aren’t valid YAML, so fix the text between the --- lines at the top of the file.", "Les propriétés ne sont pas du YAML valide ; corrigez le texte entre les lignes --- en haut du fichier.", "Las propiedades no son YAML válido, así que corrige el texto entre las líneas --- al principio del archivo."],
     ["The properties have an ID but no type.", "Les propriétés ont un identifiant, mais aucun type.", "Las propiedades tienen un ID, pero no un tipo."],
     ["The ID doesn’t match the type.", "L'identifiant ne correspond pas au type.", "El ID no coincide con el tipo."],
     ["Noura can’t read the properties.", "Noura ne peut pas lire les propriétés.", "Noura no puede leer las propiedades."],

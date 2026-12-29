@@ -528,11 +528,14 @@ pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> 
     let known = ui.data(|data| data.get_temp::<f32>(id));
     ui.vertical(|ui| {
         ui.set_width(width);
+        let spacing_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let above = known.map_or(0.0, |known| ((row - known) / 2.0).max(0.0));
         ui.add_space(above);
         let top = ui.cursor().top();
         let text = ui
             .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = spacing_y;
                 ui.set_width(width);
                 add(ui)
             })
@@ -542,6 +545,9 @@ pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> 
             ui.data_mut(|data| data.insert_temp(id, height));
             ui.ctx().request_discard("a row's text changed height");
         }
+        // Match the space above so a row without a taller control stays
+        // vertically centered instead of shrinking up to the text bottom.
+        ui.add_space(above);
         text
     })
     .inner
@@ -1020,33 +1026,46 @@ pub(crate) fn empty_state_with(
         + if text.is_some() { 36.0 } else { 0.0 }
         + if controls.is_some() { 40.0 } else { 0.0 };
     let top = ((remaining - content_height) * 0.42).max(SPACE_48);
-    ui.vertical_centered(|ui| {
+    let available = ui.available_width().max(SPACE_0);
+    let max_text_width = available.min(384.0);
+    let left_pad = ((available - max_text_width) * 0.5).max(SPACE_0);
+    ui.vertical(|ui| {
+        ui.set_width(available);
         ui.add_space(top);
         ui.spacing_mut().item_spacing.y = SPACE_8;
-        ui.label(RichText::new(title).font(font(
-            ui.ctx(),
-            crate::theme::TITLE_SIZE,
-            Weight::Semibold,
-        )));
-        if let Some(text) = text {
-            ui.scope(|ui| {
-                // Only ever narrower: a wider line would let the page scroll
-                // sideways.
-                ui.set_max_width(ui.available_width().min(384.0));
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(text)
-                            .size(BODY_SIZE)
-                            .color(palette.muted_foreground),
-                    )
-                    .wrap(),
-                );
-            });
-        }
-        if let Some(controls) = controls {
-            ui.add_space(SPACE_8);
-            controls(ui);
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_0;
+            ui.add_space(left_pad);
+            ui.allocate_ui_with_layout(
+                vec2(max_text_width, SPACE_0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    ui.set_max_width(max_text_width);
+                    ui.add(
+                        egui::Label::new(RichText::new(title).font(font(
+                            ui.ctx(),
+                            crate::theme::TITLE_SIZE,
+                            Weight::Semibold,
+                        )))
+                        .wrap(),
+                    );
+                    if let Some(text) = text {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .size(BODY_SIZE)
+                                    .color(palette.muted_foreground),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    if let Some(controls) = controls {
+                        ui.add_space(SPACE_8);
+                        controls(ui);
+                    }
+                },
+            );
+        });
         ui.add_space(SPACE_48);
     });
 }

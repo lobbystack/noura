@@ -225,7 +225,7 @@ fn properties_another_app_breaks_while_you_type_show_the_notice_above_the_whole_
     assert!(merged.contains("Typed. "), "{merged:?}");
     assert_eq!(merged.replace("Typed. ", ""), theirs);
     harness.get_by_role_and_label(Role::Alert, NOTICE);
-    harness.get_by_label("The properties aren\u{2019}t valid YAML.");
+    harness.get_by_label("The properties aren\u{2019}t valid YAML, so fix the text between the --- lines at the top of the file.");
     assert!(
         harness
             .query_by_role_and_label(Role::Group, "Properties")

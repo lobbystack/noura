@@ -735,7 +735,7 @@ fn properties_problem(error: &str) -> &'static str {
     if error.starts_with("Frontmatter has no closing delimiter") {
         "The properties have no closing --- line."
     } else if error.starts_with("Invalid YAML frontmatter") {
-        "The properties aren\u{2019}t valid YAML."
+        "The properties aren\u{2019}t valid YAML, so fix the text between the --- lines at the top of the file."
     } else if error.starts_with("Managed frontmatter requires a string type") {
         "The properties have an ID but no type."
     } else if error.starts_with("The stable ID does not match the object type") {
