@@ -911,10 +911,14 @@ impl SyncService {
         }
         let account = self.credentials.account;
         let genesis = self.credentials.reference_head.genesis;
+        let before = self.client.restore_generation();
         let (links, _) = self.client.whole_chain(account, Some(genesis)).await?;
         let mut served = BTreeMap::new();
         served.insert(genesis, links);
         let listed = self.listed_elsewhere(account, genesis, &served).await?;
+        if self.client.restore_generation() > before {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let links = &served[&genesis];
         let secrets = self.secrets.clone();
         if self.heads.kept(&account, &genesis).is_some() {
@@ -978,10 +982,14 @@ impl SyncService {
         if self.heads.kept(&account, &genesis).is_none() {
             return Ok(());
         }
+        let before = self.client.restore_generation();
         let (links, _) = self.client.whole_chain(account, Some(genesis)).await?;
         let mut served = BTreeMap::new();
         served.insert(genesis, links);
         let listed = self.listed_elsewhere(account, genesis, &served).await?;
+        if self.client.restore_generation() > before {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let secrets = self.secrets.clone();
         self.heads
             .accept(account, genesis, &served[&genesis], &listed, &*secrets)?;
@@ -1104,6 +1112,7 @@ impl SyncService {
         &mut self,
         policy: &PolicyChain,
         short: &[(Id, Digest)],
+        before: u64,
     ) -> Result<(), SyncError> {
         let snapshot = policy.head_snapshot();
         if !snapshot.is_device(&self.credentials.keys.device()) {
@@ -1120,6 +1129,9 @@ impl SyncService {
         };
         let (revision, _) = policy.head();
         let now = self.client.policy(policy.workspace(), revision).await?;
+        if self.client.restore_generation() > before && self.workspace_held(policy.workspace()) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         if now.head_revision > revision {
             return Err(SyncError::Network(
                 "the workspace's policy changed while it opened; open it again".into(),
@@ -1467,13 +1479,20 @@ impl SyncService {
         &mut self,
         workspace: Id,
     ) -> Result<PolicyChain, SyncError> {
+        let before = self.client.restore_generation();
         let own = self.own_chain().await?;
         let changes = self.policy_changes(workspace).await?;
+        if self.client.restore_generation() > before && self.workspace_held(workspace) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let RecordedChains {
             chains,
             fresh,
             short,
         } = self.recorded_chains(&own, &changes).await?;
+        if self.client.restore_generation() > before && self.workspace_held(workspace) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let policy = PolicyChain::verify(&changes, &chains)
             .map_err(|e| SyncError::Check(e.client_code()))?;
         if policy.workspace() != workspace {
@@ -1527,7 +1546,7 @@ impl SyncService {
                 u64::from(created)
             }
         };
-        self.check_short(&policy, &short).await?;
+        self.check_short(&policy, &short, before).await?;
         self.take_policy(&policy, &chains, fresh)?;
         self.heads
             .first_trusted(workspace, trusted_after, &*self.secrets)?;

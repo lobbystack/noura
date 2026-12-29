@@ -1591,6 +1591,59 @@ fn a_stopped_workspace_stays_out_of_the_account_backend() {
     drop(runtime);
 }
 
+/// A server restore landing mid-`open_workspace` (after `own_chain` read the
+/// old generation and before `policy_changes` reads the new one) reports
+/// `sync_restore_generation` instead of judging a member's shortened chain
+/// as `sync_account_forked` (§14).
+#[test]
+fn a_restore_mid_policy_verification_records_no_fork_refusal() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(async { pair_of_accounts_on(Server::start().await).await });
+    let workspace = pair.sync_a.workspace();
+    let member = pair.desktop.credentials.account;
+    let copy = runtime.block_on(pair.server.backup("before.sqlite3"));
+    let _third = runtime.block_on(sync_support::approve(
+        &pair.server,
+        &mut pair.desktop,
+        &mut [],
+    ));
+    let genesis = pair.desktop.credentials.reference_head.genesis;
+    runtime
+        .block_on(pair.service.follow_account(member, genesis))
+        .expect("the owner keeps the head");
+    let restored = runtime.block_on(pair.server.put_back(&copy, true));
+
+    // Hold the initial `own_chain` request so it still completes against the
+    // pre-restore server while the very next request (`policy_changes`) hits
+    // the restored server with the higher restore generation.
+    let (arrived, release) = pair.proxy.hold("/accounts/chains");
+    let result = runtime.block_on(async {
+        let switch = async {
+            arrived.notified().await;
+            pair.proxy.retarget(&restored.base);
+            release.notify_one();
+        };
+        let (result, ()) = tokio::join!(pair.service.open_workspace(workspace), switch);
+        result
+    });
+    let outcome = result.map(|_| ());
+    assert!(
+        matches!(
+            outcome,
+            Err(app_core::sync::SyncError::Check("sync_restore_generation"))
+        ),
+        "expected sync_restore_generation, got {outcome:?}"
+    );
+    assert_eq!(
+        pair.service.kept_heads().stopped([member]),
+        None,
+        "a restore mid-verification must not record a lasting refusal"
+    );
+    drop(restored);
+    drop(pair);
+    drop(runtime);
+}
+
 /// A computer on the retired chain (§7 step 3): the next read shows that
 /// the account's devices were reset with the new fingerprint, it signs in
 /// as a new device, the reset device approves it, and it signs in again
