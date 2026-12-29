@@ -405,12 +405,16 @@ impl Live {
             self.pull_due = self.pull_due.min(look);
         }
         let tick_due = self.next_tick.is_some_and(|tick| Instant::now() >= tick);
-        if Instant::now() >= self.pull_due || (transferring && !tick_due) {
+        let generation_changed = sync.generation_changed(service);
+        if Instant::now() >= self.pull_due || generation_changed || (transferring && !tick_due) {
+            if generation_changed {
+                self.channel = None;
+            }
             self.pull_due = Instant::now() + self.pull_every;
             let round = sync.round(service, 0).await?;
             self.note_moved(round.pushed + round.applied);
             return Ok(Step {
-                connected: true,
+                connected: self.channel.is_some(),
                 pulled: true,
                 applied: round.applied,
             });

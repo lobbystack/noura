@@ -1092,10 +1092,11 @@ impl Driver {
                 }
                 Ok(Message::Folder(action)) => {
                     work.run(Box::pin(async {
-                        Box::pin(
-                            self.folder
-                                .act(action, self.service.as_mut(), &self.app_data),
-                        )
+                        let ok = Box::pin(self.folder.act(
+                            action,
+                            self.service.as_mut(),
+                            &self.app_data,
+                        ))
                         .await;
                         if self.folder.take_session_ended() {
                             self.session_ended();
@@ -1105,7 +1106,9 @@ impl Driver {
                         }
                         // What you answered goes out in the next round, rather
                         // than at the minute's pull.
-                        self.shared.interrupt.notify_one();
+                        if ok {
+                            self.shared.interrupt.notify_one();
+                        }
                     }));
                 }
                 Ok(Message::Share(number, action)) => {
@@ -1533,10 +1536,14 @@ impl Driver {
                 || self.unopened.contains(&workspace)
                 || self.reset_waits.iter().any(|c| c.workspace() == workspace);
             if !known {
-                match service.open_workspace(workspace).await {
-                    Ok(remote) => self.workspaces.push(remote),
-                    Err(_) => {
-                        self.unopened.insert(workspace);
+                if service.workspace_held(workspace) {
+                    self.held_out.insert(workspace);
+                } else {
+                    match service.open_workspace(workspace).await {
+                        Ok(remote) => self.workspaces.push(remote),
+                        Err(_) => {
+                            self.unopened.insert(workspace);
+                        }
                     }
                 }
             }

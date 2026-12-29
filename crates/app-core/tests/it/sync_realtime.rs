@@ -959,12 +959,12 @@ fn turning_sync_back_on_shows_progress_and_stays_up_to_date_when_idle() {
     );
 
     // Pause, edit locally, resume: must report Syncing then settle UpToDate.
-    observed.lock().unwrap().clear();
     FolderSyncBackend::act(account.as_ref(), FolderSyncAction::Pause);
     crate::support::wait("paused", screen, |s| {
         s.phase == FolderSyncPhase::Paused && !s.busy
     });
     b.write("AfterPause.md", b"# Added while paused\n");
+    observed.lock().unwrap().clear();
     FolderSyncBackend::act(account.as_ref(), FolderSyncAction::Resume);
     crate::support::wait("resumed and up to date", screen, |s| {
         s.phase == FolderSyncPhase::On

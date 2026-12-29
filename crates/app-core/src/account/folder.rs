@@ -262,6 +262,9 @@ pub(super) struct Folder {
     /// windows.
     freed: Vec<crate::sync::workspace::text::LeftNote>,
     last_error: Option<String>,
+    /// What a failed action in Settings > Sync reported, kept across healthy
+    /// background rounds until the next action or folder change.
+    action_error: Option<String>,
     /// What a note's records reported, until its review entry goes.
     text_problem: Option<String>,
     /// The folder lost or refused its journal, so it syncs again from the
@@ -503,7 +506,11 @@ impl Folder {
             },
             None => FolderSyncScreen::default(),
         };
-        screen.last_error = self.last_error.clone().or(self.text_problem.clone());
+        screen.last_error = self
+            .action_error
+            .clone()
+            .or_else(|| self.last_error.clone())
+            .or_else(|| self.text_problem.clone());
         screen.attention = screen
             .attention
             .or_else(|| approvals_attention(self.invited_waiting, self.devices_waiting));
@@ -597,6 +604,7 @@ impl Folder {
         self.drop_sync();
         self.live = Live::default();
         self.last_error = None;
+        self.action_error = None;
         self.rebuild = false;
         self.came_back = false;
         self.not_connected = false;
@@ -737,6 +745,7 @@ impl Folder {
         };
         self.connected(sync);
         self.last_error = None;
+        self.action_error = None;
         self.not_connected = false;
         Ok(())
     }
@@ -751,6 +760,7 @@ impl Folder {
         self.not_connected = false;
         self.account_lost = None;
         self.last_error = None;
+        self.action_error = None;
         self.on_account.clear();
         self.set_waiting_approvals(0, 0);
         self.reset_held = self
@@ -805,6 +815,7 @@ impl Folder {
         self.not_connected = false;
         self.account_lost = None;
         self.last_error = None;
+        self.action_error = None;
         Ok(())
     }
 
@@ -1062,13 +1073,15 @@ impl Folder {
         }
     }
 
-    /// Carries out what you did in the section.
+    /// Carries out what you did in the section. Returns whether the action
+    /// succeeded.
     pub(super) async fn act(
         &mut self,
         action: FolderSyncAction,
         service: Option<&mut SyncService>,
         app_data: &Path,
-    ) {
+    ) -> bool {
+        self.action_error = None;
         let deleting = matches!(action, FolderSyncAction::DeleteSyncedCopy);
         let result = self.try_act(action, service, app_data).await;
         if let Err(error) = result {
@@ -1092,11 +1105,13 @@ impl Folder {
                             });
                     }
                 }
-                self.last_error = Some(delete_message(&error));
+                self.action_error = Some(delete_message(&error));
             } else {
-                self.last_error = Some(folder_message(&error));
+                self.action_error = Some(folder_message(&error));
             }
+            return false;
         }
+        true
     }
 
     async fn try_act(

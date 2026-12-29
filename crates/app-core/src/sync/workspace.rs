@@ -1103,6 +1103,13 @@ impl WorkspaceSync {
             || self.pushes_left
     }
 
+    /// Whether the server's restore generation rose past what this workspace
+    /// last compared, so the next round should run immediately rather than
+    /// waiting on an earlier realtime channel.
+    pub(crate) fn generation_changed(&self, service: &mut SyncService) -> bool {
+        service.client().restore_generation() > self.state.generation
+    }
+
     /// Remaining outbox records and un-uploaded bytes across all domains.
     pub(super) fn remaining_upload_work(&self) -> (usize, u64) {
         let mut files = 0usize;
@@ -2369,6 +2376,9 @@ impl WorkspaceSync {
     /// Takes the policy and keys again after a push response, a pull or a
     /// refusal named a revision above the accepted head (§9).
     async fn refresh(&mut self, service: &mut SyncService) -> Result<(), SyncError> {
+        if service.client().restore_generation() > self.state.generation {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let mut remote = match self.remote.take() {
             Some(remote) => remote,
             None => service.open_workspace(self.state.workspace).await?,
@@ -2456,6 +2466,9 @@ impl WorkspaceSync {
     /// Takes the policy again, and nothing else: a device that lost its
     /// access may read the policy up to the change that took it (§7).
     async fn refresh_policy(&mut self, service: &mut SyncService) -> Result<(), SyncError> {
+        if service.client().restore_generation() > self.state.generation {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let Some(mut remote) = self.remote.take() else {
             return Err(SyncError::KeyMissing);
         };
