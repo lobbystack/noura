@@ -3,10 +3,10 @@
 //! priority use.
 //!
 //! Editable text reads as plain text until you click or tab into it, a
-//! line after its icon, as a chip shows its mark. A title, a line or a
-//! body sends its text when you leave it, a title and a line also on
-//! Return, and an add field sends on Return, then empties
-//! itself and keeps the keyboard. Escape puts back what the plugin drew. What you type
+//! line after its icon, as a chip shows its mark. A title, a line, a body
+//! or an add field sends its text when you leave it; a title and a line
+//! also send on Return, and an add field empties itself and keeps the
+//! keyboard on Return. Escape puts back what the plugin drew. What you type
 //! stays until the plugin draws another value, so a plugin that ignores a
 //! change doesn't wipe your typing.
 //!
@@ -100,7 +100,12 @@ pub(super) fn editable(
             .holds_plugin_text(&kit.place.plugin_place(), &node.id)
     {
         // It went to the plugin with the window that was about to close.
-        draft.given(kit.acts);
+        if style == EditableStyle::Add {
+            draft.text.clear();
+            draft.typed = false;
+        } else {
+            draft.given(kit.acts);
+        }
         ui.data_mut(|data| data.remove::<Typing>(typing));
     }
     let over = held.as_mut().is_some_and(|draft| {
@@ -316,17 +321,19 @@ pub(super) fn editable(
             }
             EditableStyle::Add if escaped => {
                 draft.text.clear();
+                draft.typed = false;
                 None
             }
             EditableStyle::Add => {
                 let entered = ui.input(|input| input.key_pressed(Key::Enter));
                 let text = draft.text.trim().to_owned();
+                draft.text.clear();
+                draft.typed = false;
                 if entered {
-                    draft.text.clear();
                     // The keyboard stays for the next one.
                     response.request_focus();
                 }
-                (entered && !text.is_empty()).then_some(InputValue::Text(text))
+                (!text.is_empty()).then_some(InputValue::Text(text))
             }
             _ => draft.leave(style, kit),
         };
@@ -355,6 +362,8 @@ struct Typing {
     draft: Id,
     /// The pass that drew it last.
     pass: u64,
+    /// Whether sending the text clears the field, as an add field does.
+    clears: bool,
 }
 
 impl Typing {
@@ -382,9 +391,20 @@ impl Typing {
                 node: node.id.clone(),
                 value: sends,
             };
-            kit.app.hold_plugin_text(&place, field, &draft.drawn);
+            let clears = *style == EditableStyle::Add;
+            let over = (!clears).then_some(draft.drawn.as_str());
+            kit.app.hold_plugin_text(&place, field, over);
             let pass = draft.pass;
-            ui.data_mut(|data| data.insert_temp(slot, Self { draft: id, pass }));
+            ui.data_mut(|data| {
+                data.insert_temp(
+                    slot,
+                    Self {
+                        draft: id,
+                        pass,
+                        clears,
+                    },
+                )
+            });
         } else if Self::is_in(ui, slot, id) {
             // Text that goes now leaves the app's hold as it's sent.
             kit.app.drop_plugin_text(&place, &node.id);
@@ -415,7 +435,12 @@ pub(super) fn typing_left(ctx: &egui::Context, window: Id, acts: u64) -> bool {
         };
         data.remove::<Typing>(slot);
         if let Some(mut draft) = data.get_temp::<Draft>(typing.draft) {
-            draft.given(acts);
+            if typing.clears {
+                draft.text.clear();
+                draft.typed = false;
+            } else {
+                draft.given(acts);
+            }
             data.insert_temp(typing.draft, draft);
         }
         true
@@ -431,7 +456,12 @@ impl Draft {
         if self.is_sent() {
             return None;
         }
-        self.given(kit.acts);
+        if style == EditableStyle::Add {
+            self.text.clear();
+            self.typed = false;
+        } else {
+            self.given(kit.acts);
+        }
         Some(sends)
     }
 
@@ -513,19 +543,23 @@ fn left(style: EditableStyle, text: &mut String, value: &str) -> Option<InputVal
             (trimmed != value).then_some(InputValue::Text(trimmed))
         }
         EditableStyle::Body => (*text != value).then(|| InputValue::Multiline(text.clone())),
-        EditableStyle::Add => None,
+        EditableStyle::Add => {
+            let trimmed = text.trim().to_owned();
+            (!trimmed.is_empty()).then_some(InputValue::Text(trimmed))
+        }
     }
 }
 
 /// The change the editable text `node` would send if you left it now,
 /// while it has the keyboard, as when a click outside closes the popover
-/// it sits in before it can. With it, the text you typed it over.
+/// it sits in before it can. With it, the text you typed it over, when the
+/// field replaces existing text.
 pub(super) fn pending(
     ui: &Ui,
     node: &ViewNode,
     kit: &Kit,
     leaving: bool,
-) -> Option<(PluginEvent, String)> {
+) -> Option<(PluginEvent, Option<String>)> {
     let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
@@ -542,7 +576,7 @@ pub(super) fn pending(
         return None;
     }
     let value = draft.leave(*style, kit)?;
-    let over = draft.drawn.clone();
+    let over = (*style != EditableStyle::Add).then(|| draft.drawn.clone());
     if leaving {
         ui.data_mut(|data| data.insert_temp(id, draft));
     }

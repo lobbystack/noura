@@ -103,8 +103,9 @@ pub(crate) struct HeldText {
     /// take the tab from before the text goes.
     object: Option<(String, String)>,
     field: Field,
-    /// The text the field showed before you typed.
-    over: String,
+    /// The text the field showed before you typed, if it replaces existing
+    /// text. `None` for an add field, which replaces nothing.
+    over: Option<String>,
 }
 
 /// What you type in the plugins' fields of one window that hasn't reached
@@ -605,12 +606,12 @@ impl App {
     /// sends once you leave it instead of the text `over`, so that it reaches
     /// its plugin when the window closes first. You type in one field at a
     /// time.
-    pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field, over: &str) {
+    pub fn hold_plugin_text(&mut self, place: &PluginPlace, field: Field, over: Option<&str>) {
         let held = HeldText {
             place: place.clone(),
             object: self.plugin_object(place),
             field,
-            over: over.to_owned(),
+            over: over.map(str::to_owned),
         };
         self.typing(|typing| typing.held = Some(held));
     }
@@ -693,6 +694,11 @@ impl App {
     }
 
     /// Whether you still type something in a plugin's field.
+    pub fn has_unsaved_plugin_text(&self) -> bool {
+        self.holds_typing()
+    }
+
+    /// Whether you still type something in a plugin's field.
     pub(super) fn holds_typing(&self) -> bool {
         self.typing(|typing| {
             typing.held.is_some() || !typing.names.is_empty() || !typing.going.is_empty()
@@ -714,7 +720,7 @@ impl App {
     fn send_held(&mut self, window: WindowKey, held: HeldText) -> Option<Sent> {
         let event = Event::Changed(held.field);
         let object = held.object.as_ref();
-        self.send_event_about(window, &held.place, object, &event, Some(&held.over));
+        self.send_event_about(window, &held.place, object, &event, held.over.as_deref());
         self.sent(window, &held.place, object, &event)
     }
 

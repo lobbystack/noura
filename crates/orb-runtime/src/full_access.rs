@@ -32,7 +32,11 @@ impl Launcher for FullAccessLauncher {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure(&mut command, plan);
-        let mut child = command.spawn().map_err(|error| RuntimeError::Start {
+        #[cfg(target_os = "linux")]
+        let spawn_result = crate::platform::linux::spawn_with_pdeathsig(command);
+        #[cfg(not(target_os = "linux"))]
+        let spawn_result = command.spawn();
+        let mut child = spawn_result.map_err(|error| RuntimeError::Start {
             detail: error.to_string(),
         })?;
         #[cfg(windows)]
@@ -55,6 +59,10 @@ impl Launcher for FullAccessLauncher {
         Ok(Launched {
             child: Box::new(PlainChild {
                 child,
+                #[cfg(unix)]
+                exited: false,
+                #[cfg(unix)]
+                cleaned: false,
                 #[cfg(windows)]
                 job,
             }),
@@ -101,20 +109,40 @@ fn configure(command: &mut Command, _plan: &LaunchPlan) {
 
 #[cfg(windows)]
 fn join_job(child: &Child, memory: Option<u64>) -> io::Result<crate::platform::windows::Job> {
+    use std::os::windows::io::AsRawHandle;
+
     let job = crate::platform::windows::Job::new(memory)?;
-    job.assign_pid(child.id())?;
+    job.assign_handle(child.as_raw_handle())?;
     Ok(job)
 }
 
 struct PlainChild {
     child: Child,
+    #[cfg(unix)]
+    exited: bool,
+    #[cfg(unix)]
+    cleaned: bool,
     #[cfg(windows)]
     job: crate::platform::windows::Job,
 }
 
+#[cfg(unix)]
+impl Drop for PlainChild {
+    fn drop(&mut self) {
+        if !self.cleaned {
+            let _ = crate::platform::unix::signal_group(self.child.id(), libc::SIGKILL);
+        }
+    }
+}
+
 impl ChildProcess for PlainChild {
     fn try_wait(&mut self) -> io::Result<Option<RawExit>> {
-        Ok(self.child.try_wait()?.map(|status| RawExit {
+        let status = self.child.try_wait()?;
+        #[cfg(unix)]
+        if status.is_some() {
+            self.exited = true;
+        }
+        Ok(status.map(|status| RawExit {
             code: status.code(),
             #[cfg(unix)]
             signal: std::os::unix::process::ExitStatusExt::signal(&status),
@@ -132,10 +160,20 @@ impl ChildProcess for PlainChild {
 
     fn kill(&mut self) -> io::Result<()> {
         #[cfg(unix)]
-        return crate::platform::unix::signal_group(self.child.id(), libc::SIGKILL);
+        {
+            let result = crate::platform::unix::signal_group(self.child.id(), libc::SIGKILL);
+            if self.exited {
+                self.cleaned = true;
+            }
+            result
+        }
         #[cfg(windows)]
-        return self.job.terminate();
+        {
+            self.job.terminate()
+        }
         #[cfg(not(any(unix, windows)))]
-        self.child.kill()
+        {
+            self.child.kill()
+        }
     }
 }

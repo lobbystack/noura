@@ -37,6 +37,7 @@ mod motion;
 mod notifier;
 mod plugin_files;
 mod recording_window;
+mod shutdown;
 mod smoke;
 mod speech_shell;
 mod spelling;
@@ -69,7 +70,7 @@ use eframe::egui;
 use crate::{
     dialogs::SystemFolderPicker,
     instance::{Claim, Instance},
-    windows::{QuitRequest, Windows},
+    windows::{QuitRequest, SharedWindows, Windows},
 };
 
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info
@@ -449,7 +450,7 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
                 #[cfg(not(target_os = "linux"))]
                 let system_theme = None;
                 let mut windows = Windows::new(app, instance, || Box::new(SystemFolderPicker))
-                    .quitting_on(quit)
+                    .quitting_on(quit.clone())
                     .checking_spelling_with(spelling::system_spell_checker())
                     .with_window_controls(controls)
                     .with_system_theme(system_theme);
@@ -457,7 +458,9 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
                     windows = windows.smoke_test(smoke_report(checks, &updates));
                 }
                 windows.install_menu_bar(creation);
-                Ok(Box::new(windows))
+                let shared = SharedWindows::new(windows);
+                shutdown::install(creation, &shared.handle(), quit, writes.clone());
+                Ok(Box::new(shared))
             }
         }),
     );

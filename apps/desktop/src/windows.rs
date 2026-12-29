@@ -17,7 +17,9 @@
 //! that restarting to update asks for, and the smoke run.
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    rc::Rc,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -199,6 +201,8 @@ pub struct Windows {
     /// window closed: eframe ends the app, so this copy answers no later
     /// launch.
     ending: bool,
+    /// `finish_exit` already saved every window and let go of the workspace.
+    exited: bool,
     /// The window that had focus last, which menu choices go to and a
     /// later launch brings forward.
     recent: Arc<Mutex<ViewportId>>,
@@ -299,6 +303,7 @@ impl Windows {
             first_hidden: false,
             quitting: false,
             ending: false,
+            exited: false,
             recent: Arc::new(Mutex::new(ViewportId::ROOT)),
             instance,
             forward: None,
@@ -1015,6 +1020,29 @@ impl Windows {
         }
     }
 
+    /// Save every open note and field, drop every window, and stop answering
+    /// later launches. Safe to call more than once (for example, from
+    /// Windows `WM_ENDSESSION` and then from `eframe::App::on_exit` or
+    /// `Drop`).
+    pub(crate) fn finish_exit(&mut self) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
+        // A later launch from now on finds no copy to bring forward. It
+        // waits for the lock, which goes once every window has let go of
+        // the workspace, and then runs.
+        tracing::info!("Noura is ending");
+        if let Some(instance) = &mut self.instance {
+            instance.stop_listening();
+        }
+        tracing::info!("the single-instance listener stopped");
+        self.save_before_exit();
+        self.quit();
+        tracing::info!("every window let go of its workspace");
+        self.instance = None;
+    }
+
     /// Repaint secondary windows when the watched Linux system theme changes.
     fn follow_system_theme(&mut self, ctx: &Context) {
         let current = self.system_theme.as_ref().and_then(|shared| *shared.lock());
@@ -1208,18 +1236,51 @@ impl eframe::App for Windows {
     /// event, which `NSAppleEventManager` could hand to Noura's own Quit,
     /// which asks. Typing during an update's install saves here too.
     fn on_exit(&mut self) {
-        // A later launch from now on finds no copy to bring forward. It
-        // waits for the lock, which goes once every window has let go of
-        // the workspace, and then runs.
-        tracing::info!("Noura is ending");
-        if let Some(instance) = &mut self.instance {
-            instance.stop_listening();
-        }
-        tracing::info!("the single-instance listener stopped");
-        self.save_before_exit();
-        self.quit();
-        tracing::info!("every window let go of its workspace");
-        self.instance = None;
+        self.finish_exit();
+    }
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        // Flush even if the event loop exits abnormally (such as an X11
+        // server disconnect during logout) without calling `on_exit`.
+        self.finish_exit();
+    }
+}
+
+/// Shares [`Windows`] on the main thread with platform shutdown hooks (such
+/// as Windows `WM_ENDSESSION`) while `eframe` drives it.
+pub(crate) struct SharedWindows(Rc<RefCell<Windows>>);
+
+impl SharedWindows {
+    pub(crate) fn new(windows: Windows) -> Self {
+        Self(Rc::new(RefCell::new(windows)))
+    }
+
+    pub(crate) fn handle(&self) -> Rc<RefCell<Windows>> {
+        Rc::clone(&self.0)
+    }
+}
+
+impl eframe::App for SharedWindows {
+    fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        self.0.borrow_mut().logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.0.borrow_mut().ui(ui, frame);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.0.borrow().clear_color(visuals)
+    }
+
+    fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
+        self.0.borrow_mut().raw_input_hook(ctx, raw_input);
+    }
+
+    fn on_exit(&mut self) {
+        self.0.borrow_mut().on_exit();
     }
 }
 
@@ -2319,6 +2380,120 @@ mod tests {
             output.textures_delta.clear();
             assert_eq!(ctx.theme(), expected);
             assert_eq!(harness.state().last_system_theme, Some(expected));
+        }
+    }
+
+    /// A shutdown request (such as Unix `SIGTERM` or `SIGHUP`) asks the root
+    /// viewport to close without cancelling, and `on_exit` saves every
+    /// window's unsaved notes.
+    #[test]
+    fn shutdown_quit_request_saves_unsaved_notes_across_windows() {
+        let app_data = workspace_with_note();
+        std::fs::write(app_data.path().join("Current/Docs/Other.md"), "Other\n").unwrap();
+        let quit = QuitRequest::default();
+        let windows = Windows::new(App::launch(app_data.path()), None, || Box::new(NoFolder))
+            .quitting_on(quit.clone());
+        let mut harness = harness_of(windows);
+        open_new_window(&mut harness);
+        let second = harness.state().others[0].id;
+        type_in_plan(harness.state_mut().first.as_mut().unwrap());
+        type_in(
+            second_window(&harness).lock().ui.as_mut().unwrap(),
+            "Docs/Other.md",
+        );
+
+        quit.ask(&harness.ctx);
+        let commands = logic_pass(
+            &mut harness,
+            &[
+                (ViewportId::ROOT, window(false, true)),
+                (second, window(false, false)),
+            ],
+        );
+        assert!(
+            commands
+                .get(&ViewportId::ROOT)
+                .is_some_and(|commands| commands.contains(&ViewportCommand::Close))
+        );
+        let commands = logic_pass(
+            &mut harness,
+            &[root_closing(true), (second, window(false, false))],
+        );
+        assert!(!cancels_close(&commands));
+
+        eframe::App::on_exit(harness.state_mut());
+        assert_eq!(plan(app_data.path()), "Plan\ntyped\n");
+        assert_eq!(
+            std::fs::read_to_string(app_data.path().join("Current/Docs/Other.md")).unwrap(),
+            "Other\ntyped\n"
+        );
+    }
+
+    /// `finish_exit` (invoked synchronously by Windows `WM_ENDSESSION` and by
+    /// `Drop` on abnormal X11 exit) saves every window's notes and is safe to
+    /// call again from `on_exit` and `Drop`.
+    #[test]
+    fn finish_exit_saves_unsaved_notes_and_is_idempotent() {
+        let app_data = workspace_with_note();
+        let mut harness = harness(app_data.path());
+        type_in_plan(harness.state_mut().first.as_mut().unwrap());
+        assert_eq!(plan(app_data.path()), "Plan\n");
+
+        harness.state_mut().finish_exit();
+        assert_eq!(plan(app_data.path()), "Plan\ntyped\n");
+        assert!(harness.state().first.is_none());
+
+        // Calling on_exit and dropping afterward must be a clean no-op.
+        eframe::App::on_exit(harness.state_mut());
+        drop(harness);
+        assert_eq!(plan(app_data.path()), "Plan\ntyped\n");
+    }
+
+    /// Pressing Ctrl+Q (either through the native menu accelerator or as a
+    /// key event) right after launch while the workspace and plugins are
+    /// loading must not be dropped.
+    #[test]
+    fn ctrl_q_right_after_launch_while_plugins_load_is_not_dropped() {
+        for via_menu in [true, false] {
+            let app_data = workspace();
+            let mut app = App::launch(app_data.path());
+            if let Some(plugins) = crate::licenses::bundled_plugins() {
+                app.set_shipped_plugins(plugins);
+            }
+            let windows = Windows::new(app, None, || Box::new(NoFolder))
+                .keeping_running_without_windows(false);
+            let mut harness = Harness::builder()
+                .with_size([1400.0, 900.0])
+                .allow_missing_glyphs()
+                .build_eframe(|_creation| windows);
+            harness.ctx.set_embed_viewports(false);
+            harness.step();
+
+            let commands = if via_menu {
+                harness
+                    .state()
+                    .choice_sender
+                    .send(Choice::Command(command_id::QUIT.to_owned()))
+                    .unwrap();
+                harness.step();
+                root_commands(&harness)
+            } else {
+                press(&mut harness, Modifiers::NONE, Key::Q)
+            };
+
+            assert!(
+                commands.contains(&ViewportCommand::Close),
+                "via_menu={via_menu}: commands={commands:?}"
+            );
+            assert!(
+                harness.state().quit_requested(),
+                "via_menu={via_menu}: quit was dropped during launch"
+            );
+            let close_commands = logic_pass(&mut harness, &[root_closing(true)]);
+            assert!(
+                !cancels_close(&close_commands),
+                "via_menu={via_menu}: close was cancelled"
+            );
         }
     }
 }

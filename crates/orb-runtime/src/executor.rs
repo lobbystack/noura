@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -300,31 +301,38 @@ impl Process {
         self.changed.notify_all();
     }
 
+    fn poll_child(&self) -> ControlFlow<RawExit> {
+        let mut child = lock(&self.child);
+        match child.try_wait() {
+            Ok(Some(raw)) => ControlFlow::Break(raw),
+            Ok(None) => ControlFlow::Continue(()),
+            Err(error) => {
+                // Without a way to watch it, the command can't keep running.
+                tracing::warn!(%error, "couldn't check whether a command exited");
+                let _ = child.kill();
+                ControlFlow::Break(RawExit {
+                    code: None,
+                    signal: None,
+                })
+            }
+        }
+    }
+
     fn supervise(self: Arc<Self>, time_limit: Duration, sandboxed: bool) {
         let deadline = Instant::now() + time_limit;
         let raw = loop {
-            match lock(&self.child).try_wait() {
-                Ok(Some(raw)) => break raw,
-                Ok(None) => {}
-                Err(error) => {
-                    // Without a way to watch it, the command can't keep
-                    // running.
-                    tracing::warn!(%error, "couldn't check whether a command exited");
-                    let _ = lock(&self.child).kill();
-                    break RawExit {
-                        code: None,
-                        signal: None,
-                    };
-                }
+            if let ControlFlow::Break(raw) = self.poll_child() {
+                break raw;
             }
             if Instant::now() >= deadline {
                 let me = Arc::clone(&self);
                 // Terminate waits for this thread to see the exit, so it
                 // runs on its own thread.
                 thread::spawn(move || me.terminate(Ending::TimedOut));
-                // Keep polling; the terminate's kill makes try_wait return.
+                // Keep polling; terminate's kill makes try_wait return, and
+                // an OS status error ends the loop instead of hanging.
                 let raw = loop {
-                    if let Ok(Some(raw)) = lock(&self.child).try_wait() {
+                    if let ControlFlow::Break(raw) = self.poll_child() {
                         break raw;
                     }
                     thread::sleep(POLL);
@@ -348,12 +356,21 @@ impl Process {
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
-        if state.open_streams > 0 {
-            // A child still holds the pipes: stop reading them.
-            drop(state);
-            lock(&self.child).close_output();
-            state = lock(&self.state);
+        let still_open = state.open_streams > 0;
+        drop(state);
+        {
+            // End any background processes the command left in its process
+            // group or job object once the command itself has exited.
+            let mut child = lock(&self.child);
+            if let Err(error) = child.kill() {
+                tracing::debug!(%error, "couldn't kill leftover children of a command");
+            }
+            if still_open {
+                // A child still holds the pipes: stop reading them.
+                child.close_output();
+            }
         }
+        let mut state = lock(&self.state);
         let ending = state.ending;
         state.exit = Some(Exit {
             code: raw.code,
@@ -450,8 +467,17 @@ impl Process {
     }
 
     fn kill_now(&self) {
-        lock(&self.state).ending.get_or_insert(Ending::Terminated);
-        let _ = lock(&self.child).kill();
+        let mut child = lock(&self.child);
+        {
+            let mut state = lock(&self.state);
+            // Once it ended, its group was already cleaned up and its PID
+            // may belong to another process.
+            if state.exit.is_some() {
+                return;
+            }
+            state.ending.get_or_insert(Ending::Terminated);
+        }
+        let _ = child.kill();
     }
 
     fn wait_for_raw_exit(&self, limit: Duration) -> bool {
@@ -489,4 +515,117 @@ pub(crate) fn text(path: &Path) -> Result<String, RuntimeError> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| RuntimeError::NonUnicodePath(path.to_path_buf()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use super::*;
+
+    struct FailingWaitChild {
+        fail_after_kill: bool,
+        killed: Arc<AtomicBool>,
+        kills: Arc<AtomicUsize>,
+    }
+
+    impl ChildProcess for FailingWaitChild {
+        fn try_wait(&mut self) -> io::Result<Option<RawExit>> {
+            if self.fail_after_kill && !self.killed.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            Err(io::Error::other("simulated OS status failure"))
+        }
+
+        fn interrupt(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+
+        fn kill(&mut self) -> io::Result<()> {
+            self.killed.store(true, Ordering::SeqCst);
+            self.kills.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    struct NormalChild {
+        kills: Arc<AtomicUsize>,
+    }
+
+    impl ChildProcess for NormalChild {
+        fn try_wait(&mut self) -> io::Result<Option<RawExit>> {
+            Ok(Some(RawExit {
+                code: Some(0),
+                signal: None,
+            }))
+        }
+
+        fn interrupt(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+
+        fn kill(&mut self) -> io::Result<()> {
+            self.kills.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn launched(child: Box<dyn ChildProcess>) -> Launched {
+        Launched {
+            child,
+            stdin: None,
+            stdout: Box::new(io::empty()),
+            stderr: Box::new(io::empty()),
+        }
+    }
+
+    #[test]
+    fn supervise_does_not_deadlock_when_try_wait_fails() {
+        let killed = Arc::new(AtomicBool::new(false));
+        let kills = Arc::new(AtomicUsize::new(0));
+        let child = Box::new(FailingWaitChild {
+            fail_after_kill: false,
+            killed: Arc::clone(&killed),
+            kills: Arc::clone(&kills),
+        });
+        let process = Process::spawn(launched(child), Duration::from_secs(5), false);
+        let response = process.read(0, usize::MAX, Duration::from_secs(2));
+        let exit = response.exit.expect("supervise must finish promptly");
+        assert_eq!(exit.code, None);
+        assert_eq!(exit.signal, None);
+        assert!(killed.load(Ordering::SeqCst));
+        assert!(kills.load(Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn supervise_does_not_hang_when_try_wait_fails_after_timeout() {
+        let killed = Arc::new(AtomicBool::new(false));
+        let kills = Arc::new(AtomicUsize::new(0));
+        let child = Box::new(FailingWaitChild {
+            fail_after_kill: true,
+            killed: Arc::clone(&killed),
+            kills: Arc::clone(&kills),
+        });
+        let process = Process::spawn(launched(child), Duration::from_millis(20), false);
+        let response = process.read(0, usize::MAX, Duration::from_secs(2));
+        let exit = response.exit.expect("supervise must finish after timeout");
+        assert!(exit.timed_out, "{exit:?}");
+        assert!(killed.load(Ordering::SeqCst));
+        assert!(kills.load(Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn supervise_cleans_up_group_on_normal_exit() {
+        let kills = Arc::new(AtomicUsize::new(0));
+        let child = Box::new(NormalChild {
+            kills: Arc::clone(&kills),
+        });
+        let process = Process::spawn(launched(child), Duration::from_secs(5), false);
+        let response = process.read(0, usize::MAX, Duration::from_secs(2));
+        let exit = response.exit.expect("command exited");
+        assert_eq!(exit.code, Some(0));
+        assert!(!exit.terminated);
+        assert!(!exit.timed_out);
+        assert_eq!(kills.load(Ordering::SeqCst), 1);
+    }
 }

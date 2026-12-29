@@ -369,10 +369,18 @@ pub(crate) mod native {
             #[cfg(target_os = "windows")]
             {
                 self.lang = lang;
+                let mut error = None;
                 for (_, menu) in &self.others {
-                    refill(menu, menus, lang)?;
+                    if let Err(err) = refill(menu, menus, lang) {
+                        error.get_or_insert(err);
+                    }
                 }
+                // Always republish accelerator tables after any refill so the
+                // hook never holds a destroyed HACCEL.
                 self.publish_accelerators();
+                if let Some(err) = error {
+                    return Err(err);
+                }
             }
             self.shown = menus.to_vec();
             Ok(())
@@ -583,6 +591,18 @@ pub(crate) mod native {
             *ACCELERATORS
                 .lock()
                 .unwrap_or_else(|error| error.into_inner()) = tables;
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    impl Drop for NativeMenu {
+        fn drop(&mut self) {
+            ACCELERATORS
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .retain(|(hwnd, _)| {
+                    *hwnd != self.main && !self.others.iter().any(|(other, _)| other == hwnd)
+                });
         }
     }
 

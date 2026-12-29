@@ -237,6 +237,7 @@ impl NouraUi {
     pub fn must_save_before_closing(&self) -> bool {
         self.app.has_unsaved_notes()
             || self.notes.has_drafts()
+            || self.app.has_unsaved_plugin_text()
             || self.app.unsaved_prompt().is_some()
     }
 

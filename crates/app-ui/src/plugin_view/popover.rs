@@ -59,11 +59,11 @@ pub(crate) struct Drawn {
     typed: Vec<Typed>,
 }
 
-/// Text you typed, and the one its field showed.
+/// Text you typed, and the one its field showed when it replaces existing text.
 #[derive(Clone)]
 struct Typed {
     event: PluginEvent,
-    over: String,
+    over: Option<String>,
 }
 
 /// Where egui's memory holds the popovers the window with the salt
@@ -108,7 +108,7 @@ pub(crate) fn close_left(
             continue;
         }
         for typed in &left.typed {
-            app.send_plugin_text(&left.place, &typed.event, Some(&typed.over));
+            app.send_plugin_text(&left.place, &typed.event, typed.over.as_deref());
         }
         app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
@@ -320,7 +320,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         let mut closing: Vec<PluginEvent> = Vec::new();
         for (event, over) in sent {
-            if let PluginEvent::Changed(field) = &event {
+            if let (PluginEvent::Changed(field), Some(over)) = (&event, over) {
                 kit.overs.push((field.node.clone(), over));
             }
             closing.push(event);
@@ -416,7 +416,7 @@ fn pending(
     nodes: &[ViewNode],
     kit: &Kit,
     leaving: bool,
-    found: &mut Vec<(PluginEvent, String)>,
+    found: &mut Vec<(PluginEvent, Option<String>)>,
 ) {
     for node in nodes {
         if let Some(event) = edit::pending(ui, node, kit, leaving) {
