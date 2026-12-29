@@ -432,6 +432,12 @@ impl App {
         self.session.ai.installed_in_step(step)?.can_do
     }
 
+    /// The routine title created by `step`, when `step` is a `suggest_routine`
+    /// milestone to render as a quiet centered line in the thread.
+    pub fn routine_milestone(&self, step: &str) -> Option<String> {
+        self.session.ai.routine_milestone(step)
+    }
+
     /// The plugin whose page `page_id` is.
     pub fn plugin_of_page(page_id: &str) -> Option<&str> {
         crate::plugins::split_page_id(page_id).map(|(plugin, _)| plugin)

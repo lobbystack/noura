@@ -103,6 +103,8 @@ fn which_events_notify() {
         (
             WaitingKind::Review {
                 reason: "Mara changed what it can do.".to_owned(),
+                changes: Vec::new(),
+                key_unavailable: false,
             },
             "Paused. Mara changed what it can do.",
         ),

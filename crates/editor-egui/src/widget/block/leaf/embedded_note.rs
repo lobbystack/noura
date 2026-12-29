@@ -208,7 +208,7 @@ impl<'ast> MdRender {
                 .max_rect(rect),
         );
         let width = self.embed_block_width(node);
-        let (fragments, text_areas, deco_lines, rows, links) =
+        let (fragments, text_areas, deco_lines, bg_shapes, rows, links) =
             self.with_embedded_text(note, width, |renderer, root| {
                 renderer.show_block(ui, root, below);
                 // Only links take a press of their own.
@@ -219,12 +219,14 @@ impl<'ast> MdRender {
                     std::mem::take(&mut renderer.fragments),
                     std::mem::take(&mut renderer.text_areas),
                     std::mem::take(&mut renderer.deco_lines),
+                    std::mem::take(&mut renderer.block_bg_shapes),
                     std::mem::take(&mut renderer.bounds.wrap_lines).len(),
                     links,
                 )
             });
         self.text_areas.extend(text_areas);
         self.deco_lines.extend(deco_lines);
+        self.block_bg_shapes.extend(bg_shapes);
         // A touch has the block's source to edit, as anywhere in it.
         let opens = !self.touch_mode;
         let salt = |link: egui::Id| egui::Id::unique(("md_embedded_link", span.range, link));

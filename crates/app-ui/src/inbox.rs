@@ -1,5 +1,5 @@
-//! The Files home page: uniform page header, Waiting for you, Needs
-//! attention, and a time-grouped gallery of recent workspace files.
+//! The Files home page: uniform page header, Needs attention, and a
+//! time-grouped gallery of recent workspace files.
 //! `app-core` builds what it shows; this draws it and follows the actions
 //! you choose.
 
@@ -41,7 +41,7 @@ const FILE_BADGE_ICON: f32 = 24.0;
 const PREVIEW_TEXT_SIZE: f32 = 11.0;
 /// Height of the uniform page header row (matching Tasks and Calendar).
 const HEADER_HEIGHT: f32 = 36.0;
-/// Maximum readable measure for Waiting for you and Needs attention blocks.
+/// Maximum readable measure for the Needs attention block.
 const MAX_ATTENTION_WIDTH: f32 = 720.0;
 
 /// Uploaded textures and registered image URIs for visible gallery cards.
@@ -211,17 +211,8 @@ fn page(
     let mut has_previous = false;
     let attention_width = ui.available_width().min(MAX_ATTENTION_WIDTH);
 
-    if !inbox.waiting.is_empty() {
-        ui.add_space(SPACE_8);
-        ui.scope(|ui| {
-            ui.set_width(attention_width);
-            ui.set_max_width(attention_width);
-            crate::waiting::list(ui, app, &app_core::WaitingScope::All, &[]);
-        });
-        has_previous = true;
-    }
     if !inbox.needs_attention.is_empty() {
-        ui.add_space(if has_previous { SPACE_16 } else { SPACE_8 });
+        ui.add_space(SPACE_8);
         let link = ui
             .scope(|ui| {
                 ui.set_width(attention_width);

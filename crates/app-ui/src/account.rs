@@ -104,7 +104,6 @@ fn code(ui: &mut Ui, code: &str) {
     );
 }
 
-/// A device row's name, with its code muted beside it when it has one.
 /// A new file name for the kit in `folder`.
 fn kit_file(folder: &Path) -> PathBuf {
     let first = folder.join("Noura recovery kit.noura-kit");

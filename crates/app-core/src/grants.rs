@@ -324,6 +324,9 @@ pub enum Pause {
     /// The newest grant is older than one this device accepted, as after a
     /// deleted grant or an older file restored.
     Older,
+    /// This device's signing key couldn't be read from the operating system's
+    /// credential store (e.g. locked keychain or denied access).
+    KeyUnavailable,
 }
 
 impl Pause {
@@ -340,6 +343,7 @@ impl Pause {
             Self::NotHere => "grant_not_here",
             Self::Revoked => "grant_revoked",
             Self::Older => "grant_older",
+            Self::KeyUnavailable => "grant_key_unavailable",
         }
     }
 
@@ -397,6 +401,11 @@ impl Pause {
                 "An older copy replaced its approval.",
                 "Une copie plus ancienne a remplacé son approbation.",
                 "Una copia anterior reemplazó su aprobación.",
+            ),
+            Self::KeyUnavailable => lang.pick(
+                "Couldn't read this device's signing key. Unlock your credential store and try again.",
+                "Impossible de lire la clé de signature de cet appareil. Déverrouillez votre trousseau et réessayez.",
+                "No se pudo leer la clave de firma de este dispositivo. Desbloquea tu almacén de credenciales e inténtalo de nuevo.",
             ),
         }
     }
@@ -828,13 +837,112 @@ pub fn sign_for(
     })
 }
 
+/// Pure helper backing [`Grants::upgrade_synced_grant`]: if `identity` is
+/// synced and `orb` already passes verification under `workspaces` via an
+/// always-valid grant that THIS device signed under a local workspace ID or
+/// `Account::Local`, re-signs that exact grant under `sync_ws` and
+/// `identity.account`. Returns `Ok(Some(mark))` when upgraded, `Ok(None)`
+/// when no upgrade was needed or safe.
+pub fn upgrade_synced_grant_with(
+    engine: &WorkspaceEngine,
+    workspaces: &[String],
+    sync_ws: &str,
+    orb: &Orb,
+    identity: &Identity,
+    mark: Option<Mark>,
+    now: Timestamp,
+) -> Result<Option<Mark>, GrantError> {
+    if !matches!(identity.account, Account::Synced(_)) {
+        return Ok(None);
+    }
+    let Ok(files) = engine.read_consent_records(&grant_folder(&orb.id)) else {
+        return Ok(None);
+    };
+    if judge(&files, orb, workspaces, identity, mark, now).is_err() {
+        return Ok(None);
+    }
+    let winner = files
+        .iter()
+        .filter_map(|file| {
+            let signed = SignedRecord::parse(&file.bytes).ok()?;
+            let names_orb = matches!(
+                &signed.record.subject,
+                Subject::Orb { orb: named, .. } if *named == orb.id
+            );
+            if !names_orb || !workspaces.contains(&signed.record.workspace) {
+                return None;
+            }
+            let (seq, hash) = judge_record(&signed, &file.bytes, identity).ok()?;
+            Some(((seq, hash), signed.record))
+        })
+        .max_by(|left, right| left.0.cmp(&right.0))
+        .map(|(_, record)| record);
+    let Some(record) = winner else {
+        return Ok(None);
+    };
+    if record.signer != identity.device() || record.scope != Scope::Always {
+        return Ok(None);
+    }
+    let needs_upgrade = record.workspace != sync_ws || record.account == Account::Local;
+    if !needs_upgrade {
+        return Ok(None);
+    }
+    let Subject::Orb {
+        allows,
+        executors,
+        time_zone,
+        ..
+    } = &record.subject
+    else {
+        return Ok(None);
+    };
+    let new_mark = sign_for(
+        engine,
+        sync_ws,
+        orb,
+        allows,
+        executors,
+        identity,
+        mark,
+        Consent::Grant,
+        time_zone,
+    )?;
+    Ok(Some(new_mark))
+}
+
 /// The grants of one running app: this device's identity, read again
-/// after a while, and the marks it keeps.
+/// after a while or as soon as sync updates `own-cards.json`, and the
+/// marks it keeps.
 pub(crate) struct Grants {
     app_data: PathBuf,
     secrets: crate::sync::Secrets,
-    identity: Mutex<Option<(Instant, Result<Identity, GrantError>)>>,
+    identity: Mutex<Option<CachedIdentity>>,
     marks: Mutex<Marks>,
+}
+
+type FileStamp = Option<(Option<std::time::SystemTime>, u64)>;
+
+struct CachedIdentity {
+    read: Instant,
+    /// `own-cards.json` path and metadata stamp at the time `result` was
+    /// loaded, so sync updates invalidate the cache immediately with zero
+    /// extra keychain reads while unchanged.
+    cards_stamp: Option<(PathBuf, FileStamp)>,
+    result: Result<Identity, GrantError>,
+}
+
+fn file_stamp(path: &Path) -> FileStamp {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok(), meta.len()))
+}
+
+fn cards_path(app_data: &Path, identity: &Identity) -> Option<PathBuf> {
+    matches!(identity.account, Account::Synced(_)).then(|| {
+        app_data
+            .join("sync")
+            .join(identity.device().to_string())
+            .join(crate::sync::account_heads::OWN_CARDS_FILE)
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -851,53 +959,99 @@ impl Grants {
         }
     }
 
+    fn cache_identity(app_data: &Path, result: &Result<Identity, GrantError>) -> CachedIdentity {
+        let cards_stamp = result.as_ref().ok().and_then(|id| {
+            let path = cards_path(app_data, id)?;
+            let stamp = file_stamp(&path);
+            Some((path, stamp))
+        });
+        CachedIdentity {
+            read: Instant::now(),
+            cards_stamp,
+            result: result.clone(),
+        }
+    }
+
+    fn cards_unchanged(cached: &CachedIdentity) -> bool {
+        match &cached.cards_stamp {
+            Some((path, stamp)) => file_stamp(path) == *stamp,
+            None => true,
+        }
+    }
+
     /// This device's identity, read again once it's older than a few
-    /// seconds (or longer after a failure, so denied keychain reads don't
-    /// prompt in a loop).
+    /// seconds, when `own-cards.json` changes on disk, or longer after a
+    /// failure so denied keychain reads don't prompt in a loop.
     pub(crate) fn identity(&self) -> Result<Identity, GrantError> {
         let mut cached = lock(&self.identity);
-        if let Some((read, result)) = cached.as_ref() {
-            let ttl = if result.is_ok() {
+        if let Some(entry) = cached.as_ref() {
+            let ttl = if entry.result.is_ok() {
                 IDENTITY_TTL
             } else {
                 IDENTITY_FAILURE_TTL
             };
-            if read.elapsed() < ttl {
-                return result.clone();
+            if entry.read.elapsed() < ttl && Self::cards_unchanged(entry) {
+                return entry.result.clone();
             }
         }
         let result = identity(&self.app_data, &*self.secrets);
-        *cached = Some((Instant::now(), result.clone()));
+        *cached = Some(Self::cache_identity(&self.app_data, &result));
         result
     }
 
-    /// This device's identity for an explicit user approval: reuse a recent
-    /// success, but retry immediately after an earlier failure.
-    fn fresh_identity(&self) -> Result<Identity, GrantError> {
+    /// Force a reload of this device's identity (used when `UnknownDevice`
+    /// might be resolved by a newly synced account chain).
+    fn reload_identity(&self) -> Result<Identity, GrantError> {
         let mut cached = lock(&self.identity);
-        if let Some((read, Ok(identity))) = cached.as_ref()
-            && read.elapsed() < IDENTITY_TTL
+        let result = identity(&self.app_data, &*self.secrets);
+        *cached = Some(Self::cache_identity(&self.app_data, &result));
+        result
+    }
+
+    /// This device's identity for an explicit user approval or retry: reuse a
+    /// recent unchanged success, but retry immediately after an earlier
+    /// failure or when `own-cards.json` updated.
+    pub(crate) fn fresh_identity(&self) -> Result<Identity, GrantError> {
+        let mut cached = lock(&self.identity);
+        if let Some(entry) = cached.as_ref()
+            && entry.result.is_ok()
+            && entry.read.elapsed() < IDENTITY_TTL
+            && Self::cards_unchanged(entry)
         {
-            return Ok(identity.clone());
+            return entry.result.clone();
         }
         let result = identity(&self.app_data, &*self.secrets);
-        *cached = Some((Instant::now(), result.clone()));
+        *cached = Some(Self::cache_identity(&self.app_data, &result));
         result
     }
 
-    /// Whether the folder `engine` opens is registered for sync.
-    pub(crate) fn is_synced(&self, engine: &WorkspaceEngine) -> bool {
-        self.workspaces(engine).len() > 1
+    /// The remote sync workspace ID when sync is active for `engine`.
+    fn sync_workspace_id(&self, engine: &WorkspaceEngine) -> Option<String> {
+        let registry = crate::sync::registry::Registry::open(&self.app_data).ok()?;
+        let folder = registry.of_folder(engine.root())?;
+        (folder.on && !folder.deleted).then(|| folder.workspace.to_hex())
     }
 
-    /// The names the workspace `engine` opens goes by in records: its sync
-    /// workspace ID first, when the folder syncs, then its local ID. A
-    /// device signs with the first; grants that name either count.
+    /// Whether the folder `engine` opens is registered for active sync.
+    pub(crate) fn is_synced(&self, engine: &WorkspaceEngine) -> bool {
+        self.sync_workspace_id(engine).is_some()
+    }
+
+    /// The workspace ID this device signs new consent records with: its sync
+    /// workspace ID when sync is active, otherwise its local manifest ID.
+    fn signing_workspace(&self, engine: &WorkspaceEngine) -> String {
+        self.sync_workspace_id(engine)
+            .unwrap_or_else(|| engine.manifest().id)
+    }
+
+    /// The workspace IDs accepted when verifying consent records: its sync
+    /// workspace ID (even while sync is temporarily turned off, as long as
+    /// the synced copy wasn't deleted), plus its local manifest ID.
     fn workspaces(&self, engine: &WorkspaceEngine) -> Vec<String> {
         let mut names = Vec::new();
         if let Ok(registry) = crate::sync::registry::Registry::open(&self.app_data)
             && let Some(folder) = registry.of_folder(engine.root())
-            && folder.on
+            && !folder.deleted
         {
             names.push(folder.workspace.to_hex());
         }
@@ -915,10 +1069,10 @@ impl Grants {
         };
         let identity = match self.identity() {
             Ok(identity) => identity,
-            Err(_) => return Err(Pause::UnknownDevice),
+            Err(_) => return Err(Pause::KeyUnavailable),
         };
         let mut marks = lock(&self.marks);
-        let verdict = judge(
+        let mut verdict = judge(
             &files,
             orb,
             &workspaces,
@@ -926,12 +1080,66 @@ impl Grants {
             marks.get(&workspace, &orb.id),
             now,
         );
+        if verdict == Err(Pause::UnknownDevice) {
+            drop(marks);
+            if let Ok(reloaded) = self.reload_identity()
+                && reloaded.cards != identity.cards
+            {
+                let mut marks = lock(&self.marks);
+                verdict = judge(
+                    &files,
+                    orb,
+                    &workspaces,
+                    &reloaded,
+                    marks.get(&workspace, &orb.id),
+                    now,
+                );
+                if let Ok(mark) = verdict
+                    && let Err(error) = marks.raise(&workspace, &orb.id, mark)
+                {
+                    tracing::warn!(%error, "an Orb's grant mark wasn't kept");
+                }
+                return verdict;
+            }
+            return verdict;
+        }
         if let Ok(mark) = verdict
             && let Err(error) = marks.raise(&workspace, &orb.id, mark)
         {
             tracing::warn!(%error, "an Orb's grant mark wasn't kept");
         }
         verdict
+    }
+
+    /// If `engine` is actively synced and `orb` already passes verification
+    /// via a grant that THIS device signed before sync (under its local
+    /// manifest ID or `Account::Local`), re-sign that exact grant under the
+    /// sync workspace ID and synced account so other devices of your account
+    /// verify it without pausing. Never upgrades widened, revoked, expiring,
+    /// or other-device grants.
+    pub(crate) fn upgrade_synced_grant(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        now: Timestamp,
+    ) -> Result<bool, GrantError> {
+        let Some(sync_ws) = self.sync_workspace_id(engine) else {
+            return Ok(false);
+        };
+        let Ok(identity) = self.identity() else {
+            return Ok(false);
+        };
+        let workspaces = self.workspaces(engine);
+        let local_ws = engine.manifest().id;
+        let mut marks = lock(&self.marks);
+        let mark = marks.get(&local_ws, &orb.id);
+        let Some(new_mark) =
+            upgrade_synced_grant_with(engine, &workspaces, &sync_ws, orb, &identity, mark, now)?
+        else {
+            return Ok(false);
+        };
+        marks.raise(&local_ws, &orb.id, new_mark)?;
+        Ok(true)
     }
 
     /// Sign `consent` for `orb` in the workspace `engine` opens: a grant
@@ -966,13 +1174,13 @@ impl Grants {
         consent: Consent,
         time_zone: &str,
     ) -> Result<(), GrantError> {
-        let workspaces = self.workspaces(engine);
+        let signing_ws = self.signing_workspace(engine);
         let workspace = engine.manifest().id;
         let identity = self.fresh_identity()?;
         let mut marks = lock(&self.marks);
         let mark = sign_for(
             engine,
-            &workspaces[0],
+            &signing_ws,
             orb,
             allows,
             executors,
@@ -1077,7 +1285,7 @@ impl Grants {
         let identity = self.fresh_identity()?;
         sign_call_approval(
             engine,
-            &self.workspaces(engine)[0],
+            &self.signing_workspace(engine),
             subject,
             scope,
             &identity,
@@ -1557,5 +1765,124 @@ mod conformance {
         assert_eq!(secrets.reads.load(Ordering::SeqCst), 1);
         assert!(grants.fresh_identity().is_err());
         assert_eq!(secrets.reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn key_unavailable_pauses_accurately_and_recovers_on_fresh_identity() {
+        use std::sync::{
+            Mutex as StdMutex,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        struct ToggleSecrets {
+            locked: AtomicBool,
+            stored: StdMutex<std::collections::HashMap<String, String>>,
+        }
+
+        impl SyncCredentials for ToggleSecrets {
+            fn read(&self, reference: &str) -> local_core::Result<Zeroizing<String>> {
+                if self.locked.load(Ordering::SeqCst) {
+                    return Err(local_core::CoreError::new(
+                        "credential_store_failed",
+                        local_core::ErrorCategory::Credential,
+                        "keychain locked",
+                        "read",
+                    ));
+                }
+                self.stored
+                    .lock()
+                    .unwrap()
+                    .get(reference)
+                    .cloned()
+                    .map(Zeroizing::new)
+                    .ok_or_else(|| {
+                        local_core::CoreError::new(
+                            "credential_not_found",
+                            local_core::ErrorCategory::Credential,
+                            "missing",
+                            "read",
+                        )
+                    })
+            }
+
+            fn read_optional(
+                &self,
+                reference: &str,
+            ) -> local_core::Result<Option<Zeroizing<String>>> {
+                if self.locked.load(Ordering::SeqCst) {
+                    return Err(local_core::CoreError::new(
+                        "credential_store_failed",
+                        local_core::ErrorCategory::Credential,
+                        "keychain locked",
+                        "read",
+                    ));
+                }
+                Ok(self
+                    .stored
+                    .lock()
+                    .unwrap()
+                    .get(reference)
+                    .cloned()
+                    .map(Zeroizing::new))
+            }
+
+            fn write(&self, reference: &str, value: &str) -> local_core::Result<()> {
+                if self.locked.load(Ordering::SeqCst) {
+                    return Err(local_core::CoreError::new(
+                        "credential_store_failed",
+                        local_core::ErrorCategory::Credential,
+                        "keychain locked",
+                        "write",
+                    ));
+                }
+                self.stored
+                    .lock()
+                    .unwrap()
+                    .insert(reference.to_owned(), value.to_owned());
+                Ok(())
+            }
+        }
+
+        let app_data = tempfile::tempdir().unwrap();
+        let ws_dir = tempfile::tempdir().unwrap();
+        let orb_path = "Orbs/Gardener/Gardener.md";
+        std::fs::create_dir_all(ws_dir.path().join("Orbs/Gardener")).unwrap();
+        std::fs::write(
+            ws_dir.path().join(orb_path),
+            "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\ntitle: Gardener\n\
+             created: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\n---\nHelp.\n",
+        )
+        .unwrap();
+        let engine = WorkspaceEngine::create_with_app_data(ws_dir.path(), app_data.path()).unwrap();
+        let object = engine
+            .read_object("orb_01jd8x3k9q2m7v4c6b1n0p5r8t")
+            .unwrap();
+        let orb = workspace_format::orb::read_orb(&object).unwrap();
+        let now: Timestamp = "2026-11-16T14:00:00Z".parse().unwrap();
+
+        let secrets = Arc::new(ToggleSecrets {
+            locked: AtomicBool::new(false),
+            stored: StdMutex::default(),
+        });
+        let grants = Grants::new(app_data.path(), secrets.clone());
+        grants
+            .sign(&engine, &orb, &orb.capabilities(), Consent::Grant, "UTC")
+            .unwrap();
+        assert!(grants.check(&engine, &orb, now).is_ok());
+
+        // Lock the credential store and open a fresh Grants instance: check
+        // must report KeyUnavailable, never UnknownDevice.
+        secrets.locked.store(true, Ordering::SeqCst);
+        let locked_grants = Grants::new(app_data.path(), secrets.clone());
+        assert_eq!(
+            locked_grants.check(&engine, &orb, now),
+            Err(Pause::KeyUnavailable)
+        );
+        assert_eq!(Pause::KeyUnavailable.code(), "grant_key_unavailable");
+
+        // Unlocking and retrying via fresh_identity recovers immediately.
+        secrets.locked.store(false, Ordering::SeqCst);
+        assert!(locked_grants.fresh_identity().is_ok());
+        assert!(locked_grants.check(&engine, &orb, now).is_ok());
     }
 }

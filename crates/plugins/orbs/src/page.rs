@@ -13,7 +13,7 @@ use plugin_sdk::{
     navigation::{self, SettingsSection},
 };
 
-use crate::{State, failures, look, panel, reason, sources, steps};
+use crate::{PanelView, State, failures, look, panel, reason, sources, steps};
 
 /// The ID of this device as a place.
 const THIS_DEVICE: &str = "this-device";
@@ -24,7 +24,6 @@ pub(crate) const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const COMPOSER: &str = "composer";
 const RUN_LIMIT: &str = "run_limit_";
-const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 /// How many of the latest runs a render reads for why they ended.
 const RUNS_READ: u32 = 100;
@@ -162,13 +161,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.run_location(View::ROOT, "run-location", &run.id);
     }
     let unconnected_box = providers.is_empty() && !elsewhere && !busy;
-    // An Orb that waits for Review keeps its message box, as the card that
-    // has Review shows what waits in the box's Orb.
+    // An Orb that waits for Review keeps its message box, as the inline
+    // card that has Review shows inside the Orb's conversation.
     let connects = unconnected_box && messages.is_empty() && orb.state != OrbState::Review;
-    // What waits for you from this Orb, which its message box names.
-    if !connects {
-        view.waiting(View::ROOT, "orb-waiting");
-    }
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
@@ -185,7 +180,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .as_ref()
         .and_then(|chat| ai::pending_messages(&chat.id).ok())
         .unwrap_or_default();
-    state.choices.clear();
+    let active_question = (!busy)
+        .then(|| open_question(&messages, &pending))
+        .flatten();
     draw_messages(
         &mut view,
         talk,
@@ -194,14 +191,8 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         &flow,
         &orb,
         &providers,
+        active_question.as_deref(),
     );
-    if !busy && let Some((id, choices)) = open_question(&messages, &pending) {
-        for (index, choice) in choices.into_iter().enumerate() {
-            let node = format!("{CHOICE}{id}:{index}");
-            view.button(talk, &node, &choice);
-            state.choices.insert(node, choice);
-        }
-    }
     if let Some(run) = &run {
         if run.message_written {
             state.unsent.remove(&run.id);
@@ -350,8 +341,8 @@ pub(crate) fn pending_note(lang: Lang) -> &'static str {
     lang.pick("Pending", "En attente", "Pendiente")
 }
 
-/// The question that waits for your answer, and its choices.
-fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Vec<String>)> {
+/// The ID of the question tool call that waits for your answer.
+fn open_question(messages: &[Message], pending: &[String]) -> Option<String> {
     let at = messages.iter().rposition(|message| {
         message.kind == MessageKind::ToolCall && message.tool_name.as_deref() == Some(ASK_TOOL)
     })?;
@@ -361,14 +352,7 @@ fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Ve
     {
         return None;
     }
-    let call: serde_json::Value = serde_json::from_str(&messages[at].content).ok()?;
-    let choices = call["choices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|choice| choice.as_str().map(str::to_owned))
-        .collect();
-    Some((messages[at].id.clone(), choices))
+    Some(messages[at].id.clone())
 }
 
 fn busy(run: &Run) -> bool {
@@ -378,6 +362,7 @@ fn busy(run: &Run) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_messages(
     view: &mut View,
     talk: u32,
@@ -386,6 +371,7 @@ fn draw_messages(
     flow: &[FlowItem],
     orb: &Orb,
     providers: &[ai::Provider],
+    active_question: Option<&str>,
 ) {
     let who = orb.title.as_str();
     let current = run.filter(|run| run_line(run, providers).is_some());
@@ -439,8 +425,17 @@ fn draw_messages(
         let live = !messages[index + 1..]
             .iter()
             .any(|later| later.kind == MessageKind::User);
-        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers, live)
-        else {
+        let Some(shown) = draw_message(
+            view,
+            talk,
+            message,
+            pending,
+            run,
+            who,
+            providers,
+            live,
+            active_question,
+        ) else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -537,6 +532,7 @@ fn draw_message(
     who: &str,
     providers: &[ai::Provider],
     live: bool,
+    active_question: Option<&str>,
 ) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
@@ -608,9 +604,11 @@ fn draw_message(
             }
             return Some(shown);
         }
-        // The steps' lines show every other call.
+        // The steps' lines show every other call. An unanswered question
+        // renders in the host's inline card directly above the composer.
         MessageKind::ToolCall => {
-            if let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&message.content)
+            if active_question != Some(message.id.as_str())
+                && let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&message.content)
                 && let Some(question) = arguments["question"].as_str()
             {
                 view.markdown(talk, &format!("{}-question", message.id), question);
@@ -687,6 +685,9 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == NEW_ORB_EMPTY => crate::sidebar::start_new_orb(state),
         Event::Pressed(node) if node == PILL => {
             state.panel = !state.panel;
+            if state.panel {
+                state.panel_view = PanelView::Profile;
+            }
             state.panel_notice = None;
         }
         Event::Pressed(node) if node == CHATGPT => {
@@ -694,11 +695,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Pressed(node) if node == OTHER_PROVIDERS => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
-        Event::Pressed(node) if node.starts_with(CHOICE) => {
-            if let Some(choice) = state.choices.get(&node).cloned() {
-                send(state, choice);
-            }
-        }
         Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
             send(state, written(submission, COMPOSER));
         }

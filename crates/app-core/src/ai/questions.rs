@@ -57,7 +57,100 @@ fn last_question(messages: &[ChatMessage], run: &str) -> Option<files::Asked> {
     })
 }
 
+/// A past `ask` tool-call question whose user reply matched one of its
+/// preset choices, rendered as a single settled card with no redundant user
+/// bubble.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnsweredChoice {
+    /// The `ask` tool-call message ID (its plugin markdown node is
+    /// `"{ask_message_id}-question"`).
+    pub ask_message_id: String,
+    /// The following user message ID that picked the choice (hidden as a
+    /// standalone bubble).
+    pub user_message_id: String,
+    /// The question text.
+    pub question: String,
+    /// Zero-based index of the chosen option (`0` -> `A`, `1` -> `B`, ...).
+    pub choice_index: usize,
+    /// The chosen option label.
+    pub choice_label: String,
+}
+
+/// Match `ask` tool calls with preset choices against the immediately
+/// following user message in `messages`.
+fn match_answered_choices(messages: &[ChatMessage]) -> Vec<AnsweredChoice> {
+    let tool = ask_tool();
+    let mut answered = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        if message.kind != ChatMessageKind::ToolCall
+            || message.tool_name.as_deref() != Some(tool.as_str())
+        {
+            continue;
+        }
+        let Some(asked) = serde_json::from_str::<Value>(&message.content)
+            .ok()
+            .and_then(|value| files::asked(&value))
+        else {
+            continue;
+        };
+        if asked.choices.is_empty() {
+            continue;
+        }
+        let Some(user) = messages[index + 1..]
+            .iter()
+            .find_map(|later| match later.kind {
+                ChatMessageKind::ToolResult => None,
+                ChatMessageKind::User => Some(Some(later)),
+                _ => Some(None),
+            })
+            .flatten()
+        else {
+            continue;
+        };
+        let reply = user.content.trim();
+        let Some((choice_index, choice_label)) = asked
+            .choices
+            .iter()
+            .enumerate()
+            .find(|(_, choice)| choice.trim() == reply)
+        else {
+            continue;
+        };
+        answered.push(AnsweredChoice {
+            ask_message_id: message.id.clone(),
+            user_message_id: user.id.clone(),
+            question: asked.question,
+            choice_index,
+            choice_label: choice_label.clone(),
+        });
+    }
+    answered
+}
+
 impl Ai {
+    /// Answered preset-choice questions in the conversation `to` (a plain
+    /// chat ID or custom Orb ID). Empty for new chats or when unavailable.
+    pub(crate) fn answered_choices(&self, to: &str) -> Vec<AnsweredChoice> {
+        if to == orb::DEFAULT_ORB_ID {
+            return Vec::new();
+        }
+        let Ok(engine) = self.engine() else {
+            return Vec::new();
+        };
+        let chat_id = if engine.read_chat(to).is_ok() {
+            Some(to.to_owned())
+        } else {
+            self.thread_of(&engine, to).ok().flatten()
+        };
+        let Some(chat_id) = chat_id else {
+            return Vec::new();
+        };
+        let Ok(read) = engine.read_chat(&chat_id) else {
+            return Vec::new();
+        };
+        match_answered_choices(&read.messages)
+    }
+
     /// The questions that wait for your answer, newest first.
     pub(crate) fn waiting_questions(&self) -> Vec<AiQuestion> {
         let mut questions = lock(&self.state).questions.clone();
@@ -210,6 +303,10 @@ impl Ai {
             lock(&self.state).questions.retain(|known| known.run != id);
             return Err(gone());
         };
+        self.clear_unread_divider(&record.chat_id);
+        if record.orb_id != orb::DEFAULT_ORB_ID {
+            self.clear_unread_divider(&record.orb_id);
+        }
         let (known, busy) = {
             let state = lock(&self.state);
             (

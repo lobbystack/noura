@@ -207,6 +207,7 @@ impl Ai {
             let mut drawn = lock(&self.drawn);
             drawn.keep_ended(id, ended);
             drawn.keep_installs(installs(messages, &items, lang));
+            drawn.keep_routine_milestones(routine_milestones(messages, &items));
         }
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
@@ -300,6 +301,43 @@ fn installs(
                 };
                 steps.push((step.id.clone(), within));
             }
+        }
+    }
+    steps
+}
+
+/// Steps in `items` that created a routine via `suggest_routine`, mapped to
+/// the routine's title so conversations render them as a quiet centered
+/// milestone line.
+fn routine_milestones(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, String)> {
+    let created: HashMap<&str, String> = messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::ToolResult
+                && message.tool_name.as_deref() == Some(super::orbs::SUGGEST_ROUTINE)
+        })
+        .filter_map(|message| {
+            let result: Value = serde_json::from_str(&message.content).ok()?;
+            if result["status"].as_str() != Some("added") {
+                return None;
+            }
+            let title = result["title"]
+                .as_str()
+                .or_else(|| result["routine"].as_str())?
+                .trim();
+            (!title.is_empty()).then(|| (message.id.as_str(), title.to_owned()))
+        })
+        .collect();
+    let mut steps = Vec::new();
+    for item in items {
+        let AiFlowItem::Steps(group) = item else {
+            continue;
+        };
+        if let [only] = group.steps.as_slice()
+            && let Some(title) = only.result.as_deref().and_then(|id| created.get(id))
+        {
+            steps.push((group.id.clone(), title.clone()));
+            steps.push((only.id.clone(), title.clone()));
         }
     }
     steps
@@ -442,9 +480,18 @@ fn flow<'a>(
                 if tool == COMMAND_POLL && ends {
                     continue;
                 }
-                // A plugin that went in has a line of its own, with what it
-                // can do, so no group hides it.
-                if tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done {
+                // A plugin that went in, or a routine that was created, has a
+                // line of its own so no group hides it.
+                let routine_added = tool == super::orbs::SUGGEST_ROUTINE
+                    && step.shown.state == AiStepState::Done
+                    && result.is_some_and(|result| {
+                        serde_json::from_str::<Value>(&result.content)
+                            .ok()
+                            .is_some_and(|v| v["status"].as_str() == Some("added"))
+                    });
+                if (tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done)
+                    || routine_added
+                {
                     close(&mut settled, &mut items, plugin, lang);
                     settled.push(step);
                     close(&mut settled, &mut items, plugin, lang);
@@ -600,6 +647,11 @@ fn call_step(
     };
     // Following a command reads as running it.
     let command = matches!(tool, COMMAND | COMMAND_POLL);
+    let mcp_bash = tool == COMMAND
+        && serde_json::from_str::<Value>(arguments)
+            .ok()
+            .and_then(|v| v["command"].as_str().and_then(copy::mcp_command))
+            .is_some();
     let words = match state {
         AiStepState::Waiting | AiStepState::Denied if command => Some(
             lang.pick(
@@ -614,7 +666,7 @@ fn call_step(
         }
         // It ran to its end, whatever it answered.
         AiStepState::Failed if exited_with_error(result) => done(),
-        AiStepState::Running if command => copy::doing_in(COMMAND, "{}", plugin, lang),
+        AiStepState::Running if command && !mcp_bash => copy::doing_in(COMMAND, "{}", plugin, lang),
         // What a call didn't finish never reads as done.
         AiStepState::Running | AiStepState::Failed | AiStepState::Stopped => {
             copy::doing_in(tool, arguments, plugin, lang)
@@ -799,7 +851,14 @@ fn close<'a>(
         // One call says more in its own words than as a count.
         (Some(only), None) => {
             let words = match &only.call {
-                Some((tool, _)) if tool == COMMAND && only.shown.state == AiStepState::Done => {
+                Some((tool, arguments))
+                    if tool == COMMAND
+                        && only.shown.state == AiStepState::Done
+                        && arguments["command"]
+                            .as_str()
+                            .and_then(copy::mcp_command)
+                            .is_none() =>
+                {
                     copy::done_in(tool, "{}", None, None, lang).map(|words| parted(&words, lang))
                 }
                 _ => None,
@@ -928,7 +987,26 @@ fn summary<'a>(
             "write" => wrote.add(path),
             "edit" => edited.add(path),
             "propose_change" => proposed += 1,
-            COMMAND | COMMAND_POLL => ran += 1,
+            COMMAND | COMMAND_POLL => {
+                if let Some(cmd) = arguments["command"].as_str().and_then(copy::mcp_command) {
+                    match cmd {
+                        copy::McpCommand::Call { server, .. }
+                        | copy::McpCommand::Describe { server, .. } => {
+                            let name = named(&copy::server_display(&server));
+                            if let Some((_, calls)) = used.iter_mut().find(|(n, _)| *n == name) {
+                                *calls += 1;
+                            } else {
+                                used.push((name, 1));
+                            }
+                        }
+                        copy::McpCommand::Servers | copy::McpCommand::Search => {
+                            searched += 1;
+                        }
+                    }
+                } else {
+                    ran += 1;
+                }
+            }
             "web_search" => web += 1,
             "web_fetch" => opened.add(arguments["url"].as_str()),
             super::notes::READ => {

@@ -237,9 +237,16 @@ impl<'a> Source<'a> {
                 .map(|node| {
                     let mut row = Row::of(node);
                     if let super::Place::Sidebar(page) = kit.place
-                        && row.status.is_none()
+                        && let Some(mark) = crate::waiting::sidebar_mark(kit.app, page, &row.id)
                     {
-                        row.status = crate::waiting::sidebar_mark(kit.app, page, &row.id);
+                        let orange_overrides = mark.color == app_core::PluginColor::Orange
+                            && !matches!(
+                                row.status.as_ref(),
+                                Some(status) if status.color == app_core::PluginColor::Orange
+                            );
+                        if row.status.is_none() || orange_overrides {
+                            row.status = Some(mark);
+                        }
                     }
                     Some(row)
                 })

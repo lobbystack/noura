@@ -293,7 +293,11 @@ fn a_second_question_waits_as_the_first_did() {
 fn a_question_that_comes_late_outlasts_the_model_s_next_answer() {
     let mut desk = desk_with(true, |request, folder| match request.messages.len() {
         0 | 1 => bash(
-            &format!("touch '{folder}/started'; {CALL}"),
+            &if cfg!(windows) {
+                format!("Set-Content -LiteralPath '{folder}\\started' -Value ''; {CALL}")
+            } else {
+                format!("touch '{folder}/started'; {CALL}")
+            },
             Duration::from_secs(600),
         ),
         2 | 3 => Reply::Call("bash_poll".to_owned(), json!({ "session": "s1" })),
@@ -451,12 +455,24 @@ fn stop_takes_every_question_away() {
 fn a_short_command_ends_here_as_the_run_moves() {
     let mut desk = desk(
         |folder| {
-            format!(
-                "touch '{folder}/started'; \
-                 curl -s -m 3 http://blocked.example.com/; sleep 4; \
-                 echo hi | tee \"$NOURA_WORKSPACE/Drafts/New.md\" > \"$NOURA_WORKSPACE/Other.md\"; \
-                 echo finished"
-            )
+            if cfg!(windows) {
+                format!(
+                    "Set-Content -LiteralPath '{folder}\\started' -Value ''; \
+                     curl.exe -s -m 3 http://blocked.example.com/ | Out-Null; \
+                     $global:LASTEXITCODE = 0; \
+                     Start-Sleep -Seconds 4; \
+                     Set-Content -LiteralPath (Join-Path $env:NOURA_WORKSPACE 'Drafts\\New.md') -Value 'hi'; \
+                     Set-Content -LiteralPath (Join-Path $env:NOURA_WORKSPACE 'Other.md') -Value 'hi'; \
+                     Write-Output 'finished'"
+                )
+            } else {
+                format!(
+                    "touch '{folder}/started'; \
+                     curl -s -m 3 http://blocked.example.com/; sleep 4; \
+                     echo hi | tee \"$NOURA_WORKSPACE/Drafts/New.md\" > \"$NOURA_WORKSPACE/Other.md\"; \
+                     echo finished"
+                )
+            }
         },
         Duration::from_secs(600),
     );
@@ -886,11 +902,24 @@ fn a_service_ends_here_as_its_run_moves() {
         0 | 1 => Reply::Call(
             "bash".to_owned(),
             json!({
-                "command": format!("while true; do echo x >> '{folder}/ticks'; sleep 0.1; done"),
+                "command": if cfg!(windows) {
+                    format!(
+                        "while ($true) {{ Add-Content -LiteralPath '{folder}\\ticks' -Value 'x'; Start-Sleep -Milliseconds 100 }}"
+                    )
+                } else {
+                    format!("while true; do echo x >> '{folder}/ticks'; sleep 0.1; done")
+                },
                 "background": { "name": "srv" }
             }),
         ),
-        _ => bash("true", Duration::from_secs(60)),
+        _ => bash(
+            if cfg!(windows) {
+                "Write-Output 'ok'"
+            } else {
+                "true"
+            },
+            Duration::from_secs(60),
+        ),
     });
     let _server = desk.syncs();
     desk.app.send_to_orb(MEETINGS, "Go on.").unwrap();

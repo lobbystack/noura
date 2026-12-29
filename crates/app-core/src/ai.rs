@@ -157,7 +157,7 @@ use plugin_host::{
     AiChat, AiChats, AiFailure, AiMessage, AiMessageKind, AiMessageStatus, AiProvider, AiRequest,
     AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, ServiceError,
 };
-pub use questions::AiQuestion;
+pub use questions::{AiQuestion, AnsweredChoice};
 use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
 pub use tools::{AiToolDetail, AiToolPrompt};
@@ -804,11 +804,18 @@ pub(crate) struct Ai {
     grants: crate::grants::Grants,
     /// The Orb whose grant the approval sheet shows.
     orb_review: Mutex<Option<String>>,
+    /// Orbs whose inline permission card was dismissed for this session via
+    /// "Don't allow", mapped to the Orb's revision at dismissal time. Cleared
+    /// automatically if the Orb's file changes, the user tries to message/run
+    /// it, or Noura restarts.
+    dismissed_reviews: Mutex<HashMap<String, String>>,
     /// The call you opened on the approval sheet with Details: its run and
     /// its ID.
     approval_sheet: Mutex<Option<(String, String)>>,
     /// A window you work in shows Waiting for you.
     waiting_on_screen: std::sync::Mutex<Vec<waiting::WaitingScope>>,
+    /// Chats and Orbs whose latest turn finished while not currently viewed.
+    unread_finished: Mutex<notices::UnreadFinished>,
     /// What Orbs' notifications already told you.
     notices: Mutex<notices::Sent>,
     /// What you clicked in Orbs' notifications, oldest first, for the next
@@ -1053,8 +1060,10 @@ impl Ai {
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
+            dismissed_reviews: Mutex::new(HashMap::new()),
             approval_sheet: Mutex::new(None),
             waiting_on_screen: std::sync::Mutex::default(),
+            unread_finished: Mutex::new(notices::UnreadFinished::default()),
             notices: Mutex::new(notices::Sent::default()),
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
@@ -2166,9 +2175,73 @@ impl Ai {
         waits
     }
 
-    /// Note where a window you work in shows Waiting for you.
+    /// Note where a window you work in shows Waiting for you, clearing any
+    /// unread finished badge for conversations visible right now, promoting
+    /// their unread divider to viewing state, and clearing dividers once you
+    /// navigate away.
     pub(crate) fn set_waiting_on_screen(&self, shown: Vec<waiting::WaitingScope>) {
+        let visible: Vec<&str> = shown
+            .iter()
+            .filter_map(|scope| match scope {
+                waiting::WaitingScope::In(id) => Some(id.as_str()),
+                waiting::WaitingScope::All => None,
+            })
+            .collect();
+        let changed = lock(&self.unread_finished).sync_visible(&visible);
         *lock(&self.waiting_on_screen) = shown;
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// Whether `id` on `page_id` (Chat or Orbs) has an unread finished turn.
+    pub(crate) fn is_unread_finished(&self, page_id: &str, id: &str) -> bool {
+        lock(&self.unread_finished).contains(page_id, id)
+    }
+
+    /// Whether any conversation on `page_id` (Chat or Orbs) has an unread finished turn.
+    pub(crate) fn has_unread_finished(&self, page_id: &str) -> bool {
+        lock(&self.unread_finished).any_on(page_id)
+    }
+
+    /// The first unread message ID in conversation `id` to place the
+    /// `——— Unread ———` divider above, if any.
+    pub(crate) fn unread_divider(&self, id: &str) -> Option<String> {
+        lock(&self.unread_finished).divider(id)
+    }
+
+    /// Clear any unread badge and thread divider for `id` (e.g. on user reply).
+    pub(crate) fn clear_unread_divider(&self, id: &str) {
+        if lock(&self.unread_finished).clear_all(id) {
+            self.changed();
+        }
+    }
+
+    /// Mark `id` on `page_id` as having finished a turn unread unless it is
+    /// currently visible in a focused window.
+    pub(crate) fn mark_finished_unread(
+        &self,
+        page_id: &str,
+        id: &str,
+        first_unread: Option<String>,
+    ) {
+        let shown = lock(&self.waiting_on_screen)
+            .iter()
+            .any(|scope| matches!(scope, waiting::WaitingScope::In(open) if open == id));
+        if shown {
+            return;
+        }
+        if lock(&self.unread_finished).mark(page_id, id.to_owned(), first_unread) {
+            self.changed();
+        }
+    }
+
+    /// Clear any unread finished mark for `id`.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn clear_finished_unread(&self, id: &str) {
+        if lock(&self.unread_finished).clear_all(id) {
+            self.changed();
+        }
     }
 
     /// Show `prompt` as the approval sheet until you answer it.
@@ -2678,6 +2751,7 @@ impl Ai {
         if request.message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        self.clear_unread_divider(&request.chat);
         // Noura picks a run's tools itself: the tools a request names
         // only need to be well formed.
         check_tools(&request.tools)?;

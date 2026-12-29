@@ -674,6 +674,168 @@ pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> 
     doing_in(tool, arguments, plugin, Lang::En)
 }
 
+/// A parsed `noura-mcp` command executed through `bash`, for human-friendly
+/// step wording in conversations (raw commands remain visible in Run details).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum McpCommand {
+    Servers,
+    Search,
+    Describe { server: String, tool: String },
+    Call { server: String, tool: String },
+}
+
+/// Parse a standalone `noura-mcp` invocation from a `bash` command line.
+/// Compound commands (`&&`, `;`, `|`, redirects, newlines) return `None` so
+/// multi-step scripts still read as shell commands.
+pub(crate) fn mcp_command(command: &str) -> Option<McpCommand> {
+    let trimmed = command.trim();
+    if !trimmed.starts_with("noura-mcp") || trimmed.contains(['\n', '\r']) {
+        return None;
+    }
+    let words = simple_words(trimmed)?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["noura-mcp", "servers"] => Some(McpCommand::Servers),
+        ["noura-mcp", "search", ..] => Some(McpCommand::Search),
+        ["noura-mcp", "describe", server, tool] if !server.is_empty() && !tool.is_empty() => {
+            Some(McpCommand::Describe {
+                server: (*server).to_owned(),
+                tool: (*tool).to_owned(),
+            })
+        }
+        ["noura-mcp", "call", server, tool, ..] if !server.is_empty() && !tool.is_empty() => {
+            Some(McpCommand::Call {
+                server: (*server).to_owned(),
+                tool: (*tool).to_owned(),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Tokenize a single shell command without pipes, chaining, redirects or
+/// command substitution.
+fn simple_words(command: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut current: Option<String> = None;
+    let mut chars = command.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' | '"' => {
+                let buf = current.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        end if end == ch => break,
+                        '\\' if ch == '"' => {
+                            buf.push(chars.next()?);
+                        }
+                        '$' | '`' if ch == '"' => return None,
+                        other => buf.push(other),
+                    }
+                }
+            }
+            '\\' => {
+                let escaped = chars.next()?;
+                current.get_or_insert_default().push(escaped);
+            }
+            ' ' | '\t' => {
+                if let Some(word) = current.take() {
+                    words.push(word);
+                }
+            }
+            ';' | '|' | '&' | '>' | '<' | '`' | '$' | '(' | ')' => return None,
+            other => current.get_or_insert_default().push(other),
+        }
+    }
+    if let Some(word) = current {
+        words.push(word);
+    }
+    Some(words)
+}
+
+/// Human-friendly display name for an MCP server ID (`google-calendar` -> `Google calendar`).
+pub(crate) fn server_display(server: &str) -> String {
+    let spaced = spaced(server);
+    let mut chars = spaced.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn mcp_doing(cmd: &McpCommand, lang: Lang) -> String {
+    match cmd {
+        McpCommand::Servers => lang
+            .pick(
+                "Checking connected tools",
+                "Vérification des outils connectés",
+                "Comprobando herramientas conectadas",
+            )
+            .to_owned(),
+        McpCommand::Search => lang
+            .pick(
+                "Searching connected tools",
+                "Recherche d'outils connectés",
+                "Buscando herramientas conectadas",
+            )
+            .to_owned(),
+        McpCommand::Describe { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Checking {server}: {tool}"),
+                Lang::Fr => format!("Vérification de {server} : {tool}"),
+                Lang::Es => format!("Comprobando {server}: {tool}"),
+            }
+        }
+        McpCommand::Call { server, .. } => {
+            let server = server_display(server);
+            match lang {
+                Lang::En => format!("Running {server}\u{2026}"),
+                Lang::Fr => format!("Exécution de {server}\u{2026}"),
+                Lang::Es => format!("Ejecutando {server}\u{2026}"),
+            }
+        }
+    }
+}
+
+fn mcp_done(cmd: &McpCommand, lang: Lang) -> String {
+    match cmd {
+        McpCommand::Servers => lang
+            .pick(
+                "Checked connected tools",
+                "Outils connectés vérifiés",
+                "Herramientas conectadas comprobadas",
+            )
+            .to_owned(),
+        McpCommand::Search => lang
+            .pick(
+                "Searched connected tools",
+                "Recherche d'outils connectés effectuée",
+                "Búsqueda de herramientas conectadas realizada",
+            )
+            .to_owned(),
+        McpCommand::Describe { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Checked {server}: {tool}"),
+                Lang::Fr => format!("Vérifié : {server} : {tool}"),
+                Lang::Es => format!("Comprobado: {server}: {tool}"),
+            }
+        }
+        McpCommand::Call { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Used {server}: {tool}"),
+                Lang::Fr => format!("Utilisé : {server} : {tool}"),
+                Lang::Es => format!("Usado: {server}: {tool}"),
+            }
+        }
+    }
+}
+
 /// [`doing_with`], localized for `lang`.
 pub fn doing_in(
     tool: &str,
@@ -798,15 +960,38 @@ pub fn doing_in(
                 "Esperando tu respuesta",
             )
             .to_owned(),
-        "bash" => on(
-            field("command").map(|command| format!("`{command}`")),
-            ["Running ", "Exécution de ", "Ejecutando "],
-            [
-                "Running a command",
-                "Exécution d'une commande",
-                "Ejecutando un comando",
-            ],
-        ),
+        "mcp_search" => mcp_doing(&McpCommand::Search, lang),
+        "mcp_call" => match (arguments["server"].as_str(), arguments["tool"].as_str()) {
+            (Some(server), Some(tool)) if !server.is_empty() && !tool.is_empty() => mcp_doing(
+                &McpCommand::Call {
+                    server: server.to_owned(),
+                    tool: tool.to_owned(),
+                },
+                lang,
+            ),
+            _ => lang
+                .pick(
+                    "Using a connected tool",
+                    "Utilisation d'un outil connecté",
+                    "Usando una herramienta conectada",
+                )
+                .to_owned(),
+        },
+        "bash" => {
+            if let Some(cmd) = arguments["command"].as_str().and_then(mcp_command) {
+                mcp_doing(&cmd, lang)
+            } else {
+                on(
+                    field("command").map(|command| format!("`{command}`")),
+                    ["Running ", "Exécution de ", "Ejecutando "],
+                    [
+                        "Running a command",
+                        "Exécution d'une commande",
+                        "Ejecutando un comando",
+                    ],
+                )
+            }
+        }
         _ => using(&plugin_tool(tool)),
     })
 }
@@ -970,11 +1155,34 @@ pub fn done_in(
         "ask" => lang
             .pick("Asked you", "Question posée", "Pregunta enviada")
             .to_owned(),
-        "bash" => on(
-            field("command").map(|command| format!("`{command}`")),
-            ["Ran ", "Exécuté : ", "Ejecutado: "],
-            ["Ran a command", "Commande exécutée", "Comando ejecutado"],
-        ),
+        "mcp_search" => mcp_done(&McpCommand::Search, lang),
+        "mcp_call" => match (arguments["server"].as_str(), arguments["tool"].as_str()) {
+            (Some(server), Some(tool)) if !server.is_empty() && !tool.is_empty() => mcp_done(
+                &McpCommand::Call {
+                    server: server.to_owned(),
+                    tool: tool.to_owned(),
+                },
+                lang,
+            ),
+            _ => lang
+                .pick(
+                    "Used a connected tool",
+                    "Outil connecté utilisé",
+                    "Herramienta conectada usada",
+                )
+                .to_owned(),
+        },
+        "bash" => {
+            if let Some(cmd) = arguments["command"].as_str().and_then(mcp_command) {
+                mcp_done(&cmd, lang)
+            } else {
+                on(
+                    field("command").map(|command| format!("`{command}`")),
+                    ["Ran ", "Exécuté : ", "Ejecutado: "],
+                    ["Ran a command", "Commande exécutée", "Comando ejecutado"],
+                )
+            }
+        }
         _ => used(&plugin_tool(tool)),
     })
 }
@@ -1149,6 +1357,19 @@ mod tests {
         assert_eq!(doing("bash_poll", "{}"), None);
         assert_eq!(doing_("tasks__create", "{}"), "Using Tasks: create");
         assert_eq!(done_("tasks__create", "not json"), "Used Tasks: create");
+        let mcp = r#"{"command":"noura-mcp call ticker tick '{}'"}"#;
+        assert_eq!(doing_("bash", mcp), "Running Ticker\u{2026}");
+        assert_eq!(done_("bash", mcp), "Used Ticker: tick");
+        assert_eq!(
+            done_in("bash", mcp, None, None, Lang::Fr),
+            Some("Utilisé : Ticker : tick".to_owned())
+        );
+        assert_eq!(
+            done_in("bash", mcp, None, None, Lang::Es),
+            Some("Usado: Ticker: tick".to_owned())
+        );
+        let compound = r#"{"command":"noura-mcp call ticker tick '{}' && echo ok"}"#;
+        assert!(done_("bash", compound).starts_with("Ran `noura-mcp"));
     }
 
     #[test]
@@ -1216,6 +1437,22 @@ mod tests {
         assert_eq!(
             crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
             "Un dispositivo no reconocido aprobó esto."
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.code(),
+            "grant_key_unavailable"
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::En),
+            "Couldn't read this device's signing key. Unlock your credential store and try again."
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::Fr),
+            "Impossible de lire la clé de signature de cet appareil. Déverrouillez votre trousseau et réessayez."
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::Es),
+            "No se pudo leer la clave de firma de este dispositivo. Desbloquea tu almacén de credenciales e inténtalo de nuevo."
         );
     }
 

@@ -465,6 +465,11 @@ fn activity_opens_every_run_also_the_oldest() {
     let harness = &mut opened.harness;
     approve_and_open(harness);
     harness.set_size(egui::vec2(1200.0, 3000.0));
+    harness
+        .get_by_role_and_label(Role::Complementary, "Gardener")
+        .get_by_role_and_label(Role::Button, "Activity")
+        .click();
+    settle(harness);
     let listed = |harness: &Ui| {
         harness
             .query_by_role_and_label(Role::ListBox, "Runs")
@@ -519,6 +524,11 @@ fn activity_offers_show_all_only_above_eight_runs() {
         let harness = &mut opened.harness;
         approve_and_open(harness);
         harness.set_size(egui::vec2(1200.0, 3000.0));
+        harness
+            .get_by_role_and_label(Role::Complementary, "Gardener")
+            .get_by_role_and_label(Role::Button, "Activity")
+            .click();
+        settle(harness);
         let listed = |harness: &Ui| {
             harness
                 .query_by_role_and_label(Role::ListBox, "Runs")
@@ -583,7 +593,8 @@ fn an_orb_that_waits_for_review_says_so_once() {
         };
         let state = format!("provider: {provider}, talked: {talked}");
         for _ in 0..2 {
-            assert_eq!(count(harness, Role::Button, "Review"), 1, "{state}");
+            assert_eq!(count(harness, Role::Button, "Allow"), 1, "{state}");
+            assert_eq!(count(harness, Role::Button, "Don't allow"), 1, "{state}");
             let says = |said: &str| {
                 harness
                     .query_all(By::new().role(Role::Label))
@@ -606,9 +617,72 @@ fn an_orb_that_waits_for_review_says_so_once() {
             settle(harness);
         }
         harness
-            .get_by_role_and_label(Role::Button, "Review")
-            .click();
-        settle(harness);
-        harness.get_by_role_and_label(Role::Dialog, "Gardener is paused");
+            .get_by_role_and_label(Role::Group, "Allow Gardener to run?, Gardener")
+            .get_by_role_and_label(Role::List, "Changes")
+            .get_by_role_and_label(Role::ListItem, "Reach api.github.com");
+        assert!(harness.query_by_role(Role::Dialog).is_none());
     }
+}
+
+/// An Unread divider renders before the first message that arrived while the
+/// conversation wasn't open, and clears once the user replies.
+#[test]
+fn unread_divider_shows_before_new_messages_and_clears_on_reply() {
+    let mut files = gardener("[]");
+    files.extend(
+        Run {
+            number: 1,
+            minutes: 100,
+            typed: Some("Which beds are dry?"),
+            ended: DONE,
+            messages: vec![answer("Bed 1 is dry.")],
+        }
+        .files(),
+    );
+    files.extend(
+        Run {
+            number: 2,
+            minutes: 50,
+            typed: None,
+            ended: DONE,
+            messages: vec![answer("I watered bed 1.")],
+        }
+        .files(),
+    );
+    let Some(mut opened) = start(files, true) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    app(harness).set_ai_client(Arc::new(crate::orbs::Answering));
+    approve_and_open(harness);
+    // Navigate away to Files so Gardener is not on screen when a background
+    // run finishes.
+    crate::support::kit::open_page(harness, "Files");
+    settle(harness);
+    let second_answer_id = "chat-message_01jd8x3k9q2m7v4c6b1n000201";
+    app(harness).mark_finished_unread_from(app_core::ORBS_PAGE, ORB, second_answer_id);
+    // Return to Orbs: the Unread divider shows above the new message.
+    crate::support::kit::open_page(harness, "Orbs");
+    wait_until(harness, |harness| {
+        texts(harness).contains(&"I watered bed 1.".to_owned())
+            && harness
+                .query_by_role_and_label(Role::Label, "Unread")
+                .is_some()
+    });
+    let divider_top = harness
+        .get_by_role_and_label(Role::Label, "Unread")
+        .rect()
+        .top();
+    assert!(top(harness, "Bed 1 is dry.") < divider_top);
+    assert!(divider_top < top(harness, "I watered bed 1."));
+
+    // Replying clears the Unread divider immediately.
+    write(harness, "Message Gardener", "Thanks!");
+    press(harness, egui::Key::Enter);
+    wait_until(harness, |harness| {
+        texts(harness).contains(&"Noted.".to_owned())
+            && harness
+                .query_by_role_and_label(Role::Label, "Unread")
+                .is_none()
+    });
 }

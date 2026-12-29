@@ -1340,7 +1340,7 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
             harness.state().app().waiting().len() == 3
                 && harness
                     .query_by_role_and_label(Role::List, "Waiting for you")
-                    .is_some()
+                    .is_none()
         });
         leave(&mut harness);
         let mut image = harness.render().expect("the window renders");

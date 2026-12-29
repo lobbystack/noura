@@ -52,7 +52,7 @@ const WAIT: Duration = Duration::from_secs(60);
 
 /// One computer: its window and the account behind it.
 struct Computer {
-    harness: Ui,
+    harness: Box<Ui>,
     account: Arc<LiveAccount>,
     folder: PathBuf,
 }
@@ -122,10 +122,10 @@ impl Computer {
             app.set_members_backend(backend.clone());
             app.set_folder_sync_backend(backend);
         };
-        let mut harness = match film::theme() {
+        let mut harness = Box::new(match film::theme() {
             Some(theme) => film::window(app_data, theme, register),
             None => harness_for(app_data, Platform::Windows, register),
-        };
+        });
         harness.run_steps(3);
         Self {
             harness,

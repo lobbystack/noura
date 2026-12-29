@@ -4,6 +4,15 @@
 //! `App::poll_listing`, after another window's or the watch thread's.
 //! Both make the tabs follow their files and save the open folders.
 
+/// The badge shown on a rail icon for Chat or Orbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RailBadge {
+    /// Items waiting for your action (orange badge with count).
+    Waiting(u32),
+    /// At least one conversation finished a turn unread (blue dot).
+    Finished,
+}
+
 use std::{collections::HashMap, ops::Range, time::Instant};
 
 use local_core::ChangeCounts;
@@ -291,6 +300,21 @@ impl App {
         u32::try_from(self.waiting_on(page_id))
             .ok()
             .filter(|count| *count > 0)
+    }
+
+    /// The badge the rail shows on the page `page_id`: an orange count when
+    /// items wait for your action (always takes priority), or a blue dot
+    /// when a chat or Orb finished a turn unread.
+    pub fn rail_badge(&self, page_id: &str) -> Option<RailBadge> {
+        if let Some(count) = self.rail_count(page_id) {
+            return Some(RailBadge::Waiting(count));
+        }
+        if matches!(page_id, crate::rail::CHAT_PAGE | crate::rail::ORBS_PAGE)
+            && self.session.ai.has_unread_finished(page_id)
+        {
+            return Some(RailBadge::Finished);
+        }
+        None
     }
 
     /// Put the page `page_id` at visible `index` in the rail, as dragging it

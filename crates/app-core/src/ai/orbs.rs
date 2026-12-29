@@ -515,6 +515,7 @@ impl Ai {
     pub(crate) fn orbs(&self) -> Result<Vec<AiOrb>, ServiceError> {
         let engine = self.orb_engine()?;
         self.adopt_orbs(&engine);
+        self.upgrade_synced_grants(&engine);
         let held = self.orbs_held();
         let threads = self.threads(&engine)?;
         let plain_working = lock(&self.state)
@@ -594,17 +595,32 @@ impl Ai {
         let review = engine
             .as_ref()
             .and_then(|engine| self.grants.check(engine, orb, self.system.now()).err());
+        let has_active_trigger =
+            !orb.triggers.is_empty() || orb.routines.iter().any(|routine| routine.enabled);
         let state = if self.orb_busy(&orb.id) {
             AiOrbState::Working
         } else if orb.paused {
             AiOrbState::Paused
         } else if review.is_some() {
             AiOrbState::Review
-        } else if held && !orb.triggers.is_empty() {
+        } else if held && has_active_trigger {
             AiOrbState::Held
         } else {
             AiOrbState::Idle
         };
+        let mut triggers: Vec<String> = orb
+            .triggers
+            .iter()
+            .map(orb::Trigger::canonical)
+            .chain(
+                orb.routines
+                    .iter()
+                    .filter(|routine| routine.enabled)
+                    .map(|routine| routine.trigger.canonical()),
+            )
+            .collect();
+        triggers.sort();
+        triggers.dedup();
         AiOrb {
             id: orb.id.clone(),
             title: orb.title.clone(),
@@ -617,7 +633,7 @@ impl Ai {
             state,
             thread,
             tools: orb.tools.iter().map(ToString::to_string).collect(),
-            triggers: orb.triggers.iter().map(orb::Trigger::canonical).collect(),
+            triggers,
             problem: review
                 .filter(|_| state == AiOrbState::Review)
                 .zip(engine.as_ref())
@@ -765,6 +781,27 @@ impl Ai {
         self.grants.adopted(engine);
     }
 
+    /// Upgrade any valid local-workspace or local-account grant signed by this
+    /// device to the active sync workspace ID and synced account so other
+    /// devices of the account verify it without pausing.
+    pub(super) fn upgrade_synced_grants(&self, engine: &WorkspaceEngine) {
+        if !self.grants.is_synced(engine) {
+            return;
+        }
+        let Ok(listed) = list(engine) else {
+            return;
+        };
+        let now = self.system.now();
+        for listed in listed {
+            let Listed::Orb(orb, _) = listed else {
+                continue;
+            };
+            if let Err(error) = self.grants.upgrade_synced_grant(engine, &orb, now) {
+                tracing::warn!(%error, "a local Orb grant wasn't upgraded for sync");
+            }
+        }
+    }
+
     /// Open the sheet that shows what the Orb `id` may do, for an Orb that
     /// waits for review.
     pub(crate) fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
@@ -869,18 +906,62 @@ impl Ai {
         self.reason_words(&self.pause_reason(engine, orb, pause))
     }
 
-    /// Answer the review sheet: Approve signs a grant of what the Orb's
-    /// file asks for now; Keep paused leaves it waiting.
-    pub(crate) fn answer_orb_review(&self, id: &str, approve: bool) -> Result<(), ServiceError> {
-        let open = lock(&self.orb_review).take();
-        if open.as_deref() != Some(id) {
-            return Err(ServiceError::NotFound(id.to_owned()));
+    /// Retry reading this device's signing key from the credential store
+    /// (bypassing the cached failure TTL) and re-evaluate paused Orbs.
+    pub(crate) fn retry_orb_grant(&self) -> Result<(), ServiceError> {
+        let result = self.grants.fresh_identity();
+        self.changed();
+        match result {
+            Ok(_) => {
+                self.orb_signal.nudge();
+                Ok(())
+            }
+            Err(error) => Err(ServiceError::Failed(error.0)),
         }
+    }
+
+    /// Clear any session dismissal for the Orb `id`'s inline permission card.
+    pub(crate) fn undismiss_orb_review(&self, id: &str) {
+        if lock(&self.dismissed_reviews).remove(id).is_some() {
+            self.changed();
+        }
+    }
+
+    /// Whether the inline permission card for the Orb `id` at `revision` was
+    /// dismissed via "Don't allow" during this session. Prunes stale entries
+    /// automatically when the Orb's file revision changes.
+    pub(crate) fn is_review_dismissed(&self, id: &str, revision: &str) -> bool {
+        let mut dismissed = lock(&self.dismissed_reviews);
+        match dismissed.get(id) {
+            Some(saved) if saved == revision => true,
+            Some(_) => {
+                dismissed.remove(id);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Answer an Orb's review: `approve == true` signs a grant for what the
+    /// Orb's file asks for now; `approve == false` keeps the Orb paused
+    /// (signing nothing, ADR 0009) and dismisses its inline permission card
+    /// for this session until its file changes or you try to run it.
+    /// Safe to call directly from the inline card without opening a modal.
+    pub(crate) fn answer_orb_review(&self, id: &str, approve: bool) -> Result<(), ServiceError> {
+        {
+            let mut open = lock(&self.orb_review);
+            if open.as_deref() == Some(id) {
+                *open = None;
+            }
+        }
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, id)?;
         if approve {
-            let engine = self.orb_engine()?;
-            let orb = read(&engine, id)?;
+            lock(&self.dismissed_reviews).remove(id);
             self.grant_orb(&engine, &orb)?;
             self.orb_signal.nudge();
+        } else {
+            lock(&self.dismissed_reviews).insert(id.to_owned(), orb.revision);
         }
         self.changed();
         Ok(())
@@ -1447,6 +1528,8 @@ impl Ai {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        self.clear_unread_divider(id);
+        self.undismiss_orb_review(id);
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         self.note_activity();
@@ -1483,6 +1566,16 @@ impl Ai {
                 title: Some(super::chat_title(message)),
             },
         )
+    }
+
+    /// Start a conversational routine-creation turn in the Orb `id`'s thread.
+    pub(crate) fn start_create_routine(self: &Arc<Self>, id: &str) -> Result<AiRun, ServiceError> {
+        let prompt = self.lang().pick(
+            "Help me create a routine.",
+            "Aide-moi à créer une routine.",
+            "Ayúdame a crear una rutina.",
+        );
+        self.send_to_orb(ORBS_PLUGIN, id, prompt)
     }
 
     /// Run the Orb `id` now, with the checklist in its `Heartbeat.md`.

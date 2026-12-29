@@ -138,6 +138,9 @@ pub struct MdRender {
     pub text_areas: Vec<TextBufferArea>,
     /// Strikethroughs and underlines painted on top of text
     pub deco_lines: Vec<widget::utils::wrap_layout::DecoLine>,
+    /// Block background fills (code blocks, callout tints) flushed into
+    /// `block_bg_shape` before `selection_shape` so selections sit above them.
+    pub block_bg_shapes: Vec<egui::Shape>,
     pub render_events: Vec<input::Event>,
     /// Touch targets painted this frame.
     pub touch_targets: Vec<(Rect, TouchTarget)>,
@@ -489,6 +492,7 @@ impl MdRender {
             block_drag_action: None,
             text_areas: Default::default(),
             deco_lines: Default::default(),
+            block_bg_shapes: Vec::new(),
             render_events: Vec::new(),
             touch_targets: Default::default(),
             interaction_responses: Default::default(),

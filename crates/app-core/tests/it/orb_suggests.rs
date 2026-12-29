@@ -76,7 +76,7 @@ fn a_routine_an_orb_suggests_goes_in_once_you_allow_it_in_words() {
     let task = "List the tasks due today.";
     let provider = calls(
         "suggest_routine",
-        json!({ "when": "every day at 8:00", "task": task }),
+        json!({ "title": "Morning check", "when": "every day at 8:00", "task": task }),
     );
     // Nothing allows it to add one by itself, Full access included.
     for more in ["approval: ask\n", "approval: auto\n", "full_access: true\n"] {
@@ -85,12 +85,15 @@ fn a_routine_an_orb_suggests_goes_in_once_you_allow_it_in_words() {
         let before = (file(&fixture), grants(&fixture));
 
         let prompt = asked(&mut app, "Do this every morning at 8.");
-        assert_eq!(prompt.heading, "Add a routine: Every day at 8:00");
+        assert_eq!(
+            prompt.heading,
+            "Add a routine: Morning check · Every day at 8:00"
+        );
         assert_eq!(prompt.scopes, [Scope::Once]);
         assert_eq!(
             prompt.details,
             [AiToolDetail::Field {
-                label: "Adds to what it should do".to_owned(),
+                label: "Task".to_owned(),
                 value: task.to_owned(),
             }]
         );
@@ -101,15 +104,23 @@ fn a_routine_an_orb_suggests_goes_in_once_you_allow_it_in_words() {
         let orb = orbs::orb(&app, MEETINGS);
         assert_eq!(orb.triggers, ["schedule 0 8 * * *"], "{more}");
         assert_eq!(orb.state, AiOrbState::Idle, "{more}");
-        assert!(file(&fixture).ends_with(&format!("---\n{task}\n")));
+        // Structured named routine written in frontmatter; empty Orb body stays untouched!
+        let written = file(&fixture);
+        assert!(written.contains("title: Morning check"), "{written}");
+        assert!(written.contains("trigger: schedule 0 8 * * *"), "{written}");
+        assert!(written.contains("enabled: true"), "{written}");
+        assert!(written.contains(task), "{written}");
+        assert!(written.ends_with("---\n"), "{written}");
+        let caps = app.orb_capabilities(MEETINGS).unwrap();
+        assert_eq!(caps.routines.len(), 1);
+        assert_eq!(caps.routines[0].title, "Morning check");
+        assert_eq!(caps.routines[0].words, "Every day at 8:00");
+        assert!(caps.routines[0].enabled);
         assert!(app.orb_review().is_none());
 
         // What you allowed is that routine. One more from outside waits.
-        let wider = file(&fixture).replace(
-            "- schedule 0 8 * * *\n",
-            "- schedule 0 8 * * *\n- schedule 0 * * * *\n",
-        );
-        assert_ne!(wider, file(&fixture));
+        let wider = written.replace("triggers: []\n", "triggers:\n- schedule 0 * * * *\n");
+        assert_ne!(wider, written);
         std::fs::write(fixture.root.join(MEETINGS_FILE), wider).unwrap();
         app.rescan();
         support::settle(&mut app);

@@ -54,6 +54,13 @@ impl Ai {
         if request.message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        self.clear_unread_divider(&request.chat);
+        if let Ok(engine) = self.engine()
+            && let Ok(read) = engine.read_chat(&request.chat)
+            && let Some(orb_id) = read.chat.orb_id.as_deref()
+        {
+            self.clear_unread_divider(orb_id);
+        }
         check_tools(&request.tools)?;
         let mut tries = 0;
         loop {

@@ -20,8 +20,12 @@ pub enum WaitingAction {
     Choose(String),
     /// Open the run, with its message box ready for your words.
     Reply,
-    /// Open the review sheet of a paused Orb.
-    Review,
+    /// Approve a paused Orb directly from its inline permission card.
+    AllowOrb,
+    /// Keep a paused Orb paused and dismiss its inline card for this session.
+    DenyOrb,
+    /// Retry reading this device's signing key from the credential store.
+    RetryKey,
     /// Give a run that reached a limit another budget.
     Continue,
     /// Open the settings that connect a provider, which a run needs to go
@@ -55,7 +59,14 @@ impl WaitingItem {
                 .map(WaitingAction::Choose)
                 .chain([WaitingAction::Reply])
                 .collect(),
-            WaitingKind::Review { .. } => vec![WaitingAction::Review],
+            WaitingKind::Review {
+                key_unavailable: true,
+                ..
+            } => vec![WaitingAction::RetryKey],
+            WaitingKind::Review {
+                key_unavailable: false,
+                ..
+            } => vec![WaitingAction::AllowOrb, WaitingAction::DenyOrb],
             WaitingKind::Limit {
                 no_provider: true, ..
             } => vec![WaitingAction::ConnectProvider],
@@ -92,7 +103,9 @@ impl WaitingAction {
             Self::Details => lang.pick("Details", "Détails", "Detalles"),
             Self::Choose(choice) => choice,
             Self::Reply => lang.pick("Reply", "Répondre", "Responder"),
-            Self::Review => lang.pick("Review", "Vérifier", "Revisar"),
+            Self::AllowOrb => lang.pick("Allow", "Autoriser", "Permitir"),
+            Self::DenyOrb => lang.pick("Don't allow", "Ne pas autoriser", "No permitir"),
+            Self::RetryKey => lang.pick("Try again", "Réessayer", "Intentar de nuevo"),
             Self::Continue => lang.pick("Continue", "Continuer", "Continuar"),
             Self::ConnectProvider => lang.pick(
                 "Connect a provider",
@@ -125,14 +138,22 @@ fn proposal_error(error: plugin_host::ServiceError) -> AppError {
     }
 }
 
-/// The AI service's version, the files' listing version and the calls
-/// and questions that wait: what Waiting for you follows.
-pub(super) type Versions = (u64, u64, u64);
+/// The AI service's version, the files' listing version, the calls and
+/// questions that wait, and the active display language: what Waiting for
+/// you follows.
+pub(super) type Versions = (u64, u64, u64, crate::i18n::Lang);
 
 /// Waiting for you as `versions` showed it.
 pub(super) struct Seen {
     versions: Versions,
     items: Vec<WaitingItem>,
+}
+
+/// Cached answered preset-choice questions keyed by `(ai_version, listing_version)`.
+#[derive(Default)]
+pub(super) struct AnsweredCache {
+    versions: (u64, u64),
+    by_target: std::collections::HashMap<String, Vec<crate::AnsweredChoice>>,
 }
 
 impl App {
@@ -221,6 +242,7 @@ impl App {
             self.session.ai.version(),
             self.session.listing_version(),
             self.session.ai.waiting_fingerprint(),
+            self.lang(),
         )
     }
 
@@ -281,7 +303,14 @@ impl App {
                 self.open_ai_run(&item.orb.id, item.run.as_ref(), true);
                 Ok(())
             }
-            (WaitingKind::Review { .. }, _) => self.review_orb(&item.orb.id),
+            (WaitingKind::Review { .. }, WaitingAction::AllowOrb) => {
+                self.answer_orb_review(&item.orb.id, true)
+            }
+            (WaitingKind::Review { .. }, WaitingAction::DenyOrb) => {
+                self.answer_orb_review(&item.orb.id, false)
+            }
+            (WaitingKind::Review { .. }, WaitingAction::RetryKey) => self.retry_orb_grant(),
+            (WaitingKind::Review { .. }, _) => Err(gone()),
             (WaitingKind::Limit { .. }, WaitingAction::ConnectProvider) => {
                 let plugin = crate::ai::orbs::plugin_for_orb(&item.orb.id);
                 self.open_settings_at(&format!("{}{plugin}", crate::plugins::SETTINGS_PREFIX));
@@ -390,8 +419,63 @@ impl App {
     }
 
     /// Note where a window you work in shows Waiting for you this frame.
-    /// Nothing listed there sends a notification.
+    /// Nothing listed there sends a notification, and any unread finished
+    /// badge for a conversation shown now clears.
     pub fn set_waiting_on_screen(&mut self, shown: Vec<WaitingScope>) {
         self.session.ai.set_waiting_on_screen(shown);
+    }
+
+    /// Whether the chat or Orb `id` on `page_id` has an unread finished turn.
+    pub fn is_unread_finished(&self, page_id: &str, id: &str) -> bool {
+        self.session.ai.is_unread_finished(page_id, id)
+    }
+
+    /// The first unread message ID for conversation `to` where the
+    /// `——— Unread ———` divider should render, if any (in-memory, zero disk I/O).
+    pub fn unread_divider(&self, to: &str) -> Option<String> {
+        self.session.ai.unread_divider(to)
+    }
+
+    /// Mark `id` on `page_id` as finished unread (unless currently viewed),
+    /// for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn mark_finished_unread(&mut self, page_id: &str, id: &str) {
+        self.session.ai.mark_finished_unread(page_id, id, None);
+    }
+
+    /// Mark `id` on `page_id` as finished unread starting at `message_id`,
+    /// for tests verifying the `——— Unread ———` divider.
+    #[cfg(feature = "test-hooks")]
+    pub fn mark_finished_unread_from(&mut self, page_id: &str, id: &str, message_id: &str) {
+        self.session
+            .ai
+            .mark_finished_unread(page_id, id, Some(message_id.to_owned()));
+    }
+
+    /// Answered preset-choice questions in the conversation `to` (a plain
+    /// chat ID or custom Orb ID), cached until the AI service or workspace
+    /// files change so idle frames perform no disk I/O.
+    pub fn answered_choices(&self, to: &str) -> Vec<crate::AnsweredChoice> {
+        let versions = (self.session.ai.version(), self.session.listing_version());
+        let mut cache = self
+            .answered_choices_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.versions != versions {
+            cache.versions = versions;
+            cache.by_target.clear();
+        }
+        if let Some(hit) = cache.by_target.get(to) {
+            return hit.clone();
+        }
+        let computed = self.session.ai.answered_choices(to);
+        cache.by_target.insert(to.to_owned(), computed.clone());
+        computed
+    }
+
+    /// Clear any unread finished badge for `id`, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn clear_finished_unread(&mut self, id: &str) {
+        self.session.ai.clear_finished_unread(id);
     }
 }

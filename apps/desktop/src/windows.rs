@@ -240,6 +240,12 @@ pub struct Windows {
     /// The buttons every window draws in its title bar row, on Linux,
     /// where windows have no frame; `None` elsewhere.
     window_controls: Option<Arc<Mutex<app_ui::WindowControls>>>,
+    /// The desktop's light or dark appearance on Linux, where winit
+    /// reports none; `None` elsewhere.
+    system_theme: Option<Arc<Mutex<Option<egui::Theme>>>>,
+    /// The last watched system theme seen in `logic`, to repaint secondary
+    /// windows when it changes.
+    last_system_theme: Option<egui::Theme>,
 }
 
 /// How often Noura follows Waiting for you for notifications, the icon's
@@ -315,6 +321,8 @@ impl Windows {
             motion: crate::motion::Motion::default(),
             orbs_due: None,
             window_controls: None,
+            system_theme: None,
+            last_system_theme: None,
         }
     }
 
@@ -325,6 +333,14 @@ impl Windows {
         controls: Option<Arc<Mutex<app_ui::WindowControls>>>,
     ) -> Self {
         self.window_controls = controls;
+        self
+    }
+
+    /// Supply the system's light or dark appearance on platforms where winit
+    /// reports none.
+    pub fn with_system_theme(mut self, theme: Option<Arc<Mutex<Option<egui::Theme>>>>) -> Self {
+        self.last_system_theme = theme.as_ref().and_then(|shared| *shared.lock());
+        self.system_theme = theme;
         self
     }
 
@@ -998,6 +1014,17 @@ impl Windows {
             state.opened.clear();
         }
     }
+
+    /// Repaint secondary windows when the watched Linux system theme changes.
+    fn follow_system_theme(&mut self, ctx: &Context) {
+        let current = self.system_theme.as_ref().and_then(|shared| *shared.lock());
+        if current != self.last_system_theme {
+            self.last_system_theme = current;
+            for window in &self.others {
+                ctx.request_repaint_of(window.id);
+            }
+        }
+    }
 }
 
 impl Window {
@@ -1121,6 +1148,7 @@ impl eframe::App for Windows {
     /// window is minimized or covered.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.motion.follow(ctx);
+        self.follow_system_theme(ctx);
         self.run_menu_choices(ctx);
         self.keep_saving(ctx);
         self.keep_up_waiting(ctx);
@@ -1158,6 +1186,11 @@ impl eframe::App for Windows {
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
+        if raw_input.system_theme.is_none()
+            && let Some(theme) = self.system_theme.as_ref().and_then(|shared| *shared.lock())
+        {
+            raw_input.system_theme = Some(theme);
+        }
         self.file_drags
             .lock()
             .entry(raw_input.viewport_id)
@@ -2219,5 +2252,74 @@ mod tests {
             flatpak_app_id(Some(" app.noura.Noura ")),
             Some("app.noura.Noura".to_owned())
         );
+    }
+
+    #[test]
+    fn raw_input_hook_applies_watched_system_theme_without_overriding_winit() {
+        let app_data = workspace();
+        let mut harness = harness(app_data.path());
+        let shared = Arc::new(Mutex::new(None));
+        harness.state_mut().system_theme = Some(shared.clone());
+        let ctx = harness.ctx.clone();
+
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, None);
+
+        *shared.lock() = Some(egui::Theme::Light);
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Light));
+
+        *shared.lock() = Some(egui::Theme::Dark);
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Dark));
+
+        // Leave winit's own report alone when present.
+        let mut input = egui::RawInput {
+            system_theme: Some(egui::Theme::Light),
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Light));
+    }
+
+    #[test]
+    fn system_theme_changes_apply_live_when_match_system_is_active() {
+        let app_data = workspace();
+        let mut harness = harness(app_data.path());
+        let shared = Arc::new(Mutex::new(Some(egui::Theme::Light)));
+        harness.state_mut().system_theme = Some(shared.clone());
+        harness.state_mut().last_system_theme = Some(egui::Theme::Light);
+        let ctx = harness.ctx.clone();
+
+        // Confirm Match system is active.
+        assert_eq!(
+            harness
+                .state()
+                .first
+                .as_ref()
+                .unwrap()
+                .app()
+                .preferences()
+                .appearance,
+            app_core::Appearance::MatchSystem
+        );
+
+        let mut frame = eframe::Frame::_new_kittest();
+        for expected in [egui::Theme::Light, egui::Theme::Dark, egui::Theme::Light] {
+            *shared.lock() = Some(expected);
+            let mut input = egui::RawInput::default();
+            eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+            assert_eq!(input.system_theme, Some(expected));
+            let mut output = ctx.run_ui(input, |ui| {
+                eframe::App::logic(harness.state_mut(), ui.ctx(), &mut frame);
+                eframe::App::ui(harness.state_mut(), ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            assert_eq!(ctx.theme(), expected);
+            assert_eq!(harness.state().last_system_theme, Some(expected));
+        }
     }
 }

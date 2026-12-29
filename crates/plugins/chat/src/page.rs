@@ -26,7 +26,6 @@ const COMPOSER: &str = "composer";
 const CHANGE_KEY: &str = "change-key";
 const UNDO_RUN: &str = "undo-run:";
 const RUN_LIMIT: &str = "run_limit_";
-const CHOICE: &str = "choice:";
 const ASK_TOOL: &str = "ask";
 
 /// The internal default Orb handle that stores plain chat preferences.
@@ -168,10 +167,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     }
     let unconnected_box = providers.is_empty() && !busy;
     let connects = unconnected_box && messages.is_empty();
-    // What waits in this chat, which its message box names.
-    if !connects {
-        view.waiting(View::ROOT, "orb-waiting");
-    }
     let talk = view.conversation(View::ROOT, CONVERSATION, chat_title);
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
@@ -181,7 +176,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .and_then(|chat| ai::chat_flow(&chat.id, &locale::current()).ok())
         .unwrap_or_default();
     let pending = pending_messages(chat.as_ref());
-    state.choices.clear();
+    let active_question = (!busy)
+        .then(|| open_question(&messages, &pending))
+        .flatten();
     draw_messages(
         &mut view,
         talk,
@@ -189,18 +186,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         run.as_ref(),
         &flow,
         &providers,
+        active_question.as_deref(),
     );
     if let Some(active) = &run
         && ai::read_run_view(&active.id).is_ok_and(|shown| shown.has_browser)
     {
         view.browser_pane(talk, "chat-browser", &active.id);
-    }
-    if !busy && let Some((id, choices)) = open_question(&messages, &pending) {
-        for (index, choice) in choices.into_iter().enumerate() {
-            let node = format!("{CHOICE}{id}:{index}");
-            view.button(talk, &node, &choice);
-            state.choices.insert(node, choice);
-        }
     }
     if let Some(run) = &run {
         if run.message_written {
@@ -349,8 +340,8 @@ pub(crate) fn pending_note(lang: Lang) -> &'static str {
     lang.pick("Pending", "En attente", "Pendiente")
 }
 
-/// The question that waits for your answer, and its choices.
-fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Vec<String>)> {
+/// The ID of the question tool call that waits for your answer.
+fn open_question(messages: &[Message], pending: &[String]) -> Option<String> {
     let at = messages.iter().rposition(|message| {
         message.kind == MessageKind::ToolCall && message.tool_name.as_deref() == Some(ASK_TOOL)
     })?;
@@ -360,14 +351,7 @@ fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Ve
     {
         return None;
     }
-    let call: serde_json::Value = serde_json::from_str(&messages[at].content).ok()?;
-    let choices = call["choices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|choice| choice.as_str().map(str::to_owned))
-        .collect();
-    Some((messages[at].id.clone(), choices))
+    Some(messages[at].id.clone())
 }
 
 /// The messages of `chat` that the model hasn't read yet.
@@ -400,6 +384,7 @@ fn draw_messages(
     run: Option<&Run>,
     flow: &[FlowItem],
     providers: &[ai::Provider],
+    active_question: Option<&str>,
 ) {
     // What a run changed shows once its last message has.
     let mut changed = 0;
@@ -437,7 +422,16 @@ fn draw_messages(
         let live = !messages[index + 1..]
             .iter()
             .any(|later| later.kind == MessageKind::User);
-        let Some(shown) = draw_message(view, talk, message, pending, run, providers, live) else {
+        let Some(shown) = draw_message(
+            view,
+            talk,
+            message,
+            pending,
+            run,
+            providers,
+            live,
+            active_question,
+        ) else {
             continue;
         };
         draw_sources(view, shown, messages, index);
@@ -521,6 +515,7 @@ fn draw_changes(view: &mut View, talk: u32, changed: &ChatRun) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_message(
     view: &mut View,
     talk: u32,
@@ -529,6 +524,7 @@ fn draw_message(
     run: Option<&Run>,
     providers: &[ai::Provider],
     live: bool,
+    active_question: Option<&str>,
 ) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
@@ -614,9 +610,11 @@ fn draw_message(
             }
             return Some(shown);
         }
-        // The steps' lines show every other call.
+        // The steps' lines show every other call. An unanswered question
+        // renders in the host's inline card directly above the composer.
         MessageKind::ToolCall => {
-            if let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&message.content)
+            if active_question != Some(message.id.as_str())
+                && let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&message.content)
                 && let Some(question) = arguments["question"].as_str()
             {
                 view.markdown(talk, &format!("{}-question", message.id), question);
@@ -697,11 +695,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Pressed(node) if node == OTHER_PROVIDERS || node == CHANGE_KEY => connect(state),
         Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
-        Event::Pressed(node) if node.starts_with(CHOICE) => {
-            if let Some(choice) = state.choices.get(&node).cloned() {
-                send(state, choice);
-            }
-        }
         Event::Pressed(node) if node.starts_with(UNDO_RUN) => {
             state.notice = ai::undo_run(&node[UNDO_RUN.len()..])
                 .err()

@@ -383,6 +383,11 @@ fn finished_runs_stay_in_activity_not_in_the_conversation() {
             .is_none()
     );
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    panel
+        .get_by_role_and_label(Role::Button, "Activity")
+        .click();
+    settle(harness);
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
     let runs = panel.get_by_role_and_label(Role::ListBox, "Runs");
     runs.get_by_role_and_label(Role::ListBoxOption, "You")
         .click();
@@ -458,6 +463,11 @@ fn activity_rows_open_the_run_view() {
     });
     settle(harness);
     support::kit::open_orb(harness, "Meetings");
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    panel
+        .get_by_role_and_label(Role::Button, "Activity")
+        .click();
+    settle(harness);
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
     let runs = panel.get_by_role_and_label(Role::ListBox, "Runs");
     runs.get_by_role_and_label(Role::ListBoxOption, "You")

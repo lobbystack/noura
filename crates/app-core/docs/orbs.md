@@ -20,7 +20,8 @@ Orbs/<Name>/
 - `reads`: links limiting what the Orb can read; `[]` allows the whole workspace.
 - `writes`: links limiting what the Orb can write; `['*']` allows the whole workspace.
 - `memory`: link to the memory file (usually `'[[Memory]]'`).
-- `triggers`: list of trigger strings (see below).
+- `triggers`: list of legacy trigger strings (see below).
+- `routines`: list of named, toggleable routines (`id`, `title`, `trigger`, `task` or `null`, `enabled`). Enabled routines contribute their triggers to capabilities.
 - `network`: allowed hostnames for network commands and web calls (for example `api.example.com` or `*.example.com`).
 - `env`: approved OS-keychain credential bindings exposed only inside command child processes. Never store secret values in Markdown files.
 - `code`, `browser`, `full_access`: booleans. Keep `full_access: false` unless the user asks to run commands outside the sandbox.
@@ -35,7 +36,7 @@ See `examples/orb-example.md` for a starter file.
 - `watch <glob>`: starts one run for each change to a matching workspace file (for example `watch Inbox/**`), once the file holds still for 5 seconds, up to the hourly run cap. A note the user writes in inside Noura counts once they close it, or once nobody has typed in it for 2 minutes. The Orb's own edits start none.
 - `event <plugin>.<event>`: fires when a plugin emits a declared event (for example `event transcription.finished`).
 
-An Orb can't write its own file. When the person asks it for something regular, it calls `suggest_routine` with `when` (such as `every day at 8:00`) and `task`, and Noura adds the routine once they allow it.
+An Orb can't write its own file. When the person asks for something regular, clarify what it should do and when it should run if needed, then call `suggest_routine` with `title`, `when` (such as `every day at 8:00` or `every Sunday at 6:00 pm`), and `task`. Noura adds the named routine once they allow it.
 
 ## Memory and heartbeats
 

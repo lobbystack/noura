@@ -37,7 +37,7 @@ pub(crate) use panel::area as panel_area;
 pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
-pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
+pub(crate) use avatar::paint as paint_avatar;
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
 /// The file dialog a message box's attach button asks for.
@@ -1398,19 +1398,14 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 Place::Page(page) => kit.app.waiting_scope(page),
                 _ => app_core::WaitingScope::All,
             };
-            let frame = kit.app.plugin_frame();
-            // Noura's own conversations answer a question where they show it.
-            let beside = match kit.place {
-                Place::Page(page @ (app_core::CHAT_PAGE | app_core::ORBS_PAGE)) => {
-                    frame.page(page).and_then(|view| view.as_ref().ok())
-                }
-                _ => None,
-            };
-            let beside = beside.map_or(&[][..], |view| &view.root().children);
-            crate::waiting::list(ui, kit.app, &scope, beside);
+            crate::waiting::list(ui, kit.app, &scope);
         }
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
-            crate::orb_capabilities::controls(ui, kit.app, orb);
+            if node.id == "orb-routines" {
+                crate::orb_capabilities::routines(ui, kit.app, orb);
+            } else {
+                crate::orb_capabilities::controls(ui, kit.app, orb);
+            }
         }
         ViewKind::Host(app_core::HostKind::BrowserPane(run)) => {
             crate::browser_pane::part(ui, kit.app, run);

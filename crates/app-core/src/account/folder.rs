@@ -1102,7 +1102,12 @@ impl Folder {
                 let known = registry.of_folder(engine.root()).cloned();
                 let sync = match known {
                     Some(entry) if entry.deleted => {
-                        WorkspaceSync::turn_on_after_delete(service, engine, &mut registry).await?
+                        Box::pin(WorkspaceSync::turn_on_after_delete(
+                            service,
+                            engine,
+                            &mut registry,
+                        ))
+                        .await?
                     }
                     Some(entry)
                         if entry.server == service.client().base()
@@ -1118,7 +1123,7 @@ impl Folder {
                     _ => {
                         let name = crate::workspace::folder_name(engine.root());
                         // A workspace your account has isn't made twice.
-                        let same = crate::sync::workspace::synced_workspaces(service)
+                        let same = Box::pin(crate::sync::workspace::synced_workspaces(service))
                             .await?
                             .into_iter()
                             .find(|(_, other)| same_name(other, &name));
@@ -1128,9 +1133,15 @@ impl Folder {
                                     "Your account already has a workspace named {other}. Rename its folder to keep both."
                                 )));
                             }
-                            return self.download(service, workspace, app_data).await;
+                            return Box::pin(self.download(service, workspace, app_data)).await;
                         }
-                        WorkspaceSync::turn_on(service, engine, &name, &mut registry).await?
+                        Box::pin(WorkspaceSync::turn_on(
+                            service,
+                            engine,
+                            &name,
+                            &mut registry,
+                        ))
+                        .await?
                     }
                 };
                 self.connected(sync);
@@ -1142,7 +1153,7 @@ impl Folder {
                         "Sign in to a sync account to download a workspace.".into(),
                     ));
                 };
-                self.download(service, workspace, app_data).await?;
+                Box::pin(self.download(service, workspace, app_data)).await?;
             }
             FolderSyncAction::TurnOff => {
                 self.free_notes();
@@ -1167,14 +1178,19 @@ impl Folder {
                     ));
                 };
                 if let Some(sync) = self.sync.as_ref() {
-                    sync.delete_synced(service, &mut registry).await?;
+                    Box::pin(sync.delete_synced(service, &mut registry)).await?;
                     self.drop_sync();
                     self.live = Live::default();
                 } else {
                     let Some(entry) = registry.of_folder(engine.root()).cloned() else {
                         return Err(SyncError::Invalid("This folder doesn't sync.".into()));
                     };
-                    WorkspaceSync::delete_turned_off(service, &mut registry, &entry).await?;
+                    Box::pin(WorkspaceSync::delete_turned_off(
+                        service,
+                        &mut registry,
+                        &entry,
+                    ))
+                    .await?;
                     self.owner_cached = entry.owner;
                 }
                 self.has_entry = true;
@@ -1195,7 +1211,7 @@ impl Folder {
                 if action == FolderSyncAction::Resume
                     && let (Some(sync), Some(service)) = (self.sync.as_mut(), service)
                 {
-                    sync.round(service, 0).await?;
+                    Box::pin(sync.round(service, 0)).await?;
                     self.owner_cached = sync.may_set_up_again();
                 }
             }
@@ -1259,8 +1275,7 @@ impl Folder {
                         "Sign in to a sync account to set this workspace up again.".into(),
                     ));
                 };
-                self.set_up_after_reset(service, self.account_lost, app_data)
-                    .await?;
+                Box::pin(self.set_up_after_reset(service, self.account_lost, app_data)).await?;
             }
             FolderSyncAction::SetUpAgain => {
                 // While their records are still where the old sync keeps
@@ -1271,7 +1286,7 @@ impl Folder {
                         "Sign in to a sync account to set this workspace up again.".into(),
                     ));
                 };
-                let fresh = sync.set_up_again(service, &mut registry).await?;
+                let fresh = Box::pin(sync.set_up_again(service, &mut registry)).await?;
                 self.connected(fresh);
             }
             FolderSyncAction::Connect => {
@@ -1292,7 +1307,7 @@ impl Folder {
                     return Err(SyncError::Invalid("This folder doesn't sync.".into()));
                 };
                 registry.connect(&server, account, workspace, engine.root())?;
-                let sync = WorkspaceSync::rebuild(service, engine, &mut registry).await?;
+                let sync = Box::pin(WorkspaceSync::rebuild(service, engine, &mut registry)).await?;
                 self.connected(sync);
                 self.reset_held = false;
                 self.not_connected = false;

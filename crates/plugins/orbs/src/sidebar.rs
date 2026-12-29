@@ -9,7 +9,7 @@ use plugin_sdk::{
     locale,
 };
 
-use crate::{State, look, reason};
+use crate::{PanelView, State, look, reason};
 
 const NEW_ORB: &str = "new-orb";
 const ORB_NAME: &str = "orb-new-name";
@@ -165,6 +165,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                     state.sidebar_notice = None;
                     state.run = None;
                     state.panel = true;
+                    state.panel_view = PanelView::Profile;
                 }
                 Err(error) => state.sidebar_notice = Some(reason(&error)),
             }
@@ -174,6 +175,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.orb = Some(target.item.clone());
             state.notice = None;
             state.panel_notice = None;
+            state.panel_view = PanelView::Profile;
             state.naming = false;
             state.renaming_orb = None;
             state.run = None;
@@ -188,6 +190,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 state.orb = Some(id.to_owned());
                 state.run = None;
                 state.panel = true;
+                state.panel_view = PanelView::Profile;
                 state.notice = None;
                 state.panel_notice = None;
                 state.sidebar_notice = None;

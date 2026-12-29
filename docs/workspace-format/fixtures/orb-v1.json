@@ -85,6 +85,37 @@
           "default": []
         },
         {
+          "name": "routines",
+          "kind": {
+            "list": {
+              "object": [
+                {
+                  "name": "id",
+                  "kind": "string"
+                },
+                {
+                  "name": "title",
+                  "kind": "string"
+                },
+                {
+                  "name": "trigger",
+                  "kind": "string"
+                },
+                {
+                  "name": "task",
+                  "kind": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "enabled",
+                  "kind": "boolean"
+                }
+              ]
+            }
+          },
+          "default": []
+        },
+        {
           "name": "network",
           "kind": {
             "list": "string"
@@ -447,6 +478,7 @@
           "event transcription.finished",
           "schedule 30 8 * * 1-5"
         ],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -480,6 +512,7 @@
         "triggers": [
           "schedule @daily"
         ],
+        "routines": [],
         "network": [
           "api.github.com",
           "*.wikipedia.org"
@@ -512,6 +545,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -539,6 +573,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -626,6 +661,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -653,6 +689,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -824,6 +861,7 @@
         ],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": true,
@@ -832,6 +870,69 @@
         "approval": "auto",
         "paused": false,
         "env": []
+      }
+    },
+    {
+      "name": "named routines, enabled and disabled",
+      "path": "Orbs/Assistant/Assistant.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\nroutines:\n- id: routine_01jd8x3k9q2m7v4c6b1n0p5r81\n  title: Weekly reminder to text Mom\n  trigger: schedule 0 18 * * 0\n  task: Remind me to text Mom.\n  enabled: true\n- id: routine_01jd8x3k9q2m7v4c6b1n0p5r82\n  title: Meeting notes\n  trigger: event transcription.finished\n  task: null\n  enabled: false\n---\n",
+      "valid": true,
+      "orb": {
+        "title": "Assistant",
+        "instructions": "",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": null,
+        "tools": [],
+        "reads": [],
+        "writes": [],
+        "memory": null,
+        "triggers": [],
+        "routines": [
+          {
+            "id": "routine_01jd8x3k9q2m7v4c6b1n0p5r81",
+            "title": "Weekly reminder to text Mom",
+            "trigger": "schedule 0 18 * * 0",
+            "task": "Remind me to text Mom.",
+            "enabled": true
+          },
+          {
+            "id": "routine_01jd8x3k9q2m7v4c6b1n0p5r82",
+            "title": "Meeting notes",
+            "trigger": "event transcription.finished",
+            "task": null,
+            "enabled": false
+          }
+        ],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false,
+        "env": []
+      }
+    },
+    {
+      "name": "a routine ID repeats",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nroutines:\n- id: r1\n  title: First\n  trigger: schedule 0 9 * * *\n  task: null\n  enabled: true\n- id: r1\n  title: Second\n  trigger: schedule 0 10 * * *\n  task: null\n  enabled: true\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "routines",
+        "code": "duplicate_routine"
+      }
+    },
+    {
+      "name": "a routine with an invalid trigger",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nroutines:\n- id: r1\n  title: Bad\n  trigger: every day\n  task: null\n  enabled: true\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "routines",
+        "code": "invalid_trigger"
       }
     }
   ],
@@ -1563,6 +1664,7 @@
         "properties": {
           "paused": false,
           "triggers": [],
+          "routines": [],
           "memory": "[[Memory]]",
           "reads": [],
           "tools": [],
@@ -1581,7 +1683,7 @@
           "env": []
         }
       },
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nroutines: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
     }
   ],
   "capabilities": [

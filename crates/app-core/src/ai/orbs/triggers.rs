@@ -690,6 +690,7 @@ impl Ai {
         }
         self.check_inactivity();
         self.adopt_orbs(&engine);
+        self.upgrade_synced_grants(&engine);
         let held = self.orbs_held();
         let orbs = match list(&engine) {
             Ok(orbs) => orbs,
@@ -880,13 +881,34 @@ impl Ai {
                 if done.contains(&orb.id) {
                     continue;
                 }
-                let Some(trigger) = orb.triggers.iter().find(|trigger| {
-                    matches!(trigger, Trigger::Event(name) if name.to_string() == event.name)
-                }) else {
+                let matching = orb
+                    .routines
+                    .iter()
+                    .filter(|r| r.enabled)
+                    .find_map(|r| {
+                        matches!(&r.trigger, Trigger::Event(name) if name.to_string() == event.name)
+                            .then(|| {
+                                (
+                                    r.trigger.clone(),
+                                    Some(r.id.as_str()),
+                                    r.task.as_deref(),
+                                )
+                            })
+                    })
+                    .or_else(|| {
+                        orb.triggers.iter().find_map(|trigger| {
+                            matches!(trigger, Trigger::Event(name) if name.to_string() == event.name)
+                                .then(|| (trigger.clone(), None, None))
+                        })
+                    });
+                let Some((trigger, routine_id, task)) = matching else {
                     done.insert(orb.id.clone());
                     continue;
                 };
-                let key = orb::trigger_key(&orb.id, trigger, &occurrence);
+                let key = match routine_id {
+                    Some(id) => orb::routine_trigger_key(&orb.id, id, &trigger, &occurrence),
+                    None => orb::trigger_key(&orb.id, &trigger, &occurrence),
+                };
                 if keys.contains(&key) || lock(&self.orb_triggers).started.contains(&key) {
                     done.insert(orb.id.clone());
                     continue;
@@ -896,8 +918,12 @@ impl Ai {
                     continue;
                 }
                 done.insert(orb.id.clone());
-                let message =
+                let mut message =
                     super::event_message(engine, orb, &event.title, event.object.as_deref());
+                if let Some(task) = task.filter(|t| !t.trim().is_empty()) {
+                    message.push_str("\n\n");
+                    message.push_str(task.trim());
+                }
                 self.fire(
                     engine,
                     Start {
@@ -1042,11 +1068,23 @@ impl Ai {
         let watches = |orb: &orb::Orb, path: &str| {
             let home = orb::orb_home(&orb.relative_path);
             let own = !home.is_empty() && path.starts_with(&format!("{home}/"));
-            let trigger = orb
-                .triggers
+            if own {
+                return None;
+            }
+            orb.routines
                 .iter()
-                .find(|trigger| trigger.matches_watch(path));
-            trigger.filter(|_| !own).cloned()
+                .filter(|r| r.enabled)
+                .find_map(|r| {
+                    r.trigger
+                        .matches_watch(path)
+                        .then(|| (r.trigger.clone(), Some(r.id.clone()), r.task.clone()))
+                })
+                .or_else(|| {
+                    orb.triggers
+                        .iter()
+                        .find(|trigger| trigger.matches_watch(path))
+                        .map(|trigger| (trigger.clone(), None, None))
+                })
         };
         let waiting: Vec<(String, WatchedFile)> = {
             let mut state = lock(&self.orb_triggers);
@@ -1105,7 +1143,7 @@ impl Ai {
         for (path, mut file) in still {
             if let Some(content) = file.content.clone() {
                 for (orb, _) in orbs {
-                    let Some(trigger) = watches(orb, &path) else {
+                    let Some((trigger, routine_id, task)) = watches(orb, &path) else {
                         continue;
                     };
                     if file.done.contains(&orb.id) {
@@ -1132,17 +1170,28 @@ impl Ai {
                         continue;
                     };
                     file.done.insert(orb.id.clone());
-                    let Some(key) = self.watch_key(orb, &trigger, &path, &content, &records) else {
+                    let Some(key) = self.watch_key(
+                        orb,
+                        routine_id.as_deref(),
+                        &trigger,
+                        &path,
+                        &content,
+                        &records,
+                    ) else {
                         continue;
                     };
                     fired.insert(orb.id.clone());
-                    let message = if super::may_read(engine, orb, &path) {
+                    let mut message = if super::may_read(engine, orb, &path) {
                         // The backticks mark the path as a file the chat
                         // names, which keeps a restricted one's chat here.
                         format!("Watched file changed · `{path}`")
                     } else {
                         "Watched file changed · outside your reads".to_owned()
                     };
+                    if let Some(task) = task.as_deref().filter(|t| !t.trim().is_empty()) {
+                        message.push_str("\n\n");
+                        message.push_str(task.trim());
+                    }
                     self.fire(
                         engine,
                         Start {
@@ -1181,6 +1230,7 @@ impl Ai {
     fn watch_key(
         &self,
         orb: &orb::Orb,
+        routine_id: Option<&str>,
         trigger: &Trigger,
         path: &str,
         content: &str,
@@ -1194,7 +1244,11 @@ impl Ai {
                 .iter()
                 .any(|run| run.trigger_key.as_deref() == Some(key))
         };
-        let first = orb::trigger_key(&orb.id, trigger, &format!("{path}@{content}"));
+        let occurrence = format!("{path}@{content}");
+        let first = match routine_id {
+            Some(id) => orb::routine_trigger_key(&orb.id, id, trigger, &occurrence),
+            None => orb::trigger_key(&orb.id, trigger, &occurrence),
+        };
         let mut key = first.clone();
         let mut count = 1;
         while recorded(&key) {
@@ -1219,7 +1273,22 @@ impl Ai {
         let now = self.system.now();
         let zone = self.system.time_zone();
         for (orb, changed) in orbs {
-            for trigger in &orb.triggers {
+            let entries = orb
+                .routines
+                .iter()
+                .filter(|routine| routine.enabled)
+                .map(|routine| {
+                    (
+                        &routine.trigger,
+                        Some((
+                            routine.id.as_str(),
+                            routine.title.as_str(),
+                            routine.task.as_deref(),
+                        )),
+                    )
+                })
+                .chain(orb.triggers.iter().map(|trigger| (trigger, None)));
+            for (trigger, routine) in entries {
                 let Trigger::Schedule(schedule) = trigger else {
                     continue;
                 };
@@ -1227,10 +1296,24 @@ impl Ai {
                     continue;
                 }
                 let canonical = trigger.canonical();
+                let routine_prefix =
+                    routine.map(|(id, _, _)| format!("{}|{id}|{canonical}|", orb.id));
                 let last = records
                     .iter()
                     .filter(|run| {
-                        run.orb_id == orb.id && run.trigger.as_deref() == Some(&canonical)
+                        run.orb_id == orb.id
+                            && match &routine_prefix {
+                                Some(prefix) => run
+                                    .trigger_key
+                                    .as_deref()
+                                    .is_some_and(|key| key.starts_with(prefix)),
+                                None => {
+                                    run.trigger.as_deref() == Some(&canonical)
+                                        && run.trigger_key.as_deref().is_none_or(|key| {
+                                            key.starts_with(&format!("{}|{canonical}|", orb.id))
+                                        })
+                                }
+                            }
                     })
                     .filter_map(|run| run.slot.as_deref()?.parse::<Timestamp>().ok())
                     .max();
@@ -1242,7 +1325,12 @@ impl Ai {
                 let Some(slot) = schedule.missed(since, now, &zone) else {
                     continue;
                 };
-                let key = orb::trigger_key(&orb.id, trigger, &slot.to_string());
+                let key = match routine {
+                    Some((id, _, _)) => {
+                        orb::routine_trigger_key(&orb.id, id, trigger, &slot.to_string())
+                    }
+                    None => orb::trigger_key(&orb.id, trigger, &slot.to_string()),
+                };
                 if keys.contains(&key)
                     || lock(&self.orb_triggers).started.contains(&key)
                     || self.orb_busy(&orb.id)
@@ -1257,22 +1345,34 @@ impl Ai {
                 // Its first line shows in the thread as what started the run.
                 let lang = self.lang();
                 let when = crate::ai::copy::schedule_in(schedule.pattern(), lang);
-                let message = match super::heartbeat_status(engine, orb) {
-                    super::Heartbeat::Empty => {
-                        tracing::debug!(orb = %orb.id, "skipping scheduled run: empty Heartbeat.md");
-                        lock(&self.orb_triggers).started.insert(key);
-                        continue;
-                    }
-                    super::Heartbeat::Checklist(checklist) => {
-                        format!("{when} · {local}\n\n{checklist}")
-                    }
-                    super::Heartbeat::Missing => {
-                        let ask = lang.pick(
-                            "Do what your instructions ask now.",
-                            "Faites maintenant ce que demandent vos instructions.",
-                            "Haz ahora lo que piden tus instrucciones.",
-                        );
-                        format!("{when} · {local}\n\n{ask}")
+                let routine_task = routine
+                    .and_then(|(_, _, task)| task)
+                    .map(str::trim)
+                    .filter(|task| !task.is_empty());
+                let message = if let Some(task) = routine_task {
+                    let heading = routine.map_or(when.as_str(), |(_, title, _)| title);
+                    format!("{heading} · {local}\n\n{task}")
+                } else {
+                    match super::heartbeat_status(engine, orb) {
+                        super::Heartbeat::Empty => {
+                            tracing::debug!(
+                                orb = %orb.id,
+                                "skipping scheduled run: empty Heartbeat.md"
+                            );
+                            lock(&self.orb_triggers).started.insert(key);
+                            continue;
+                        }
+                        super::Heartbeat::Checklist(checklist) => {
+                            format!("{when} · {local}\n\n{checklist}")
+                        }
+                        super::Heartbeat::Missing => {
+                            let ask = lang.pick(
+                                "Do what your instructions ask now.",
+                                "Faites maintenant ce que demandent vos instructions.",
+                                "Haz ahora lo que piden tus instrucciones.",
+                            );
+                            format!("{when} · {local}\n\n{ask}")
+                        }
                     }
                 };
                 self.fire(

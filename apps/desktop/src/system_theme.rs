@@ -1,53 +1,132 @@
-//! The desktop's light or dark setting on Linux, which Noura follows while
-//! its appearance is Match system. winit reports none there, under X11 or
-//! Wayland, so this reads `color-scheme` from the XDG Settings portal and
-//! hears of its changes. A desktop without the portal, or without the
-//! setting, gets the dark theme.
+//! The desktop's light or dark appearance on Linux, where winit reports
+//! none from the event loop and sends no theme-changed events. The setting
+//! comes from the XDG Settings portal, which sandboxed and unsandboxed apps
+//! both reach, or else from `gsettings`, and follows later changes live.
 
 use std::{
-    sync::mpsc,
+    future::Future,
+    io::Read,
+    process::{Command, Stdio},
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
 use ashpd::desktop::settings::{ColorScheme, Settings};
-use eframe::egui::{Context, Theme};
+use eframe::egui::{Context, Theme, ViewportId, mutex::Mutex};
 use futures::StreamExt;
 
-/// How long the first window waits for the portal, so it doesn't open in
-/// the wrong theme.
-const PATIENCE: Duration = Duration::from_millis(500);
+const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
+const COLOR_SCHEME_KEY: &str = "color-scheme";
+const GTK_THEME_KEY: &str = "gtk-theme";
 
-/// The portal's first answer, on its way.
-pub struct FirstTheme {
-    answered: mpsc::Receiver<()>,
-    until: Instant,
-}
+/// How long the first window waits for the initial theme read before opening.
+const PORTAL_PATIENCE: Duration = Duration::from_millis(500);
+/// How long each `gsettings` fallback call may run before it is killed.
+const GSETTINGS_TIMEOUT: Duration = Duration::from_millis(500);
+const GSETTINGS_POLL: Duration = Duration::from_millis(10);
 
-impl FirstTheme {
-    /// Wait until the theme is known, or for as long as the first window can.
-    pub fn wait(self) {
-        let _ = self
-            .answered
-            .recv_timeout(self.until.saturating_duration_since(Instant::now()));
+/// Map the portal's color scheme to an egui theme. GNOME and Ubuntu report
+/// `NoPreference` (0) for the default light appearance and `PreferDark` (1)
+/// for dark mode.
+pub fn from_color_scheme(scheme: ColorScheme) -> Theme {
+    match scheme {
+        ColorScheme::PreferDark => Theme::Dark,
+        ColorScheme::PreferLight | ColorScheme::NoPreference => Theme::Light,
     }
 }
 
-/// Keep `ctx` in the desktop's theme, on a thread of its own.
-pub fn follow(ctx: Context) -> FirstTheme {
+/// Parse `gsettings get org.gnome.desktop.interface color-scheme`, using
+/// `gtk-theme` as a hint when `color-scheme` is `'default'`.
+pub fn parse_gsettings(color_scheme: &str, gtk_theme: Option<&str>) -> Option<Theme> {
+    match color_scheme.trim().trim_matches('\'') {
+        "prefer-dark" => Some(Theme::Dark),
+        "prefer-light" => Some(Theme::Light),
+        "default" => {
+            let dark = gtk_theme
+                .map(|theme| theme.trim().trim_matches('\''))
+                .is_some_and(|theme| {
+                    theme
+                        .as_bytes()
+                        .last_chunk::<5>()
+                        .is_some_and(|tail| tail.eq_ignore_ascii_case(b"-dark"))
+                });
+            Some(if dark { Theme::Dark } else { Theme::Light })
+        }
+        _ => None,
+    }
+}
+
+/// Read the system appearance now, kept up to date as it changes; `ctx`
+/// redraws the root viewport when it does.
+pub fn watch(ctx: Context) -> Arc<Mutex<Option<Theme>>> {
+    let shared = Arc::new(Mutex::new(None));
     let (first, answered) = mpsc::channel();
+    let kept = shared.clone();
     let spawned = std::thread::Builder::new()
         .name("noura-system-theme".into())
-        .spawn(move || listen(&ctx, first));
+        .spawn(move || listen(first, kept, ctx));
     if let Err(error) = spawned {
         tracing::warn!(%error, "the system theme's thread didn't start");
     }
-    FirstTheme {
-        answered,
-        until: Instant::now() + PATIENCE,
+    let initial = answered.recv_timeout(PORTAL_PATIENCE).ok().flatten();
+    if let Some(theme) = initial {
+        let mut guard = shared.lock();
+        if guard.is_none() {
+            *guard = Some(theme);
+        }
+    } else {
+        tracing::info!("no system theme from portal or gsettings yet; using egui's fallback");
+    }
+    shared
+}
+
+/// Give `on_first` the result of `first`, then pass each item yielded by
+/// `changes` to `on_change`. A failed first read still subscribes to later
+/// changes.
+async fn follow<T, E, C>(
+    first: impl Future<Output = Result<T, E>>,
+    changes: impl Future<Output = Result<C, E>>,
+    mut on_first: impl FnMut(Option<T>),
+    mut on_change: impl FnMut(T),
+) -> Result<(), E>
+where
+    C: futures::Stream<Item = T>,
+    E: std::fmt::Display,
+{
+    match first.await {
+        Ok(value) => on_first(Some(value)),
+        Err(error) => {
+            tracing::info!(%error, "the system theme's first read failed");
+            on_first(None);
+        }
+    }
+    let changes = changes.await?;
+    futures::pin_mut!(changes);
+    while let Some(value) = changes.next().await {
+        on_change(value);
+    }
+    Ok(())
+}
+
+fn apply_theme(shared: &Mutex<Option<Theme>>, ctx: &Context, theme: Theme) {
+    let changed = {
+        let mut guard = shared.lock();
+        if *guard == Some(theme) {
+            false
+        } else {
+            *guard = Some(theme);
+            true
+        }
+    };
+    if changed {
+        ctx.request_repaint_of(ViewportId::ROOT);
     }
 }
 
-fn listen(ctx: &Context, first: mpsc::Sender<()>) {
+/// Read the color scheme from the portal (falling back to `gsettings` on
+/// this background thread), hand the first answer to `first`, then keep
+/// `shared` up to date.
+fn listen(first: mpsc::Sender<Option<Theme>>, shared: Arc<Mutex<Option<Theme>>>, ctx: Context) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -55,189 +134,183 @@ fn listen(ctx: &Context, first: mpsc::Sender<()>) {
         Ok(runtime) => runtime,
         Err(error) => {
             tracing::warn!(%error, "the system theme's runtime didn't start");
+            let theme = from_gsettings();
+            if let Some(theme) = theme {
+                apply_theme(&shared, &ctx, theme);
+            }
+            let _ = first.send(theme);
             return;
         }
     };
-    let followed = runtime.block_on(async { keep_up(ctx, first, Settings::new().await?).await });
+    let followed: ashpd::Result<()> = runtime.block_on(async move {
+        let settings = match Settings::new().await {
+            Ok(settings) => settings,
+            Err(error) => {
+                tracing::info!(%error, "no settings portal for the system theme");
+                let theme = from_gsettings();
+                if let Some(theme) = theme {
+                    apply_theme(&shared, &ctx, theme);
+                }
+                let _ = first.send(theme);
+                return Ok(());
+            }
+        };
+        follow(
+            settings.color_scheme(),
+            settings.receive_color_scheme_changed(),
+            |scheme| {
+                let theme = scheme.map(from_color_scheme).or_else(from_gsettings);
+                if let Some(theme) = theme {
+                    apply_theme(&shared, &ctx, theme);
+                }
+                let _ = first.send(theme);
+            },
+            |scheme| apply_theme(&shared, &ctx, from_color_scheme(scheme)),
+        )
+        .await
+    });
     if let Err(error) = followed {
         tracing::info!(%error, "Noura can't follow the system theme");
     }
 }
 
-/// Apply the setting that `settings` has, tell `first`, and then apply each
-/// change.
-async fn keep_up(ctx: &Context, first: mpsc::Sender<()>, settings: Settings) -> ashpd::Result<()> {
-    // Hear of the changes first, so none falls between.
-    let changes = settings.receive_color_scheme_changed().await;
-    match settings.color_scheme().await {
-        Ok(scheme) => apply(ctx, theme_of(scheme)),
-        Err(error) => tracing::info!(%error, "the settings portal has no color scheme"),
+fn run_with_timeout(command: &mut Command, timeout: Duration) -> Option<String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let mut stdout = String::new();
+                child.stdout.take()?.read_to_string(&mut stdout).ok()?;
+                return Some(stdout);
+            }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(GSETTINGS_POLL);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     }
-    let _ = first.send(());
-    let changes = changes?;
-    futures::pin_mut!(changes);
-    while let Some(scheme) = changes.next().await {
-        apply(ctx, theme_of(scheme));
-    }
-    Ok(())
 }
 
-/// GNOME's Light style reports no preference, so that is light too.
-fn theme_of(scheme: ColorScheme) -> Theme {
-    match scheme {
-        ColorScheme::PreferDark => Theme::Dark,
-        ColorScheme::PreferLight | ColorScheme::NoPreference => Theme::Light,
-    }
+fn gsettings_get(key: &str) -> Option<String> {
+    run_with_timeout(
+        Command::new("gsettings").args(["get", INTERFACE_SCHEMA, key]),
+        GSETTINGS_TIMEOUT,
+    )
 }
 
-/// Make `theme` the one Match system shows, in every window.
-fn apply(ctx: &Context, theme: Theme) {
-    ctx.options_mut(|options| options.fallback_theme = theme);
-    let windows: Vec<_> = ctx.input(|input| input.raw.viewports.keys().copied().collect());
-    for window in windows {
-        ctx.request_repaint_of(window);
-    }
+fn from_gsettings() -> Option<Theme> {
+    let color_scheme = gsettings_get(COLOR_SCHEME_KEY)?;
+    let gtk_theme = if color_scheme.trim().trim_matches('\'') == "default" {
+        gsettings_get(GTK_THEME_KEY)
+    } else {
+        None
+    };
+    parse_gsettings(&color_scheme, gtk_theme.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
-    use eframe::egui::ThemePreference;
-    use zbus::{Connection, MessageStream, OwnedVariant, Variant, connection, message};
-
     use super::*;
 
-    const PORTAL: &str = "/org/freedesktop/portal/desktop";
-    const SETTINGS: &str = "org.freedesktop.portal.Settings";
-    const SCHEME: (&str, &str) = ("org.freedesktop.appearance", "color-scheme");
-
-    /// A stand-in for the desktop's settings portal, and Noura's connection
-    /// to it, with no bus between them. It has `scheme`, if any.
-    async fn portal(scheme: Option<u32>) -> (Connection, Connection) {
-        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let server = connection::Builder::unix_stream(theirs)
-            .server(guid)
-            .p2p()
-            .build();
-        let client = connection::Builder::unix_stream(ours).p2p().build();
-        let (server, client) = futures::join!(server, client);
-        let (server, client) = (server.unwrap(), client.unwrap());
-        let mut calls = MessageStream::from(&server);
-        let answering = server.clone();
-        tokio::spawn(async move {
-            while let Some(Ok(call)) = calls.next().await {
-                let header = call.header();
-                if header.message_type() != message::Type::MethodCall {
-                    continue;
-                }
-                match (header.member().map(|name| name.as_str()), scheme) {
-                    (Some("Get"), _) => {
-                        answering
-                            .reply(&header, &Variant::from(2_u32))
-                            .await
-                            .unwrap();
-                    }
-                    (Some("GetAll"), _) => {
-                        let properties = HashMap::from([("version", Variant::from(2_u32))]);
-                        answering.reply(&header, &properties).await.unwrap();
-                    }
-                    (Some("Read"), Some(scheme)) => {
-                        let asked: (String, String) = call.body().deserialize().unwrap();
-                        assert_eq!((asked.0.as_str(), asked.1.as_str()), SCHEME);
-                        // Read wraps its value twice.
-                        let value = Variant::Variant(Box::new(Variant::from(scheme)));
-                        answering.reply(&header, &value).await.unwrap();
-                    }
-                    _ => {
-                        let error = "org.freedesktop.portal.Error.NotFound";
-                        answering
-                            .reply_error(&header, error, &"no such setting")
-                            .await
-                            .unwrap();
-                    }
-                }
-            }
-        });
-        (server, client)
+    #[test]
+    fn color_scheme_maps_dark_light_and_gnome_default() {
+        assert_eq!(from_color_scheme(ColorScheme::PreferDark), Theme::Dark);
+        assert_eq!(from_color_scheme(ColorScheme::PreferLight), Theme::Light);
+        assert_eq!(from_color_scheme(ColorScheme::NoPreference), Theme::Light);
     }
 
-    /// The desktop's setting changes to `scheme`.
-    async fn change(portal: &Connection, (namespace, key): (&str, &str), scheme: u32) {
-        let value = OwnedVariant::from(scheme);
-        portal
-            .emit_signal(
-                None::<&str>,
-                PORTAL,
-                SETTINGS,
-                "SettingChanged",
-                &(namespace, key, value),
-            )
-            .await
-            .unwrap();
+    #[test]
+    fn gsettings_parses_color_scheme_and_dark_gtk_theme() {
+        assert_eq!(parse_gsettings("'prefer-dark'\n", None), Some(Theme::Dark));
+        assert_eq!(
+            parse_gsettings("'prefer-light'\n", None),
+            Some(Theme::Light)
+        );
+        assert_eq!(parse_gsettings("'default'\n", None), Some(Theme::Light));
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'Yaru'\n")),
+            Some(Theme::Light)
+        );
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'Adwaita-dark'\n")),
+            Some(Theme::Dark)
+        );
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'Breeze-Dark'\n")),
+            Some(Theme::Dark)
+        );
+        // Multi-byte UTF-8 theme names must not panic when checking the suffix.
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'🌙dark'\n")),
+            Some(Theme::Light)
+        );
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'日本語-Dark'\n")),
+            Some(Theme::Dark)
+        );
+        assert_eq!(
+            parse_gsettings("'default'\n", Some("'Café'\n")),
+            Some(Theme::Light)
+        );
+        assert_eq!(parse_gsettings("'unknown'", None), None);
+        assert_eq!(parse_gsettings("", None), None);
     }
 
-    async fn shows(ctx: &Context, theme: Theme) {
-        for _ in 0..500 {
-            if ctx.theme() == theme {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("Noura never turned {theme:?}");
+    #[test]
+    fn run_with_timeout_kills_a_hanging_command() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("10");
+        let start = Instant::now();
+        assert_eq!(run_with_timeout(&mut cmd, Duration::from_millis(60)), None);
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
-    fn matching_the_system() -> Context {
-        let ctx = Context::default();
-        ctx.set_theme(ThemePreference::System);
-        assert_eq!(ctx.theme(), Theme::Dark);
-        ctx
-    }
+    #[test]
+    fn a_first_read_that_fails_leaves_the_changes_to_follow() {
+        use std::future::ready;
 
-    #[tokio::test]
-    async fn match_system_follows_the_desktop_as_it_changes() {
-        let ctx = matching_the_system();
-        let (portal, noura) = portal(Some(2)).await;
-        let (first, answered) = mpsc::channel();
-        let settings = Settings::with_connection(noura).await.unwrap();
-        let followed = ctx.clone();
-        tokio::spawn(async move { keep_up(&followed, first, settings).await });
-        shows(&ctx, Theme::Light).await;
-        while answered.try_recv().is_err() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let changes = || ready(Ok(futures::stream::iter([true, false])));
+        let mut first_seen = None;
+        let mut kept = Vec::new();
+        let read = follow(
+            ready(Ok::<_, String>(false)),
+            changes(),
+            |value| first_seen = value,
+            |value| kept.push(value),
+        );
+        assert_eq!(futures::executor::block_on(read), Ok(()));
+        assert_eq!(first_seen, Some(false));
+        assert_eq!(kept, [true, false]);
 
-        change(&portal, SCHEME, 1).await;
-        shows(&ctx, Theme::Dark).await;
-        // Another setting isn't the theme.
-        change(&portal, (SCHEME.0, "contrast"), 2).await;
-        // GNOME's Light style.
-        change(&portal, SCHEME, 0).await;
-        shows(&ctx, Theme::Light).await;
-        // Your own choice wins.
-        ctx.set_theme(Theme::Light);
-        change(&portal, SCHEME, 1).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(ctx.theme(), Theme::Light);
-        ctx.set_theme(ThemePreference::System);
-        shows(&ctx, Theme::Dark).await;
-    }
-
-    #[tokio::test]
-    async fn a_portal_without_the_setting_holds_up_no_window() {
-        let ctx = matching_the_system();
-        let (portal, noura) = portal(None).await;
-        let (first, answered) = mpsc::channel();
-        let settings = Settings::with_connection(noura).await.unwrap();
-        let followed = ctx.clone();
-        tokio::spawn(async move { keep_up(&followed, first, settings).await });
-        while answered.try_recv().is_err() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert_eq!(ctx.theme(), Theme::Dark);
-        // It gets one later.
-        change(&portal, SCHEME, 2).await;
-        shows(&ctx, Theme::Light).await;
+        first_seen = Some(true);
+        kept.clear();
+        let failed = ready(Err("the portal is still starting".to_owned()));
+        let read = follow(
+            failed,
+            changes(),
+            |value| first_seen = value,
+            |value| kept.push(value),
+        );
+        assert_eq!(futures::executor::block_on(read), Ok(()));
+        assert_eq!(first_seen, None);
+        assert_eq!(kept, [true, false]);
     }
 }

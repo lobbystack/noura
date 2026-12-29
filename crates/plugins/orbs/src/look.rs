@@ -58,9 +58,8 @@ pub(crate) fn color(orb: &Orb) -> Color {
 }
 
 pub(crate) fn avatar(orb: &Orb) -> Avatar {
-    let text = orb.avatar.clone().filter(|text| !text.trim().is_empty());
     Avatar {
-        text,
+        text: None,
         color: Some(color(orb)),
     }
 }
@@ -297,13 +296,14 @@ mod tests {
     }
 
     #[test]
-    fn an_orb_s_avatar_only_sets_text_when_configured() {
+    fn an_orb_s_avatar_uses_the_specular_orb_icon() {
         let mut orb = sample("orb_01jd8x3k9q2m7v4c6b1n0p5r8t");
         assert_eq!(avatar(&orb).text, None);
         assert_eq!(avatar(&orb).color, Some(Color::Green));
 
         orb.avatar = Some("📒".to_owned());
-        assert_eq!(avatar(&orb).text.as_deref(), Some("📒"));
+        assert_eq!(avatar(&orb).text, None);
+        assert_eq!(avatar(&orb).color, Some(Color::Green));
 
         orb.avatar = Some("   ".to_owned());
         assert_eq!(avatar(&orb).text, None);

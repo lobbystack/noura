@@ -19,8 +19,8 @@ const NOTES: [&str; 3] = ["Pay/Raise.md", "Pay/2026/Deep.md", "Pay/Offers.md"];
 /// sync without a window.
 struct People {
     /// None while the app is closed.
-    ana: Option<Computer>,
-    ben: Computer,
+    ana: Option<Box<Computer>>,
+    ben: Box<Computer>,
     link: Link,
     work: Desktop,
     work_sync: WorkspaceSync,
@@ -54,30 +54,33 @@ fn holds_words(at: &Path) -> Vec<String> {
 }
 
 impl People {
-    fn new() -> Self {
+    fn new() -> Box<Self> {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (pair, link, work, work_sync, work_folder) = runtime.block_on(async {
-            let server = Server::start().await;
-            let mut pair = sync_support::pair_of_accounts_on(server).await;
-            pair.a.write("Pay/Raise.md", b"raise\n");
-            pair.a.write("Pay/2026/Deep.md", b"deep\n");
-            sync_support::rounds(&mut pair).await;
-            let mut work = approve(
-                &pair.server,
-                &mut pair.laptop,
-                std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
-            )
-            .await;
-            let workspace = pair.sync_a.workspace();
-            let (folder, mut sync) =
-                sync_support::downloaded_folder(&mut work.service, workspace, "Work").await;
-            for _ in 0..2 {
-                sync.round(&mut work.service, 0).await.expect("a round");
-            }
-            sync_support::rounds(&mut pair).await;
-            let link = Link::to(&pair.server.base, Quality::round_trip(40)).await;
-            (pair, link, work, sync, folder)
-        });
+        let server = runtime.block_on(Box::pin(Server::start()));
+        let mut pair =
+            Box::new(runtime.block_on(Box::pin(sync_support::pair_of_accounts_on(server))));
+        pair.a.write("Pay/Raise.md", b"raise\n");
+        pair.a.write("Pay/2026/Deep.md", b"deep\n");
+        runtime.block_on(Box::pin(sync_support::rounds(&mut pair)));
+        let mut work = runtime.block_on(Box::pin(approve(
+            &pair.server,
+            &mut pair.laptop,
+            std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
+        )));
+        let workspace = pair.sync_a.workspace();
+        let (work_folder, mut work_sync) = runtime.block_on(Box::pin(
+            sync_support::downloaded_folder(&mut work.service, workspace, "Work"),
+        ));
+        for _ in 0..2 {
+            runtime
+                .block_on(Box::pin(work_sync.round(&mut work.service, 0)))
+                .expect("a round");
+        }
+        runtime.block_on(Box::pin(sync_support::rounds(&mut pair)));
+        let link = runtime.block_on(Box::pin(Link::to(
+            &pair.server.base,
+            Quality::round_trip(40),
+        )));
         let Pair {
             server,
             proxy,
@@ -88,20 +91,20 @@ impl People {
             desktop,
             b,
             sync_b,
-        } = pair;
+        } = *pair;
         drop((service, sync_a, sync_b));
         let start = |folder: &Folder, device: &Desktop, base: &str| {
-            Computer::start(
+            Box::new(Computer::start(
                 folder.app_data.path(),
                 folder.dir.path(),
                 device,
                 base,
                 &server.base,
-            )
+            ))
         };
         let ana = start(&a, &laptop, &link.base);
         let ben = start(&b, &desktop, &server.base);
-        Self {
+        Box::new(Self {
             ana: Some(ana),
             ben,
             link,
@@ -115,11 +118,11 @@ impl People {
             _server: server,
             _proxy: proxy,
             runtime,
-        }
+        })
     }
 
     fn ana(&mut self) -> &mut Computer {
-        self.ana.as_mut().expect("Ana's app runs")
+        self.ana.as_deref_mut().expect("Ana's app runs")
     }
 
     fn turn(&mut self) {
@@ -143,7 +146,7 @@ impl People {
             assert!(
                 Instant::now() < deadline,
                 "{what}: Ana's sync says {:?}, Ben's {:?}, and the words are in {:?}, {:?}",
-                self.ana.as_ref().map(says),
+                self.ana.as_deref().map(says),
                 says(&self.ben),
                 holds_words(self.laptop_folder.dir.path()),
                 holds_words(self.work_folder.dir.path()),
@@ -154,7 +157,7 @@ impl People {
     fn work_rounds(&mut self, times: usize) {
         for _ in 0..times {
             self.runtime
-                .block_on(self.work_sync.round(&mut self.work.service, 0))
+                .block_on(Box::pin(self.work_sync.round(&mut self.work.service, 0)))
                 .expect("a round at work");
         }
     }
@@ -191,7 +194,11 @@ fn written_offline_stays_with_its_readers(quits: bool) {
         // The old app goes first: one app at a time holds the folder.
         people.ana = None;
         let app_data = people.laptop_folder.app_data.path();
-        let again = Computer::run(app_data, &folder, people.laptop.secrets.clone());
+        let again = Box::new(Computer::run(
+            app_data,
+            &folder,
+            people.laptop.secrets.clone(),
+        ));
         people.ana = Some(again);
         people.rest(Duration::from_secs(2));
     }
@@ -200,11 +207,11 @@ fn written_offline_stays_with_its_readers(quits: bool) {
     people.work_rounds(1);
     people
         .runtime
-        .block_on(
-            people
-                .work_sync
-                .restrict_folder(&mut people.work.service, "Pay", &[]),
-        )
+        .block_on(Box::pin(people.work_sync.restrict_folder(
+            &mut people.work.service,
+            "Pay",
+            &[],
+        )))
         .expect("restricted");
     people.work_rounds(3);
     people.until("the folder leaves Ben", |p| {

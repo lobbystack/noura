@@ -19,6 +19,13 @@ pub(crate) const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"writes","kind":{"list":"string"},"default":[]},
   {"name":"memory","kind":{"reference":"*"},"nullable":true},
   {"name":"triggers","kind":{"list":"string"},"default":[]},
+  {"name":"routines","kind":{"list":{"object":[
+    {"name":"id","kind":"string"},
+    {"name":"title","kind":"string"},
+    {"name":"trigger","kind":"string"},
+    {"name":"task","kind":"string","nullable":true},
+    {"name":"enabled","kind":"boolean"}
+  ]}},"default":[]},
   {"name":"network","kind":{"list":"string"},"default":[]},
   {"name":"connectors","kind":{"list":"string"},"default":[]},
   {"name":"env","kind":{"list":"string"},"default":[]},

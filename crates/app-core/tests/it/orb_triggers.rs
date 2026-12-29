@@ -707,3 +707,76 @@ fn a_new_orbs_routine_needs_something_to_do_and_then_runs_at_its_time() {
             .contains("List the tasks due today.")
     );
 }
+
+/// A named routine runs with its own task even when the Orb's About body is
+/// empty, and does not run while toggled off.
+#[test]
+fn named_routine_fires_with_its_own_task_and_skips_when_disabled() {
+    use app_core::CapabilityChoice;
+    let fixture = fixture_with(&[]);
+    let provider = Scripted::new(|_| Reply::Text("Checked inbox.".to_owned()));
+    let now = jiff::Zoned::now().in_tz("America/Toronto").unwrap();
+    let (mut app, system) = launch(&fixture, &now.timestamp().to_string(), &provider);
+    let orb = app.create_orb("Assistant").unwrap();
+
+    // Add a named routine with its own task while the Orb's About body is empty.
+    app.choose_orb_capability(
+        &orb.id,
+        &CapabilityChoice::AddNamedRoutine {
+            title: "Morning digest".to_owned(),
+            trigger: "every day at 8:00".to_owned(),
+            task: Some("Summarize unread priorities.".to_owned()),
+        },
+    )
+    .unwrap();
+    let routine_id = app.orb_capabilities(&orb.id).unwrap().routines[0]
+        .id
+        .clone()
+        .expect("routine id");
+
+    // Disable it before the first morning: nothing fires.
+    app.choose_orb_capability(
+        &orb.id,
+        &CapabilityChoice::ToggleRoutine(routine_id.clone(), false),
+    )
+    .unwrap();
+    let day1 = now
+        .tomorrow()
+        .unwrap()
+        .with()
+        .hour(8)
+        .minute(1)
+        .build()
+        .unwrap();
+    system.set_clock(&day1.timestamp().to_string(), "America/Toronto");
+    check(&mut app);
+    assert!(
+        orbs::runs(&app, &orb.id).is_empty(),
+        "disabled routine must not fire"
+    );
+
+    // Re-enable it and advance to the next morning: fires with its own task.
+    app.choose_orb_capability(&orb.id, &CapabilityChoice::ToggleRoutine(routine_id, true))
+        .unwrap();
+    let day2 = day1
+        .tomorrow()
+        .unwrap()
+        .with()
+        .hour(8)
+        .minute(1)
+        .build()
+        .unwrap();
+    system.set_clock(&day2.timestamp().to_string(), "America/Toronto");
+    check(&mut app);
+
+    let runs = orbs::runs(&app, &orb.id);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].started_by, AiOrbStart::Schedule);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
+    let request = &provider.requests()[0];
+    let sent = request.messages.join("\n");
+    assert!(
+        sent.contains("Summarize unread priorities."),
+        "routine task should be passed to the run: {sent:?}"
+    );
+}
