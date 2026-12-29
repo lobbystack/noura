@@ -1172,6 +1172,16 @@ pub(crate) fn status_callout(ctx: &egui::Context, destructive: bool) -> Frame {
 /// Paint a rotating circular arc spinner inside `rect`, holding a static arc
 /// when reduced motion is enabled and requesting repaints only while animating.
 pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
+    paint_spinner_every(ui, rect, color, std::time::Duration::from_millis(16));
+}
+
+/// [`paint_spinner`], requesting animation frames no faster than `interval`.
+pub(crate) fn paint_spinner_every(
+    ui: &mut Ui,
+    rect: Rect,
+    color: Color32,
+    interval: std::time::Duration,
+) {
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -1190,8 +1200,7 @@ pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
     let start_angle = if reduced {
         -std::f32::consts::FRAC_PI_2
     } else {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(16));
+        ui.ctx().request_repaint_after(interval);
         let time = ui.input(|input| input.time) as f32;
         (time * 4.5) % std::f32::consts::TAU
     };

@@ -30,7 +30,7 @@ use crate::folder_sync::{
 use crate::sync::realtime::Live;
 use crate::sync::registry::Registry;
 use crate::sync::workspace::text::{TextReview, TextReviewKind};
-use crate::sync::workspace::{MoveReview, WorkspaceSync};
+use crate::sync::workspace::{MoveReview, ProgressSink, WorkspaceSync};
 use crate::sync::{Secrets, SyncError, SyncService};
 
 /// How often the edits of open notes reach the disk while the server can't
@@ -295,6 +295,8 @@ pub(super) struct Folder {
     has_entry: bool,
     /// The server refused this account as the workspace's owner.
     owner_denied: bool,
+    /// Receives live sync progress updates during rounds.
+    progress_sink: Option<ProgressSink>,
 }
 
 /// What a failed round or action tells you in the Workspace sync section.
@@ -537,10 +539,12 @@ impl Folder {
         self.open_notes.set(false, false);
     }
 
-    /// A folder that keeps `open_notes` up to date.
-    pub(super) fn telling(open_notes: Arc<OpenNotes>) -> Self {
+    /// A folder that keeps `open_notes` up to date and forwards live
+    /// progress updates to `progress_sink`.
+    pub(super) fn telling(open_notes: Arc<OpenNotes>, progress_sink: Option<ProgressSink>) -> Self {
         Self {
             open_notes,
+            progress_sink,
             ..Self::default()
         }
     }
@@ -663,9 +667,10 @@ impl Folder {
     }
 
     /// Takes a live sync and the facts its policy gives about this folder.
-    fn connected(&mut self, sync: WorkspaceSync) {
+    fn connected(&mut self, mut sync: WorkspaceSync) {
         // The sync this one replaces held the open notes' documents.
         self.free_notes();
+        sync.set_progress_sink(self.progress_sink.clone());
         self.has_entry = true;
         self.deleted = false;
         self.owner_cached = sync.may_set_up_again();
@@ -827,6 +832,15 @@ impl Folder {
     /// one waits by itself for something to do.
     pub(super) fn followed(&self) -> bool {
         self.followed
+    }
+
+    /// Whether the open workspace has catch-up or transfer work to start at
+    /// once, rather than waiting for the next idle tick.
+    pub(super) fn needs_round(&self) -> bool {
+        if self.reset_held || self.unreached.resting() || self.last_error.is_some() {
+            return false;
+        }
+        self.sync.as_ref().is_some_and(WorkspaceSync::needs_round)
     }
 
     /// A request of the account failed for its connection, so the realtime
@@ -1164,6 +1178,7 @@ impl Folder {
                     self.has_entry = true;
                     self.deleted = false;
                 }
+                self.live = Live::default();
                 self.last_error = None;
             }
             FolderSyncAction::DeleteSyncedCopy => {
@@ -1208,11 +1223,8 @@ impl Folder {
                     sync.set_paused(&mut registry, action == FolderSyncAction::Pause)?;
                     self.owner_cached = sync.may_set_up_again();
                 }
-                if action == FolderSyncAction::Resume
-                    && let (Some(sync), Some(service)) = (self.sync.as_mut(), service)
-                {
-                    Box::pin(sync.round(service, 0)).await?;
-                    self.owner_cached = sync.may_set_up_again();
+                if action == FolderSyncAction::Resume {
+                    self.last_error = None;
                 }
             }
             FolderSyncAction::Choose { rid, key } => {

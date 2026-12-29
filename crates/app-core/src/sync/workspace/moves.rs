@@ -1078,13 +1078,16 @@ impl WorkspaceSync {
             attempts += 1;
             if attempts > 64 {
                 // The rest goes next round, after the pull.
+                self.pushes_left = true;
                 return Ok(acknowledged);
             }
             // Someone may have restricted a folder meanwhile.
             if !self.may_send()? {
                 return Ok(acknowledged);
             }
+            let record_bytes: u64 = batch.iter().map(|r| r.body.ciphertext.0.len() as u64).sum();
             let records: Vec<RecordRef> = batch.iter().cloned().map(RecordRef::Operation).collect();
+            let wire_bytes: u64 = records.iter().map(|r| r.to_bytes().len() as u64).sum();
             let workspace = self.state.workspace;
             match service.client().push_once(workspace, records).await {
                 Ok(Pushed::Wait(wait)) => {
@@ -1099,6 +1102,14 @@ impl WorkspaceSync {
                             sync.acknowledge(outgoing, receipt)
                         })?;
                     }
+                    let (rem_files, rem_bytes) = self.remaining_upload_work();
+                    self.progress.note_upload_records_sent(
+                        batch.len(),
+                        record_bytes,
+                        wire_bytes,
+                        rem_files,
+                        rem_bytes,
+                    );
                     acknowledged += batch.len();
                     attempts = 0;
                     self.save()?;

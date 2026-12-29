@@ -296,6 +296,7 @@ impl WorkspaceSync {
     /// may still be on its way.
     pub fn folder_came_back(&mut self) {
         self.finding.gone = true;
+        self.caught_up = false;
     }
 
     /// Holds the missing files that don't count as deleted yet (§15), after

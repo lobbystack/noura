@@ -145,7 +145,28 @@ impl WorkspaceSync {
         let until = Instant::now() + turn;
         let downloads = self.journal.downloads()?;
         let mut failed = None;
-        for rid in self.arriving_objects() {
+        let objects = self.arriving_objects();
+        let mut remaining_files = 0usize;
+        let mut remaining_bytes = 0u64;
+        for rid in &objects {
+            for awaited in self.awaited(rid, &Bodies::new()) {
+                let blob = awaited.blob.blob;
+                let refused = self.arriving.refused.get(&blob);
+                if refused.is_some_and(|again| Instant::now() < *again) {
+                    continue;
+                }
+                remaining_files += 1;
+                remaining_bytes = remaining_bytes.saturating_add(
+                    self.progress
+                        .remaining_download_blob_bytes(blob, awaited.blob.ciphertext_length),
+                );
+            }
+        }
+        if remaining_files > 0 {
+            self.progress
+                .sync_arriving_downloads(remaining_files, remaining_bytes);
+        }
+        for rid in objects {
             for awaited in self.awaited(&rid, &Bodies::new()) {
                 let blob = awaited.blob.blob;
                 let refused = self.arriving.refused.get(&blob);
@@ -162,17 +183,21 @@ impl WorkspaceSync {
                         Download::new(awaited.blob, &downloads)
                     }
                 };
+                let workspace = self.state.workspace;
+                let progress = &mut self.progress;
                 let result = service
                     .client()
-                    .download_until(
-                        self.state.workspace,
+                    .download_until_progress(
+                        workspace,
                         &mut download,
                         Some(&awaited.revision),
                         Some(until),
+                        |offset, chunk| progress.note_download_blob_chunk(blob, offset, chunk),
                     )
                     .await;
                 match result {
                     Ok(Some(path)) => {
+                        self.progress.note_download_file_done();
                         self.arriving
                             .bodies
                             .insert(awaited.revision, Body::File(path));

@@ -218,6 +218,22 @@ impl SyncClient {
         file: &Path,
         until: Option<std::time::Instant>,
     ) -> Result<bool, SyncError> {
+        self.upload_blob_progress(workspace, domain, blob_ref, file, until, |_, _| {})
+            .await
+    }
+
+    /// [`Self::upload_blob_until`], reporting `(offset, 0)` after reading
+    /// the server's resumed offset and `(new_offset, sent)` after each
+    /// uploaded segment.
+    pub(super) async fn upload_blob_progress(
+        &mut self,
+        workspace: Id,
+        domain: Id,
+        blob_ref: &super::workspace::state::BlobMeta,
+        file: &Path,
+        until: Option<std::time::Instant>,
+        mut on_progress: impl FnMut(u64, u64),
+    ) -> Result<bool, SyncError> {
         let metadata = format!(
             "blob {},digest {},domain {}",
             STANDARD.encode(blob_ref.blob.0),
@@ -241,6 +257,7 @@ impl SyncClient {
         let mut sent = false;
         loop {
             let offset = self.blob_offset(&workspace, &blob_ref.blob).await?;
+            on_progress(offset, 0);
             if offset >= blob_ref.ciphertext_length {
                 return Ok(true);
             }
@@ -267,7 +284,10 @@ impl SyncClient {
                 .header("Content-Type", "application/offset+octet-stream")
                 .body(segment);
             match self.tus(request).await {
-                Ok(_) => sent = true,
+                Ok(_) => {
+                    sent = true;
+                    on_progress(offset + len, len);
+                }
                 // Another attempt moved the offset; read it again.
                 Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {}
                 Err(SyncError::Network(message)) => {
@@ -296,9 +316,23 @@ impl SyncClient {
         revision: Option<&Digest>,
         dir: &Path,
     ) -> Result<PathBuf, SyncError> {
+        self.download_blob_progress(workspace, blob_ref, revision, dir, |_, _| {})
+            .await
+    }
+
+    /// [`Self::download_blob`], reporting `(new_offset, chunk_len)` as
+    /// bytes arrive.
+    pub(super) async fn download_blob_progress(
+        &mut self,
+        workspace: Id,
+        blob_ref: &BlobRef,
+        revision: Option<&Digest>,
+        dir: &Path,
+        on_received: impl FnMut(u64, u64),
+    ) -> Result<PathBuf, SyncError> {
         let mut download = Download::new(blob_ref.clone(), dir);
         let result = self
-            .download_until(workspace, &mut download, revision, None)
+            .download_until_progress(workspace, &mut download, revision, None, on_received)
             .await;
         if result.is_err() {
             let _ = std::fs::remove_file(&download.ciphertext);
@@ -310,14 +344,18 @@ impl SyncClient {
     /// passed, after at least one. Returns the decrypted file once every
     /// check of [`Self::download_blob`] passed. A dropped connection leaves
     /// what came down for the next call; any other failure removes it.
-    pub(super) async fn download_until(
+    pub(super) async fn download_until_progress(
         &mut self,
         workspace: Id,
         download: &mut Download,
         revision: Option<&Digest>,
         until: Option<Instant>,
+        on_received: impl FnMut(u64, u64),
     ) -> Result<Option<PathBuf>, SyncError> {
-        let result = match self.download_pieces(workspace, download, until).await {
+        let result = match self
+            .download_pieces(workspace, download, until, on_received)
+            .await
+        {
             Ok(true) => finish(download, revision),
             Ok(false) => return Ok(None),
             Err(error) => Err(error),
@@ -338,6 +376,7 @@ impl SyncClient {
         workspace: Id,
         download: &mut Download,
         until: Option<Instant>,
+        mut on_received: impl FnMut(u64, u64),
     ) -> Result<bool, SyncError> {
         if let Some(parent) = download.ciphertext.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
@@ -394,12 +433,14 @@ impl SyncClient {
                 let mut response = self.tus(request).await?;
                 let mut got = 0u64;
                 while let Some(chunk) = super::next_piece(&mut response).await? {
-                    got += chunk.len() as u64;
+                    let chunk_len = chunk.len() as u64;
+                    got += chunk_len;
                     if got > want {
                         return Err(corrupt("came back in the wrong length"));
                     }
                     hasher.update(&chunk);
                     file.write_all(&chunk).map_err(disk)?;
+                    on_received(start + got, chunk_len);
                 }
                 if got == want {
                     Ok(())

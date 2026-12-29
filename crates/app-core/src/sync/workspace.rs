@@ -30,6 +30,7 @@ mod here;
 mod moves;
 mod people;
 pub mod presence;
+mod progress;
 pub mod rebuild;
 pub mod restore;
 mod saved;
@@ -73,6 +74,7 @@ pub use capture::{SkipWhy, Skipped};
 use cleared::{Cleared, Sealable};
 use finding::Finding;
 pub use moves::{HeldFile, MOVE_WAIT, MoveReview};
+pub use progress::ProgressSink;
 use settle::{Bodies, Body};
 pub use state::Ended;
 use state::{
@@ -199,6 +201,11 @@ pub struct Status {
     pub owner: bool,
     /// The paths this device wrote again after a restore.
     pub written_again: Vec<String>,
+    /// Whether sync hasn't caught up yet or is actively transferring
+    /// changes.
+    pub syncing: bool,
+    /// Real-time progress while sync is actively working.
+    pub progress: Option<crate::folder_sync::SyncProgress>,
 }
 
 /// A workspace's storage, as `GET /v2/workspaces` reports it (§20).
@@ -364,6 +371,13 @@ pub struct WorkspaceSync {
     answers_seen: (Vec<String>, Vec<String>),
     /// What the device knows of its next push: the fetch it goes after.
     sending: sending::Sending,
+    /// Whether a non-paused round has completed since sync opened, turned
+    /// back on, or resumed.
+    caught_up: bool,
+    /// Whether a push turn stopped early with more records ready to push.
+    pushes_left: bool,
+    /// Live progress and throughput tracker for the active sync burst.
+    progress: progress::ProgressTracker,
 }
 
 /// What handling one realtime frame did (§23).
@@ -667,6 +681,9 @@ impl WorkspaceSync {
             authors_dirty: true,
             answers_seen: Default::default(),
             sending: Default::default(),
+            caught_up: false,
+            pushes_left: false,
+            progress: progress::ProgressTracker::default(),
         };
         sync.want_entries();
         sync.save()?;
@@ -844,6 +861,9 @@ impl WorkspaceSync {
             authors_dirty: true,
             answers_seen: Default::default(),
             sending: Default::default(),
+            caught_up: false,
+            pushes_left: false,
+            progress: progress::ProgressTracker::default(),
         };
         if let Some(next) = next.get(&sync.state.domain) {
             sync.state.own.next = sync.state.own.next.max(*next);
@@ -995,15 +1015,11 @@ impl WorkspaceSync {
 
     /// What Settings shows.
     pub fn status(&self) -> Status {
+        let pending = self.pending_count();
+        let syncing = self.is_syncing();
         Status {
             name: self.state.name.clone(),
-            pending: self.state.outbox.len()
-                + self
-                    .state
-                    .restricted
-                    .values()
-                    .map(|f| f.outbox.len())
-                    .sum::<usize>(),
+            pending,
             waiting_for_space: self.state.waiting_for_space.len(),
             over_plan: self.state.over_plan,
             max_file: self.state.max_file,
@@ -1025,7 +1041,90 @@ impl WorkspaceSync {
             ended: self.state.ended.clone(),
             deleted_away: self.state.deleted_away.len(),
             usage: self.usage,
+            syncing,
+            progress: (syncing || pending > 0)
+                .then(|| self.progress.snapshot())
+                .flatten(),
         }
+    }
+
+    /// Registers a live progress sink that receives updates during rounds.
+    pub(crate) fn set_progress_sink(&mut self, sink: Option<ProgressSink>) {
+        self.progress.set_sink(sink);
+    }
+
+    fn pending_count(&self) -> usize {
+        self.state.outbox.len()
+            + self
+                .state
+                .restricted
+                .values()
+                .map(|f| f.outbox.len())
+                .sum::<usize>()
+    }
+
+    fn more_pages_to_pull(&self) -> bool {
+        let main_behind = self.state.bootstrap
+            || (!self.sending.unread && self.state.log.cursor < self.state.log.head);
+        let restricted_behind = self.loaded_domains().iter().any(|domain| {
+            let frame = &self.state.restricted[domain];
+            !self.key_stops.contains(domain)
+                && !self.sending.keyless.contains(domain)
+                && (frame.bootstrap || frame.log.cursor < frame.log.head)
+        });
+        main_behind || restricted_behind
+    }
+
+    fn is_syncing(&self) -> bool {
+        if self.paused || self.halted() || self.state.ended.is_some() || self.stopped.is_some() {
+            return false;
+        }
+        !self.caught_up
+            || self.files_on_their_way()
+            || self.more_pages_to_pull()
+            || self.pushes_left
+    }
+
+    /// Whether sync has catch-up or transfer work that shouldn't wait for
+    /// the next idle poll.
+    pub(crate) fn needs_round(&self) -> bool {
+        if self.paused
+            || self.halted()
+            || self.state.ended.is_some()
+            || self.stopped.is_some()
+            || self.state.removal_hold
+            || self.over_plan_waits()
+        {
+            return false;
+        }
+        !self.caught_up
+            || self.files_on_their_way()
+            || self.more_pages_to_pull()
+            || self.pushes_left
+    }
+
+    /// Remaining outbox records and un-uploaded bytes across all domains.
+    pub(super) fn remaining_upload_work(&self) -> (usize, u64) {
+        let mut files = 0usize;
+        let mut bytes = 0u64;
+        for outgoing in self
+            .state
+            .outbox
+            .iter()
+            .chain(self.state.restricted.values().flat_map(|f| f.outbox.iter()))
+        {
+            files += 1;
+            bytes = bytes.saturating_add(outgoing.record.body.ciphertext.0.len() as u64);
+            if let Some(blob) = &outgoing.upload
+                && !outgoing.uploaded
+            {
+                bytes = bytes.saturating_add(
+                    self.progress
+                        .remaining_upload_blob_bytes(blob.blob, blob.ciphertext_length),
+                );
+            }
+        }
+        (files, bytes)
     }
 
     /// Files whose objects were deleted on another device while this one
@@ -1356,6 +1455,11 @@ impl WorkspaceSync {
             |entry| entry.paused = paused,
         )?;
         self.paused = paused;
+        if paused {
+            self.progress.reset();
+        } else {
+            self.caught_up = false;
+        }
         Ok(())
     }
 
@@ -1763,13 +1867,17 @@ impl WorkspaceSync {
         // A change took this device's access: nothing more goes out or
         // comes in, and the files stay as they are (§15).
         if self.state.ended.is_some() && !self.access_returned(service).await {
+            self.progress.reset();
             return Ok(Round::default());
         }
         // A stopped workspace keeps its files and does nothing (§14).
         let gate = self.restore_gate(service).await;
         match gate {
             Ok(true) => {}
-            Ok(false) => return Ok(Round::default()),
+            Ok(false) => {
+                self.progress.reset();
+                return Ok(Round::default());
+            }
             Err(error) => {
                 self.note_failure(error.clone_check())?;
                 return Err(error);
@@ -1819,6 +1927,9 @@ impl WorkspaceSync {
                 ..Round::default()
             });
         }
+        if !self.caught_up {
+            self.progress.begin_checking();
+        }
         let online = async {
             if self.remote.is_none() {
                 Box::pin(self.connect(service)).await?;
@@ -1859,6 +1970,10 @@ impl WorkspaceSync {
         let wait_seconds = if stopped { 0 } else { wait_seconds };
         let mut pushed = 0;
         if !stopped {
+            if self.has_records_to_send() {
+                let (files, bytes) = self.remaining_upload_work();
+                self.progress.sync_uploads(files, bytes);
+            }
             // Someone may have restricted a folder since this device last
             // fetched, however short that was ago (§9).
             self.look_again();
@@ -1877,6 +1992,9 @@ impl WorkspaceSync {
             self.state.profile_recheck = false;
             Box::pin(self.follow_profile(service)).await?;
         }
+        if self.state.bootstrap || self.more_pages_to_pull() {
+            self.progress.begin_downloading();
+        }
         let (applied, waiting_for_key) =
             Box::pin(self.pull_until(service, wait_seconds, wake)).await?;
         captured += self.settle_rewrite_race()?;
@@ -1894,6 +2012,10 @@ impl WorkspaceSync {
         // device writes again at once (§9); merges go out next round.
         if !stopped && !self.state.rewrite_epochs.is_empty() {
             captured += self.capture()?;
+            if self.has_records_to_send() {
+                let (files, bytes) = self.remaining_upload_work();
+                self.progress.sync_uploads(files, bytes);
+            }
             pushed += self.push_each(service, &mut waiting).await?;
         }
         if let Err(error) = self.receive_files(service).await {
@@ -1909,6 +2031,10 @@ impl WorkspaceSync {
         }
         self.state.last_success = Some(unix_now());
         self.state.restore.gap = false;
+        self.caught_up = true;
+        if !self.is_syncing() && self.pending_count() == 0 {
+            self.progress.reset();
+        }
         self.save()?;
         Ok(Round {
             captured,
@@ -2312,6 +2438,7 @@ impl WorkspaceSync {
         }
         self.state.ended = None;
         self.remote = None;
+        self.caught_up = false;
         self.save()?;
         Ok(true)
     }
@@ -3594,9 +3721,19 @@ impl WorkspaceSync {
             self.save()?;
             return Ok(false);
         }
+        let workspace = self.state.workspace;
+        let domain = self.state.domain;
+        let blob_id = blob.blob;
+        let progress = &mut self.progress;
         let uploaded = service
             .client()
-            .upload_blob_until(self.state.workspace, self.state.domain, &blob, &path, until)
+            .upload_blob_progress(workspace, domain, &blob, &path, until, |offset, sent| {
+                if sent == 0 {
+                    progress.note_upload_resumed(blob_id, offset);
+                } else {
+                    progress.note_upload_blob_sent(blob_id, offset, sent);
+                }
+            })
             .await;
         let stayed = match uploaded {
             Ok(complete) => {
@@ -4109,6 +4246,7 @@ impl WorkspaceSync {
         let mut pushed = 0;
         self.sending.owed = false;
         self.uploads_left = false;
+        self.pushes_left = false;
         self.sending.waits = 0;
         self.sign_taken_back()?;
         let mut looks = 0;
@@ -4119,6 +4257,7 @@ impl WorkspaceSync {
                 looks += 1;
                 // The rest goes next round.
                 if !self.looked_lately() || looks > MAX_LOOKS {
+                    self.pushes_left = self.has_records_to_send();
                     return Ok(pushed);
                 }
             }
@@ -4238,6 +4377,7 @@ impl WorkspaceSync {
             attempts += 1;
             if attempts > 64 {
                 // The rest goes next round, after the pull.
+                self.pushes_left = true;
                 return Ok(acknowledged);
             }
             let mut size = 0;
@@ -4270,10 +4410,22 @@ impl WorkspaceSync {
                 Ok(Pushed::Taken(response)) => {
                     self.state.over_plan = false;
                     let outgoing: Vec<Outgoing> = self.state.outbox.drain(..sent).collect();
+                    let record_bytes: u64 = outgoing
+                        .iter()
+                        .map(|o| o.record.body.ciphertext.0.len() as u64)
+                        .sum();
                     for (outgoing, receipt) in outgoing.into_iter().zip(response.receipts.0.iter())
                     {
                         self.acknowledge(outgoing, receipt)?;
                     }
+                    let (rem_files, rem_bytes) = self.remaining_upload_work();
+                    self.progress.note_upload_records_sent(
+                        sent,
+                        record_bytes,
+                        size as u64,
+                        rem_files,
+                        rem_bytes,
+                    );
                     acknowledged += sent;
                     attempts = 0;
                     if at_cap {
@@ -5464,6 +5616,47 @@ impl WorkspaceSync {
             None => return Ok((0, true)),
         };
         let fetched = self.fetch_blobs(service, &checked).await?;
+        let inline_bytes: u64 = checked
+            .records
+            .iter()
+            .filter(|r| {
+                r.op.body.device != self.credentials.keys.device()
+                    && !matches!(
+                        &r.payload,
+                        Some(Payload {
+                            kind: PayloadKind::File {
+                                content: Content::Blob(_),
+                                ..
+                            } | PayloadKind::TextSnapshot {
+                                content: Content::Blob(_),
+                                ..
+                            } | PayloadKind::TextUpdate {
+                                content: Content::Blob(_),
+                                ..
+                            },
+                            ..
+                        })
+                    )
+            })
+            .map(|r| r.op.body.ciphertext.0.len() as u64)
+            .sum();
+        let inline_files = checked
+            .records
+            .iter()
+            .filter(|r| {
+                r.op.body.device != self.credentials.keys.device()
+                    && matches!(
+                        &r.payload,
+                        Some(Payload {
+                            kind: PayloadKind::File {
+                                content: Content::Inline { .. },
+                                ..
+                            },
+                            ..
+                        })
+                    )
+            })
+            .count();
         let walks = std::mem::take(&mut checked.walks);
         if !checked.records.is_empty() {
             self.open_page(page.complete_through)?;
@@ -5476,6 +5669,9 @@ impl WorkspaceSync {
         });
         self.clear_downloads();
         let applied = applied?;
+        if applied > 0 && (inline_files > 0 || inline_bytes > 0) {
+            self.progress.note_pull_inline(inline_files, inline_bytes);
+        }
         #[cfg(feature = "test-hooks")]
         if self.killed_after_page {
             self.lose_saves();
@@ -6356,9 +6552,11 @@ impl WorkspaceSync {
         let own = self.credentials.keys.device();
         let downloads = self.journal.downloads()?;
         let mut fetched = Bodies::new();
+        let mut planned_text = Vec::new();
+        let mut planned_files = Vec::new();
+        let mut planned_bytes = 0u64;
+        let mut seen_revisions = BTreeSet::new();
         for record in &checked.records {
-            // A text record's blob holds yrs bytes, and its segments'
-            // hashes check it (§22).
             if let Some(Payload {
                 kind:
                     PayloadKind::TextSnapshot {
@@ -6377,24 +6575,8 @@ impl WorkspaceSync {
                     counter: record.op.body.counter,
                 };
                 if record.op.body.device != own && !self.text_holds(&record.op.body.rid, &key) {
-                    let path = match service
-                        .client()
-                        .download_blob(self.state.workspace, blob, None, &downloads)
-                        .await
-                    {
-                        Ok(path) => path,
-                        // A rewind passes a text record whose blob the
-                        // restore lost: the note's document stays, and a
-                        // writer's snapshot covers the record (§21).
-                        Err(SyncError::Refused { code, .. })
-                            if code == "blob_incomplete"
-                                && self.state.restore.journal.is_some() =>
-                        {
-                            continue;
-                        }
-                        Err(error) => return Err(error),
-                    };
-                    fetched.insert(blob.ciphertext_digest, Body::File(path));
+                    planned_bytes = planned_bytes.saturating_add(blob.ciphertext_length);
+                    planned_text.push(blob.clone());
                 }
                 continue;
             }
@@ -6415,20 +6597,16 @@ impl WorkspaceSync {
                 device: record.op.body.device,
                 counter: record.op.body.counter,
             };
-            // A rewind cleared the objects: the journal it keeps knows which
-            // file this device holds, whatever the blob store lost.
             let rewound = self.state.restore.journal.as_ref();
             let object = self
                 .state
                 .objects
                 .get(&rid)
                 .or_else(|| rewound?.get(&rid).map(|(object, _)| object));
-            // This device's own record, which the journal still holds: its
-            // file holds it, or the review store does.
             if key.device == own && object.is_some_and(|o| o.states.contains_key(&key)) {
                 continue;
             }
-            if fetched.contains_key(revision) {
+            if fetched.contains_key(revision) || seen_revisions.contains(revision) {
                 continue;
             }
             let holds = |local: &state::Local| {
@@ -6451,16 +6629,60 @@ impl WorkspaceSync {
                     copy_checked(&self.engine.sync_local_join(&local.path), &copy, revision)
                         .then_some(copy)
                 });
-            let path = match lent {
-                Some(path) => path,
+            match lent {
+                Some(path) => {
+                    fetched.insert(*revision, Body::File(path));
+                }
                 None if self.may_arrive_later(&rid, blob) => continue,
                 None => {
-                    service
-                        .client()
-                        .download_blob(self.state.workspace, blob, Some(revision), &downloads)
-                        .await?
+                    seen_revisions.insert(*revision);
+                    planned_bytes = planned_bytes.saturating_add(blob.ciphertext_length);
+                    planned_files.push((*revision, blob.clone()));
                 }
+            }
+        }
+        let total_planned = planned_text.len() + planned_files.len();
+        if total_planned > 0 {
+            self.progress
+                .add_download_queue(total_planned, planned_bytes);
+        }
+        let workspace = self.state.workspace;
+        let rewinding = self.state.restore.journal.is_some();
+        for blob in &planned_text {
+            let blob_id = blob.blob;
+            let progress = &mut self.progress;
+            let path = match service
+                .client()
+                .download_blob_progress(workspace, blob, None, &downloads, |offset, chunk| {
+                    progress.note_download_blob_chunk(blob_id, offset, chunk);
+                })
+                .await
+            {
+                Ok(path) => path,
+                Err(SyncError::Refused { code, .. }) if code == "blob_incomplete" && rewinding => {
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
+            self.progress.note_download_file_done();
+            fetched.insert(blob.ciphertext_digest, Body::File(path));
+        }
+        for (revision, blob) in &planned_files {
+            let blob_id = blob.blob;
+            let progress = &mut self.progress;
+            let path = service
+                .client()
+                .download_blob_progress(
+                    workspace,
+                    blob,
+                    Some(revision),
+                    &downloads,
+                    |offset, chunk| {
+                        progress.note_download_blob_chunk(blob_id, offset, chunk);
+                    },
+                )
+                .await?;
+            self.progress.note_download_file_done();
             fetched.insert(*revision, Body::File(path));
         }
         Ok(fetched)

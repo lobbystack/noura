@@ -124,6 +124,131 @@ pub struct StoppedNoteEntry {
     pub outside: bool,
 }
 
+/// What sync is doing right now, while [`Standing::Syncing`] shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncProgressPhase {
+    /// Scanning local files or checking the server for changes.
+    Checking,
+    /// Uploading local files and changes.
+    Uploading,
+    /// Downloading remote files and updates.
+    Downloading,
+}
+
+/// Real-time progress while sync is actively working.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncProgress {
+    /// Which step sync is in.
+    pub phase: SyncProgressPhase,
+    /// Files finished in this sync burst.
+    pub done_files: usize,
+    /// Total files in this sync burst, or 0 when not known yet.
+    pub total_files: usize,
+    /// Bytes transferred in this sync burst.
+    pub done_bytes: u64,
+    /// Total bytes to transfer in this sync burst, or 0 when not known yet.
+    pub total_bytes: u64,
+    /// Recent network transfer rate in bytes per second, once enough data
+    /// has moved to measure it.
+    pub bytes_per_sec: Option<u64>,
+}
+
+impl SyncProgress {
+    /// How far along the current transfer is, from `0.0` to `1.0`, or
+    /// `None` when the total isn't known yet.
+    pub fn fraction(&self) -> Option<f32> {
+        if self.total_bytes > 0 {
+            let done = self.done_bytes.min(self.total_bytes) as f64;
+            Some((done / self.total_bytes as f64) as f32)
+        } else if self.total_files > 0 {
+            let done = self.done_files.min(self.total_files) as f64;
+            Some((done / self.total_files as f64) as f32)
+        } else {
+            None
+        }
+    }
+
+    /// The short status headline for this progress step in `lang`.
+    pub fn headline_in(&self, lang: Lang) -> String {
+        match self.phase {
+            SyncProgressPhase::Checking => lang
+                .pick(
+                    "Checking files…",
+                    "Vérification des fichiers…",
+                    "Comprobando archivos…",
+                )
+                .to_owned(),
+            SyncProgressPhase::Uploading => match self.total_files {
+                0 => lang.pick("Uploading…", "Envoi…", "Subiendo…").to_owned(),
+                1 => lang
+                    .pick(
+                        "Uploading 1 file",
+                        "Envoi d'un fichier",
+                        "Subiendo 1 archivo",
+                    )
+                    .to_owned(),
+                total => {
+                    let done = self.done_files.min(total);
+                    crate::format_in!(
+                        lang,
+                        "Uploading {done} of {total} files",
+                        "Envoi de {done} sur {total} fichiers",
+                        "Subiendo {done} de {total} archivos"
+                    )
+                }
+            },
+            SyncProgressPhase::Downloading => match self.total_files {
+                0 => lang
+                    .pick(
+                        "Downloading updates…",
+                        "Téléchargement des mises à jour…",
+                        "Descargando actualizaciones…",
+                    )
+                    .to_owned(),
+                1 => lang
+                    .pick(
+                        "Downloading 1 file",
+                        "Téléchargement d'un fichier",
+                        "Descargando 1 archivo",
+                    )
+                    .to_owned(),
+                total => {
+                    let done = self.done_files.min(total);
+                    crate::format_in!(
+                        lang,
+                        "Downloading {done} of {total} files",
+                        "Téléchargement de {done} sur {total} fichiers",
+                        "Descargando {done} de {total} archivos"
+                    )
+                }
+            },
+        }
+    }
+
+    /// The muted transfer details beneath the bar in `lang`, when bytes
+    /// have been counted or transferred.
+    pub fn detail_in(&self, lang: Lang) -> Option<String> {
+        let amount = if self.total_bytes > 0 {
+            let done = size(self.done_bytes.min(self.total_bytes), lang);
+            let total = size(self.total_bytes, lang);
+            crate::format_in!(
+                lang,
+                "{done} of {total}",
+                "{done} sur {total}",
+                "{done} de {total}"
+            )
+        } else if self.done_bytes > 0 {
+            size(self.done_bytes, lang)
+        } else {
+            return None;
+        };
+        match self.bytes_per_sec.filter(|&speed| speed > 0) {
+            Some(speed) => Some(format!("{amount} \u{00B7} {}", rate(speed, lang))),
+            None => Some(amount),
+        }
+    }
+}
+
 /// What the Workspace sync section shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FolderSyncScreen {
@@ -131,6 +256,10 @@ pub struct FolderSyncScreen {
     pub phase: FolderSyncPhase,
     /// The changes waiting to upload.
     pub pending: usize,
+    /// Whether sync hasn't caught up yet or is actively working.
+    pub syncing: bool,
+    /// Real-time progress while sync is actively working.
+    pub progress: Option<SyncProgress>,
     /// The conflicts waiting for you.
     pub conflicts: Vec<ConflictEntry>,
     /// The notes whose edits stopped merging.
@@ -237,7 +366,7 @@ impl FolderSyncScreen {
             Standing::Problem
         } else if asks {
             Standing::Waiting
-        } else if self.last_success.is_none() || self.pending > 0 {
+        } else if self.last_success.is_none() || self.pending > 0 || self.syncing {
             Standing::Syncing
         } else {
             Standing::UpToDate
@@ -256,9 +385,14 @@ impl FolderSyncScreen {
                     "Esperando tu respuesta",
                 )
                 .to_owned(),
-            Standing::Syncing => lang
-                .pick("Syncing…", "Synchronisation…", "Sincronizando…")
-                .to_owned(),
+            Standing::Syncing => self
+                .progress
+                .as_ref()
+                .map(|progress| progress.headline_in(lang))
+                .unwrap_or_else(|| {
+                    lang.pick("Syncing…", "Synchronisation…", "Sincronizando…")
+                        .to_owned()
+                }),
             Standing::UpToDate => lang.pick("Up to date", "À jour", "Al día").to_owned(),
         }
     }
@@ -332,6 +466,8 @@ impl FolderSyncScreen {
             stopped_notes: Vec::new(),
             text_reviews: Vec::new(),
             pending: status.pending,
+            syncing: !paused && status.syncing,
+            progress: (!paused).then(|| status.progress.clone()).flatten(),
             conflicts: Vec::new(),
             held: Vec::new(),
             held_roots: Vec::new(),
@@ -478,6 +614,30 @@ fn size(bytes: u64, lang: Lang) -> String {
     let mut value = bytes as f64;
     if value < 1024.0 {
         return crate::format_in!(lang, "{bytes} bytes", "{bytes} octets", "{bytes} bytes");
+    }
+    let mut unit = 0;
+    value /= 1024.0;
+    while value >= 1024.0 && unit + 1 < units.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", units[unit])
+}
+
+/// A transfer rate in bytes per second for people to read.
+fn rate(bytes_per_sec: u64, lang: Lang) -> String {
+    let units = match lang {
+        Lang::Fr => ["Ko/s", "Mo/s", "Go/s", "To/s"],
+        Lang::En | Lang::Es => ["KB/s", "MB/s", "GB/s", "TB/s"],
+    };
+    let mut value = bytes_per_sec as f64;
+    if value < 1024.0 {
+        return crate::format_in!(
+            lang,
+            "{bytes_per_sec} B/s",
+            "{bytes_per_sec} o/s",
+            "{bytes_per_sec} B/s"
+        );
     }
     let mut unit = 0;
     value /= 1024.0;
@@ -839,5 +999,148 @@ mod tests {
         });
         assert_eq!(line, "Notes/CON: its path can't be carried");
         assert!(local_time(0).starts_with("19"));
+    }
+
+    #[test]
+    fn syncing_flag_prevents_premature_up_to_date_and_keeps_last_synced_on_problem() {
+        let zone = jiff::tz::TimeZone::UTC;
+        let now: jiff::Timestamp = "2026-10-21T15:00:00Z".parse().unwrap();
+        let old = u64::try_from(now.as_second() - 24 * 3600).unwrap();
+        let mut screen = FolderSyncScreen {
+            phase: FolderSyncPhase::On,
+            syncing: true,
+            last_success: Some(old),
+            ..FolderSyncScreen::default()
+        };
+        assert_eq!(screen.standing(), Standing::Syncing);
+        assert_eq!(screen.standing_in(Lang::En), "Syncing…");
+        assert_eq!(screen.last_synced(now, &zone, "en-US"), None);
+
+        // If the catch-up round fails, Problem wins and the old last_success
+        // still drives "Last synced ...".
+        screen.last_error = Some("The sync server can't be reached.".into());
+        assert_eq!(screen.standing(), Standing::Problem);
+        assert_eq!(
+            screen.last_synced(now, &zone, "en-US").as_deref(),
+            Some("Last synced yesterday at 3:00 PM")
+        );
+
+        // Once paused, Paused wins and keeps the old last_success.
+        screen.last_error = None;
+        screen.phase = FolderSyncPhase::Paused;
+        assert_eq!(screen.standing(), Standing::Paused);
+        assert_eq!(
+            screen.last_synced(now, &zone, "en-US").as_deref(),
+            Some("Last synced yesterday at 3:00 PM")
+        );
+    }
+
+    #[test]
+    fn sync_progress_formats_fraction_headlines_and_details_in_each_language() {
+        let checking = SyncProgress {
+            phase: SyncProgressPhase::Checking,
+            done_files: 0,
+            total_files: 0,
+            done_bytes: 0,
+            total_bytes: 0,
+            bytes_per_sec: None,
+        };
+        assert_eq!(checking.fraction(), None);
+        assert_eq!(checking.headline_in(Lang::En), "Checking files…");
+        assert_eq!(checking.headline_in(Lang::Fr), "Vérification des fichiers…");
+        assert_eq!(checking.headline_in(Lang::Es), "Comprobando archivos…");
+        assert_eq!(checking.detail_in(Lang::En), None);
+
+        let upload_one = SyncProgress {
+            phase: SyncProgressPhase::Uploading,
+            done_files: 0,
+            total_files: 1,
+            done_bytes: 0,
+            total_bytes: 0,
+            bytes_per_sec: None,
+        };
+        assert_eq!(upload_one.fraction(), Some(0.0));
+        assert_eq!(upload_one.headline_in(Lang::En), "Uploading 1 file");
+        assert_eq!(upload_one.headline_in(Lang::Fr), "Envoi d'un fichier");
+        assert_eq!(upload_one.headline_in(Lang::Es), "Subiendo 1 archivo");
+
+        let upload_many = SyncProgress {
+            phase: SyncProgressPhase::Uploading,
+            done_files: 3,
+            total_files: 12,
+            done_bytes: 18 * 1024 * 1024,
+            total_bytes: 100 * 1024 * 1024,
+            bytes_per_sec: Some(4 * 1024 * 1024),
+        };
+        assert!((upload_many.fraction().unwrap() - 0.18).abs() < 0.001);
+        assert_eq!(upload_many.headline_in(Lang::En), "Uploading 3 of 12 files");
+        assert_eq!(
+            upload_many.headline_in(Lang::Fr),
+            "Envoi de 3 sur 12 fichiers"
+        );
+        assert_eq!(
+            upload_many.headline_in(Lang::Es),
+            "Subiendo 3 de 12 archivos"
+        );
+        assert_eq!(
+            upload_many.detail_in(Lang::En).as_deref(),
+            Some("18.0 MB of 100.0 MB \u{00B7} 4.0 MB/s")
+        );
+        assert_eq!(
+            upload_many.detail_in(Lang::Fr).as_deref(),
+            Some("18.0 Mo sur 100.0 Mo \u{00B7} 4.0 Mo/s")
+        );
+        assert_eq!(
+            upload_many.detail_in(Lang::Es).as_deref(),
+            Some("18.0 MB de 100.0 MB \u{00B7} 4.0 MB/s")
+        );
+
+        let download_unknown = SyncProgress {
+            phase: SyncProgressPhase::Downloading,
+            done_files: 0,
+            total_files: 0,
+            done_bytes: 512 * 1024,
+            total_bytes: 0,
+            bytes_per_sec: Some(256 * 1024),
+        };
+        assert_eq!(download_unknown.fraction(), None);
+        assert_eq!(
+            download_unknown.headline_in(Lang::En),
+            "Downloading updates…"
+        );
+        assert_eq!(
+            download_unknown.headline_in(Lang::Fr),
+            "Téléchargement des mises à jour…"
+        );
+        assert_eq!(
+            download_unknown.headline_in(Lang::Es),
+            "Descargando actualizaciones…"
+        );
+        assert_eq!(
+            download_unknown.detail_in(Lang::En).as_deref(),
+            Some("512.0 KB \u{00B7} 256.0 KB/s")
+        );
+
+        let download_many = SyncProgress {
+            phase: SyncProgressPhase::Downloading,
+            done_files: 2,
+            total_files: 5,
+            done_bytes: 0,
+            total_bytes: 0,
+            bytes_per_sec: None,
+        };
+        assert!((download_many.fraction().unwrap() - 0.4).abs() < 0.001);
+        assert_eq!(
+            download_many.headline_in(Lang::En),
+            "Downloading 2 of 5 files"
+        );
+        assert_eq!(
+            download_many.headline_in(Lang::Fr),
+            "Téléchargement de 2 sur 5 fichiers"
+        );
+        assert_eq!(
+            download_many.headline_in(Lang::Es),
+            "Descargando 2 de 5 archivos"
+        );
     }
 }
