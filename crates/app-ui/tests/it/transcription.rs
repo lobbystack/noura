@@ -1030,3 +1030,82 @@ fn attendees_never_go_to_the_meeting_that_takes_the_tab() {
     assert_eq!(read(other), STANDUP);
     wait_until(harness, |_| read(own).contains("- Ada\n"));
 }
+
+/// Opening a note that is actively recording keeps following the live end
+/// instead of jumping to the beginning, and preserves a scrolled position
+/// across closing and reopening the note.
+#[test]
+fn opening_a_recording_note_follows_live_and_preserves_scroll_position() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    opened.harness.set_size([600.0, 760.0].into());
+    settle(&mut opened.harness);
+    record(&mut opened, &[&SENTENCES.join(" ")]);
+    talk_on(&mut opened);
+
+    let turn = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Group, "Properties")
+            .query_all_by_role(Role::Label)
+            .find(|node| {
+                let node = node.accesskit_node();
+                node.value()
+                    .or(node.label())
+                    .is_some_and(|said| said.contains(SENTENCES[0]))
+            })
+            .map(|node| node.rect())
+            .unwrap()
+    };
+    let at_end = |harness: &Ui| {
+        let content = turn(harness);
+        let room = live(harness).unwrap();
+        assert!(content.height() > room.height(), "{content:?} {room:?}");
+        (content.bottom() - room.bottom()).abs() < 1.0
+    };
+    assert!(at_end(&opened.harness));
+
+    // Close the recording tab and reopen the note in a fresh tab while
+    // recording continues: it must stay at the live end, NOT jump to the top.
+    let active = opened.harness.state().app().active_tab().unwrap().id();
+    opened.harness.state_mut().app_mut().close_tab(active);
+    opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .open_file("Meetings/Retro/Retro.md", app_core::OpenAs::Kept);
+    settle(&mut opened.harness);
+    wait_until(&mut opened.harness, |harness| live(harness).is_some());
+    opened.harness.run_steps(4);
+    assert!(
+        at_end(&opened.harness),
+        "reopening a recording note jumped away from the live end"
+    );
+
+    // Scroll away from the end, then close and reopen the note: it must
+    // preserve the scrolled position instead of jumping back to the top.
+    wheel(&mut opened.harness, 80.0);
+    let scrolled_top = turn(&opened.harness).top();
+    let room_top = live(&opened.harness).unwrap().top();
+    assert!(
+        scrolled_top < room_top - 5.0,
+        "test should be scrolled mid-transcript, not at the very top: {scrolled_top} vs {room_top}"
+    );
+    assert!(!at_end(&opened.harness));
+
+    let active = opened.harness.state().app().active_tab().unwrap().id();
+    opened.harness.state_mut().app_mut().close_tab(active);
+    opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .open_file("Meetings/Retro/Retro.md", app_core::OpenAs::Kept);
+    settle(&mut opened.harness);
+    wait_until(&mut opened.harness, |harness| live(harness).is_some());
+    opened.harness.run_steps(4);
+    let reopened_top = turn(&opened.harness).top();
+    assert!(
+        (reopened_top - scrolled_top).abs() < 2.0,
+        "reopening jumped transcript from {scrolled_top} to {reopened_top}"
+    );
+}

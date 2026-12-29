@@ -168,3 +168,23 @@ fn a_notification_at_a_given_time_needs_the_capability() {
         open.said()
     );
 }
+
+#[test]
+fn a_denied_timer_notification_shows_an_in_app_notice() {
+    let Some(mut open) = open(&[VIEWS, NOTIFICATIONS]) else {
+        return;
+    };
+    open.system.notifier.set_denied(true);
+    open.press("break");
+    assert!(support::notice(&open.app).is_none());
+
+    wait(&mut open.app, Duration::from_millis(3000));
+    assert!(open.shown().is_empty());
+    let notice = open
+        .app
+        .notice()
+        .expect("denied OS notification shows in-app notice");
+    assert_eq!(notice.title, "break is over");
+    assert_eq!(notice.kind, app_core::NoticeKind::Done);
+    assert!(notice.stays);
+}

@@ -366,13 +366,14 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
             None
         }
     };
+    let saved_size = app_core::saved_window_size(&app_data).map(egui::Vec2::from);
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         #[cfg(target_os = "windows")]
         wgpu_options: graphics::configuration(eframe::wgpu::Backends::from_env()),
         #[cfg(target_os = "macos")]
         wgpu_options: graphics::wgpu_options(),
-        viewport: windows::builder(None),
+        viewport: windows::builder_with_size(None, saved_size),
         event_loop_builder: Some(Box::new(configure_event_loop)),
         ..Default::default()
     };

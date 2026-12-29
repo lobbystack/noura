@@ -111,15 +111,25 @@ fn a_link_to_a_heading_or_a_block_selects_it_in_the_opened_note() {
 }
 
 #[test]
-fn a_heading_that_names_nothing_opens_the_note_at_the_top() {
+fn a_heading_that_names_nothing_opens_the_note_at_the_top_and_shows_a_notice() {
     let fixture = fixture(PLAN.as_bytes());
     let mut app = fixture.app();
 
-    for target in ["Plan#Autumn", "Plan#Summer#Notes", "Plan#^nowhere"] {
+    for (target, fragment) in [
+        ("Plan#Autumn", "Autumn"),
+        ("Plan#Summer#Notes", "Summer#Notes"),
+        ("Plan#^nowhere", "^nowhere"),
+    ] {
         assert_eq!(follow(&mut app, target), None, "{target:?}");
+        let shown = app.notice().expect("a missing section shows a notice");
+        assert_eq!(shown.title, "Section not found");
+        assert_eq!(
+            shown.message,
+            format!("\u{201c}{fragment}\u{201d} isn't in this note, so check the link.")
+        );
+        app.dismiss_notice();
         app.close_tab(active(&app));
     }
-    assert!(support::notice(&app).is_none());
 }
 
 #[test]
@@ -202,10 +212,18 @@ fn a_link_to_a_heading_of_the_note_itself_selects_it_there() {
         assert_eq!(found.as_deref(), Some(shown), "{target:?}");
     }
 
-    // A heading the note doesn't hold does nothing.
+    // A heading the note doesn't hold shows a notice instead of silently
+    // doing nothing.
     app.follow_note_link(plan, "#Autumn", OpenAs::Preview);
     assert_eq!(revealed(&mut app), None);
-    assert!(support::notice(&app).is_none());
+    let shown = app
+        .notice()
+        .expect("a missing same-note heading shows a notice");
+    assert_eq!(shown.title, "Section not found");
+    assert_eq!(
+        shown.message,
+        "\u{201c}Autumn\u{201d} isn't in this note, so check the link."
+    );
 }
 
 #[test]

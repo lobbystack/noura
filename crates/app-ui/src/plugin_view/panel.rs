@@ -129,10 +129,13 @@ fn status(ui: &mut Ui, text: &str, starts: bool) {
 /// What long text remembers between frames.
 #[derive(Clone, Copy)]
 struct Reading {
-    /// How long the text was at first.
+    /// How long the text was when last drawn.
     length: usize,
-    /// It grew since, as a live Transcript does, so its end shows.
+    /// It grows live (such as a live Transcript), so its end shows unless you
+    /// scroll away.
     live: bool,
+    /// Whether the view was at the bottom on the last frame it drew.
+    at_bottom: bool,
     /// How far it's scrolled, how much of it shows and how tall it is.
     offset: f32,
     shown: f32,
@@ -141,24 +144,58 @@ struct Reading {
 
 /// The formatted `text` of `node`, which scrolls once it's taller than its
 /// room. Text that grows while it shows keeps its end in view, unless you
-/// scrolled away from it. The keyboard scrolls it as well.
+/// scrolled away from it. Opening a note during a live recording preserves its
+/// scroll position or follows the live end instead of jumping to the top.
+/// The keyboard scrolls it as well.
 pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit) {
     let id = kit.id(&node.id).with("long-text");
+    let object_id = Id::unique(("long-text-object", kit.window, &kit.object, &node.id));
+    let is_live_transcript = node.id == "transcript";
     let room = (kit.bottom - ui.cursor().top()).clamp(TEXT_LEAST, TEXT_MOST);
     let known: Option<Reading> = ui.data(|data| data.get_temp(id));
-    let mut reading = known.unwrap_or(Reading {
+    let remembered: Option<Reading> =
+        known.or_else(|| is_live_transcript.then(|| ui.data(|data| data.get_temp(object_id)))?);
+    let mut reading = remembered.unwrap_or(Reading {
         length: text.len(),
-        live: false,
+        live: is_live_transcript,
+        at_bottom: is_live_transcript,
         offset: 0.0,
         shown: 0.0,
         height: 0.0,
     });
     let end = (reading.height - reading.shown).max(0.0);
-    let mut target = known.is_none().then_some(0.0);
+    let mut target: Option<f32> = None;
     let mut to_end = false;
-    if !reading.live && text.len() > reading.length {
-        reading.live = true;
-        to_end = reading.offset <= 0.0;
+    if is_live_transcript {
+        if known.is_none() {
+            match remembered {
+                // Reopening the same live transcript while a recording is active:
+                // keep following the live end if the user was at the bottom (or
+                // if a brand-new shorter recording started), otherwise restore
+                // the user's scrolled position.
+                Some(prev) if !prev.at_bottom && text.len() >= prev.length => {
+                    target = Some(prev.offset);
+                }
+                _ => {
+                    reading.live = true;
+                    reading.at_bottom = true;
+                    to_end = true;
+                }
+            }
+        } else if text.len() < reading.length {
+            // A new recording replaced the transcript.
+            reading.live = true;
+            reading.at_bottom = true;
+            to_end = true;
+        } else if text.len() > reading.length && reading.at_bottom {
+            to_end = true;
+        }
+    } else {
+        target = known.is_none().then_some(0.0);
+        if !reading.live && text.len() > reading.length {
+            reading.live = true;
+            to_end = reading.offset <= 0.0;
+        }
     }
     let focused = ui.memory(|memory| memory.has_focus(id));
     if focused {
@@ -189,7 +226,7 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
             target = (!to_end).then_some(to.clamp(0.0, end));
         }
     }
-    let salt = "long-text";
+    let salt = ("long-text", &kit.object, &node.id);
     if to_end {
         // A new scroll state keeps to the end, wherever it is once the text
         // that arrived in this frame is laid out.
@@ -201,7 +238,7 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
         .id_salt(salt)
         .max_height(room)
         .auto_shrink([false, true])
-        // Where a key goes counts for more than the end.
+        // Where a key or restored offset goes counts for more than the end.
         .stick_to_bottom(target.is_none());
     if let Some(target) = target {
         area = area.vertical_scroll_offset(target);
@@ -210,12 +247,15 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
         ui.set_width(ui.available_width());
         markdown::show(ui, text)
     });
+    reading.length = text.len();
     reading.offset = output.state.clamped_offset().y;
     reading.height = output.content_size.y;
     // The area's own rect has the height it may take, not what it took.
     let mut shown = output.inner_rect;
     shown.set_height(shown.height().min(reading.height));
     reading.shown = shown.height();
+    let max_offset = (reading.height - reading.shown).max(0.0);
+    reading.at_bottom = to_end || max_offset <= 0.5 || (max_offset - reading.offset) <= 2.0;
     if let Some(url) = output.inner {
         kit.follow_link(&node.id, &url);
     }
@@ -231,7 +271,12 @@ pub(super) fn long_text(ui: &mut Ui, node: &ViewNode, text: &str, kit: &mut Kit)
         let palette = Palette::of(ui.ctx());
         focus_ring(ui.painter(), response.rect, control_sm_radius(), &palette);
     }
-    ui.data_mut(|data| data.insert_temp(id, reading));
+    ui.data_mut(|data| {
+        data.insert_temp(id, reading);
+        if is_live_transcript {
+            data.insert_temp(object_id, reading);
+        }
+    });
 }
 
 /// Whether the button `node` is the panel's first node, its one action

@@ -159,9 +159,15 @@ impl speech::signals::Player for FakeSignals {
 #[derive(Default)]
 pub struct FakeNotifier {
     shown: Mutex<Vec<(app_core::SystemNotification, app_core::NotificationChosen)>>,
+    denied: std::sync::atomic::AtomicBool,
 }
 
 impl FakeNotifier {
+    /// Simulate macOS/OS notification permission being denied so `show` fails.
+    pub fn set_denied(&self, denied: bool) {
+        self.denied.store(denied, Ordering::SeqCst);
+    }
+
     /// The notifications that show now, oldest first.
     pub fn shown(&self) -> Vec<app_core::SystemNotification> {
         self.shown
@@ -192,6 +198,9 @@ impl app_core::Notifier for FakeNotifier {
         notification: app_core::SystemNotification,
         chosen: app_core::NotificationChosen,
     ) -> Result<(), String> {
+        if self.denied.load(Ordering::SeqCst) {
+            return Err("Notifications are off for Noura in System Settings.".to_owned());
+        }
         let mut shown = self.shown.lock().unwrap();
         shown.retain(|(known, _)| known.key != notification.key);
         shown.push((notification, chosen));

@@ -1418,3 +1418,51 @@ fn tasks_stay_restricted_while_the_move_of_the_notes_waits() {
         ["HR/Tasks/Book the room.md", "HR/Tasks/Send the notes.md"]
     );
 }
+
+#[test]
+fn stop_transcription_only_appears_in_search_while_recording() {
+    let Some(mut kit) = kit(&[], true, None) else {
+        return;
+    };
+    let has_stop = |app: &mut app_core::App| {
+        app.open_palette(app_core::SearchScope::All);
+        app.set_palette_query("Stop Transcription");
+        let found = app
+            .palette_matches()
+            .iter()
+            .any(|command| command.id == "plugin-command:transcription:stop-transcription");
+        app.close_palette();
+        found
+    };
+
+    // Before recording starts, Stop Transcription is hidden from search.
+    assert!(!has_stop(&mut kit.app));
+    assert!(
+        kit.app
+            .commands()
+            .iter()
+            .any(|command| command.id == "plugin-command:transcription:new-transcription")
+    );
+
+    // Starting a recording adds Stop Transcription to search.
+    kit.press_shortcut();
+    wait_until(&mut kit.app, "Stop Transcription shows in search", |app| {
+        app.commands()
+            .iter()
+            .any(|command| command.id == "plugin-command:transcription:stop-transcription")
+    });
+    assert!(has_stop(&mut kit.app));
+
+    // Stopping the recording removes Stop Transcription from search again.
+    kit.app.run_command(
+        "plugin-command:transcription:stop-transcription",
+        app_core::CommandSource::Palette,
+        std::time::Instant::now(),
+    );
+    wait_until(&mut kit.app, "Stop Transcription hides again", |app| {
+        !app.commands()
+            .iter()
+            .any(|command| command.id == "plugin-command:transcription:stop-transcription")
+    });
+    assert!(!has_stop(&mut kit.app));
+}

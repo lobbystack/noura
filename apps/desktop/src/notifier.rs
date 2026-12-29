@@ -53,7 +53,10 @@ impl Notifier for SystemNotifier {
 #[cfg(target_os = "macos")]
 mod platform {
     use std::collections::BTreeMap;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU8, Ordering};
     use std::sync::{Mutex, Once};
+    use std::time::Duration;
 
     use block2::RcBlock;
     use objc2::rc::Retained;
@@ -61,14 +64,26 @@ mod platform {
     use objc2::{AllocAnyThread, define_class, msg_send};
     use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
-        UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-        UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier,
-        UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+        UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
+        UNNotification, UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+        UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
+        UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions,
+        UNNotificationRequest, UNNotificationResponse, UNNotificationSettings,
         UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
 
     use super::{NotificationChosen, SystemNotification};
+
+    const AUTH_UNKNOWN: u8 = 0;
+    const AUTH_ALLOWED: u8 = 1;
+    const AUTH_DENIED: u8 = 2;
+
+    /// Last known macOS notification authorization state for Noura.
+    static AUTHORIZED: AtomicU8 = AtomicU8::new(AUTH_UNKNOWN);
+
+    /// How long to wait for `UNUserNotificationCenter`'s XPC callbacks before
+    /// falling back to the cached authorization state.
+    const CALLBACK_WAIT: Duration = Duration::from_millis(250);
 
     /// What each shown notification calls back, and the action sets
     /// registered as categories, by category ID.
@@ -155,7 +170,10 @@ mod platform {
             // as Noura.
             std::mem::forget(delegate);
             let answered = RcBlock::new(|granted: Bool, _error: *mut NSError| {
-                if !granted.as_bool() {
+                if granted.as_bool() {
+                    AUTHORIZED.store(AUTH_ALLOWED, Ordering::SeqCst);
+                } else {
+                    AUTHORIZED.store(AUTH_DENIED, Ordering::SeqCst);
                     tracing::info!("notifications are off for Noura in System Settings");
                 }
             });
@@ -165,6 +183,31 @@ mod platform {
             );
         });
         Some(center)
+    }
+
+    /// Ask macOS whether notifications are allowed right now so a change made
+    /// in System Settings is noticed immediately, falling back to the last
+    /// known answer if the XPC callback takes too long.
+    fn is_denied(center: &UNUserNotificationCenter) -> bool {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let checked = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+            // SAFETY: UserNotifications passes a valid settings object for the
+            // duration of the completion handler.
+            let status = unsafe { settings.as_ref() }.authorizationStatus();
+            let mapped = match status {
+                UNAuthorizationStatus::Denied => AUTH_DENIED,
+                UNAuthorizationStatus::Authorized
+                | UNAuthorizationStatus::Provisional
+                | UNAuthorizationStatus::Ephemeral => AUTH_ALLOWED,
+                _ => AUTH_UNKNOWN,
+            };
+            AUTHORIZED.store(mapped, Ordering::SeqCst);
+            let _ = tx.try_send(mapped);
+        });
+        center.getNotificationSettingsWithCompletionHandler(&checked);
+        rx.recv_timeout(CALLBACK_WAIT)
+            .unwrap_or_else(|_| AUTHORIZED.load(Ordering::SeqCst))
+            == AUTH_DENIED
     }
 
     /// The category whose buttons are `actions`, registered with the
@@ -218,8 +261,12 @@ mod platform {
     ) -> Result<(), String> {
         let Some(center) = center() else {
             tracing::info!("no notification center outside an app bundle");
-            return Ok(());
+            return Err("no notification center outside an app bundle".to_owned());
         };
+        if is_denied(&center) {
+            tracing::info!("notifications are off for Noura in System Settings");
+            return Err("notifications are off in system settings".to_owned());
+        }
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(&notification.title));
         content.setBody(&NSString::from_str(&notification.body));
@@ -233,12 +280,19 @@ mod platform {
             None,
         );
         with_state(|state| state.chosen.insert(notification.key.clone(), chosen));
-        let added = RcBlock::new(|error: *mut NSError| {
-            if !error.is_null() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let added = RcBlock::new(move |error: *mut NSError| {
+            let refused = !error.is_null();
+            if refused {
                 tracing::warn!("the notification center refused a notification");
             }
+            let _ = tx.try_send(refused);
         });
         center.addNotificationRequest_withCompletionHandler(&request, Some(&added));
+        if rx.recv_timeout(CALLBACK_WAIT).unwrap_or(false) {
+            with_state(|state| state.chosen.remove(&notification.key));
+            return Err("the notification center refused the notification".to_owned());
+        }
         Ok(())
     }
 

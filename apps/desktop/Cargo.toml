@@ -79,7 +79,7 @@ dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "o
 objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFData", "CFDictionary"] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGColorSpace", "CGDataProvider", "CGImage", "CGWindow"] }
 objc2-quartz-core = { workspace = true, features = ["std", "CALayer", "CATransaction", "objc2-core-foundation"] }
-objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 # While Explorer drags files over a window, the window asks Windows where
 # the pointer is, since winit doesn't say. Every window carries the menu

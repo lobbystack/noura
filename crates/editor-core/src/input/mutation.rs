@@ -121,13 +121,26 @@ impl<'ast> MdDoc {
                 response |= self.run_toggle_task_line();
             }
             Event::Newline { shift } => {
-                // A link's address holds no line break, so Return there
-                // goes on after the link.
+                // A link's address holds no line break: Return after an
+                // address goes on after the link, and Return with no address
+                // unwraps the empty link instead of leaving `[text]()`.
                 if !shift
                     && !self.plaintext
-                    && let Some(after) = self.end_of_link_with_address_at_caret(root)
+                    && let Some(action) = self.newline_in_link_at_caret(root)
                 {
-                    operations.push(Operation::Select(after.to_range()));
+                    match action {
+                        crate::links::LinkNewline::Exit(after) => {
+                            operations.push(Operation::Select(after.to_range()));
+                        }
+                        crate::links::LinkNewline::Unwrap {
+                            range,
+                            label,
+                            caret,
+                        } => {
+                            operations.push(Operation::Replace(Replace { range, text: label }));
+                            operations.push(Operation::Select(caret.to_range()));
+                        }
+                    }
                     return response;
                 }
 

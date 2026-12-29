@@ -168,7 +168,8 @@ pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
 pub use layout::{
     FILES_SECTION, Layout, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH,
-    SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
+    SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, WINDOW_DEFAULT_SIZE, WINDOW_MAX_SIZE, WINDOW_MIN_SIZE,
+    clamped_window_size, saved_window_size,
 };
 pub use link_report::{
     IncomingLink, LinkingFile, MentioningFile, MentioningFiles, OutgoingLink, SNIPPET_CHARS,

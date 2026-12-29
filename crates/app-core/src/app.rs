@@ -1224,6 +1224,7 @@ impl App {
         let preferences = self.poll_preferences();
         let departing = self.poll_departure();
         let plugins = self.poll_plugins();
+        let speech_notices = self.poll_speech_notices();
         let ai = self.poll_ai();
         let viewed = self.poll_viewers();
         let tested = self.poll_mcp_test();
@@ -1240,9 +1241,37 @@ impl App {
             | preferences
             | departing
             | plugins
+            | speech_notices
             | ai
             | viewed
             | tested
+    }
+
+    /// Surface any plugin/timer notifications that the OS notification center
+    /// refused (for example when macOS notification permission is denied) as
+    /// in-app corner notices so timers never finish silently.
+    fn poll_speech_notices(&mut self) -> bool {
+        let notices = self.session.speech.take_fallback_notices();
+        if notices.is_empty() {
+            return false;
+        }
+        for notice in notices {
+            let title = if notice.title.trim().is_empty() {
+                "Notification".to_owned()
+            } else {
+                notice.title
+            };
+            self.put_notice(Notice {
+                title,
+                message: notice.body,
+                remove_recent: None,
+                create_note: None,
+                settings_page: None,
+                kind: NoticeKind::Done,
+                stays: true,
+            });
+        }
+        true
     }
 
     /// Take the workspace a background job opened, or why it couldn't.

@@ -28,8 +28,9 @@ impl App {
     /// [`workspace_format::links::fragment_range`] finds it in the text
     /// the note's editor shows, unsaved edits included. A link with only
     /// that part, as `[[#Beds]]`, leads there in the note in `tab`. A part
-    /// that names nothing opens the note at the top, and does nothing in
-    /// the note itself. Following a link writes nothing.
+    /// that names nothing opens the note at the top (when linking to another
+    /// note) and shows a notice saying the section wasn't found. Following a
+    /// link writes nothing.
     pub fn follow_note_link(&mut self, tab: TabId, target: &str, how: OpenAs) {
         let target = target.trim();
         if self.follow_address(target) {
@@ -40,10 +41,11 @@ impl App {
         };
         // A fragment alone leads to a heading or block of the note itself.
         if workspace_format::links::link_path(target).is_empty() {
-            if let Some(range) =
-                link_fragment(target).and_then(|fragment| self.fragment_in_note(tab, fragment))
-            {
-                self.reveal_in_note(tab, range);
+            if let Some(fragment) = link_fragment(target) {
+                match self.fragment_in_note(tab, fragment) {
+                    Some(range) => self.reveal_in_note(tab, range),
+                    None => self.show_missing_fragment(fragment),
+                }
             }
             return;
         }
@@ -162,9 +164,24 @@ impl App {
         let Some(opened) = self.open_file_tab(path, how) else {
             return;
         };
-        if let Some(range) = self.fragment_in_note(opened, fragment) {
-            self.reveal_in_note(opened, range);
+        match self.fragment_in_note(opened, fragment) {
+            Some(range) => self.reveal_in_note(opened, range),
+            None => self.show_missing_fragment(fragment),
         }
+    }
+
+    /// Tell the user when a link's heading or block fragment wasn't found in
+    /// the target note.
+    fn show_missing_fragment(&mut self, fragment: &str) {
+        self.show_problem(Notice {
+            title: "Section not found".to_owned(),
+            message: format!("\u{201c}{fragment}\u{201d} isn't in this note, so check the link."),
+            remove_recent: None,
+            create_note: None,
+            settings_page: None,
+            kind: NoticeKind::Problem,
+            stays: true,
+        });
     }
 
     /// The bytes of the heading or block `fragment` names in the note open

@@ -236,6 +236,9 @@ pub(super) struct Outcome {
     pub(super) finished: usize,
     /// New registrations, after [`Job::Refresh`].
     pub(super) registrations: Option<Registrations>,
+    /// Updated palette commands when an action added or removed commands
+    /// (such as Start/Stop Transcription).
+    pub(super) commands: Option<Vec<Command>>,
     /// Why Noura didn't add some of the object types the plugin
     /// registered, after [`Job::Refresh`].
     pub(super) refused_types: Option<Vec<String>>,
@@ -360,6 +363,7 @@ impl Worker {
             let before = self.work();
             let name = job.name();
             let mut registered = None;
+            let mut updated_commands = None;
             let mut refused_types = None;
             let mut failed = None;
             let mut page = None;
@@ -628,11 +632,22 @@ impl Worker {
                 put_off.since.get_or_insert_with(Instant::now);
                 0
             };
+            if acted
+                && !refreshes
+                && plugin_host::Capability::holds(&self.plugin.granted(), "commands")
+            {
+                let latest = registered_commands(&self.plugin);
+                if latest != registrations.commands {
+                    registrations.commands = latest.clone();
+                    updated_commands = Some(latest);
+                }
+            }
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,
                 finished,
                 registrations: registered,
+                commands: updated_commands,
                 refused_types,
                 views,
                 page,
@@ -887,6 +902,7 @@ impl Worker {
             generation: self.generation,
             finished: put_off.jobs,
             registrations: None,
+            commands: None,
             refused_types: None,
             views: Some(Drawn { views, skipped }),
             page: None,
@@ -982,6 +998,13 @@ fn checked(drawn: plugin_host::Drawn, elsewhere: &str) -> PluginView {
     }
 }
 
+fn registered_commands(plugin: &RunningPlugin) -> Vec<Command> {
+    let mut commands = listed(plugin.commands());
+    commands.retain(|command| command.palette && valid_command(command));
+    dedup_by(&mut commands, |command| command.id.clone());
+    commands
+}
+
 /// What the plugin registers under each capability it holds. A list the
 /// plugin can't give, because it lacks the capability or failed, is
 /// empty.
@@ -989,9 +1012,7 @@ fn register(plugin: &RunningPlugin) -> Registrations {
     let mut pages = listed(plugin.pages());
     pages.retain(valid_page);
     dedup_by(&mut pages, |page| page.id.clone());
-    let mut commands = listed(plugin.commands());
-    commands.retain(|command| command.palette && valid_command(command));
-    dedup_by(&mut commands, |command| command.id.clone());
+    let commands = registered_commands(plugin);
     let mut sections = listed(plugin.inbox_sections());
     sections.retain(|section| valid_id(&section.id) && valid_title(&section.title));
     dedup_by(&mut sections, |section| section.id.clone());

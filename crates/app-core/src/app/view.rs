@@ -732,6 +732,22 @@ impl App {
         }
     }
 
+    /// This device's remembered inner window size, in logical points.
+    pub fn window_size(&self) -> Option<[f32; 2]> {
+        self.layout.window_size
+    }
+
+    /// Remember this device's inner window size in logical points, clamped to
+    /// [`WINDOW_MIN_SIZE`](crate::WINDOW_MIN_SIZE)..=[`WINDOW_MAX_SIZE`](crate::WINDOW_MAX_SIZE).
+    pub fn set_window_size(&mut self, width: f32, height: f32) {
+        if let Some(size) = crate::layout::clamped_window_size(width, height)
+            && self.layout.window_size != Some(size)
+        {
+            self.layout.window_size = Some(size);
+            self.layout_changed();
+        }
+    }
+
     /// Whether you folded the sidebar section `key`.
     pub fn is_section_collapsed(&self, key: &str) -> bool {
         self.layout

@@ -49,8 +49,11 @@ const KEEPS_RUNNING: bool = cfg!(target_os = "macos");
 const CASCADE: f32 = 28.0;
 
 /// Default and minimum inner window sizes, in logical points.
-const DEFAULT_SIZE: [f32; 2] = [1100.0, 720.0];
-const MIN_SIZE: [f32; 2] = [640.0, 420.0];
+const DEFAULT_SIZE: [f32; 2] = app_core::WINDOW_DEFAULT_SIZE;
+const MIN_SIZE: [f32; 2] = app_core::WINDOW_MIN_SIZE;
+
+/// How long a window's size settles after resizing before writing `layout.json`.
+const WINDOW_SIZE_SAVE_DELAY: Duration = Duration::from_millis(400);
 
 /// How often Noura lets the windows that wait for notes to save catch up,
 /// in case nothing else wakes it.
@@ -89,13 +92,11 @@ fn icon() -> Arc<egui::IconData> {
 }
 
 /// Resolve a new window's inner size, inheriting `size` when valid and
-/// clamping it to [`MIN_SIZE`].
+/// clamping it to [`MIN_SIZE`]..=[`app_core::WINDOW_MAX_SIZE`].
 fn window_size(size: Option<Vec2>) -> Vec2 {
-    match size {
-        Some(size) if size.x.is_finite() && size.y.is_finite() => {
-            vec2(size.x.max(MIN_SIZE[0]), size.y.max(MIN_SIZE[1]))
-        }
-        _ => Vec2::from(DEFAULT_SIZE),
+    match size.and_then(|size| app_core::clamped_window_size(size.x, size.y)) {
+        Some([width, height]) => vec2(width, height),
+        None => Vec2::from(DEFAULT_SIZE),
     }
 }
 
@@ -116,11 +117,6 @@ fn cascade_position(origin: Pos2, cascade: f32, size: Vec2, monitor: Option<Vec2
         }
         _ => next,
     }
-}
-
-/// A window's frame: its title, default size and, for a new window, its place.
-pub fn builder(position: Option<Pos2>) -> ViewportBuilder {
-    builder_with_size(position, None)
 }
 
 /// The Flatpak application ID, when running inside a Flatpak sandbox.
@@ -250,6 +246,12 @@ pub struct Windows {
     /// The last watched system theme seen in `logic`, to repaint secondary
     /// windows when it changes.
     last_system_theme: Option<egui::Theme>,
+    /// The last observed normal inner window size, the size last saved to
+    /// `layout.json`, and when it last changed so resizing doesn't write every
+    /// frame.
+    last_window_size: Option<[f32; 2]>,
+    saved_window_size: Option<[f32; 2]>,
+    window_size_changed_at: Option<Instant>,
 }
 
 /// How often Noura follows Waiting for you for notifications, the icon's
@@ -296,6 +298,7 @@ impl Windows {
         let (choice_sender, choices) = channel();
         let mut first = first;
         first.hide_when_last_closes(KEEPS_RUNNING);
+        let saved_window_size = first.window_size();
         Self {
             first: Some(NouraUi::new(first, picker())),
             others: Vec::new(),
@@ -328,6 +331,9 @@ impl Windows {
             window_controls: None,
             system_theme: None,
             last_system_theme: None,
+            last_window_size: saved_window_size,
+            saved_window_size,
+            window_size_changed_at: None,
         }
     }
 
@@ -695,9 +701,74 @@ impl Windows {
     /// End the app as Quit does: the root viewport closes with every
     /// window open, and every window comes back at the next launch.
     fn quit_app(&mut self, ctx: &Context) {
+        self.flush_window_size();
         self.quitting = true;
         self.ending = true;
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+    }
+
+    /// Observe the active visible window's normal inner size and save it to
+    /// per-device `layout.json` once resizing settles.
+    fn track_window_size(&mut self, ctx: &Context) {
+        let Some(id) = self.recent_window() else {
+            return;
+        };
+        if id == ViewportId::ROOT && (self.root_hidden || self.first_hidden) {
+            return;
+        }
+        let observed = ctx.input(|input| {
+            let info = input.raw.viewports.get(&id)?;
+            if info.minimized == Some(true)
+                || info.fullscreen == Some(true)
+                || info.maximized == Some(true)
+            {
+                return None;
+            }
+            let size = info.inner_rect?.size();
+            app_core::clamped_window_size(size.x, size.y)
+        });
+        let now = Instant::now();
+        if let Some(size) = observed
+            && self.last_window_size != Some(size)
+        {
+            self.last_window_size = Some(size);
+            self.window_size_changed_at = Some(now);
+        }
+        if self.last_window_size != self.saved_window_size
+            && let Some(changed_at) = self.window_size_changed_at
+        {
+            if now.duration_since(changed_at) >= WINDOW_SIZE_SAVE_DELAY {
+                self.flush_window_size();
+            } else {
+                let wait = WINDOW_SIZE_SAVE_DELAY.saturating_sub(now.duration_since(changed_at));
+                ctx.request_repaint_after_for(wait, ViewportId::ROOT);
+            }
+        }
+    }
+
+    /// Persist the latest observed window size immediately, as on close or
+    /// exit.
+    fn flush_window_size(&mut self) {
+        let Some([width, height]) = self.last_window_size else {
+            return;
+        };
+        if self.saved_window_size == Some([width, height]) {
+            return;
+        }
+        if let Some(first) = &mut self.first {
+            first.app_mut().set_window_size(width, height);
+            self.saved_window_size = Some([width, height]);
+            self.window_size_changed_at = None;
+            return;
+        }
+        for window in &self.others {
+            if let Some(ui) = &mut window.state.lock().ui {
+                ui.app_mut().set_window_size(width, height);
+                self.saved_window_size = Some([width, height]);
+                self.window_size_changed_at = None;
+                return;
+            }
+        }
     }
 
     /// Print the smoke run's report once the first window's first frame
@@ -1038,6 +1109,7 @@ impl Windows {
         }
         tracing::info!("the single-instance listener stopped");
         self.save_before_exit();
+        self.flush_window_size();
         self.quit();
         tracing::info!("every window let go of its workspace");
         self.instance = None;
@@ -1177,6 +1249,7 @@ impl eframe::App for Windows {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.motion.follow(ctx);
         self.follow_system_theme(ctx);
+        self.track_window_size(ctx);
         self.run_menu_choices(ctx);
         self.keep_saving(ctx);
         self.keep_up_waiting(ctx);
@@ -2287,6 +2360,8 @@ mod tests {
         let size = window_size(Some(vec2(1200.0, 800.0)));
         assert_eq!(size, vec2(1200.0, 800.0));
         assert_eq!(window_size(Some(vec2(300.0, 200.0))), vec2(640.0, 420.0));
+        assert_eq!(window_size(Some(vec2(0.0, 0.0))), vec2(1100.0, 720.0));
+        assert_eq!(window_size(Some(vec2(-10.0, 700.0))), vec2(1100.0, 720.0));
         assert_eq!(window_size(None), vec2(1100.0, 720.0));
 
         let clamped = cascade_position(pos2(400.0, 200.0), 28.0, size, Some(vec2(1440.0, 900.0)));
@@ -2294,6 +2369,44 @@ mod tests {
 
         let negative = cascade_position(pos2(-900.0, 40.0), 28.0, size, Some(vec2(1440.0, 900.0)));
         assert_eq!(negative, pos2(-872.0, 68.0));
+    }
+
+    #[test]
+    fn window_size_persists_across_restarts_and_ignores_minimized_state() {
+        let app_data = workspace_with_note();
+        let mut harness = harness(app_data.path());
+
+        // Resize the window to 1360x840 and let logic observe it.
+        let resized = ViewportInfo {
+            inner_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1360.0, 840.0),
+            )),
+            minimized: Some(false),
+            fullscreen: Some(false),
+            maximized: Some(false),
+            ..ViewportInfo::default()
+        };
+        let _ = logic_pass(&mut harness, &[(ViewportId::ROOT, resized)]);
+
+        // A minimized report with a tiny rect must NOT overwrite the tracked size.
+        let minimized = ViewportInfo {
+            inner_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(160.0, 28.0))),
+            minimized: Some(true),
+            ..ViewportInfo::default()
+        };
+        let _ = logic_pass(&mut harness, &[(ViewportId::ROOT, minimized)]);
+
+        eframe::App::on_exit(harness.state_mut());
+        assert_eq!(
+            app_core::saved_window_size(app_data.path()),
+            Some([1360.0, 840.0])
+        );
+
+        // Next launch restores the saved size into the viewport builder.
+        let restored = app_core::saved_window_size(app_data.path()).map(Vec2::from);
+        let builder = builder_with_size(None, restored);
+        assert_eq!(builder.inner_size, Some(vec2(1360.0, 840.0)));
     }
 
     #[test]

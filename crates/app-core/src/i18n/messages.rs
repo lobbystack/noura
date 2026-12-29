@@ -803,6 +803,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     // app/links.rs
     ["Couldn't open the link", "Impossible d'ouvrir le lien", "No se pudo abrir el enlace"],
     ["“{path}” isn't in this workspace yet.", "« {path} » n'est pas encore dans cet espace de travail.", "«{path}» aún no está en este espacio de trabajo."],
+    ["Section not found", "Section introuvable", "Sección no encontrada"],
+    ["“{fragment}” isn't in this note, so check the link.", "« {fragment} » ne figure pas dans cette note ; vérifiez le lien.", "«{fragment}» no está en esta nota; revisa el enlace."],
     // app/mcp.rs
     ["Configuration copied", "Configuration copiée", "Configuración copiada"],
     ["Paste it into your AI tool's MCP settings, then restart it.", "Collez-la dans les réglages MCP de votre outil d'IA, puis redémarrez-le.", "Pégala en los ajustes de MCP de tu herramienta de IA y reiníciala."],
@@ -1195,6 +1197,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura was busy and couldn't copy. Try again.", "Noura n'a pas pu copier à temps. Réessayez.", "Noura no pudo copiar a tiempo. Inténtalo de nuevo."],
     ["Noura needs wtype, dotool or ydotool to paste under Wayland. Install one.", "Noura a besoin de wtype, dotool ou ydotool pour coller sous Wayland. Installez l'un d'eux.", "Noura necesita wtype, dotool o ydotool para pegar en Wayland. Instala uno."],
     // speech_kernel.rs
+    ["Notification", "Notification", "Notificación"],
     ["Noura can't paste here.", "Noura ne peut pas coller ici.", "Noura no puede pegar aquí."],
     ["Noura can't copy here.", "Noura ne peut pas copier ici.", "Noura no puede copiar aquí."],
     ["Noura couldn't save the audio in the workspace. Check the disk.", "Noura n'a pas pu enregistrer l'audio dans l'espace de travail. Vérifiez le disque.", "Noura no pudo guardar el audio en el espacio de trabajo. Revisa el disco."],
