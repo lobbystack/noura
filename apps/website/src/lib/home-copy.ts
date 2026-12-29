@@ -63,13 +63,11 @@ export interface HomeCopy {
 	alphaNote: string;
 	yourComputer: string;
 	downloadBtn: string;
-	signedUpdates: string;
 	allReleases: string;
 	buildFromSource: string;
 	copy: string;
 	copied: string;
 	copiedSr: string;
-	sourcePrereq: string;
 	setupGuide: string;
 }
 
@@ -77,7 +75,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 	en: {
 		title: 'Noura: The Open Workspace for Teams and AI Agents',
 		description:
-			'Give your team and your AI agents one shared brain stored as plain Markdown files you own forever. Built-in tasks, projects, calendar, voice, Chat, and long-running Orbs under the MIT license.',
+			'Give your team and your AI agents one shared brain stored as plain Markdown files you own forever. Tasks, projects, calendar, graph, voice, Chat, and long-running Orbs under the MIT license.',
 		ogImageAlt:
 			'Noura running a scheduled Orb inside an open Markdown team workspace',
 		heroHeading: ['The open workspace', 'for teams and AI agents.'],
@@ -119,21 +117,21 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modular',
 				title: 'Everything is a plugin',
-				body: 'Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, or ask Chat to build any custom plugin you need, from a Pomodoro timer to a tracker for your team.',
+				body: 'Turn on Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs per folder, or ask Chat to build any custom plugin you need, from a Pomodoro timer to a tracker for your team.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Everything is a plugin.',
 		pluginsIntro:
-			'Your open folder and Markdown editor are the core. Tasks, Projects, Calendar, Voice, Chat, and Orbs ship built in today on the exact same plugin boundary designed to expand toward future team chat, calls, and custom company tools.',
+			'Your open folder and Markdown editor are the core. Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs are ready to add today on the exact same plugin boundary designed to expand toward future team chat, calls, and custom company tools.',
 		pluginPillars: [
 			{
 				title: 'Start clean, grow into a company OS',
-				body: 'Open any folder and start writing notes on day one. Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, with room for future team communication plugins in the same open workspace.',
+				body: 'Open any folder and start writing notes on day one. Turn on Tasks, Projects, Calendar, Graph, Voice, Chat, and Orbs per folder, with room for future team communication plugins in the same open workspace.',
 			},
 			{
 				title: 'Ask AI to build new plugins',
-				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and stages a sandboxed plugin for your approval so both your sidebar and your agents gain its tools.',
+				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and adds a sandboxed plugin you can undo, so both your sidebar and your agents gain its tools.',
 			},
 			{
 				title: 'Portable files forever',
@@ -142,7 +140,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		],
 		aiHeading: 'Everything is Markdown. AI is great at Markdown.',
 		aiIntro:
-			'Because your entire workspace is plain files, built-in Chat and Orbs can pick up open tasks, check your schedule, run commands inside an OS sandbox, and connect to your other tools over MCP. You approve every sensitive step on your device.',
+			'Because your entire workspace is plain files, Chat and Orbs can pick up open tasks, check your schedule, run commands inside an OS sandbox, and connect to your other tools over MCP. You approve every sensitive step on your device.',
 		aiCards: [
 			{
 				id: 'orbs',
@@ -208,7 +206,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'What is Noura?',
 				answer:
-					'Noura is an MIT open-source, local-first workspace where your team and your AI agents work from the same plain Markdown folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in as optional plugins, and the same plugin boundary is built to expand toward future team communication plugins and custom internal tools.',
+					'Noura is an MIT open-source, local-first workspace where your team and your AI agents work from the same plain Markdown folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs are ready to add as optional plugins, and the same plugin boundary is built to expand toward future team communication plugins and custom internal tools.',
 			},
 			{
 				question: 'How are Orbs different from regular AI chat?',
@@ -224,7 +222,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'How does Noura keep AI agents safe on my computer?',
 				answer:
-					'Chat and Orbs start in Auto mode, where reads and reversible edits inside scope run while Noura pauses before deleting a file, stepping outside scope, or contacting a new host. Shell commands run inside an OS sandbox, Orb capability grants are signed by your device, every finished run includes Undo run, and you can switch to Ask mode to confirm every change. External clients connected to the inbound MCP server run without prompts, so connect tools you trust.',
+					'Chat and Orbs start in Auto mode, where reads and reversible edits inside scope run while Noura pauses before deleting a file, stepping outside scope, or contacting a new host. Shell commands run inside an OS sandbox, Orb capability grants are signed by your device, every finished run includes Undo run, and you can switch to Ask first to confirm every change. External clients connected to the inbound MCP server run without prompts, so connect tools you trust.',
 			},
 			{
 				question: 'Does Noura charge AI credits or lock me into one model?',
@@ -239,12 +237,12 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Can AI build custom plugins for anything I need?',
 				answer:
-					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and stages a sandboxed plugin for your approval. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
+					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and adds a sandboxed plugin you can undo. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
 			},
 			{
 				question: 'Which platforms does Noura support, and how do updates work?',
 				answer:
-					'Noura runs natively on macOS, Windows, and Linux with no account required for local use. Signed updates download in the background and install when you restart. The Linux .deb package updates manually from this page.',
+					'Noura runs natively on macOS, Windows, and Linux with no account required for local use. Signed updates download in the background and install when you restart. The Linux .deb and .rpm packages update with your system. If you have a .deb from before 0.8.0, install the new one from this page once.',
 			},
 		],
 		downloadHeading: 'Move your work into an open workspace.',
@@ -264,20 +262,17 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		alphaNote: 'Early alpha. Keep backups of important files.',
 		yourComputer: 'Your computer',
 		downloadBtn: 'Download',
-		signedUpdates:
-			'Signed updates download in the background, except with the .deb package.',
 		allReleases: 'See all releases',
 		buildFromSource: 'Build from source',
 		copy: 'Copy',
 		copied: 'Copied',
 		copiedSr: 'Commands copied to clipboard',
-		sourcePrereq: 'Requires rustup, plus NASM on Intel and AMD.',
 		setupGuide: 'Read the setup guide',
 	},
 	fr: {
 		title: 'Noura : l’espace de travail ouvert pour les équipes et les agents IA',
 		description:
-			'Offrez à votre équipe et à vos agents IA un cerveau partagé en fichiers Markdown ordinaires qui vous appartiennent pour toujours. Tâches, projets, calendrier, voix, Chat et Orbs autonomes sous licence MIT.',
+			'Offrez à votre équipe et à vos agents IA un cerveau partagé en fichiers Markdown ordinaires qui vous appartiennent pour toujours. Tâches, projets, calendrier, graphe, voix, Chat et Orbs autonomes sous licence MIT.',
 		ogImageAlt:
 			'Noura exécutant un Orb planifié dans un espace d’équipe Markdown ouvert',
 		heroHeading: [
@@ -323,21 +318,21 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modulaire',
 				title: 'Tout est une extension',
-				body: 'Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir n’importe quelle extension sur mesure, d’un minuteur Pomodoro à un outil interne pour votre équipe.',
+				body: 'Activez Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir n’importe quelle extension sur mesure, d’un minuteur Pomodoro à un outil interne pour votre équipe.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Tout est une extension.',
 		pluginsIntro:
-			'Votre dossier ouvert et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Voix, Chat et Orbs sont livrés d’emblée sur la même base d’extensions conçue pour accueillir à terme le clavardage d’équipe, les appels et vos outils internes.',
+			'Votre dossier ouvert et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs s’ajoutent dès aujourd’hui sur la même base d’extensions conçue pour accueillir à terme le clavardage d’équipe, les appels et vos outils internes.',
 		pluginPillars: [
 			{
 				title: 'Partez léger, bâtissez l’espace complet de votre équipe',
-				body: 'Ouvrez un dossier et écrivez dès le premier jour. Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs au besoin, avec de la place pour de futures extensions de communication d’équipe dans le même dossier.',
+				body: 'Ouvrez un dossier et écrivez dès le premier jour. Activez Tâches, Projets, Calendrier, Graphe, Voix, Chat et Orbs au besoin, avec de la place pour de futures extensions de communication d’équipe dans le même dossier.',
 			},
 			{
 				title: 'Demandez à l’IA de créer de nouvelles extensions',
-				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et prépare une extension isolée à approuver pour que votre barre latérale et vos agents disposent aussitôt de ses outils.',
+				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et ajoute une extension isolée que vous pouvez retirer, pour que votre barre latérale et vos agents disposent aussitôt de ses outils.',
 			},
 			{
 				title: 'Des fichiers portables pour toujours',
@@ -412,7 +407,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Qu’est-ce que Noura?',
 				answer:
-					'Noura est un espace de travail local et libre sous licence MIT où votre équipe et vos agents IA travaillent dans le même dossier Markdown ordinaire. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés comme extensions facultatives, sur une architecture pensée pour accueillir à terme des extensions de communication d’équipe et vos propres outils internes.',
+					'Noura est un espace de travail local et libre sous licence MIT où votre équipe et vos agents IA travaillent dans le même dossier Markdown ordinaire. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs s’ajoutent comme extensions facultatives, sur une architecture pensée pour accueillir à terme des extensions de communication d’équipe et vos propres outils internes.',
 			},
 			{
 				question: 'Quelle est la différence entre les Orbs et un simple clavardage IA?',
@@ -428,7 +423,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Comment Noura encadre-t-il les agents IA sur mon ordinateur?',
 				answer:
-					'Le Chat et les Orbs démarrent en mode Auto : les lectures et modifications réversibles dans le périmètre s’exécutent, mais Noura pause avant de supprimer un fichier, de sortir du cadre ou de joindre un nouvel hôte. Les commandes tournent en bac à sable système, les permissions d’un Orb sont signées par votre appareil, chaque exécution offre un bouton Annuler, et le mode Demander confirme chaque changement. Les clients externes reliés au serveur MCP agissent sans confirmation, donc ne connectez que des outils de confiance.',
+					'Le Chat et les Orbs démarrent en mode Auto : les lectures et modifications réversibles dans le périmètre s’exécutent, mais Noura pause avant de supprimer un fichier, de sortir du cadre ou de joindre un nouvel hôte. Les commandes tournent en bac à sable système, les permissions d’un Orb sont signées par votre appareil, chaque exécution offre un bouton Défaire les modifications, et le mode Demander d’abord confirme chaque changement. Les clients externes reliés au serveur MCP agissent sans confirmation, donc ne connectez que des outils de confiance.',
 			},
 			{
 				question: 'Est-ce que Noura vend des crédits IA ou impose un modèle?',
@@ -443,12 +438,12 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'L’IA peut-elle bâtir des extensions sur mesure pour mes besoins?',
 				answer:
-					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et prépare une extension isolée soumise à votre approbation. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
+					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et ajoute une extension isolée que vous pouvez retirer. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
 			},
 			{
 				question: 'Quels systèmes sont pris en charge et comment fonctionnent les mises à jour?',
 				answer:
-					'Noura tourne nativement sur macOS, Windows et Linux sans compte obligatoire en local. Les mises à jour signées se téléchargent en arrière-plan et s’appliquent au redémarrage. Le paquet Linux .deb se met à jour manuellement depuis cette page.',
+					'Noura tourne nativement sur macOS, Windows et Linux sans compte obligatoire en local. Les mises à jour signées se téléchargent en arrière-plan et s’appliquent au redémarrage. Les paquets Linux .deb et .rpm se mettent à jour avec votre système. Si vous avez un .deb antérieur à la version 0.8.0, installez une fois le nouveau depuis cette page.',
 			},
 		],
 		downloadHeading: 'Passez votre travail dans un espace ouvert.',
@@ -470,20 +465,17 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			'Version alpha. Conservez des sauvegardes de vos fichiers importants.',
 		yourComputer: 'Votre ordinateur',
 		downloadBtn: 'Télécharger',
-		signedUpdates:
-			'Les mises à jour signées se téléchargent en arrière-plan, sauf avec le paquet .deb.',
 		allReleases: 'Voir toutes les versions',
 		buildFromSource: 'Compiler depuis les sources',
 		copy: 'Copier',
 		copied: 'Copié',
 		copiedSr: 'Commandes copiées dans le presse-papiers',
-		sourcePrereq: 'Requiert rustup, ainsi que NASM sur Intel et AMD.',
 		setupGuide: 'Lire le guide d’installation',
 	},
 	es: {
 		title: 'Noura: el espacio de trabajo abierto para equipos y agentes de IA',
 		description:
-			'Dale a tu equipo y a tus agentes de IA un cerebro compartido en archivos Markdown planos que conservas para siempre. Tareas, proyectos, calendario, voz, Chat y Orbs autónomos bajo licencia MIT.',
+			'Dale a tu equipo y a tus agentes de IA un cerebro compartido en archivos Markdown planos que conservas para siempre. Tareas, proyectos, calendario, grafo, voz, Chat y Orbs autónomos bajo licencia MIT.',
 		ogImageAlt:
 			'Noura ejecutando un Orb programado dentro de un espacio de equipo en Markdown abierto',
 		heroHeading: [
@@ -529,21 +521,21 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				id: 'plugins',
 				label: 'Modular',
 				title: 'Todo es un complemento',
-				body: 'Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya cualquier complemento a medida, desde un temporizador Pomodoro hasta una herramienta interna para tu equipo.',
+				body: 'Activa Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya cualquier complemento a medida, desde un temporizador Pomodoro hasta una herramienta interna para tu equipo.',
 				visual: 'plugins',
 			},
 		],
 		pluginsHeading: 'Todo es un plugin.',
 		pluginsIntro:
-			'Tu carpeta abierta y el editor Markdown son el núcleo. Tareas, Proyectos, Calendario, Voz, Chat y Orbs vienen integrados hoy sobre la misma base de plugins preparada para crecer hacia chat de equipo, llamadas y herramientas internas en el futuro.',
+			'Tu carpeta abierta y el editor Markdown son el núcleo. Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs ya están listos sobre la misma base de plugins preparada para crecer hacia chat de equipo, llamadas y herramientas internas en el futuro.',
 		pluginPillars: [
 			{
 				title: 'Empieza ligero, crece hasta el espacio de toda tu empresa',
-				body: 'Abre cualquier carpeta y escribe notas desde el primer día. Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs cuando los necesites, con espacio para futuros plugins de comunicación en equipo en la misma carpeta.',
+				body: 'Abre cualquier carpeta y escribe notas desde el primer día. Activa Tareas, Proyectos, Calendario, Grafo, Voz, Chat y Orbs cuando los necesites, con espacio para futuros plugins de comunicación en equipo en la misma carpeta.',
 			},
 			{
 				title: 'Pídele a la IA que construya plugins nuevos',
-				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión y prepara un plugin aislado para tu aprobación, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
+				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión y añade un plugin aislado que puedes quitar, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
 			},
 			{
 				title: 'Archivos portables para siempre',
@@ -618,7 +610,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Qué es Noura?',
 				answer:
-					'Noura es un espacio de trabajo local y de código abierto (MIT) donde tu equipo y tus agentes de IA trabajan sobre la misma carpeta Markdown. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados como plugins opcionales sobre una arquitectura preparada para sumar futuros plugins de comunicación en equipo y herramientas internas.',
+					'Noura es un espacio de trabajo local y de código abierto (MIT) donde tu equipo y tus agentes de IA trabajan sobre la misma carpeta Markdown. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs se pueden añadir como plugins opcionales sobre una arquitectura preparada para sumar futuros plugins de comunicación en equipo y herramientas internas.',
 			},
 			{
 				question: '¿En qué se diferencian los Orbs de un chat de IA normal?',
@@ -634,7 +626,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Cómo mantiene Noura seguros a los agentes de IA en mi equipo?',
 				answer:
-					'El Chat y los Orbs arrancan en modo Auto: ejecutan lecturas y cambios reversibles dentro del alcance y piden permiso antes de borrar archivos, salir del alcance o conectarse a un sitio nuevo. Los comandos corren en un entorno aislado del sistema, los permisos de cada Orb van firmados por tu dispositivo, cada ejecución se puede revertir con Deshacer y puedes pasar al modo Preguntar para confirmar cada cambio. Los clientes externos conectados al servidor MCP actúan sin confirmaciones, así que conecta solo herramientas de confianza.',
+					'El Chat y los Orbs arrancan en modo Auto: ejecutan lecturas y cambios reversibles dentro del alcance y piden permiso antes de borrar archivos, salir del alcance o conectarse a un sitio nuevo. Los comandos corren en un entorno aislado del sistema, los permisos de cada Orb van firmados por tu dispositivo, cada ejecución se puede revertir con Deshacer ejecución y puedes pasar al modo Preguntar primero para confirmar cada cambio. Los clientes externos conectados al servidor MCP actúan sin confirmaciones, así que conecta solo herramientas de confianza.',
 			},
 			{
 				question: '¿Noura cobra créditos de IA o me ata a un solo modelo?',
@@ -649,12 +641,12 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Puede la IA crear plugins a medida para lo que necesite?',
 				answer:
-					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y deja listo un plugin aislado para que lo apruebes. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
+					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y añade un plugin aislado que puedes quitar. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
 			},
 			{
 				question: '¿Qué sistemas operativos son compatibles y cómo se actualiza?',
 				answer:
-					'Noura corre de forma nativa en macOS, Windows y Linux sin requerir cuenta para uso local. Las actualizaciones firmadas se descargan en segundo plano y se aplican cuando reinicias. El paquete .deb de Linux se actualiza manualmente desde esta página.',
+					'Noura corre de forma nativa en macOS, Windows y Linux sin requerir cuenta para uso local. Las actualizaciones firmadas se descargan en segundo plano y se aplican cuando reinicias. Los paquetes .deb y .rpm de Linux se actualizan con tu sistema. Si tienes un .deb anterior a la versión 0.8.0, instala una vez el nuevo desde esta página.',
 			},
 		],
 		downloadHeading: 'Lleva tu trabajo a un espacio abierto.',
@@ -676,14 +668,11 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			'Versión alfa temprana. Conserva copias de seguridad de tus archivos importantes.',
 		yourComputer: 'Tu equipo',
 		downloadBtn: 'Descargar',
-		signedUpdates:
-			'Las actualizaciones firmadas se descargan en segundo plano, salvo con el paquete .deb.',
 		allReleases: 'Ver todas las versiones',
 		buildFromSource: 'Compilar desde el código fuente',
 		copy: 'Copiar',
 		copied: 'Copiado',
 		copiedSr: 'Comandos copiados al portapapeles',
-		sourcePrereq: 'Requiere rustup, además de NASM en Intel y AMD.',
 		setupGuide: 'Leer la guía de instalación',
 	},
 };

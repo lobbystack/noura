@@ -34,8 +34,9 @@ pub use object_type::{
     PropertySchema, ReferenceTypes, RegistrationError,
 };
 pub use plugin_settings::{
-    PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER, PLUGIN_SETTINGS_MAX_BYTES,
-    PluginSettingsError, is_in_plugin_settings_folder, parse_plugin_settings,
+    PERSON_NAME_MAX_CHARS, PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER,
+    PLUGIN_SETTINGS_MAX_BYTES, PluginSettingsError, is_in_plugin_settings_folder,
+    is_person_settings_id, parse_plugin_settings, person_name, person_settings_id,
     plugin_of_settings_path, plugin_settings_file_name, plugin_settings_from_json,
     plugin_settings_path, plugin_settings_to_json, serialize_plugin_settings,
 };
@@ -500,9 +501,10 @@ pub fn serialize_object(object: &WorkspaceObject) -> Result<Vec<u8>, FormatError
 /// Serializes `object` over `existing`, the bytes its file holds now. The
 /// frontmatter and the body each keep their bytes when they didn't change,
 /// and the file keeps its byte-order mark, the ending of each line nobody
-/// changed, and its final line break or the lack of one. A file that isn't
-/// managed yet gets [`serialize_object`]'s text with its own byte-order mark
-/// and line endings.
+/// changed, and its final line break or the lack of one. A `created` or
+/// `updated` that isn't a string keeps its value unless `object` has one. A
+/// file that isn't managed yet gets [`serialize_object`]'s text with its own
+/// byte-order mark and line endings.
 pub fn serialize_object_over(
     existing: &[u8],
     object: &WorkspaceObject,
@@ -536,7 +538,7 @@ pub(crate) fn rewrite_envelope(
     let mut next = if same_envelope {
         text[..end].to_owned()
     } else {
-        envelope_frontmatter(object, leading)?
+        envelope_frontmatter(object, leading, &unread_timestamps(&text[..end]))?
     };
     if current.body == object.body {
         next.push_str(&text[end..]);
@@ -546,19 +548,35 @@ pub(crate) fn rewrite_envelope(
     Ok(raw_text::compose_raw_bytes(&next, &layout))
 }
 
+/// The `created` and `updated` of `frontmatter`, delimiters included, that
+/// [`parse_markdown`] leaves out since they aren't strings. A null counts,
+/// as the key someone wrote.
+fn unread_timestamps(frontmatter: &str) -> BTreeMap<String, serde_json::Value> {
+    let yaml = &frontmatter["---\n".len()..frontmatter.len() - "---\n".len()];
+    let mut values: BTreeMap<String, serde_json::Value> =
+        serde_yaml_ng::from_str(yaml).unwrap_or_default();
+    values.retain(|key, value| matches!(key.as_str(), "created" | "updated") && !value.is_string());
+    values
+}
+
 /// Writes the managed-object envelope: `id` and `type`, the `leading`
 /// properties in that order, the other properties sorted by key, `created`
 /// and `updated`, then the body as it is. The title is the file's name, so
 /// no heading is written.
 fn serialize_envelope(object: &WorkspaceObject, leading: &[&str]) -> Result<Vec<u8>, FormatError> {
-    let mut result = envelope_frontmatter(object, leading)?;
+    let mut result = envelope_frontmatter(object, leading, &BTreeMap::new())?;
     result.push_str(&object.body);
     Ok(result.into_bytes())
 }
 
 /// The frontmatter block of the managed-object envelope, closing `---`
-/// line included.
-fn envelope_frontmatter(object: &WorkspaceObject, leading: &[&str]) -> Result<String, FormatError> {
+/// line included. A `created` or `updated` the object doesn't have takes its
+/// value from `unread`, what the file holds there already.
+fn envelope_frontmatter(
+    object: &WorkspaceObject,
+    leading: &[&str],
+    unread: &BTreeMap<String, serde_json::Value>,
+) -> Result<String, FormatError> {
     if !valid_object_id(&object.id, &object.object_type) {
         return Err(FormatError::InvalidObjectId);
     }
@@ -579,11 +597,11 @@ fn envelope_frontmatter(object: &WorkspaceObject, leading: &[&str]) -> Result<St
             entries.push((key, value.clone()));
         }
     }
-    if let Some(created) = &object.created {
-        entries.push(("created", serde_json::Value::String(created.clone())));
-    }
-    if let Some(updated) = &object.updated {
-        entries.push(("updated", serde_json::Value::String(updated.clone())));
+    for (key, time) in [("created", &object.created), ("updated", &object.updated)] {
+        let read = time.clone().map(serde_json::Value::String);
+        if let Some(value) = read.or_else(|| unread.get(key).cloned()) {
+            entries.push((key, value));
+        }
     }
     let yaml = frontmatter_yaml(&entries)?;
     Ok(format!("---\n{yaml}---\n"))
@@ -747,13 +765,17 @@ pub fn serialize_workspace_manifest(manifest: &WorkspaceManifest) -> Result<Stri
 /// workspace's objects, and encrypted sync alone reads and writes it.
 pub const DOMAIN_MARKER: &str = ".noura-domain";
 
-/// Whether a file named `name` is a restricted folder's marker or an
+/// The names a restricted folder's marker goes by: its own, and those of an
 /// iCloud placeholder of one, which counts as the marker.
+pub const DOMAIN_MARKERS: [&str; 3] = [
+    DOMAIN_MARKER,
+    ".noura-domain.icloud",
+    "..noura-domain.icloud",
+];
+
+/// Whether a file named `name` is one of [`DOMAIN_MARKERS`].
 pub fn is_domain_marker(name: &str) -> bool {
-    matches!(
-        name,
-        DOMAIN_MARKER | ".noura-domain.icloud" | "..noura-domain.icloud"
-    )
+    DOMAIN_MARKERS.contains(&name)
 }
 
 /// Checks whether an ID has the stable prefix and lowercase ULID required by the format.
@@ -1107,6 +1129,7 @@ mod tests {
         existing: String,
         #[serde(default)]
         set_properties: BTreeMap<String, serde_json::Value>,
+        set_updated: Option<String>,
         body: Option<String>,
         expected: String,
     }
@@ -1180,6 +1203,9 @@ mod tests {
                 panic!("{}: managed object expected", fixture.name)
             };
             object.properties.extend(fixture.set_properties);
+            if fixture.set_updated.is_some() {
+                object.updated = fixture.set_updated;
+            }
             if let Some(body) = fixture.body {
                 object.body = body;
             }

@@ -9,11 +9,18 @@
 //! One change from the legacy calendar: a timed entry sits at its time on
 //! the day's clock, so 9:00 stays at 9:00 on the day the clocks change.
 
-use jiff::{SignedDuration, Timestamp, ToSpan, civil::Date, tz::TimeZone};
-use plugin_host::CalendarMode;
+use jiff::{
+    SignedDuration, Timestamp, ToSpan,
+    civil::Date,
+    tz::{AmbiguousOffset, TimeZone},
+};
+use plugin_host::{CalendarMode, EntryChange};
 
 /// How long an entry without a usable end lasts when it has a time.
 const POINT: SignedDuration = SignedDuration::from_mins(30);
+
+/// The least a timed entry lasts once you move its end.
+const SHORTEST: SignedDuration = SignedDuration::from_mins(15);
 
 /// The minutes in a day on its clock, where a day's segments end.
 const DAY_MINUTES: u32 = 24 * 60;
@@ -62,6 +69,139 @@ impl Span {
             _ => start.checked_add(POINT).ok()?,
         };
         Some(Self::Timed { start, end })
+    }
+
+    /// The span `by` later, as long as before. A timed one keeps its time on
+    /// the clock in `time_zone` when it moves by days, also over a day the
+    /// clocks change. The same span when it can't move that far.
+    pub fn moved(self, by: Shift, time_zone: &TimeZone) -> Self {
+        let moved = match self {
+            Self::AllDay { start, end } => {
+                let later = |day: Date| day.checked_add(by.days.days()).ok();
+                later(start)
+                    .zip(later(end))
+                    .map(|(start, end)| Self::AllDay { start, end })
+            }
+            Self::Timed { start, end } => shifted(start, by, time_zone).and_then(|moved| {
+                let end = moved.checked_add(start.duration_until(end)).ok()?;
+                Some(Self::Timed { start: moved, end })
+            }),
+        };
+        moved.unwrap_or(self)
+    }
+
+    /// The span with its end `by` later, and never less than a day or 15
+    /// minutes long. One that's shorter already gets no shorter.
+    pub fn ending(self, by: Shift, time_zone: &TimeZone) -> Self {
+        let ending = match self {
+            Self::AllDay { start, end } => end
+                .checked_add(by.days.days())
+                .ok()
+                .zip(start.tomorrow().ok())
+                .map(|(end, least)| Self::AllDay {
+                    start,
+                    end: end.max(least),
+                }),
+            Self::Timed { start, end } => shifted(end, by, time_zone)
+                .zip(start.checked_add(SHORTEST).ok())
+                .map(|(moved, least)| Self::Timed {
+                    start,
+                    end: moved.max(least.min(end)),
+                }),
+        };
+        ending.unwrap_or(self)
+    }
+
+    /// The start and end as a plugin gets them: two dates, or two instants
+    /// with their offset in `time_zone`.
+    fn written(self, time_zone: &TimeZone) -> (String, String) {
+        match self {
+            Self::AllDay { start, end } => (start.to_string(), end.to_string()),
+            Self::Timed { start, end } => {
+                let written = |at: Timestamp| {
+                    at.to_zoned(time_zone.clone())
+                        .strftime("%Y-%m-%dT%H:%M:%S%.f%:z")
+                        .to_string()
+                };
+                (written(start), written(end))
+            }
+        }
+    }
+}
+
+/// How far an entry, or its end, moves in a grid: whole days, and for a
+/// timed one minutes on the clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shift {
+    pub days: i64,
+    pub minutes: i64,
+}
+
+/// `at` moved `by` on the clock of `time_zone`. A time the clocks skip moves
+/// on by the hour they skip, unless that goes back past `at` the wrong way.
+fn shifted(at: Timestamp, by: Shift, time_zone: &TimeZone) -> Option<Timestamp> {
+    if by == Shift::default() {
+        return Some(at);
+    }
+    let now = at.to_zoned(time_zone.clone());
+    let clock = now
+        .datetime()
+        .checked_add(by.days.days())
+        .and_then(|clock| clock.checked_add(by.minutes.minutes()))
+        .ok()?;
+    let moved = time_zone.to_ambiguous_zoned(clock);
+    let offset = moved.offset();
+    // An hour the clocks repeat: the one `at` is in, on its own day.
+    if let AmbiguousOffset::Fold { after, .. } = offset
+        && by.days == 0
+        && now.offset() == after
+    {
+        return Some(moved.later().ok()?.timestamp());
+    }
+    let compatible = moved.clone().compatible().ok()?.timestamp();
+    if matches!(offset, AmbiguousOffset::Gap { .. })
+        && by.days == 0
+        && by.minutes < 0
+        && compatible >= at
+    {
+        return Some(moved.earlier().ok()?.timestamp());
+    }
+    Some(compatible)
+}
+
+/// An entry you moved in a calendar grid, or whose end you moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryMove {
+    /// The grid's node ID.
+    pub node: String,
+    /// The entry's node ID.
+    pub entry: String,
+    pub title: String,
+    /// When the grid showed it.
+    pub from: Span,
+    /// When you put it.
+    pub to: Span,
+}
+
+impl EntryMove {
+    /// The change as the plugin hears of it, in `time_zone`.
+    pub(crate) fn change(&self, time_zone: &TimeZone) -> EntryChange {
+        let (start, end) = self.to.written(time_zone);
+        EntryChange {
+            node: self.node.clone(),
+            entry: self.entry.clone(),
+            start,
+            end,
+        }
+    }
+
+    /// Whether you moved only its end.
+    pub(crate) fn only_end(&self) -> bool {
+        match (self.from, self.to) {
+            (Span::AllDay { start: from, .. }, Span::AllDay { start: to, .. }) => from == to,
+            (Span::Timed { start: from, .. }, Span::Timed { start: to, .. }) => from == to,
+            _ => false,
+        }
     }
 }
 

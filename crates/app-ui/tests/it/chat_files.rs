@@ -4,7 +4,10 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Sender, channel},
+    },
     time::Duration,
 };
 
@@ -13,15 +16,17 @@ use egui::{Event, ImeEvent, Key, Modifiers, Pos2, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
 use crate::support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
+    FakePicker, FakeSystem, create_workspace, harness_on, harness_with,
     images::png_at,
     kit::{Ui, open_orb, open_page},
     orbs::{say, scripted, write_file},
     plugins::{self, CHAT, ORBS},
-    press, press_with, set_up_provider, settle, wait_until,
+    press, press_with, set_up_provider, settle, test_window, wait_until,
 };
 
 pub const CHAT_BOX: &str = "Ask anything";
+
+const SHED: (&str, &str) = ("Notes/Shed.md", "---\naliases: [Toolhouse]\n---\nRakes.\n");
 pub const ORB_BOX: &str = "Message Gardener";
 
 pub const GARDENER_ID: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
@@ -42,6 +47,11 @@ pub struct Desk {
 /// A workspace with a few files, opened on a new chat. `None` when the
 /// plugins aren't built.
 pub fn chat() -> Option<Desk> {
+    chat_with(&[])
+}
+
+/// [`chat`] with `more` files, by path, in the workspace from the start.
+fn chat_with(more: &[(&str, &str)]) -> Option<Desk> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
@@ -52,6 +62,9 @@ pub fn chat() -> Option<Desk> {
         ("Journal/Été.md", "Chaud.\n"),
         ("Orbs/Gardener/Gardener.md", GARDENER),
     ] {
+        write_file(&root, path, text);
+    }
+    for (path, text) in more {
         write_file(&root, path, text);
     }
     plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true)?;
@@ -97,8 +110,12 @@ impl Desk {
         drop(self.harness);
         let system = FakeSystem::new(Platform::current());
         let app_data = self.folders.0.path();
-        let mut harness = harness_with(app_data, self.picker.clone(), system);
-        harness.state_mut().app_mut().set_ai_client(client);
+        // Drawing the window can take longer than Noura waits before it takes
+        // up what a quit left, so the hold comes first.
+        let mut harness = harness_on(app_data, self.picker.clone(), system, |app| {
+            app.hold_orb_checks();
+            app.set_ai_client(client);
+        });
         settle(&mut harness);
         Self { harness, ..self }
     }
@@ -168,6 +185,51 @@ impl Desk {
             .get_by_role_and_label(Role::MultilineTextInput, name)
             .value()
             .unwrap_or_default()
+    }
+
+    /// Wait until the box `name` holds `text`, as after picking a file
+    /// whose search still runs on its thread.
+    fn wait_for_text(&mut self, name: &str, text: &str) {
+        // What moves on screen never settles while the clock stands still.
+        for _ in 0..500 {
+            if self.text(name) == text {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.harness.step();
+        }
+        assert_eq!(self.text(name), text);
+    }
+
+    /// Stop the clock, so nothing runs out of time however slow the
+    /// computer is.
+    fn stop_clock(&mut self) {
+        self.later(0.0);
+        settle(&mut self.harness);
+    }
+
+    /// Put the stopped clock `seconds` ahead.
+    fn later(&mut self, seconds: f64) {
+        let now = self.harness.ctx.input(|input| input.time);
+        self.harness.input_mut().time = Some(now + seconds);
+    }
+
+    fn clock_runs(&mut self) {
+        self.harness.input_mut().time = None;
+        settle(&mut self.harness);
+    }
+
+    /// Keep the searches for files from looking until the sender sends.
+    fn hold_searches(&mut self) -> Sender<()> {
+        let (open, wait) = channel();
+        let wait = Mutex::new(wait);
+        let gate = move |_: &str| {
+            // Once the sender is gone, searches run freely.
+            let _ = wait.lock().unwrap().recv();
+        };
+        let app = self.harness.state_mut().app_mut();
+        app.set_chat_mention_gate(Some(Arc::new(gate)));
+        open
     }
 
     /// The names on the chips over the text.
@@ -328,6 +390,34 @@ fn picked_files_show_as_chips_you_can_take_off() {
     // A picker you cancel adds nothing.
     desk.attach(CHAT_BOX, &[]);
     assert_eq!(desk.chips().len(), 1);
+}
+
+#[test]
+fn the_window_keeps_working_while_the_file_dialog_is_open() {
+    let Some(mut desk) = chat() else { return };
+    let photo = desk.outside("photo.png", &png_at(40, 20, None));
+    *desk.picker.open.lock().unwrap() = Some(Vec::new());
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 1);
+
+    // The window draws and takes clicks meanwhile, and opens no second
+    // dialog.
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 1);
+    assert!(desk.chips().is_empty());
+
+    let answer = desk.picker.open.lock().unwrap().as_mut().unwrap().remove(0);
+    answer.send(vec![photo]);
+    settle(&mut desk.harness);
+    assert_eq!(desk.chips(), ["photo.png"]);
+
+    // The next press opens a dialog again, and one that goes away without
+    // an answer is canceled.
+    desk.attach(CHAT_BOX, &[]);
+    desk.picker.open.lock().unwrap().as_mut().unwrap().clear();
+    desk.attach(CHAT_BOX, &[]);
+    assert_eq!(desk.picker.titles.lock().unwrap().len(), 3);
+    assert_eq!(desk.chips(), ["photo.png"]);
 }
 
 #[test]
@@ -681,12 +771,175 @@ fn the_menu_takes_accents_and_leaves_keys_to_an_input_method() {
     settle(&mut desk.harness);
     desk.type_in(CHAT_BOX, "t");
     assert_eq!(desk.text(CHAT_BOX), "@ét");
+    // The list for "é" stays until the one for "ét" is in, and Enter picks
+    // from that one.
     desk.menu_shows(&["Été, Journal"]);
     press(&mut desk.harness, Key::Enter);
-    assert_eq!(desk.text(CHAT_BOX), "Été ");
+    desk.wait_for_text(CHAT_BOX, "Été ");
     press(&mut desk.harness, Key::Enter);
     desk.wait_for_answer();
     assert_eq!(desk.said(), ["[[Été]]"]);
+}
+
+/// An Enter pressed before the first files are in picks the one that
+/// matches, and what you type after it comes after the name.
+#[test]
+fn a_quick_enter_waits_for_the_file() {
+    let Some(mut desk) = chat() else { return };
+    desk.stop_clock();
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    press(&mut desk.harness, Key::Enter);
+    desk.type_in(CHAT_BOX, "now");
+    assert_eq!(desk.text(CHAT_BOX), "Read @garl");
+    drop(searches);
+    desk.wait_for_text(CHAT_BOX, "Read Garlic now");
+    assert_eq!(desk.said(), Vec::<String>::new());
+
+    // A second Enter waits its turn and sends.
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, " and @ét");
+    press(&mut desk.harness, Key::Enter);
+    press(&mut desk.harness, Key::Enter);
+    drop(searches);
+    desk.wait_for_text(CHAT_BOX, "");
+    desk.clock_runs();
+    desk.wait_for_answer();
+    assert_eq!(desk.said(), ["Read [[Garlic]] now and [[Été]]"]);
+}
+
+/// After Noura was busy, one frame brings the word and its Enter.
+#[test]
+fn an_enter_in_the_same_frame_as_its_word_picks_too() {
+    let Some(mut desk) = chat_with(&[SHED]) else {
+        return;
+    };
+    desk.type_in(CHAT_BOX, "See ");
+    desk.stop_clock();
+    // A note's other name takes a longer read, which Enter waits for too.
+    for (word, text) in [
+        ("@garl", "See Garlic "),
+        ("@toolh", "See Garlic Toolhouse "),
+    ] {
+        let enter = |pressed| Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let events = &mut desk.harness.input_mut().events;
+        events.extend([Event::Text(word.to_owned()), enter(true), enter(false)]);
+        desk.wait_for_text(CHAT_BOX, text);
+    }
+    assert_eq!(desk.said(), Vec::<String>::new());
+}
+
+#[test]
+fn a_quick_enter_sends_once_when_nothing_matches() {
+    let Some(mut desk) = chat() else { return };
+    desk.stop_clock();
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, "Ask @nobody");
+    press(&mut desk.harness, Key::Enter);
+    assert_eq!(desk.text(CHAT_BOX), "Ask @nobody");
+    drop(searches);
+    desk.wait_for_text(CHAT_BOX, "");
+    desk.clock_runs();
+    desk.wait_for_answer();
+    desk.menu_stays_closed();
+    assert_eq!(desk.said(), ["Ask @nobody"]);
+}
+
+#[test]
+fn a_quick_enter_sends_once_when_the_search_is_slow() {
+    let Some(mut desk) = chat() else { return };
+    desk.stop_clock();
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    press(&mut desk.harness, Key::Enter);
+    desk.type_in(CHAT_BOX, "Then rest");
+    desk.later(0.4);
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "Read @garl");
+    // What you typed after it is the next message.
+    desk.later(0.2);
+    desk.wait_for_text(CHAT_BOX, "Then rest");
+    desk.clock_runs();
+    desk.wait_for_answer();
+    // The files come too late to change anything.
+    drop(searches);
+    desk.menu_stays_closed();
+    assert_eq!(desk.text(CHAT_BOX), "Then rest");
+    assert_eq!(desk.said(), ["Read @garl"]);
+}
+
+#[test]
+fn escape_takes_back_a_quick_enter() {
+    let Some(mut desk) = chat() else { return };
+    desk.stop_clock();
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    press(&mut desk.harness, Key::Enter);
+    press(&mut desk.harness, Key::Escape);
+    drop(searches);
+    desk.later(2.0);
+    desk.menu_stays_closed();
+    assert_eq!(desk.text(CHAT_BOX), "Read @garl");
+    // The box still has the keyboard.
+    desk.harness.event(Event::Text("ic".to_owned()));
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "Read @garlic");
+    assert_eq!(desk.said(), Vec::<String>::new());
+    desk.clock_runs();
+    press(&mut desk.harness, Key::Enter);
+    desk.wait_for_answer();
+    assert_eq!(desk.said(), ["Read @garlic"]);
+}
+
+/// Send, pressed while an Enter waits, sends the message; the Enter
+/// doesn't send it again.
+#[test]
+fn send_replaces_a_waiting_enter() {
+    let Some(mut desk) = chat() else { return };
+    desk.stop_clock();
+    let searches = desk.hold_searches();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    press(&mut desk.harness, Key::Enter);
+    desk.harness
+        .get_by_role_and_label(Role::Form, CHAT_BOX)
+        .get_by_role_and_label(Role::Button, "Send")
+        .click();
+    desk.wait_for_text(CHAT_BOX, "");
+    drop(searches);
+    desk.clock_runs();
+    desk.wait_for_answer();
+    desk.menu_stays_closed();
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(desk.said(), ["Read @garl"]);
+}
+
+/// Reading the notes' other names can end before the search that asked for
+/// it does. The menu then searches again.
+#[test]
+fn a_note_shows_by_its_other_name_when_the_names_come_first() {
+    let Some(mut desk) = chat_with(&[SHED]) else {
+        return;
+    };
+    let (open, wait) = channel::<()>();
+    let wait = Mutex::new(wait);
+    let gate = move |step: &str| {
+        if step == "found" {
+            // Once the sender is gone, searches run freely.
+            let _ = wait.lock().unwrap().recv();
+        }
+    };
+    let app = desk.harness.state_mut().app_mut();
+    app.set_chat_mention_gate(Some(Arc::new(gate)));
+    desk.type_in(CHAT_BOX, "@toolh");
+    desk.menu_stays_closed();
+    drop(open);
+    desk.menu_shows(&["Toolhouse, Notes"]);
 }
 
 #[test]
@@ -911,4 +1164,139 @@ fn a_copied_mention_pastes_as_a_mention() {
     desk.wait_for_answer();
     let said = desk.said().remove(0);
     assert_eq!(said, "So: Read [[Garlic]] Read [[Garlic]] and Garlic");
+}
+
+/// Everything under `folder` whose bytes hold `words`.
+fn files_with(folder: &Path, words: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_with(&path, words));
+        } else if std::fs::read(&path).is_ok_and(|bytes| {
+            bytes
+                .windows(words.len())
+                .any(|part| part == words.as_bytes())
+        }) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn open_chat(desk: &mut Desk, chat: &str) {
+    desk.harness
+        .get_by_role_and_label(Role::ListBox, "Chats")
+        .get_by_role_and_label(Role::ListBoxOption, chat)
+        .click();
+    settle(&mut desk.harness);
+}
+
+fn new_chat(desk: &mut Desk) {
+    desk.harness
+        .get_by_role_and_label(Role::Button, "New chat")
+        .click();
+    settle(&mut desk.harness);
+}
+
+#[test]
+fn what_you_havent_sent_is_still_in_its_box_after_a_restart() {
+    let Some(mut desk) = chat() else { return };
+    desk.type_in(CHAT_BOX, "Plan the beds.");
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    desk.menu_shows(&["Garlic, Notes"]);
+    press(&mut desk.harness, Key::Enter);
+    desk.type_in(CHAT_BOX, "zucchini");
+    new_chat(&mut desk);
+    desk.type_in(CHAT_BOX, "Which pots?");
+    open_orb(&mut desk.harness, "Gardener");
+    // Noura quits right after the last key.
+    desk.type_in(ORB_BOX, "Water them");
+
+    let mut desk = desk.restarted(scripted(|_| say("Done.")));
+    open_page(&mut desk.harness, "Chat");
+    new_chat(&mut desk);
+    desk.wait_for_text(CHAT_BOX, "Which pots?");
+    open_chat(&mut desk, "Plan the beds.");
+    desk.wait_for_text(CHAT_BOX, "Read Garlic zucchini");
+    // The test's keychain starts empty, so the Orb waits for you again.
+    open_orb(&mut desk.harness, "Gardener, Review");
+    desk.wait_for_text(ORB_BOX, "Water them");
+    assert_eq!(
+        files_with(&desk.root, "zucchini"),
+        Vec::<PathBuf>::new(),
+        "nothing you haven't sent reaches the workspace"
+    );
+
+    // Sent words are gone from the box for good.
+    open_page(&mut desk.harness, "Chat");
+    open_chat(&mut desk, "Plan the beds.");
+    desk.send(CHAT_BOX);
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Article).label("You"))
+            .count()
+            == 2
+    });
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(desk.said()[1], "Read [[Garlic]] zucchini");
+    let mut desk = desk.restarted(scripted(|_| say("Done.")));
+    open_page(&mut desk.harness, "Chat");
+    new_chat(&mut desk);
+    desk.wait_for_text(CHAT_BOX, "Which pots?");
+    open_chat(&mut desk, "Plan the beds.");
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    let app_data = desk.folders.0.path().join("workspaces");
+    let kept: Vec<PathBuf> = files_with(&app_data, "zucchini");
+    assert!(
+        kept.iter()
+            .all(|path| !path.ends_with("unsent-messages.json")),
+        "{kept:?}"
+    );
+}
+
+#[test]
+fn two_windows_share_a_chats_unsent_words_and_sending_clears_both() {
+    let Some(mut desk) = chat() else { return };
+    let second = desk
+        .harness
+        .state_mut()
+        .app_mut()
+        .new_window()
+        .expect("the workspace is open");
+    let mut second = test_window(second, Platform::current(), FakePicker::default(), ());
+    settle(&mut second);
+    open_page(&mut second, "Chat");
+    let written = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+            .value()
+            .unwrap_or_default()
+    };
+
+    desk.type_in(CHAT_BOX, "Which pots");
+    settle(&mut second);
+    assert_eq!(written(&second), "Which pots");
+    // The other window goes on where this one stopped.
+    second
+        .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+        .focus();
+    settle(&mut second);
+    press(&mut second, Key::End);
+    second
+        .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+        .type_text(" fit?");
+    settle(&mut second);
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "Which pots fit?");
+
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    settle(&mut second);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(written(&second), "");
+    assert_eq!(desk.said(), ["Which pots fit?"]);
 }

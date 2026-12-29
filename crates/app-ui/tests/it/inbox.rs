@@ -171,7 +171,7 @@ fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it
                 plugin(app, "tasks", "Tasks", "Due today", &[]);
                 plugin(app, "calendar", "Calendar", "Next 7 days", &[]);
             },
-            &["Files", "Tasks", "Calendar"],
+            &["Files", "Calendar", "Tasks"],
         ),
     ];
 
@@ -652,7 +652,7 @@ fn problems_and_links_carry_labels_that_name_their_files_and_the_keyboard_reache
 }
 
 #[test]
-fn waiting_for_you_shows_each_question_with_its_choices_above_needs_attention() {
+fn files_home_hides_waiting_for_you_cards_and_keeps_needs_attention() {
     let Opened {
         mut harness,
         system,
@@ -674,37 +674,12 @@ fn waiting_for_you_shows_each_question_with_its_choices_above_needs_attention() 
         });
     open_inbox(&mut harness);
 
-    assert_eq!(
-        headings(&harness),
-        ["Files", "Waiting for you", "Needs attention", "Today"]
-    );
-    let list = document(&harness).get_by_role_and_label(Role::List, "Waiting for you");
-    let item = list.get_by_role_and_label(Role::Group, "Which month?, Noura");
-    assert!(item.query_by_label("Noura · Trip · 6 min").is_some());
-    let buttons: Vec<String> = item
-        .get_all_by_role(Role::Button)
-        .filter_map(|button| button.accesskit_node().label())
-        .collect();
-    assert_eq!(buttons, ["May", "June", "Reply"]);
-
-    // A choice answers the question. This run's record is gone, as after
-    // an answer on another device, so the answer doesn't go out and the
-    // question leaves the list.
-    item.get_by_role_and_label(Role::Button, "June").click();
-    harness.run();
-    settle(&mut harness);
+    assert_eq!(headings(&harness), ["Files", "Needs attention", "Today"]);
     assert!(
         document(&harness)
             .query_by_role_and_label(Role::List, "Waiting for you")
             .is_none()
     );
-    assert!(harness.state().app().ai_waiting_questions().is_empty());
-    assert_eq!(
-        harness
-            .state()
-            .app()
-            .notice()
-            .map(|notice| notice.title.as_str()),
-        Some("Answer not sent")
-    );
+    assert!(document(&harness).query_by_label("Which month?").is_none());
+    assert!(harness.state().app().ai_waiting_questions().len() == 1);
 }

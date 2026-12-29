@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Draw the Microsoft Store package's images from the brand icon, into
-# apps/desktop/packaging/windows/Images. Run it after generate-icons.sh
-# changes assets/brand/noura-icon-1024.png. Needs ImageMagick.
+# apps/desktop/packaging/windows/Images. generate-icons.sh runs it after it
+# draws assets/brand/noura-icon-1024.png. Needs ImageMagick.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -1,7 +1,7 @@
 //! The WIT interfaces plugins implement and the Rust library for plugin
 //! authors.
 //!
-//! `wit/plugin.wit` defines `noura:plugin@0.1.1`. A Rust plugin is a
+//! `wit/plugin.wit` defines `noura:plugin@0.1.2`. A Rust plugin is a
 //! `cdylib` crate built for `wasm32-wasip2` that implements [`Plugin`] and
 //! names its type once with [`export!`]. Each method of [`Plugin`] has a
 //! default, so a plugin writes only the ones for the capabilities its
@@ -51,13 +51,15 @@ wit_bindgen::generate!({
 #[doc(hidden)]
 pub mod __private {
     pub use crate::exports::noura::plugin::{
-        commands::Guest as Commands, config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
+        calendar_changes::Guest as CalendarChanges, commands::Guest as Commands,
+        config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
         kernel_events::Guest as KernelEvents, object_types::Guest as ObjectTypes,
         settings::Guest as Settings, tools::Guest as Tools, view::Guest as View,
     };
     pub use wit_bindgen::rt;
 }
 
+pub use exports::noura::plugin::calendar_changes::EntryChange;
 pub use exports::noura::plugin::commands::Command;
 pub use exports::noura::plugin::inbox::Section as InboxSection;
 pub use exports::noura::plugin::kernel_events::{
@@ -82,7 +84,7 @@ pub use noura::plugin::ui::{
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
         Entry, EntryKind, File, Object, link_to, list_entries, read_file, read_object,
-        read_object_at, resolve_link, resolve_typed_link,
+        read_object_at, resolve_link, resolve_typed_link, restricted_folder, revision,
     };
 }
 
@@ -373,6 +375,57 @@ pub mod locale {
         }
     }
 
+    /// `hour` and `minute` as people who use the locale `tag` write a time:
+    /// `1:05 PM` in the United States, `13 h 05` in Quebec and `13:05` in
+    /// France. A language without a region reads as its largest one.
+    pub fn time_in(tag: &str, hour: i8, minute: i8) -> String {
+        let mut parts = tag.trim().split(['-', '_', '.', '@']);
+        let language = parts.next().unwrap_or_default().to_ascii_lowercase();
+        let region = parts
+            .find(|part| part.len() == 2 || (part.len() == 3 && part.parse::<u16>().is_ok()))
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        // What follows a time before and after noon, where a clock has 12
+        // hours.
+        let halves = match (language.as_str(), region.as_str()) {
+            ("en", "GB" | "IE" | "ZA" | "FR" | "DE" | "CH") => None,
+            ("en", "CA") => Some(("a.m.", "p.m.")),
+            ("en", "AU" | "NZ" | "IN" | "SG") => Some(("am", "pm")),
+            ("en", _) => Some(("AM", "PM")),
+            ("es", "" | "ES") => None,
+            ("es", "MX" | "US" | "CU" | "419") => Some(("a.m.", "p.m.")),
+            ("es", _) => Some(("a. m.", "p. m.")),
+            _ => None,
+        };
+        match (halves, language.as_str(), region.as_str()) {
+            (Some((before, after)), ..) => {
+                let half = if hour < 12 { before } else { after };
+                let hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+                // Mexico alone writes the hour in two digits there.
+                if (language.as_str(), region.as_str()) == ("es", "MX") {
+                    format!("{hour:02}:{minute:02} {half}")
+                } else {
+                    format!("{hour}:{minute:02} {half}")
+                }
+            }
+            (None, "fr", "CA") => format!("{hour:02} h {minute:02}"),
+            _ => format!("{hour:02}:{minute:02}"),
+        }
+    }
+
+    /// `hour` and `minute` as [`time_in`] writes them in the locale
+    /// [`current`] names, or in US English on non-WebAssembly targets.
+    pub fn time(hour: i8, minute: i8) -> String {
+        #[cfg(target_family = "wasm")]
+        {
+            time_in(&current(), hour, minute)
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            time_in("en-US", hour, minute)
+        }
+    }
+
     fn capitalize(text: &str) -> String {
         let mut chars = text.chars();
         chars
@@ -409,6 +462,31 @@ pub mod buttons {
         crate::noura::plugin::buttons::set_icon(node, icon);
         #[cfg(not(target_family = "wasm"))]
         let _ = (node, icon);
+    }
+}
+
+/// The links between the workspace's files. Needs the `workspace-read`
+/// capability.
+pub mod links {
+    pub use crate::noura::plugin::links::{LinkGraph, LinkedFile, every};
+}
+
+/// Drawing dots and the lines between them, which Noura places. Needs the
+/// `views` capability.
+pub mod graph {
+    pub use crate::noura::plugin::graph::{Dot, Kind, Picture};
+
+    /// Draw `picture` in the panel `node` of the page being drawn, as
+    /// [`View::graph`](crate::View::graph) does. A build for another
+    /// target than WebAssembly has no host, so it does nothing.
+    pub fn draw(node: &str, picture: &Picture) -> Result<(), crate::Error> {
+        #[cfg(target_family = "wasm")]
+        return crate::noura::plugin::graph::draw(node, picture);
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let _ = (node, picture);
+            Ok(())
+        }
     }
 }
 
@@ -546,6 +624,15 @@ pub mod speech {
 /// [`Plugin::handle_kernel_event`].
 pub mod global_shortcuts {
     pub use crate::noura::plugin::global_shortcuts::{Shortcut, shortcuts};
+}
+
+/// Noura's own indicator and sounds for a recording, above every app.
+/// Needs the `speech` capability.
+pub mod recording_signals {
+    pub use crate::noura::plugin::recording_signals::{
+        Outcome, Position, Signals, finish, hands_free, indicator_available, preview,
+        set_next_waiting, start,
+    };
 }
 
 /// Pasting text into the app you're typing in. Needs the `paste`
@@ -771,6 +858,21 @@ pub trait Plugin {
     /// app, by hand or through sync. Noura draws the plugin's views again
     /// afterwards.
     fn config_changed(_scope: config::Scope) {}
+
+    /// The node IDs of the entries in the calendar grid `node` of the page
+    /// `page` that you can move by drag or with the keyboard. Noura asks
+    /// after each time it draws the page. Needs `views`.
+    fn changeable_entries(_page: String, _node: String) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// You dropped an entry on another time or day, or moved its end. Write
+    /// it where it's kept, over the revision you last drew: another app may
+    /// have written it since. Noura draws the plugin's views afterwards, and
+    /// after an error says that the entry couldn't move. Needs `views`.
+    fn entry_changed(_page: String, _change: EntryChange) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Exports a type that implements [`Plugin`] as the plugin's component.
@@ -877,6 +979,21 @@ macro_rules! export {
             impl $crate::__private::ConfigEvents for __NouraExports {
                 fn config_changed(scope: $crate::config::Scope) {
                     <$ty as $crate::Plugin>::config_changed(scope)
+                }
+            }
+
+            impl $crate::__private::CalendarChanges for __NouraExports {
+                fn changeable(
+                    page: ::std::string::String,
+                    node: ::std::string::String,
+                ) -> ::std::vec::Vec<::std::string::String> {
+                    <$ty as $crate::Plugin>::changeable_entries(page, node)
+                }
+                fn changed(
+                    page: ::std::string::String,
+                    change: $crate::EntryChange,
+                ) -> ::std::result::Result<(), $crate::Error> {
+                    <$ty as $crate::Plugin>::entry_changed(page, change)
                 }
             }
 
@@ -1142,6 +1259,14 @@ impl View {
             icon,
         };
         self.add(parent, id, NodeKind::Heading(heading))
+    }
+
+    /// End the page with a graph, which fills what the page has left:
+    /// `label` names it for screen readers. Add nothing after it. It fails
+    /// when `picture` breaks one of [`graph::draw`]'s rules.
+    pub fn graph(&mut self, id: &str, label: &str, picture: &graph::Picture) -> Result<u32, Error> {
+        graph::draw(id, picture)?;
+        Ok(self.add(Self::ROOT, id, NodeKind::Panel(Some(label.to_owned()))))
     }
 
     /// Add what an empty page or section shows: its title, a line that

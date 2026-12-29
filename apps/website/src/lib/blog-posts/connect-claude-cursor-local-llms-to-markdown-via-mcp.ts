@@ -91,7 +91,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configure Claude Desktop, Cursor, and binary paths',
 				paragraphs: [
-					'Open Settings > External tools inside Noura to copy a prefilled configuration matching your installed executable. Click Test connection to launch that exact command as an MCP client would and verify the reported server name and version.',
+					'Open Settings > Other AI apps inside Noura to copy a prefilled configuration matching your installed executable. Click Test connection to launch that exact command as an MCP client would and verify the reported server name and version.',
 					'For clients such as Claude Desktop or Cursor that accept a mcpServers JSON map, add the noura entry below and replace the workspace folder argument with your own path. Check the executable path for your operating system so the client can find the binary across restarts.',
 				],
 				diagram: {
@@ -114,8 +114,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Use local Ollama models or BYOK keys inside Noura',
 				paragraphs: [
-					'You can also keep AI inside Noura itself using AI chat and Orbs. New workspaces leave the AI plugin turned off until you toggle it on under Settings > Plugins > AI and add a provider.',
-					'For offline inference, expand Local or custom under Settings > Plugins > AI, pick Ollama or OpenAI-compatible, leave Address blank for Ollama to use http://localhost:11434/v1/, enter the model name, and click Save provider. With Ollama, workspace content stays on your machine.',
+					'You can also keep AI inside Noura itself using AI chat and Orbs. New workspaces leave the Chat plugin turned off until you toggle it on under Settings > Plugins > Chat and add a provider.',
+					'For offline inference, expand Local or custom under Settings > Plugins > Chat, pick Ollama or OpenAI-compatible, leave Address blank for Ollama to use http://localhost:11434/v1/, enter the model name, and click Save provider. With Ollama, workspace content stays on your machine.',
 					'For cloud models, Noura bundles 303 text-capable providers from models.dev, including OpenAI, Anthropic, Google Gemini, and OpenRouter (plus ChatGPT Plus or Pro sign-in under OpenAI). Paste your API key into API key and click Save key. Keys live in your operating system credential store and never appear in workspace files, SQLite indexes, logs, sync snapshots, or plugins.',
 				],
 			},
@@ -125,7 +125,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Connecting an external MCP client lets that app read and edit your selected workspace immediately, with no per-call confirmation prompt from Noura. Connect only clients you trust with that folder, and test new setups on a copy of your workspace first.',
 					'Even with an external client connected, Noura still enforces disk boundaries on every call. It blocks access to .noura, rejects path traversal, refuses symlinks on mutation targets, and protects reserved filenames such as AGENTS.md.',
-					'Failed calls return JSON with stable code and message fields, including id_or_path_required, plugin_disabled, plugin_not_installed, and tool_stopped if a worker exits before replying. If you prefer per-action approval prompts or taint tracking before data leaves the folder, run Orbs inside Noura instead using Ask or Auto mode.',
+					'Failed calls return JSON with stable code and message fields, including id_or_path_required, plugin_disabled, plugin_not_installed, and tool_stopped if a worker exits before replying. If you prefer per-action approval prompts or taint tracking before data leaves the folder, run Orbs inside Noura instead using Ask first or Auto mode.',
 				],
 			},
 		],
@@ -157,7 +157,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: 'Does Noura prompt me before each MCP tool call?',
 				answer:
-					'No. Once you configure and launch an external MCP client against a workspace, that client can read and modify files allowed by the boundary without per-call prompts. Only connect trusted apps. If you want approval dialogs, use Noura’s built-in AI chat and Orbs in Ask or Auto mode.',
+					'No. Once you configure and launch an external MCP client against a workspace, that client can read and modify files allowed by the boundary without per-call prompts. Only connect trusted apps. If you want approval dialogs, use Noura’s built-in AI chat and Orbs in Ask first or Auto mode.',
 			},
 			{
 				question:
@@ -256,7 +256,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configurer Claude Desktop, Cursor et les chemins d’exécutable',
 				paragraphs: [
-					'Ouvrez Réglages > External tools dans Noura pour copier une configuration préremplie avec votre exécutable installé. Lancez ensuite Tester la connexion : Noura exécute la commande exacte comme un client MCP et affiche le nom et la version du serveur.',
+					'Ouvrez Réglages > Autres apps IA dans Noura pour copier une configuration préremplie avec votre exécutable installé. Lancez ensuite Tester la connexion : Noura exécute la commande exacte comme un client MCP et affiche le nom et la version du serveur.',
 					'Pour les clients comme Claude Desktop ou Cursor qui lisent un objet JSON mcpServers, ajoutez l’entrée noura ci-dessous et remplacez le chemin du dossier de travail. Vérifiez le chemin du binaire pour votre système afin qu’il reste valide après un redémarrage.',
 				],
 				diagram: {
@@ -279,9 +279,9 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Utiliser Ollama en local ou vos clés API dans Noura',
 				paragraphs: [
-					'Vous pouvez aussi garder l’IA directement dans Noura via le chat et les Orbs. Les nouveaux espaces laissent l’extension IA désactivée jusqu’à ce que vous l’activiez dans Réglages > Extensions > IA et ajoutiez un fournisseur.',
-					'Pour une inférence hors ligne, ouvrez Local or custom dans Réglages > Extensions > IA, choisissez Ollama ou OpenAI-compatible, laissez Address vide pour pointer vers http://localhost:11434/v1/, saisissez le nom du modèle et cliquez sur Enregistrer le fournisseur. Avec Ollama, le contenu de votre espace ne quitte pas votre ordinateur.',
-					'Pour les modèles hébergés, Noura inclut 303 fournisseurs texte issus de models.dev, dont OpenAI, Anthropic, Google Gemini et OpenRouter (ainsi que la connexion ChatGPT Plus ou Pro sous OpenAI). Collez votre clé dans API key et cliquez sur Enregistrer la clé. Les clés restent dans le gestionnaire d’identifiants du système et ne sont jamais écrites dans vos fichiers, l’index SQLite, les journaux, la synchronisation ou les extensions.',
+					'Vous pouvez aussi garder l’IA directement dans Noura via le chat et les Orbs. Les nouveaux espaces laissent l’extension Chat désactivée jusqu’à ce que vous l’activiez dans Réglages > Extensions > Chat et ajoutiez un fournisseur.',
+					'Pour une inférence hors ligne, ouvrez Local ou personnalisé dans Réglages > Extensions > Chat, choisissez Ollama ou Compatible OpenAI, laissez Adresse vide pour pointer vers http://localhost:11434/v1/, saisissez le nom du modèle et cliquez sur Enregistrer le fournisseur. Avec Ollama, le contenu de votre espace ne quitte pas votre ordinateur.',
+					'Pour les modèles hébergés, Noura inclut 303 fournisseurs texte issus de models.dev, dont OpenAI, Anthropic, Google Gemini et OpenRouter (ainsi que la connexion ChatGPT Plus ou Pro sous OpenAI). Collez votre clé dans Clé API et cliquez sur Enregistrer la clé. Les clés restent dans le gestionnaire d’identifiants du système et ne sont jamais écrites dans vos fichiers, l’index SQLite, les journaux, la synchronisation ou les extensions.',
 				],
 			},
 			{
@@ -290,7 +290,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Connecter un client MCP externe donne à cette application le droit immédiat de lire et de modifier l’espace choisi, sans demande de confirmation par appel. Ne connectez que des clients de confiance, et faites un essai sur une copie de votre dossier si vous découvrez un nouvel outil.',
 					'Même avec un client externe, Noura maintient ses garde-fous sur chaque opération disque. Il bloque l’accès à .noura, refuse toute traversée de répertoire, rejette les liens symboliques sur les cibles modifiées et protège les noms réservés comme AGENTS.md.',
-					'Les erreurs reviennent en JSON avec les champs stables code et message, dont id_or_path_required, plugin_disabled, plugin_not_installed et tool_stopped si un processus s’arrête avant de répondre. Si vous voulez des confirmations action par action ou le suivi de contamination avant qu’une donnée ne sorte du dossier, passez par les Orbs intégrés à Noura en mode Ask ou Auto.',
+					'Les erreurs reviennent en JSON avec les champs stables code et message, dont id_or_path_required, plugin_disabled, plugin_not_installed et tool_stopped si un processus s’arrête avant de répondre. Si vous voulez des confirmations action par action ou le suivi de contamination avant qu’une donnée ne sorte du dossier, passez par les Orbs intégrés à Noura en mode Demander d’abord ou Auto.',
 				],
 			},
 		],
@@ -323,7 +323,7 @@ export const post: Record<Locale, BlogPost> = {
 				question:
 					'Noura demande-t-il confirmation avant chaque appel d’outil MCP ?',
 				answer:
-					'Non. Une fois un client MCP externe configuré sur un espace, il lit et modifie les fichiers autorisés sans dialogue de validation à chaque appel. Ne connectez que des applications fiables. Pour des demandes de validation par action, utilisez le chat IA et les Orbs dans Noura en mode Ask ou Auto.',
+					'Non. Une fois un client MCP externe configuré sur un espace, il lit et modifie les fichiers autorisés sans dialogue de validation à chaque appel. Ne connectez que des applications fiables. Pour des demandes de validation par action, utilisez le chat IA et les Orbs dans Noura en mode Demander d’abord ou Auto.',
 			},
 			{
 				question:
@@ -422,7 +422,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'configure-claude-and-cursor',
 				heading: 'Configura Claude Desktop, Cursor y las rutas del binario',
 				paragraphs: [
-					'Abre Ajustes > External tools dentro de Noura para copiar una configuración prellenada con la ruta de tu ejecutable instalado. Haz clic en Probar conexión para lanzar exactamente ese comando como lo haría un cliente MCP y verificar el nombre y la versión del servidor.',
+					'Abre Ajustes > Otras apps de IA dentro de Noura para copiar una configuración prellenada con la ruta de tu ejecutable instalado. Haz clic en Probar conexión para lanzar exactamente ese comando como lo haría un cliente MCP y verificar el nombre y la versión del servidor.',
 					'En clientes como Claude Desktop o Cursor que leen un mapa JSON mcpServers, agrega la entrada noura que aparece abajo y reemplaza el argumento de carpeta por tu propia ruta. Verifica la ruta del ejecutable según tu sistema operativo para que el cliente encuentre el binario después de reiniciar.',
 				],
 				diagram: {
@@ -445,9 +445,9 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'ollama-and-byok-inside-noura',
 				heading: 'Usa modelos locales de Ollama o claves BYOK dentro de Noura',
 				paragraphs: [
-					'También puedes mantener la IA dentro de la propia aplicación usando el chat de IA y los Orbs. Los espacios nuevos dejan el plugin de IA desactivado hasta que lo enciendes en Ajustes > Plugins > IA y agregas un proveedor.',
-					'Para inferencia sin conexión, despliega Local o personalizado en Ajustes > Plugins > IA, elige Ollama o compatible con OpenAI, deja Address en blanco para que Ollama use http://localhost:11434/v1/, escribe el nombre del modelo y haz clic en Guardar proveedor. Con Ollama, el contenido de tu espacio no sale de tu máquina.',
-					'Para modelos en la nube, Noura incluye 303 proveedores con soporte de texto de models.dev, entre ellos OpenAI, Anthropic, Google Gemini y OpenRouter (además del inicio de sesión con ChatGPT Plus o Pro bajo OpenAI). Pega tu clave en API key y haz clic en Guardar clave. Las claves se guardan en el gestor de credenciales de tu sistema operativo y nunca aparecen en archivos del espacio, índices SQLite, registros, instantáneas de sincronización ni plugins.',
+					'También puedes mantener la IA dentro de la propia aplicación usando el chat de IA y los Orbs. Los espacios nuevos dejan el plugin Chat desactivado hasta que lo enciendes en Ajustes > Complementos > Chat y agregas un proveedor.',
+					'Para inferencia sin conexión, despliega Local o personalizado en Ajustes > Complementos > Chat, elige Ollama o Compatible con OpenAI, deja Dirección en blanco para que Ollama use http://localhost:11434/v1/, escribe el nombre del modelo y haz clic en Guardar proveedor. Con Ollama, el contenido de tu espacio no sale de tu máquina.',
+					'Para modelos en la nube, Noura incluye 303 proveedores con soporte de texto de models.dev, entre ellos OpenAI, Anthropic, Google Gemini y OpenRouter (además del inicio de sesión con ChatGPT Plus o Pro bajo OpenAI). Pega tu clave en Clave de API y haz clic en Guardar clave. Las claves se guardan en el gestor de credenciales de tu sistema operativo y nunca aparecen en archivos del espacio, índices SQLite, registros, instantáneas de sincronización ni plugins.',
 				],
 			},
 			{
@@ -456,7 +456,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Conectar un cliente MCP externo permite que esa aplicación lea y edite de inmediato el espacio seleccionado, sin pedir confirmación en cada llamada desde Noura. Conecta solo clientes en los que confíes para esa carpeta y prueba configuraciones nuevas primero sobre una copia de tu espacio.',
 					'Incluso con un cliente externo conectado, Noura mantiene límites estrictos en disco en cada llamada: bloquea el acceso a .noura, rechaza rutas de escape de directorio, impide enlaces simbólicos en destinos de escritura y protege nombres reservados como AGENTS.md.',
-					'Las llamadas fallidas devuelven JSON con campos estables code y message, incluidos id_or_path_required, plugin_disabled, plugin_not_installed y tool_stopped si un worker se detiene antes de responder. Si prefieres confirmaciones por acción o rastreo de contaminación antes de que salgan datos de la carpeta, usa los Orbs dentro de Noura en modo Ask o Auto.',
+					'Las llamadas fallidas devuelven JSON con campos estables code y message, incluidos id_or_path_required, plugin_disabled, plugin_not_installed y tool_stopped si un worker se detiene antes de responder. Si prefieres confirmaciones por acción o rastreo de contaminación antes de que salgan datos de la carpeta, usa los Orbs dentro de Noura en modo Preguntar primero o Auto.',
 				],
 			},
 		],
@@ -488,7 +488,7 @@ export const post: Record<Locale, BlogPost> = {
 			{
 				question: '¿Noura me pide confirmación antes de cada llamada de herramienta MCP?',
 				answer:
-					'No. Una vez que configuras y lanzas un cliente MCP externo contra un espacio, ese cliente puede leer y modificar los archivos permitidos por el límite sin cuadros de confirmación por llamada. Conecta solo aplicaciones de confianza. Si quieres aprobaciones por acción, usa el chat de IA y los Orbs integrados en Noura en modo Ask o Auto.',
+					'No. Una vez que configuras y lanzas un cliente MCP externo contra un espacio, ese cliente puede leer y modificar los archivos permitidos por el límite sin cuadros de confirmación por llamada. Conecta solo aplicaciones de confianza. Si quieres aprobaciones por acción, usa el chat de IA y los Orbs integrados en Noura en modo Preguntar primero o Auto.',
 			},
 			{
 				question:

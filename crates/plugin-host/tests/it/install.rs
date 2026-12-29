@@ -546,3 +546,47 @@ fn starting_the_host_removes_what_an_interrupted_install_left() {
     assert_eq!(host.installed_ids(), ["hello"]);
     assert_eq!(host.load("hello").unwrap().source(), CodeSource::Cache);
 }
+
+#[test]
+fn a_staged_build_changes_nothing_until_it_is_in_place_and_dropping_it_leaves_nothing() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let setup = Setup::new();
+    plugins::write_folder(
+        setup.folder.path(),
+        HELLO_MANIFEST,
+        "hello_plugin.wasm",
+        &hello,
+    );
+    let host = setup.host();
+    let candidate = host.inspect(setup.folder.path()).unwrap();
+
+    let staged = host.stage(&candidate).unwrap();
+    assert!(host.installed_ids().is_empty());
+    assert!(!setup.library_files().is_empty());
+    drop(staged);
+    assert_eq!(setup.library_files(), Vec::<String>::new());
+
+    let mut staged = host.stage(&candidate).unwrap();
+    host.place(&mut staged).unwrap();
+    drop(staged);
+    assert_eq!(host.load("hello").unwrap().source(), CodeSource::Cache);
+
+    // Placing never replaces an installed plugin.
+    let mut second = host.stage(&candidate).unwrap();
+    assert_eq!(
+        host.place(&mut second).unwrap_err().code,
+        InstallErrorCode::AlreadyInstalled
+    );
+    // A build kept without its code compiles when it loads, and only the
+    // very bytes that were kept come back.
+    let kept = tempfile::tempdir().unwrap();
+    candidate.write_to(kept.path()).unwrap();
+    let mut staged = host
+        .stage_kept("hello", kept.path(), &candidate.digest())
+        .unwrap();
+    host.replace(&mut staged).unwrap();
+    assert_eq!(host.load("hello").unwrap().source(), CodeSource::Compiled);
+    assert!(host.stage_kept("hello", kept.path(), "another").is_err());
+}

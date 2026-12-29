@@ -154,6 +154,7 @@ impl SpeechShell {
     pub fn set_orbs(&mut self, orbs: TrayMenu, lang: app_core::i18n::Lang) {
         self.orbs = orbs;
         self.lang = lang;
+        crate::recording_window::set_language(lang);
     }
 
     /// Where the menu event handler sends a tray item's ID.

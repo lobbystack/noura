@@ -90,6 +90,7 @@ impl WorkspaceEngine {
     /// Read one Markdown file addressed by relative path. Managed frontmatter
     /// is returned as-is; the editor owns complete raw contents.
     pub fn read_raw_markdown(&self, relative_path: &str) -> Result<RawMarkdownRead> {
+        self.work.notes_read.fetch_add(1, Ordering::Relaxed);
         let path = validate_raw_markdown_path(&self.root, relative_path)?;
         // A file only the cloud holds says so, and a missing file says it's
         // gone, as a save of it does.
@@ -153,7 +154,7 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error(operation))
             .and_then(|mut index| {
-                index.upsert_markdown(relative, bytes, mtime_ns(&destination), &parsed)
+                index.upsert_markdown(relative, bytes, stamp_at(&destination), &parsed)
             });
         let (index_status, _) = self.index_outcome(result);
         Ok(index_status)
@@ -163,6 +164,17 @@ impl WorkspaceEngine {
     /// the local body; a changed base merges line-by-line and snapshots the
     /// displaced external version. CRLF and BOM conventions are preserved.
     pub fn save_raw_markdown(&self, input: RawSaveInput) -> Result<RawSaveResult> {
+        self.save_typed_markdown(input, &[])
+    }
+
+    /// [`Self::save_raw_markdown`], for words you typed in the restricted
+    /// folders `typed_in`: where more people read, the file waits for your
+    /// answer.
+    pub fn save_typed_markdown(
+        &self,
+        input: RawSaveInput,
+        typed_in: &[Source],
+    ) -> Result<RawSaveResult> {
         let relative = crate::path::validate_relative(&input.relative_path, "raw_markdown_save")?
             .to_str()
             .ok_or_else(|| {
@@ -221,6 +233,7 @@ impl WorkspaceEngine {
         let external_merged = merged_body != input.local_body;
         let next_bytes = compose_raw_bytes(&merged_body, &layout);
         let next_relative = PathBuf::from(&relative);
+        let typed = self.note_typed(&relative, &next_bytes, typed_in)?;
         let logged = self.log_change(&relative, Some(&bytes), Some(&next_bytes))?;
         self.expect_own_write(&relative, Some(&markdown::revision(&next_bytes)));
         atomic_write_checked(
@@ -234,6 +247,9 @@ impl WorkspaceEngine {
             self.forget_own_write(&relative);
             self.unlog_change(logged);
         })?;
+        if typed {
+            self.wrote_typed(&relative);
+        }
         self.reindex_raw_markdown(&relative, &next_bytes, "raw_markdown_save")?;
         self.emit(
             "file:changed",
@@ -275,6 +291,16 @@ impl WorkspaceEngine {
     /// fails with `raw_markdown_exists` or `file_not_downloaded` and writes
     /// nothing. Returns once the bytes are durably on disk.
     pub fn restore_raw_markdown(&self, input: RawRestoreInput) -> Result<RawMarkdownRead> {
+        self.restore_typed_markdown(input, &[])
+    }
+
+    /// [`Self::restore_raw_markdown`], for words you typed in the restricted
+    /// folders `typed_in`, as in [`Self::save_typed_markdown`].
+    pub fn restore_typed_markdown(
+        &self,
+        input: RawRestoreInput,
+        typed_in: &[Source],
+    ) -> Result<RawMarkdownRead> {
         let relative =
             crate::path::validate_relative(&input.relative_path, "raw_markdown_restore")?
                 .to_str()
@@ -300,6 +326,7 @@ impl WorkspaceEngine {
         let layout = RawLayout::uniform(&input.body, input.uses_crlf, input.has_bom);
         let bytes = compose_raw_bytes(&input.body, &layout);
         let revision = markdown::revision(&bytes);
+        let typed = self.note_typed(&relative, &bytes, typed_in)?;
         self.expect_own_write(&relative, Some(&revision));
         atomic_write_checked(
             &self.root,
@@ -309,6 +336,9 @@ impl WorkspaceEngine {
             "raw_markdown_restore",
         )
         .inspect_err(|_| self.forget_own_write(&relative))?;
+        if typed {
+            self.wrote_typed(&relative);
+        }
         self.reindex_raw_markdown(&relative, &bytes, "raw_markdown_restore")?;
         self.emit(
             "file:changed",
@@ -329,11 +359,39 @@ impl WorkspaceEngine {
         })
     }
 
+    /// Keep both versions of the Markdown file at `relative_path`, yours and
+    /// the file's, in the history folder, before something merges them.
+    pub fn keep_raw_versions(
+        &self,
+        relative_path: &str,
+        local: &str,
+        external: &str,
+    ) -> Result<()> {
+        const OPERATION: &str = "raw_markdown_versions";
+        validate_raw_markdown_path(&self.root, relative_path)?;
+        let _guard = self.write_lock(OPERATION)?;
+        let segment = raw_history_dir(&relative_path.replace('\\', "/"));
+        for (kind, body) in [("local", local), ("external", external)] {
+            write_snapshot(&self.root, OPERATION, &segment, kind, body.as_bytes())?;
+        }
+        Ok(())
+    }
+
     /// Adopt the external file version or replace it with the reviewed local
     /// draft. Both directions snapshot the version they displace first.
     pub fn resolve_raw_conflict(
         &self,
         input: RawConflictResolveInput,
+    ) -> Result<RawConflictResolveResult> {
+        self.resolve_typed_conflict(input, &[])
+    }
+
+    /// [`Self::resolve_raw_conflict`], for a draft you typed in the
+    /// restricted folders `typed_in`, as in [`Self::save_typed_markdown`].
+    pub fn resolve_typed_conflict(
+        &self,
+        input: RawConflictResolveInput,
+        typed_in: &[Source],
     ) -> Result<RawConflictResolveResult> {
         let relative =
             crate::path::validate_relative(&input.relative_path, "raw_markdown_resolve")?
@@ -407,6 +465,7 @@ impl WorkspaceEngine {
                 )?;
                 let next_bytes = compose_raw_bytes(&input.local_body, &layout);
                 let next_relative = PathBuf::from(&relative);
+                let typed = self.note_typed(&relative, &next_bytes, typed_in)?;
                 self.expect_own_write(&relative, Some(&markdown::revision(&next_bytes)));
                 atomic_write_checked(
                     &self.root,
@@ -416,6 +475,9 @@ impl WorkspaceEngine {
                     "raw_markdown_resolve",
                 )
                 .inspect_err(|_| self.forget_own_write(&relative))?;
+                if typed {
+                    self.wrote_typed(&relative);
+                }
                 self.reindex_raw_markdown(&relative, &next_bytes, "raw_markdown_resolve")?;
                 self.emit(
                     "file:changed",

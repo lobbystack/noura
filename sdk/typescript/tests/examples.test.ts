@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { createMockHost } from '@nouraapp/mock-host';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { KIT, succeed } from './support/kit.js';
@@ -229,6 +230,28 @@ describe('each page’s example', () => {
 						: { view: expect.anything() };
 				expect(await host.view(shown.id), shown.id).toMatchObject(expected);
 			}
+		}
+	});
+
+	test('in calendar-changes.md moves a visit on the mock host', async () => {
+		const project = join(EXAMPLES, 'calendar-changes');
+		await succeed('noura-plugin', ['build'], project);
+		const mock = await createMockHost({ folder: project });
+		try {
+			await mock.press('visits', 'add');
+			const [visit] = mock.objects();
+			const entry = visit?.id ?? '';
+			expect(await mock.changeable('visits', 'month')).toEqual([entry]);
+
+			const moved = { start: '2026-05-14', end: '2026-05-15' };
+			await mock.changeEntry('visits', { node: 'month', entry, ...moved });
+			expect(JSON.parse(mock.objects()[0]?.properties ?? '')).toEqual(moved);
+
+			await expect(
+				mock.changeEntry('visits', { node: 'month', entry: 'gone', ...moved }),
+			).rejects.toThrow("You can't move the entry gone.");
+		} finally {
+			await mock.close();
 		}
 	});
 });

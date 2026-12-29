@@ -197,7 +197,7 @@ const en: PricingCopy = {
 		},
 		{
 			title: 'Sign in',
-			body: 'In Settings > Account, choose Sign in with your browser. A new account starts on Free.',
+			body: 'In Settings > Account, choose Continue in your browser. A new account starts on Free.',
 		},
 		{
 			title: 'Turn on sync',
@@ -395,7 +395,7 @@ const fr: PricingCopy = {
 		},
 		{
 			title: 'Vous connecter',
-			body: 'Dans Réglages > Compte, choisissez «\u00a0Se connecter avec le navigateur\u00a0». Un nouveau compte commence avec le forfait Gratuit.',
+			body: 'Dans Réglages > Compte, choisissez «\u00a0Continuer dans le navigateur\u00a0». Un nouveau compte commence avec le forfait Gratuit.',
 		},
 		{
 			title: 'Activer la synchronisation',
@@ -575,7 +575,7 @@ const es: PricingCopy = {
 		{
 			term: 'Cancelación',
 			detail:
-				'Cancela en cualquier momento con el botón "Cancel plan" en tu cuenta o por correo electrónico. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "End today" y recibir el reembolso de la parte no usada.',
+				'Cancela en cualquier momento con el botón "Cancelar plan" en tu cuenta o por correo electrónico. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "Terminar hoy" y recibir el reembolso de la parte no usada.',
 		},
 		{
 			term: 'Reembolsos',
@@ -598,7 +598,7 @@ const es: PricingCopy = {
 		},
 		{
 			title: 'Inicia sesión',
-			body: 'En Ajustes > Cuenta, elige "Iniciar sesión con el navegador". Cada cuenta nueva empieza en el plan Gratis.',
+			body: 'En Ajustes > Cuenta, elige "Continuar en el navegador". Cada cuenta nueva empieza en el plan Gratis.',
 		},
 		{
 			title: 'Activa la sincronización',
@@ -637,7 +637,7 @@ const es: PricingCopy = {
 		{
 			question: '¿Cómo cancelo y puedo pedir un reembolso?',
 			answer:
-				'Cancela en cualquier momento con el botón "Cancel plan" en tu cuenta en sync.noura.app. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "End today" y recibir el reembolso de la parte no usada. Si pides un reembolso dentro de los 14 días posteriores a un cobro, devolvemos el monto completo y tu cuenta pasa a Gratis.',
+				'Cancela en cualquier momento con el botón "Cancelar plan" en tu cuenta en sync.noura.app. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "Terminar hoy" y recibir el reembolso de la parte no usada. Si pides un reembolso dentro de los 14 días posteriores a un cobro, devolvemos el monto completo y tu cuenta pasa a Gratis.',
 			link: { label: 'Política de reembolso', target: { route: 'refunds' } },
 		},
 		{

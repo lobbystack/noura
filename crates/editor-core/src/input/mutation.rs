@@ -121,6 +121,16 @@ impl<'ast> MdDoc {
                 response |= self.run_toggle_task_line();
             }
             Event::Newline { shift } => {
+                // A link's address holds no line break, so Return there
+                // goes on after the link.
+                if !shift
+                    && !self.plaintext
+                    && let Some(after) = self.end_of_link_with_address_at_caret(root)
+                {
+                    operations.push(Operation::Select(after.to_range()));
+                    return response;
+                }
+
                 // insert/extend/terminate container blocks
                 let mut handled = || {
                     // A plain-text file has no Markdown blocks: Return only
@@ -327,6 +337,7 @@ impl<'ast> MdDoc {
                 url,
                 wikilink,
                 new_tab,
+                from,
             } => {
                 // The embedding app follows the link; the editor creates
                 // nothing, even for a link that leads nowhere.
@@ -334,6 +345,7 @@ impl<'ast> MdDoc {
                     target: url,
                     wikilink,
                     new_tab,
+                    from,
                 });
             }
             Event::OpenSelectedLink => {
@@ -342,6 +354,7 @@ impl<'ast> MdDoc {
                         target,
                         wikilink,
                         new_tab: false,
+                        from: None,
                     });
                 }
             }

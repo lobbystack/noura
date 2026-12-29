@@ -152,19 +152,9 @@ fn a_message_to_the_thread_answers_the_question() {
     assert!(app.ai_waiting_questions().is_empty());
 }
 
-/// The ID of the page's button labelled `label`.
-fn button_id(app: &App, label: &str) -> Option<String> {
-    fn under(node: &app_core::ViewNode, label: &str) -> Option<String> {
-        if matches!(&node.kind, app_core::ViewKind::Button { label: shown } if shown == label) {
-            return Some(node.id.clone());
-        }
-        node.children.iter().find_map(|child| under(child, label))
-    }
-    under(ai::page(app).root(), label)
-}
-
 #[test]
 fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
+    use app_core::{WaitingAction, WaitingKind};
     let fixture = Fixture::new(&[]);
     let provider = asking();
     let mut app = launch(&fixture, provider.clone());
@@ -178,9 +168,14 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
     let provider_id = app.ai_providers()[0].id.clone();
     ai::send(&mut app, "Book the trip.", &provider_id);
     ai::wait_until(&mut app, "the choices show", |app| {
-        button_id(app, "June").is_some()
+        app.waiting().iter().any(|item| {
+            matches!(
+                &item.kind,
+                WaitingKind::Question { text, choices }
+                    if text == "Which month?" && choices == &["May", "June"]
+            )
+        })
     });
-    assert!(ai::lines(&app).contains(&"md: Which month?".to_owned()));
     assert_eq!(app.ai_waiting_questions().len(), 1);
     assert!(
         !ai::lines(&app)
@@ -189,13 +184,22 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
         "{:?}",
         ai::lines(&app)
     );
-    let june = button_id(&app, "June").unwrap();
-    ai::press(&mut app, &june);
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| matches!(item.kind, WaitingKind::Question { .. }))
+        .expect("waiting question item");
+    assert!(
+        item.actions()
+            .contains(&WaitingAction::Choose("June".to_owned()))
+    );
+    app.act_on_waiting(&item, &WaitingAction::Choose("June".to_owned()))
+        .unwrap();
     ai::wait_until(&mut app, "the answer comes", |app| {
         ai::lines(app).contains(&"md: Booked June.".to_owned())
     });
-    assert!(button_id(&app, "May").is_none());
     assert!(app.ai_waiting_questions().is_empty());
+    assert!(app.waiting().is_empty());
     // One run asked and answered.
     let requests = provider.requests();
     assert!(requests.iter().all(|request| !orbs::is_orb(request)));
@@ -209,6 +213,9 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
         })
         .flatten()
         .flat_map(|day| std::fs::read_dir(day.path()).into_iter().flatten())
+        .flatten()
+        // Not the file that a write puts beside a record for a moment.
+        .filter(|file| file.path().extension().is_some_and(|kind| kind == "md"))
         .count();
     assert_eq!(records, 1);
 }

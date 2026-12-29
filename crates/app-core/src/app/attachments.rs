@@ -67,6 +67,30 @@ impl App {
         self.session.ai.attachments_version()
     }
 
+    /// The name the unsent words for `to`, a chat or an Orb as
+    /// [`Self::composer_attaches_to`] names it, are kept under. It changes
+    /// once a new chat has its files.
+    pub fn unsent_key(&self, to: &str) -> String {
+        self.session.ai.unsent_key(to)
+    }
+
+    /// The words you wrote and haven't sent, kept under `key` on this
+    /// device: every window shows the same.
+    pub fn unsent_words(&self, key: &str) -> Option<String> {
+        self.session.ai.unsent_words(key)
+    }
+
+    /// Goes up each time [`Self::unsent_words`] changes.
+    pub fn unsent_version(&self) -> u64 {
+        self.session.ai.unsent_version()
+    }
+
+    /// Keep `words` under `key` until you send them, through a restart too.
+    /// Blank words forget what's there.
+    pub fn keep_unsent_words(&mut self, key: &str, words: &str) {
+        self.session.ai.keep_unsent_words(key, words);
+    }
+
     /// Read the encoded bytes of the unsent attachment `id` on another
     /// thread, which hands them to `done`: none when it isn't an image of
     /// at most [`crate::MAX_IMAGE_BYTES`].
@@ -111,13 +135,24 @@ impl App {
         let ai = self.session.ai.clone();
         let (to, typed) = (to.to_owned(), typed.to_owned());
         std::thread::spawn(move || {
+            #[cfg(feature = "test-hooks")]
+            let gate = ai.mention_gate();
+            #[cfg(feature = "test-hooks")]
+            if let Some(gate) = &gate {
+                gate(&typed);
+            }
             let readable = ai.readable(&to);
-            found(if typed.trim().is_empty() {
+            let files = if typed.trim().is_empty() {
                 let recent = recent.iter().map(String::as_str);
                 links.mentions_of(recent.filter(|path| readable.allows(path)))
             } else {
                 links.mentions(&typed, |path| readable.allows(path), read)
-            });
+            };
+            #[cfg(feature = "test-hooks")]
+            if let Some(gate) = &gate {
+                gate("found");
+            }
+            found(files);
         });
     }
 

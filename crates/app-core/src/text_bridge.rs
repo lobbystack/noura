@@ -4,15 +4,16 @@
 //! thread answers with the document and the collaborators' cursors. Neither
 //! side waits for the other.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use collab_sandbox::SandboxDocument;
 use collab_sandbox::op::{Op, three_way};
-use editor_core::text_mode::{CollabDocument, Utf16Splice};
-use sync_protocol::types::Id;
+use editor_core::text_mode::{CollabDocument, Moment, Utf16Splice};
+use sync_protocol::crypto::hash;
+use sync_protocol::types::{Digest, Id};
 
 use crate::sync::workspace::WorkspaceSync;
 use crate::sync::workspace::presence::{Cursor, SelectionRange};
@@ -21,6 +22,12 @@ use crate::sync::workspace::text::{Entered, LeftNote};
 /// How long a note that couldn't enter text mode waits before an edit asks
 /// again.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
+
+/// How long a document that waits for its window holds back the note's
+/// ordinary saves. A window that shows the note takes it within a frame or
+/// a few turns of the sync thread. After that the saves go on without it,
+/// and one that meets a conflict says so.
+const HOLDS_SAVES: Duration = Duration::from_secs(10);
 
 /// Whether a note that stayed out of text mode is due another try.
 fn asks_again((entered, at): &(Entered, Instant)) -> bool {
@@ -40,6 +47,11 @@ pub struct TextDocument {
     opened: String,
     /// The text the document's changes apply to.
     text: String,
+    /// The files the document's merged changes replaced: an editor that
+    /// loaded one is only behind.
+    replaced: BTreeSet<Digest>,
+    /// When the document was ready.
+    since: Instant,
 }
 
 impl std::fmt::Debug for TextDocument {
@@ -57,6 +69,8 @@ impl TextDocument {
             document,
             opened: text.clone(),
             text,
+            replaced: BTreeSet::new(),
+            since: Instant::now(),
         }
     }
 
@@ -73,12 +87,14 @@ impl TextDocument {
     }
 
     /// Whether the document may take over from `base`, the text the editor
-    /// last loaded. A save of yours that landed after the document opened
-    /// isn't in it until the sync client reads the file: until then the
-    /// difference looks like someone deleting what you typed.
-    fn takes_over_from(&mut self, base: &str) -> bool {
+    /// last loaded, out of `file`. A save of yours that landed after the
+    /// document opened isn't in it until the sync client reads the file:
+    /// until then the difference looks like someone deleting what you
+    /// typed. A text the document has since moved on from is fine: what you
+    /// typed on it merges.
+    fn takes_over_from(&mut self, base: &str, file: &str) -> bool {
         self.read_changes();
-        self.opened == base || self.text == base
+        self.opened == base || self.text == base || self.replaced.contains(&hash(file.as_bytes()))
     }
 
     /// The document, caught up with the editor. `base` is the text the
@@ -122,6 +138,10 @@ struct Caught {
 }
 
 impl CollabDocument for Caught {
+    fn set_waker(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.document.set_waker(wake);
+    }
+
     fn edit(&mut self, splices: Vec<Utf16Splice>, undoable: bool) {
         self.document.edit(splices, undoable);
     }
@@ -140,6 +160,14 @@ impl CollabDocument for Caught {
 
     fn can_redo(&self) -> bool {
         self.document.can_redo()
+    }
+
+    fn select(&mut self, anchor: usize, caret: usize) {
+        self.document.select(anchor, caret);
+    }
+
+    fn place(&self, index: usize, moment: Moment) -> Option<usize> {
+        self.document.place(index, moment)
     }
 
     fn poll(&mut self) -> Vec<Utf16Splice> {
@@ -294,13 +322,27 @@ impl TextBridge {
     }
 
     /// The document of the note at `path`, once it's ready to take over
-    /// from `base`, the text the editor last loaded.
-    pub fn take_document(&self, path: &str, base: &str) -> Option<TextDocument> {
+    /// from `base`, the text the editor last loaded, out of `file`.
+    pub fn take_document(&self, path: &str, base: &str, file: &str) -> Option<TextDocument> {
         let mut waiting = self.waiting();
-        if !waiting.ready.get_mut(path)?.takes_over_from(base) {
+        if !waiting.ready.get_mut(path)?.takes_over_from(base, file) {
             return None;
         }
         waiting.ready.remove(path)
+    }
+
+    /// Whether a document waits for the note at `path`.
+    pub fn is_ready(&self, path: &str) -> bool {
+        self.waiting().ready.contains_key(path)
+    }
+
+    /// Whether the document that waits at `path` holds another text than
+    /// `base`, the one the editor last loaded.
+    pub fn is_ahead(&self, path: &str, base: &str) -> bool {
+        self.waiting().ready.get_mut(path).is_some_and(|document| {
+            document.read_changes();
+            document.text != base
+        })
     }
 
     /// Whether a sync thread answers the windows' requests from now on.
@@ -309,14 +351,20 @@ impl TextBridge {
     }
 
     /// Whether the window's request for the document of the note at
-    /// `path` waits for the sync thread's answer. Without a sync thread,
-    /// nothing answers.
+    /// `path` waits for the sync thread's answer, or for the window to take
+    /// it, for [`HOLDS_SAVES`] at most. Without a sync thread, nothing
+    /// answers.
     pub fn answering(&self, path: &str) -> bool {
         if !self.served.load(Ordering::Relaxed) {
             return false;
         }
         let waiting = self.waiting();
-        waiting.opening.iter().any(|p| p == path) || waiting.answering.iter().any(|p| p == path)
+        waiting.opening.iter().any(|p| p == path)
+            || waiting.answering.iter().any(|p| p == path)
+            || waiting
+                .ready
+                .get(path)
+                .is_some_and(|document| document.since.elapsed() < HOLDS_SAVES)
     }
 
     /// Whether a window waits for the sync thread.
@@ -391,7 +439,10 @@ impl TextBridge {
 
     /// The collaborators' cursors in the note.
     pub fn cursors(&self, rid: &Id) -> Vec<Cursor> {
-        self.waiting().cursors.get(rid).cloned().unwrap_or_default()
+        let now = Instant::now();
+        let cursors = self.waiting().cursors.get(rid).cloned();
+        let cursors = cursors.into_iter().flatten();
+        cursors.filter_map(|cursor| cursor.as_of(now)).collect()
     }
 
     /// Hands the note's document to the window that asked, or remembers
@@ -407,9 +458,13 @@ impl TextBridge {
                 let Some(rid) = sync.rid_at(&path) else {
                     return;
                 };
-                self.waiting()
-                    .ready
-                    .insert(path, TextDocument::new(rid, document, text));
+                let mut document = TextDocument::new(rid, document, text);
+                document.replaced.extend(sync.replaced_text(&rid));
+                let mut waiting = self.waiting();
+                // An older document's end isn't this one's.
+                waiting.left.remove(&rid);
+                waiting.ready.insert(path, document);
+                drop(waiting);
                 self.wake_windows();
             }
             // Another window holds the document: its edits reach the note,
@@ -426,6 +481,33 @@ impl TextBridge {
                     .refused
                     .insert(path, (Entered::NotYet, Instant::now()));
             }
+        }
+    }
+
+    /// Tells the windows of documents that stopped taking their edits.
+    pub fn release(&self, left: Vec<LeftNote>) {
+        if !left.is_empty() {
+            let mut waiting = self.waiting();
+            for note in left {
+                // A window that hasn't taken the document never needs to
+                // leave it.
+                let unclaimed = waiting
+                    .ready
+                    .iter()
+                    .find(|(_, document)| document.rid == note.rid)
+                    .map(|(path, _)| path.clone());
+                match unclaimed {
+                    Some(path) => {
+                        waiting.ready.remove(&path);
+                    }
+                    None => {
+                        waiting.left.insert(note.rid, note);
+                    }
+                }
+            }
+            drop(waiting);
+            self.wake();
+            self.wake_windows();
         }
     }
 
@@ -475,32 +557,21 @@ impl TextBridge {
             }
         }
         for path in opening {
-            self.open_note(sync, path.clone());
+            if sync.signs_text_at(&path) {
+                self.open_note(sync, path.clone());
+            } else {
+                // Your edit saves to the file, where it waits.
+                self.waiting()
+                    .refused
+                    .insert(path.clone(), (Entered::NotYet, Instant::now()));
+            }
             self.waiting().answering.retain(|p| *p != path);
         }
-        let left = sync.take_left_notes();
-        if !left.is_empty() {
-            let mut waiting = self.waiting();
-            for note in left {
-                // A window that hasn't taken the document never needs to
-                // leave it.
-                let unclaimed = waiting
-                    .ready
-                    .iter()
-                    .find(|(_, document)| document.rid == note.rid)
-                    .map(|(path, _)| path.clone());
-                match unclaimed {
-                    Some(path) => {
-                        waiting.ready.remove(&path);
-                    }
-                    None => {
-                        waiting.left.insert(note.rid, note);
-                    }
-                }
-            }
-            drop(waiting);
-            self.wake();
-            self.wake_windows();
+        self.release(sync.take_left_notes());
+        // A save of yours that landed while a document waits is in it once
+        // merged changes replaced that file too.
+        for document in self.waiting().ready.values_mut() {
+            document.replaced.extend(sync.replaced_text(&document.rid));
         }
         let now = Instant::now();
         let mut cursors = BTreeMap::new();

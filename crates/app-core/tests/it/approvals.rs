@@ -123,6 +123,8 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("ask", Class::Read, ["runs"; 5]),
+    // It asks from inside the call, whatever the mode.
+    ("suggest_routine", Class::Read, ["runs"; 5]),
     ("propose_change", Class::Read, ["runs"; 5]),
     (
         "install_plugin",
@@ -309,10 +311,11 @@ fn held_changes_ask_as_tool_calls_do() {
         ),
     ];
     for (held, reason) in cases {
-        let facts = approvals::held_change_facts(&HeldChange {
+        let change = HeldChange {
             path: "Notes/Old.md".to_owned(),
             reason: held,
-        });
+        };
+        let facts = approvals::held_change_facts(&change, None);
         for mode in [AUTO, ASK] {
             assert_eq!(
                 approvals::decide(&facts, SANDBOX, mode),
@@ -821,7 +824,10 @@ fn three_denials_stop_the_run() {
     // Continue lets it go on, and the count of denials starts again.
     let waiting = app.ai_waiting_runs();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
-    assert_eq!(waiting[0].line, "You denied 3 times");
+    assert_eq!(
+        waiting[0].line,
+        "Stopped after you said no 3 times in a row. Continue to let it try again."
+    );
     app.continue_ai_run(&waiting[0].run).unwrap();
     ai::tool_prompt(&mut app);
     assert_eq!(provider.orb_requests().len(), 4, "the fourth request left");
@@ -855,18 +861,41 @@ fn commands() {
     assert_eq!(started[0].mode, orb_runtime::Mode::Sandboxed);
     assert!(started[0].proxy.is_some());
 
-    // Ask: it asks, with the command on the sheet.
+    // Ask: looking through the workspace with Noura's own tools never
+    // asks, and a command does, with what it's for and then its line.
     let fixture = builder("approval: ask\n", &[]);
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![("bash", serde_json::json!({ "command": "ls -la" }))]),
+        calling(vec![
+            ("list", serde_json::json!({})),
+            ("search", serde_json::json!({ "query": "plan" })),
+            (
+                "read",
+                serde_json::json!({ "path": "Orbs/Builder/Memory.md" }),
+            ),
+            (
+                "bash",
+                serde_json::json!({ "command": "ls -la", "purpose": "See your files" }),
+            ),
+        ]),
     );
     let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
     app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
     start(&mut app);
     let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.tool, "bash");
     assert_eq!(prompt.title, "Run ls -la");
-    assert_eq!(prompt.fields, [("command".to_owned(), "ls -la".to_owned())]);
+    assert_eq!(prompt.heading, "Run a command");
+    assert_eq!(
+        prompt.details,
+        [
+            app_core::AiToolDetail::Field {
+                label: "What the AI says it's for".to_owned(),
+                value: "See your files".to_owned(),
+            },
+            app_core::AiToolDetail::Command("ls -la".to_owned()),
+        ]
+    );
     assert!(fake.started().is_empty(), "nothing ran before you answered");
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();

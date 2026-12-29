@@ -26,7 +26,14 @@ struct Chatting {
 
 /// A chat with Claude at 14:04:18 in Toronto.
 fn chatting() -> Option<Chatting> {
-    let fixture = Fixture::new(&[("Garden.md", b"Beds 1 and 2.\n")]);
+    chatting_with(&[])
+}
+
+/// The same in a workspace that holds `more` files.
+fn chatting_with(more: &[(&str, &[u8])]) -> Option<Chatting> {
+    let mut files: Vec<(&str, &[u8])> = vec![("Garden.md", b"Beds 1 and 2.\n")];
+    files.extend_from_slice(more);
+    let fixture = Fixture::new(&files);
     let system = FakeSystem::new();
     system.set_clock("2026-12-22T19:04:18Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
@@ -144,7 +151,7 @@ fn a_turn_with_tools_ends_in_one_footer_once_its_run_does() {
         footers(&chat.app),
         [footer(
             "Beds 1 **and** 2.",
-            "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05"
+            "Claude Opus 5.5 \u{b7} 42 s \u{b7} 2:05 PM"
         )]
     );
 }
@@ -177,7 +184,10 @@ fn a_stopped_and_a_failed_answer_keep_their_line_and_get_a_footer() {
         .map(|(text, _)| text)
         .collect();
     assert_eq!(texts, ["One, two,", "One,"]);
-    assert!(ai::lines(&chat.app).contains(&"Claude couldn't answer, so try again.".to_owned()));
+    assert!(
+        ai::lines(&chat.app)
+            .contains(&"Claude couldn't answer, so send a message to continue.".to_owned())
+    );
 
     // With no text, there's nothing to copy.
     ai::send(&mut chat.app, "Once more", &id);
@@ -190,25 +200,62 @@ fn a_stopped_and_a_failed_answer_keep_their_line_and_get_a_footer() {
 }
 
 #[test]
+fn a_chat_that_stays_here_says_so_once() {
+    let Some(mut chat) = chatting_with(&[
+        ("Pay/.noura-domain", b"domain: EREREREREREREREREREREQ\n"),
+        ("Pay/Raise.md", b"Ten.\n"),
+    ]) else {
+        return;
+    };
+    chat.answered("Tomatoes.");
+    let time = "Claude Opus 5.5 \u{b7} 42 s \u{b7} 2:05 PM";
+    assert_eq!(footers(&chat.app), [footer("Tomatoes.", time)]);
+    let provider = chat.provider.clone();
+    let id = chat.id.clone();
+    ai::send(&mut chat.app, "What does [[Raise]] say?", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 2);
+    provider.say(1, "Ten.");
+    provider.finish(1);
+    chat.wait("the footer shows", |app| footers(app).len() == 2);
+    for (language, line) in [
+        (LanguageChoice::En, "Only on this computer"),
+        (LanguageChoice::Fr, "Seulement sur cet ordinateur"),
+        (LanguageChoice::Es, "Solo en este equipo"),
+    ] {
+        chat.app.set_language(language);
+        support::settle(&mut chat.app);
+        let shown = footers(&chat.app);
+        assert!(
+            shown[0]
+                .1
+                .starts_with("Claude Opus 5.5 \u{b7} 42 s \u{b7} ")
+        );
+        assert!(
+            shown[1].1.ends_with(&format!(" \u{b7} {line}")),
+            "{shown:?}"
+        );
+    }
+}
+
+#[test]
 fn the_details_read_in_each_language_and_come_back_after_a_relaunch() {
     let Some(mut chat) = chatting() else {
         return;
     };
     chat.answered("Tomatoes.");
     let said = [
-        (LanguageChoice::En, "Dec 22, 14:05"),
+        (LanguageChoice::En, "Dec 22, 2:05 PM"),
         (LanguageChoice::Fr, "22 déc., 14:05"),
         (LanguageChoice::Es, "22 dic, 14:05"),
     ];
-    for (language, _) in &said {
+    for (language, finished) in &said {
         chat.app.set_language(*language);
         support::settle(&mut chat.app);
+        let time = finished.rsplit(", ").next().unwrap();
+        let details = format!("Claude Opus 5.5 \u{b7} 42 s \u{b7} {time}");
         assert_eq!(
             footers(&chat.app),
-            [footer(
-                "Tomatoes.",
-                "Claude Opus 5.5 \u{b7} 42 s \u{b7} 14:05"
-            )],
+            [footer("Tomatoes.", &details)],
             "today it's only the time"
         );
     }
@@ -244,6 +291,9 @@ fn a_runs_record_is_read_once_until_its_file_changes() {
         return;
     };
     chat.answered("Tomatoes.");
+    // The run may still write its record after its footer shows, which
+    // reads it once more.
+    support::settle(&mut chat.app);
     let reads = chat.app.answer_record_reads();
     assert!(reads > 0);
     let provider = chat.provider.clone();

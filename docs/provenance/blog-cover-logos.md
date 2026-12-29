@@ -49,7 +49,7 @@ The SVG files are copied unmodified. When rendering covers, `apps/website/script
 - AFFiNE: `#1E96EB` (Simple Icons listed brand color)
 - Notesnook: `#008837` (brand green used on `notesnook.com`; Simple Icons lists `#000000`)
 
-The seventh logo, `apps/website/scripts/covers/logos/noura.png`, is a copy of Noura's own `assets/brand/noura-icon-1024.png`.
+The seventh logo, `apps/website/scripts/covers/logos/noura.png`, is a copy of Noura's own `assets/brand/noura-icon-1024.png`. `scripts/generate-icons.sh` writes both.
 
 ## Craft brand mark
 

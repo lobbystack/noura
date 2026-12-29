@@ -2,25 +2,50 @@
 
 use askama::Template;
 
+/// What the pages say while the server can't send mail to anyone.
+pub const MAIL_DOWN: &str =
+    "We can't send email right now. Try again later. Noura works without an account.";
+
 #[derive(Template)]
 #[template(path = "sign_in.html")]
-pub struct SignIn;
+pub struct SignIn {
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
+}
 
 #[derive(Template)]
 #[template(path = "sign_up.html")]
 pub struct SignUp<'a> {
     pub terms_url: &'a str,
     pub privacy_url: &'a str,
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
 }
 
+/// The answer to every address that asks for a link, also one that gets
+/// none, because saying so would tell who has an account.
 #[derive(Template)]
 #[template(path = "check_email.html")]
 pub struct CheckEmail<'a> {
     pub email: &'a str,
+    /// [`MAIL_DOWN`] while mail is down, or empty.
+    pub mail_notice: &'static str,
 }
 
-/// The page a mailed link opens: one button that posts the link's token,
-/// so a mail scanner that fetches the link uses nothing.
+/// What the passkey sign-up's form says to every address, unless mail is
+/// down.
+pub const CONFIRM_EMAIL: &str = "Check your email for the link that confirms your address.";
+
+/// The page a sign-in link opens: an empty one whose script posts the link's
+/// token, so a mail scanner that fetches the link uses nothing.
+#[derive(Template)]
+#[template(path = "email_link.html")]
+pub struct EmailLink<'a> {
+    pub token: &'a str,
+}
+
+/// The page of a mailed link that waits for a person: one button that posts
+/// the link's token.
 #[derive(Template)]
 #[template(path = "continue.html")]
 pub struct Continue<'a> {
@@ -28,6 +53,9 @@ pub struct Continue<'a> {
     pub action: &'a str,
     pub token: &'a str,
     pub button: &'a str,
+    /// The email whose account takes the place of the signed-in one, or
+    /// empty.
+    pub switch_to: &'a str,
 }
 
 #[derive(Template)]
@@ -62,6 +90,8 @@ pub struct Account<'a> {
     pub notice: &'a str,
     /// The line about workspaces over plan, or empty.
     pub over_plan: &'a str,
+    /// What a visit after a payment says while no plan is active.
+    pub unconfirmed: Option<super::plan::Unconfirmed>,
     /// The plans to upgrade to, rendered as pricing cards.
     pub offers: &'a [super::plan::Offer],
     pub has_both_periods: bool,
@@ -88,6 +118,20 @@ pub struct Upgrade<'a> {
     pub lang: &'a str,
     pub plan: &'a str,
     pub heading: &'a str,
+    pub button: &'a str,
+}
+
+/// The step between the payment provider and the account page. It works as
+/// [`Upgrade`] does, and shows the same to everyone: nothing, and a link
+/// once the browser should have gone on.
+#[derive(Template)]
+#[template(path = "back.html")]
+pub struct Back<'a> {
+    pub lang: &'a str,
+    pub next: &'static str,
+    /// Whether the next page may take the server
+    /// [`PLAN_WAIT`](super::plan::PLAN_WAIT), so the link comes after that.
+    pub waits: bool,
     pub button: &'a str,
 }
 

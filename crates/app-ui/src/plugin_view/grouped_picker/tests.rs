@@ -143,10 +143,15 @@ pub(in super::super) fn harness(
                     themed = true;
                 }
                 let mut kit = Kit {
+                    object: None,
+                    acts: 0,
+                    redraws: 0,
                     window,
                     place: Place::Page("chat"),
                     app: &mut shown.app,
                     events: Vec::new(),
+                    overs: Vec::new(),
+                    moves: Vec::new(),
                     link_to_confirm: None,
                     entered: false,
                     depth: 0,
@@ -160,6 +165,11 @@ pub(in super::super) fn harness(
                     in_popover: false,
                     in_column: false,
                     motion: super::super::conversation::Motion::default(),
+                    ends: true,
+                    bottom: 0.0,
+                    panel_name: String::new(),
+                    in_row: false,
+                    leading: None,
                 };
                 let page = crate::theme::Palette::of(ui.ctx()).background;
                 ui.painter().rect_filled(ui.clip_rect(), 0.0, page);

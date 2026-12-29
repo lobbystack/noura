@@ -863,6 +863,190 @@ fn panel_changes_sign_silently() {
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
 }
 
+/// What the Meetings Orb's newest grant allows.
+fn granted_to(fixture: &Fixture) -> workspace_format::orb::Capabilities {
+    match newest_grant(fixture, MEETINGS).subject {
+        Subject::Orb { allows, .. } => allows,
+        subject => panic!("an Orb's grant: {subject:?}"),
+    }
+}
+
+/// The triggers the Meetings Orb's newest grant allows.
+fn granted_triggers(fixture: &Fixture) -> Vec<String> {
+    granted_to(fixture).triggers
+}
+
+/// A routine you add in the Orb's panel is approved, that routine and
+/// nothing else. The same one from another app waits for review.
+#[test]
+fn a_routine_you_add_in_the_panel_is_approved_and_nothing_more() {
+    use app_core::CapabilityChoice;
+    let add = |words: &str| CapabilityChoice::AddRoutine(words.to_owned());
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    let before = grant_files(&fixture, MEETINGS).len();
+
+    app.choose_orb_capability(MEETINGS, &add("every day at 8:00"))
+        .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert!(app.orb_review().is_none());
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+    assert_eq!(granted_triggers(&fixture), ["schedule 0 8 * * *"]);
+    let shown = app.orb_capabilities(MEETINGS).unwrap().routines;
+    assert_eq!(shown[0].words, "Every day at 8:00");
+    // One it can't read changes nothing and says so.
+    let refused = app
+        .choose_orb_capability(MEETINGS, &add("now and then"))
+        .unwrap_err();
+    assert!(refused.message.contains("every day at 8:00"), "{refused:?}");
+
+    // Another app adds a routine and full access: the Orb waits, and
+    // adding one of your own approves only that one.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nfull_access: true\ntriggers:\n- schedule 0 8 * * *\n- schedule 0 * * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    app.choose_orb_capability(MEETINGS, &add("every Monday at 9"))
+        .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    assert_eq!(
+        granted_triggers(&fixture),
+        ["schedule 0 8 * * *", "schedule 0 9 * * 1"]
+    );
+    assert!(!granted_to(&fixture).full_access);
+
+    // One you take away leaves the grant too.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\ntriggers:\n- schedule 0 8 * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::RemoveRoutine("schedule 0 8 * * *".to_owned()),
+    )
+    .unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\ntriggers:\n- schedule 0 8 * * *\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
+/// An Orb that writes a routine into its own file gets nothing: the write
+/// is refused and no grant is signed.
+#[test]
+fn an_orb_cant_add_a_routine_to_its_own_file() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["read", "edit", "write"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let before = (
+        fixture.read(MEETINGS_FILE),
+        grant_files(&fixture, MEETINGS).len(),
+    );
+    let text = String::from_utf8(before.0.clone()).unwrap();
+    let provider = Scripted::new(move |request| {
+        if orbs::has_result(request) {
+            Reply::Text("Done.".to_owned())
+        } else {
+            Reply::Call(
+                "edit".to_owned(),
+                serde_json::json!({
+                    "path": MEETINGS_FILE,
+                    "edits": [{ "oldText": "triggers: []", "newText": "triggers:\n- schedule 0 8 * * *" }]
+                }),
+            )
+        }
+    });
+    assert!(text.contains("triggers: []"), "{text}");
+    app.set_ai_client(provider);
+
+    app.send_to_orb(MEETINGS, "Run every day at 8.").unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(fixture.read(MEETINGS_FILE), before.0);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before.1);
+    assert!(orbs::orb(&app, MEETINGS).triggers.is_empty());
+}
+
+/// An MCP server goes to an Orb only when you turn it on in its panel,
+/// which signs that server alone. One added from outside waits for review.
+#[test]
+fn an_orb_gets_only_the_mcp_servers_you_turn_on() {
+    use app_core::{CapabilityChoice, McpServerConfig, McpTransport};
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    for (id, name) in [("pages", "Pages"), ("mail", "Mail")] {
+        app.save_mcp_server(McpServerConfig {
+            id: id.to_owned(),
+            name: Some(name.to_owned()),
+            transport: McpTransport::StreamableHttp {
+                url: "https://example.com/mcp".to_owned(),
+                header_keys: Vec::new(),
+                oauth: None,
+            },
+            disabled: false,
+            timeout_ms: 1000,
+            allow_tools: Vec::new(),
+            deny_tools: Vec::new(),
+        })
+        .unwrap();
+    }
+    let on = |app: &app_core::App| -> Vec<String> {
+        let shown = app.orb_capabilities(MEETINGS).unwrap().connectors;
+        assert!(shown.len() >= 2, "{shown:?}");
+        let on = shown.into_iter().filter(|connector| connector.on);
+        on.map(|connector| connector.name).collect()
+    };
+    assert!(on(&app).is_empty(), "a new server goes to no Orb by itself");
+
+    let before = grant_files(&fixture, MEETINGS).len();
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::Connector("pages".to_owned(), true),
+    )
+    .unwrap();
+    assert_eq!(on(&app), ["Pages"]);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+
+    // Off again, it leaves the grant too, so a file can't bring it back.
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::Connector("pages".to_owned(), false),
+    )
+    .unwrap();
+    assert!(on(&app).is_empty());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nconnectors:\n- pages\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
 /// The default Orb shows Ask before changes alone, which this device
 /// keeps in place of Settings' old switch.
 #[test]
@@ -988,4 +1172,322 @@ fn newest_grant(fixture: &Fixture, id: &str) -> Record {
         .map(|signed| signed.record)
         .max_by_key(|record| record.seq)
         .unwrap()
+}
+
+/// What a file asks for beyond the grant waits for your review, and the
+/// panel shows what you allowed until then.
+#[test]
+fn a_switch_shows_what_you_allowed_not_what_the_file_asks_for() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    let mut files = orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = orbs::orb_file(
+        MEETINGS,
+        "tools:\n- tasks__create\napproval: ask\n",
+        "Follow up.\n",
+        "2026-11-01T10:00:00Z",
+    );
+    let fixture = fixture_with(&files);
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\napproval: auto\nfull_access: true\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    let shown = app.orb_capabilities(MEETINGS).unwrap();
+    assert!(!shown.full_access && shown.ask_before_changes);
+    assert_eq!(shown.access(), AccessLevel::Ask);
+    // Turning it on yourself allows it, and nothing else the file asks.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::FullAccess(true))
+        .unwrap();
+    let shown = app.orb_capabilities(MEETINGS).unwrap();
+    assert!(shown.full_access && shown.ask_before_changes);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
+/// Named routines can be added, toggled off (narrowing the grant), toggled
+/// back on (widening via silent panel sign), and removed without review.
+#[test]
+fn toggling_and_removing_named_routine_signs_cleanly_and_enforces_narrowing() {
+    use app_core::CapabilityChoice;
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::AddNamedRoutine {
+            title: "Morning check".to_owned(),
+            trigger: "every day at 8:00".to_owned(),
+            task: Some("List due tasks.".to_owned()),
+        },
+    )
+    .unwrap();
+    let caps = app.orb_capabilities(MEETINGS).unwrap();
+    assert_eq!(caps.routines.len(), 1);
+    let routine = &caps.routines[0];
+    let routine_id = routine.id.clone().expect("named routine has id");
+    assert_eq!(routine.title, "Morning check");
+    assert_eq!(routine.words, "Every day at 8:00");
+    assert!(routine.enabled);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(granted_triggers(&fixture), ["schedule 0 8 * * *"]);
+
+    // Toggling off narrows the grant so external re-enabling waits for review.
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::ToggleRoutine(routine_id.clone(), false),
+    )
+    .unwrap();
+    assert!(!app.orb_capabilities(MEETINGS).unwrap().routines[0].enabled);
+    assert!(granted_triggers(&fixture).is_empty());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    let disk = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    std::fs::write(
+        fixture.root.join(MEETINGS_FILE),
+        disk.replace("enabled: false", "enabled: true"),
+    )
+    .unwrap();
+    app.rescan();
+    support::settle(&mut app);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+
+    // Restoring disabled state clears review, and toggling on from the panel signs cleanly.
+    std::fs::write(fixture.root.join(MEETINGS_FILE), disk).unwrap();
+    app.rescan();
+    support::settle(&mut app);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    app.choose_orb_capability(
+        MEETINGS,
+        &CapabilityChoice::ToggleRoutine(routine_id.clone(), true),
+    )
+    .unwrap();
+    assert!(app.orb_capabilities(MEETINGS).unwrap().routines[0].enabled);
+    assert_eq!(granted_triggers(&fixture), ["schedule 0 8 * * *"]);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    // Removing the routine deletes it from frontmatter and narrows the grant.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::RemoveRoutine(routine_id))
+        .unwrap();
+    assert!(app.orb_capabilities(MEETINGS).unwrap().routines.is_empty());
+    assert!(granted_triggers(&fixture).is_empty());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+}
+
+/// A self-signed local grant created before sync is upgraded to the active
+/// sync workspace ID + synced account so another device of the same account
+/// verifies it cleanly, while widened or foreign grants are never upgraded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_grant_upgrades_for_synced_devices_and_never_widens() {
+    let sync_support::Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = sync_support::pair().await;
+    let bytes = orbs::orb_file(MEETINGS, TOOLS, "Follow up.\n", "2026-11-01T10:00:00Z");
+    a.write(MEETINGS_FILE, &bytes);
+    let granted = orb(TOOLS);
+
+    // Laptop originally signed the Orb locally under its local manifest ID
+    // (before sync was turned on).
+    let local_workspace = a.engine.manifest().id;
+    let sync_workspace = sync_a.workspace().to_hex();
+    assert_ne!(local_workspace, sync_workspace);
+    let local_identity = Identity::local(laptop.credentials.keys.clone());
+    grants::sign(
+        &a.engine,
+        &local_workspace,
+        &granted,
+        &granted.capabilities(),
+        &local_identity,
+        None,
+        Consent::Grant,
+        "UTC",
+    )
+    .unwrap();
+
+    // Once Laptop is synced, it upgrades its own valid local grant to the sync workspace ID.
+    let on_laptop = Identity::synced(
+        laptop.credentials.account,
+        laptop.credentials.keys.clone(),
+        laptop.state.path(),
+        &*laptop.secrets,
+    );
+    let workspaces = vec![sync_workspace.clone(), local_workspace.clone()];
+    assert!(
+        grants::upgrade_synced_grant_with(
+            &a.engine,
+            &workspaces,
+            &sync_workspace,
+            &granted,
+            &on_laptop,
+            None,
+            now(),
+        )
+        .unwrap()
+        .is_some()
+    );
+    // Calling upgrade a second time is a no-op (already synced).
+    assert!(
+        grants::upgrade_synced_grant_with(
+            &a.engine,
+            &workspaces,
+            &sync_workspace,
+            &granted,
+            &on_laptop,
+            None,
+            now(),
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+    let on_desktop = Identity::synced(
+        desktop.credentials.account,
+        desktop.credentials.keys.clone(),
+        desktop.state.path(),
+        &*desktop.secrets,
+    );
+    let desktop_workspaces = vec![sync_workspace.clone(), b.engine.manifest().id];
+    let files = b
+        .engine
+        .read_consent_records(&grant_folder(MEETINGS))
+        .unwrap();
+    assert!(
+        grants::judge(
+            &files,
+            &granted,
+            &desktop_workspaces,
+            &on_desktop,
+            None,
+            now()
+        )
+        .is_ok(),
+        "desktop should honour the upgraded grant without pausing"
+    );
+
+    // Security invariant: a file widened beyond the local grant is NEVER upgraded.
+    let widened_bytes = orbs::orb_file(
+        MEETINGS,
+        &format!("{TOOLS}full_access: true\n"),
+        "Follow up.\n",
+        "2026-11-02T10:00:00Z",
+    );
+    a.write(MEETINGS_FILE, &widened_bytes);
+    let widened = orb(&format!("{TOOLS}full_access: true\n"));
+    assert!(
+        grants::upgrade_synced_grant_with(
+            &a.engine,
+            &workspaces,
+            &sync_workspace,
+            &widened,
+            &on_laptop,
+            None,
+            now(),
+        )
+        .unwrap()
+        .is_none()
+    );
+    let a_files = a
+        .engine
+        .read_consent_records(&grant_folder(MEETINGS))
+        .unwrap();
+    assert_eq!(
+        grants::judge(&a_files, &widened, &workspaces, &on_laptop, None, now()),
+        Err(Pause::Widened)
+    );
+}
+
+/// Answering an Orb review works directly without opening a modal sheet:
+/// `Don't allow` keeps the Orb paused (signing nothing) and dismisses the
+/// inline card until the Orb's file changes or you try to message it; `Allow`
+/// signs immediately.
+#[test]
+fn direct_inline_review_dismisses_until_file_change_or_message_and_allows_directly() {
+    use app_core::{WaitingAction, WaitingKind};
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let granted = grant_files(&fixture, MEETINGS).len();
+
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nnetwork:\n- api.github.com\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.orb.id == MEETINGS)
+        .expect("inline review waiting item");
+    assert_eq!(
+        item.actions(),
+        [WaitingAction::AllowOrb, WaitingAction::DenyOrb]
+    );
+    assert!(matches!(
+        &item.kind,
+        WaitingKind::Review {
+            changes,
+            key_unavailable: false,
+            ..
+        } if !changes.is_empty()
+    ));
+
+    // Don't allow signs nothing, keeps Orb paused, and dismisses the card.
+    app.act_on_waiting(&item, &WaitingAction::DenyOrb).unwrap();
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), granted);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    assert!(app.waiting().is_empty());
+
+    // Changing the Orb's file clears the dismissal automatically.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nnetwork:\n- api.github.com\n- api.stripe.com\n",
+        "Follow up.\n",
+    );
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.orb.id == MEETINGS)
+        .expect("file edit restores inline review card");
+
+    // Dismiss again, then messaging the Orb restores it too.
+    app.act_on_waiting(&item, &WaitingAction::DenyOrb).unwrap();
+    assert!(app.waiting().is_empty());
+    assert!(app.send_to_orb(MEETINGS, "Check now").is_err());
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.orb.id == MEETINGS)
+        .expect("messaging paused Orb restores inline review card");
+
+    // Allow signs directly without opening orb_review().
+    assert!(app.orb_review().is_none());
+    app.act_on_waiting(&item, &WaitingAction::AllowOrb).unwrap();
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), granted + 1);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert!(app.waiting().is_empty());
 }

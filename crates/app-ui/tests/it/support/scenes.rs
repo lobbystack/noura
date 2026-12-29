@@ -146,6 +146,16 @@ pub fn scale() -> f32 {
         .unwrap_or(2.0)
 }
 
+/// Seconds between the frames of a [`Draw::Window`]: `NOURA_RENDER_STEP`,
+/// such as a film's 60th of a second, or a quarter so animations finish
+/// in a few steps.
+fn step() -> f32 {
+    std::env::var("NOURA_RENDER_STEP")
+        .ok()
+        .and_then(|step| step.parse().ok())
+        .unwrap_or(0.25)
+}
+
 /// What a scene starts from: app data, a workspace, the clock and the
 /// platform, and changes to the app before its window opens.
 pub struct Stage {
@@ -266,7 +276,7 @@ impl Stage {
         let keep = (self.app_data, self.parent);
         let mut harness = match how {
             Draw::Test => test_window(app, platform, FakePicker::default(), keep),
-            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, keep),
+            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, 0.25, keep),
         };
         settle(&mut harness);
         Scene {
@@ -280,8 +290,16 @@ impl Stage {
 /// A window drawing `app` edge to edge as eframe draws it, with the
 /// window buttons a Linux desktop lays out, and through wgpu when `gpu`
 /// holds, with the editor's text renderer registered as the desktop app
-/// registers it. It keeps `keep` as long as it lives.
-fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Sized + 'static) -> Ui {
+/// registers it. A step of it lasts `frame` seconds, and it keeps `keep`
+/// as long as it lives.
+pub fn window(
+    app: App,
+    platform: Platform,
+    theme: Theme,
+    gpu: bool,
+    frame: f32,
+    keep: impl Sized + 'static,
+) -> Ui {
     if platform == Platform::MacOs {
         // macOS draws shortcuts such as ⌘K from San Francisco, as the
         // desktop app does.
@@ -297,7 +315,9 @@ fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Size
     let mut builder = builder()
         .with_size(WINDOW_SIZE)
         .with_pixels_per_point(scale())
+        .with_step_dt(step())
         .with_render_cursor(false)
+        .with_step_dt(frame)
         .with_theme(theme);
     if platform == Platform::MacOs {
         builder = builder.allow_missing_glyphs();
@@ -490,7 +510,7 @@ pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(move |app| {
         app.set_ai_client(Arc::new(answers));
-        let probe = FakeProbe(Ok("noura 0.7.1".into()));
+        let probe = FakeProbe(Ok("noura 0.8.2".into()));
         app.set_mcp_server(Ok(MAC_PROGRAM.into()), Arc::new(probe));
     });
     Some(stage.draw(how))

@@ -259,6 +259,60 @@ fn a_listed_provider_connects_with_only_its_key_and_gets_its_default_model() {
     assert!(app.connect_ai_provider("not-in-the-catalog", KEY).is_err());
 }
 
+/// The key goes to the provider first, and in only when it isn't refused.
+#[test]
+fn a_key_is_checked_before_it_counts_as_connected() {
+    use app_core::{AiKeyState, AiKeyTryState, ai_client::AiKeyCheck};
+
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    let provider = FakeProvider::new();
+    app.set_ai_client(provider.clone());
+    let openai = |app: &app_core::App| {
+        let mut choices = app.ai_provider_choices().into_iter();
+        choices.find(|choice| choice.id == "openai").unwrap()
+    };
+    let state = |app: &app_core::App| app.ai_key_try().map(|tried| tried.state);
+
+    app.try_ai_provider_key("openai", "sk-wrong").unwrap();
+    assert_eq!(state(&app), Some(AiKeyTryState::Checking));
+    assert!(!openai(&app).connected);
+    *provider.key_check.lock().unwrap() = Some(AiKeyCheck::Refused);
+    ai::wait_until(&mut app, "the provider refuses the key", |app| {
+        state(app) == Some(AiKeyTryState::Refused)
+    });
+    assert!(!openai(&app).connected);
+    assert!(system.credentials.secrets().is_empty());
+
+    // Without a connection the key is kept, and says it wasn't checked,
+    // also after a restart.
+    *provider.key_check.lock().unwrap() = Some(AiKeyCheck::Unknown);
+    app.try_ai_provider_key("openai", KEY).unwrap();
+    ai::wait_until(&mut app, "the key is in", |app| state(app).is_none());
+    assert_eq!(openai(&app).key_state, Some(AiKeyState::Unchecked));
+    assert_eq!(system.credentials.secrets(), [KEY.to_owned()]);
+    let again = fixture.app_with(system.clone());
+    assert_eq!(openai(&again).key_state, Some(AiKeyState::Unchecked));
+    drop(again);
+
+    *provider.key_check.lock().unwrap() = Some(AiKeyCheck::Accepted);
+    let id = openai(&app).provider.unwrap();
+    app.check_ai_provider_key(&id);
+    ai::wait_until(&mut app, "the check works", |app| {
+        openai(app).key_state.is_none()
+    });
+
+    // A wrong new key leaves the one that works.
+    *provider.key_check.lock().unwrap() = Some(AiKeyCheck::Refused);
+    app.try_ai_provider_key("openai", "sk-wrong").unwrap();
+    ai::wait_until(&mut app, "the provider refuses the key", |app| {
+        state(app) == Some(AiKeyTryState::Refused)
+    });
+    assert_eq!(system.credentials.secrets(), [KEY.to_owned()]);
+    assert!(openai(&app).connected && openai(&app).key_state.is_none());
+}
+
 /// A provider models.dev lists at an OpenAI-compatible address, such as
 /// Neuralwatt, connects with only its key, and its requests go to that
 /// address. A custom server at another address stays under Local or

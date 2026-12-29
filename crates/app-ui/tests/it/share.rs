@@ -71,6 +71,21 @@ fn a_signed_out_computer_says_sharing_needs_an_account() {
             .query_by_role_and_label(Role::Button, "Copy link")
             .is_none()
     );
+    for (language, why) in [
+        (
+            app_core::LanguageChoice::Fr,
+            "Connectez-vous et activez la synchronisation pour partager.",
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            "Inicia sesión y activa la sincronización para compartir.",
+        ),
+        (app_core::LanguageChoice::En, NEEDS_ACCOUNT),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        harness.run();
+        harness.get_by_label(why);
+    }
     harness.get_by_role_and_label(Role::Button, "Done").click();
     harness.run();
     assert_eq!(shares.taken(), vec![ShareAction::Close]);

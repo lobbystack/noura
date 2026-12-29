@@ -27,6 +27,7 @@ mod ime;
 pub mod input;
 pub mod node_bounds;
 pub mod palette;
+mod place;
 pub mod resolvers;
 mod scroll_content;
 pub mod seq;
@@ -136,6 +137,9 @@ pub struct MdRender {
     pub text_areas: Vec<TextBufferArea>,
     /// Strikethroughs and underlines painted on top of text
     pub deco_lines: Vec<widget::utils::wrap_layout::DecoLine>,
+    /// Block background fills (code blocks, callout tints) flushed into
+    /// `block_bg_shape` before `selection_shape` so selections sit above them.
+    pub block_bg_shapes: Vec<egui::Shape>,
     pub render_events: Vec<input::Event>,
     /// Touch targets painted this frame.
     pub touch_targets: Vec<(Rect, TouchTarget)>,
@@ -143,6 +147,9 @@ pub struct MdRender {
     /// render DFS. Cleared each frame (mirrors `fragments`); read for
     /// pointer hit-testing and drop-gap math by drag-to-reorder.
     pub block_boxes: Vec<widget::block::drag::BlockBox>,
+    /// The links the frame drew in embedded notes' text. Cleared each
+    /// frame (mirrors `fragments`).
+    pub(crate) embedded_links: Vec<widget::block::leaf::embedded_note::EmbeddedLink>,
     /// Drag action emitted by a list marker this frame, drained by
     /// `MdEdit::show` to update / commit the in-progress block drag
     /// (mirrors how `render_events` carries buffer edits out of render).
@@ -190,6 +197,11 @@ pub struct MdRender {
     pub layout_cache: LayoutCache,
     /// Wrap units laid out in recent passes.
     pub(crate) wrap_cache: widget::utils::wrap_layout::WrapCache,
+    /// The embedded notes drawn in recent passes.
+    pub(crate) embedded_notes: widget::block::leaf::embedded_note::EmbeddedNotes,
+    /// Whether this draws an embedded note's text, where an embed is a link
+    /// to open: no caret goes there to edit it.
+    pub(crate) embedded: bool,
     /// Each top-level block's estimated row height.
     pub(crate) row_approx: std::cell::RefCell<widget::block::RowApprox>,
 
@@ -208,7 +220,7 @@ pub enum ScrollTarget {
 
 /// A collaborator's cursor or selection, in grapheme offsets of the note's
 /// text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteCursor {
     /// Where the selection starts from.
     pub anchor: Grapheme,
@@ -216,6 +228,8 @@ pub struct RemoteCursor {
     pub head: Grapheme,
     /// The collaborator's color.
     pub color: egui::Color32,
+    /// The name to show beside the cursor, while there is one to show.
+    pub name: Option<String>,
 }
 
 /// Editing primitive — an [`MdRender`] plus the interactive state needed to
@@ -282,6 +296,9 @@ pub struct MdEdit {
 
     cursor_last_interact: Option<f64>,
 
+    /// Where the last frame drew what you read.
+    pub(crate) place: Option<place::Place>,
+
     /// The last egui pass in which the editor held the input method: it had
     /// the keyboard and told the platform where text goes. See
     /// [`MdEdit::end_dropped_composition`].
@@ -316,6 +333,7 @@ impl MdEdit {
             scroll_area_velocity: Default::default(),
             scroll_area: AffineScrollArea::new(id_salt),
             cursor_last_interact: None,
+            place: None,
             ime_pass: None,
         }
     }
@@ -374,6 +392,7 @@ pub struct Editor {
     label: String,
 }
 
+#[derive(Clone)]
 pub struct MdLayout {
     pub margin: f32,
     pub max_width: f32,
@@ -468,9 +487,11 @@ impl MdRender {
             doc,
             fragments: Vec::new(),
             block_boxes: Vec::new(),
+            embedded_links: Vec::new(),
             block_drag_action: None,
             text_areas: Default::default(),
             deco_lines: Default::default(),
+            block_bg_shapes: Vec::new(),
             render_events: Vec::new(),
             touch_targets: Default::default(),
             interaction_responses: Default::default(),
@@ -488,6 +509,8 @@ impl MdRender {
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
             wrap_cache: Default::default(),
+            embedded_notes: Default::default(),
+            embedded: false,
             row_approx: Default::default(),
             width: Default::default(),
             width_seq: 0,
@@ -638,6 +661,8 @@ impl Editor {
     /// Replaces the link resolver, which answers link and wikilink lookups.
     pub fn set_link_resolver(&mut self, resolver: Box<dyn LinkResolver>) {
         self.edit.renderer.doc.link_resolver = resolver;
+        self.edit.renderer.doc.cache.clear();
+        self.edit.renderer.embedded_notes = Default::default();
     }
 
     /// Checks spelling with `checker`, or stops checking it with `None`.
@@ -832,10 +857,17 @@ impl Editor {
         self.edit.renderer.plaintext
     }
 
-    /// Draws the note: the formatting toolbar and the find bar when they
-    /// show, the text below them, and over the text the files typing `[[`
-    /// offers and the selection toolbar.
+    /// Draws the note: [`Self::show_bars`], and the text below them with
+    /// [`Self::show_note`].
     pub fn show(&mut self, ui: &mut Ui) -> Response {
+        self.show_bars(ui);
+        self.show_note(ui)
+    }
+
+    /// Draws the formatting toolbar and the find bar, when they show. Call it
+    /// before [`Self::show_note`] in each frame, with what belongs between
+    /// the bars and the text after it.
+    pub fn show_bars(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.handle_find_key(&ctx);
         self.handle_completion_keys(&ctx);
@@ -843,6 +875,17 @@ impl Editor {
         if self.find_open() {
             self.show_find_bar(ui);
         }
+    }
+
+    /// Whether [`Self::show_bars`] draws anything.
+    pub fn has_bars(&self) -> bool {
+        self.formattable() || self.find_open()
+    }
+
+    /// Draws the text in the rest of `ui`, and over it the files typing `[[`
+    /// offers and the selection toolbar.
+    pub fn show_note(&mut self, ui: &mut Ui) -> Response {
+        let ctx = ui.ctx().clone();
         let rest = ui.available_rect_before_wrap();
         self.chrome.text_rect = Some(rest);
         let resp = crate::node_bounds::bounded_scope(ui, UiBuilder::new().max_rect(rest), |ui| {
@@ -1113,6 +1156,7 @@ impl Editor {
 
                         self.edit.renderer.fragments.clear();
                         self.edit.renderer.block_boxes.clear();
+                        self.edit.renderer.embedded_links.clear();
                         self.edit.renderer.in_progress_block_drag =
                             self.edit.in_progress_block_drag;
                         self.edit.renderer.bounds.wrap_lines.clear();
@@ -1316,6 +1360,10 @@ impl Editor {
                 self.edit.draw_dragged_overlay(ui, root);
                 ui.advance_cursor_after_rect(canvas_rect);
             });
+
+        if let Some(canvas) = captured_canvas_rect {
+            self.keep_place(ui, root, canvas);
+        }
 
         if matches!(self.edit.pending_scroll, Some(ScrollTarget::FindMatch)) {
             self.edit.pending_scroll = None;

@@ -397,6 +397,16 @@ impl Ai {
             draft.check(&engine)?;
         }
         let (chat, folder) = self.folder_for(&engine, chat, message, &drafts)?;
+        // The chat's mark comes before the copies do.
+        let mut restricted = Vec::new();
+        for draft in &drafts {
+            if let Source::Workspace(path) = &draft.source {
+                local_core::merge_sources(&mut restricted, &engine.sources_of(path));
+            }
+        }
+        engine
+            .keep_here(&folder, local_core::WHOLE_FOLDER, None, &restricted)
+            .map_err(super::service_error)?;
         let mut copies: Vec<ChatFile> = Vec::new();
         let mut links: Vec<String> = Vec::new();
         for draft in &drafts {

@@ -70,7 +70,7 @@ pub fn built(name: &str) -> Option<Vec<u8>> {
 /// it appears in `[[capabilities]]`, such as `name = "views"`.
 pub fn manifest(id: &str, entry: &str, capabilities: &[&str]) -> String {
     let mut text = format!(
-        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
+        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.2\"\n\
          entry = \"{entry}\"\nplatforms = [\"desktop\"]\n"
     );
     for capability in capabilities {
@@ -156,7 +156,8 @@ pub fn texts(nodes: &[Node]) -> Vec<String> {
 }
 
 /// A workspace that answers from fixed lists, after `delay` as a slow disk
-/// would, and counts the calls that reach it.
+/// would, and counts the calls that reach it. With a `revision`, it
+/// reports that nothing changed since it was set.
 #[derive(Default)]
 pub struct FakeWorkspace {
     pub listing: Vec<Listed>,
@@ -164,6 +165,7 @@ pub struct FakeWorkspace {
     pub objects: Vec<ObjectRead>,
     pub delay: Duration,
     pub calls: Mutex<Vec<String>>,
+    pub revision: Mutex<Option<u64>>,
 }
 
 impl FakeWorkspace {
@@ -176,6 +178,14 @@ impl WorkspaceReads for FakeWorkspace {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.listing.clone())
+    }
+
+    fn version(&self) -> Option<u64> {
+        *self.revision.lock().unwrap()
+    }
+
+    fn revision(&self) -> Option<u64> {
+        *self.revision.lock().unwrap()
     }
 
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {

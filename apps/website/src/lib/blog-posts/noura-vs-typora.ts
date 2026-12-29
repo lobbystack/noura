@@ -319,14 +319,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura démarre avec la même sobriété sur vos notes Markdown, puis vous laisse activer des modules optionnels dossier par dossier dans Réglages > Extensions. Les fichiers, la recherche, l’éditeur Markdown visuel et le moteur vocal local forment un noyau Rust compact. Tout le reste tourne comme extension WebAssembly remplaçable dans Wasmtime, sur la même frontière de permissions que les extensions tierces écrites en Rust ou TypeScript :',
 				],
 				bullets: [
-					'Tâches ajoute les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
+					'Tâches ajoute les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens vers vos notes.',
 					'Projets organise le travail de fond en vues Tableau (Board), Liste (List) et Fichiers (Files) dans le même dossier Markdown.',
 					'Calendrier affiche vos grilles mois, semaine et jour avec vos tâches datées sans synchroniser un outil externe.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre poste et écrivent une transcription Markdown propre directement dans votre dossier.',
 				],
 				figure: {
 					src: '/screens/tasks.webp',
-					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Tout et Mes listes dans l’application Rust',
+					alt: 'Extension native Tâches de Noura affichant les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes dans l’application Rust',
 					caption:
 						'Activez Tâches, Projets, Calendrier ou la transcription hors ligne dossier par dossier, ou laissez-les éteints dans un dossier consacré à l’écriture.',
 					width: 2400,
@@ -555,7 +555,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Crecer más allá de un editor de un solo documento con plugins WebAssembly aislados',
 				paragraphs: [
 					'Typora tiene un enfoque reducido a propósito: edita un documento Markdown a la vez junto a un árbol de archivos. Cuando tus notas se convierten en planes de proyecto, fechas de entrega, horarios semanales o grabaciones de reuniones, toca salir de Typora hacia un gestor de tareas, un calendario y una app de transcripción.',
-					'Noura empieza igual de limpio como editor Markdown y te deja activar flujos opcionales carpeta por carpeta en Configuración > Plugins. Archivos, búsqueda, editor Markdown visual y motor de voz local viven en un núcleo pequeño en Rust. Todo lo demás corre como un plugin WebAssembly reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para autores de terceros en Rust y TypeScript:',
+					'Noura empieza igual de limpio como editor Markdown y te deja activar flujos opcionales carpeta por carpeta en Ajustes > Complementos. Archivos, búsqueda, editor Markdown visual y motor de voz local viven en un núcleo pequeño en Rust. Todo lo demás corre como un plugin WebAssembly reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para autores de terceros en Rust y TypeScript:',
 				],
 				bullets: [
 					'Tareas añade vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a tus notas.',
@@ -663,7 +663,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'Quédate con Typora si quieres un editor Markdown dedicado a documentos sueltos con MathJax v4, diagramas Mermaid 11.13, temas CSS propios y exportación en un clic con Pandoc a Word, LaTeX o EPUB, y te basta sincronizar con Git, iCloud o Syncthing en tres equipos o menos.',
 					'Elige Noura si quieres el mismo control sobre carpetas Markdown planas en una app nativa en Rust bajo licencia MIT sin límite de 3 dispositivos, con sincronización E2EE de conocimiento cero o autoalojamiento por $0 y módulos opcionales (Tareas, Proyectos, Calendario, Dictado y Transcripción sin conexión, agentes Orbs y MCP local) que no estorban mientras no los actives.',
-					'Como ambas apps editan archivos .md comunes, probar Noura no requiere migración: abre una copia de tu carpeta actual de Typora en Noura en macOS, Windows o Linux, deja todos los plugins apagados para escribir Markdown puro o activa Tareas, Calendario e IA en Configuración > Plugins.',
+					'Como ambas apps editan archivos .md comunes, probar Noura no requiere migración: abre una copia de tu carpeta actual de Typora en Noura en macOS, Windows o Linux, deja todos los plugins apagados para escribir Markdown puro o activa Tareas, Calendario e IA en Ajustes > Complementos.',
 				],
 			},
 		],
@@ -715,7 +715,7 @@ export const post: Record<Locale, BlogPost> = {
 				question:
 					'¿Puedo usar Noura solo como un editor Markdown minimalista al estilo de Typora?',
 				answer:
-					'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA son plugins WebAssembly opcionales que se activan carpeta por carpeta en Configuración > Plugins. Apágalos en una carpeta de escritura y Noura quedará enfocado únicamente en tus archivos Markdown locales.',
+					'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA son plugins WebAssembly opcionales que se activan carpeta por carpeta en Ajustes > Complementos. Apágalos en una carpeta de escritura y Noura quedará enfocado únicamente en tus archivos Markdown locales.',
 			},
 		],
 	},

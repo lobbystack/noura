@@ -6,14 +6,16 @@
 mod account;
 mod ai;
 mod browser_pane;
-mod chooser;
 mod common;
+mod connected_tools;
 mod dates;
+mod dialogs;
 mod editor_words;
 mod escape;
 mod finder;
 mod folder_sync;
 pub mod fonts;
+pub mod graph;
 mod icons;
 mod ignored_files;
 mod image_decoders;
@@ -26,6 +28,7 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
+mod onboarding;
 mod orb_capabilities;
 mod orbs_settings;
 mod palette;
@@ -33,7 +36,11 @@ mod pdf_view;
 mod platform_metrics;
 mod plugin_view;
 mod plugins;
+mod presses;
+mod preview;
 mod rail;
+pub mod recording_canvas;
+pub mod recording_pill;
 mod selection;
 mod settings;
 mod share;
@@ -42,6 +49,7 @@ mod side_panel;
 mod speech;
 mod tab_bar;
 pub mod theme;
+mod toasts;
 mod tree;
 mod updates;
 mod waiting;
@@ -50,7 +58,6 @@ mod window_controls;
 mod workspace;
 
 use std::{
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -59,11 +66,15 @@ use std::{
 };
 
 use app_core::{
-    App, Appearance, Area, CommandSource, DragOut, Layer, Menu, Platform, Screen, TabId,
+    App, Appearance, Area, CommandSource, DragOut, KeyPress, Layer, Menu, Platform, PluginSource,
+    Screen, Shortcut, TabId,
 };
 use egui::{Event, Id, ThemePreference, ViewportId};
 
+use dialogs::{Dialogs, Purpose};
+
 pub use common::{take_title_bar_double_click, take_window_menu_request};
+pub use dialogs::{Answer, FolderPicker};
 /// Finds misspelled words for the notes, such as the system's spell
 /// checker.
 pub use editor_egui::SpellChecker;
@@ -78,30 +89,20 @@ const SAVE_CHECK: Duration = Duration::from_millis(100);
 /// How many windows this process has made, which numbers the next.
 static WINDOWS: AtomicU64 = AtomicU64::new(0);
 
-/// Asks the person for a folder or files. The desktop app shows the system
-/// dialog; tests answer with their own.
-pub trait FolderPicker: Send {
-    /// The chosen folder, or `None` when the person cancels.
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf>;
-
-    /// The chosen files, none when the person cancels.
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf>;
-}
-
 /// A window's contents.
 pub struct NouraUi {
     app: App,
-    picker: Box<dyn FolderPicker>,
+    dialogs: Dialogs,
     /// Quit ran in this window.
     quitting: bool,
     tree: tree::TreeView,
     settings: settings::SettingsView,
+    onboarding: onboarding::flow::OnboardingView,
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
     /// The workspace whose options menu is open in the switcher.
     switcher_options: Option<String>,
-    orb_review: ai::OrbReviewView,
     tab_bar: tab_bar::TabBarView,
     side_panel: side_panel::SidePanelView,
     palette: palette::PaletteView,
@@ -111,6 +112,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// The graphs open in tabs.
+    graphs: graph::Graphs,
     /// Uploaded thumbnail textures for the Files home gallery.
     gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
@@ -132,27 +135,30 @@ pub struct NouraUi {
     /// What the running plugins show, taken once per draw pass, so every
     /// plugin view the pass draws shows the same state.
     plugin_frame: Arc<app_core::PluginFrame>,
+    /// The plugins' popovers this window drew last.
+    popovers: Vec<plugin_view::DrawnPopover>,
 }
 
 impl NouraUi {
     pub fn new(app: App, picker: Box<dyn FolderPicker>) -> Self {
         Self {
             app,
-            picker,
+            dialogs: Dialogs::new(picker),
             title: String::new(),
             quitting: false,
             tree: tree::TreeView::default(),
             settings: settings::SettingsView::default(),
+            onboarding: onboarding::flow::OnboardingView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
             switcher_options: None,
-            orb_review: ai::OrbReviewView::default(),
             tab_bar: tab_bar::TabBarView::default(),
             side_panel: side_panel::SidePanelView::default(),
             palette: palette::PaletteView::default(),
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            graphs: graph::Graphs::default(),
             gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
@@ -161,6 +167,7 @@ impl NouraUi {
             window: Id::unique(("noura-window", WINDOWS.fetch_add(1, Ordering::Relaxed))),
             window_controls: None,
             plugin_frame: Arc::default(),
+            popovers: Vec::new(),
         }
     }
 
@@ -196,6 +203,12 @@ impl NouraUi {
     /// The app this window draws.
     pub fn app(&self) -> &App {
         &self.app
+    }
+
+    /// Where the note in `tab` shows collaborators' carets, for tests.
+    #[doc(hidden)]
+    pub fn remote_carets(&self, tab: TabId) -> Vec<usize> {
+        self.notes.remote_carets(tab)
     }
 
     /// The app, to register commands and pages.
@@ -325,6 +338,12 @@ impl NouraUi {
         self.app.run_command(id, CommandSource::Menu, at)
     }
 
+    /// Whether Mod-K links the text selected in a note now, rather than
+    /// opening search as its menu item does.
+    pub fn links_selection(&self, ctx: &egui::Context) -> bool {
+        self.focus_area(ctx) == Some(Area::NoteSelection)
+    }
+
     /// The native drag of a tree row that left the window, for the desktop
     /// shell to start now.
     pub fn take_drag_out(&mut self) -> Option<DragOut> {
@@ -382,10 +401,20 @@ impl NouraUi {
         if self.app.is_closed() {
             return;
         }
+        let came_forward = ui.input(|input| {
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::WindowFocused(true)))
+        });
+        if came_forward {
+            self.app.window_came_forward();
+        }
         self.app.poll();
         if self.app.is_closed() {
             return;
         }
+        self.take_dialog_answer(ui.ctx());
         common::set_lang(ui.ctx(), self.app.lang());
         apply_preferences(ui.ctx(), &self.app);
         // The window takes the open workspace's name, as the title bar
@@ -408,6 +437,7 @@ impl NouraUi {
         self.notes.retain(&self.app);
         self.pdfs.retain(&self.app);
         self.images.retain(ui.ctx(), &self.app);
+        self.graphs.retain(&self.app);
         if self.app.is_busy() || self.app.is_plugin_work_pending() {
             // The change stream wakes the window when the work finishes;
             // this also keeps the loading spinner turning.
@@ -417,6 +447,10 @@ impl NouraUi {
             // Wake the window when the next update check is due.
             ui.ctx()
                 .request_repaint_after(next.saturating_duration_since(Instant::now()));
+        }
+        if let Some(retry) = self.app.next_plugin_retry() {
+            ui.ctx()
+                .request_repaint_after(retry.saturating_duration_since(Instant::now()));
         }
         let screen = self.app.screen().clone();
         let escape_kept = escape::begin_frame(ui.ctx());
@@ -457,17 +491,27 @@ impl NouraUi {
         let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
             Screen::Loading => common::loading(ui),
-            Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
-            Screen::Workspace => workspace::show(self, ui),
+            Screen::Chooser { .. } => onboarding::flow::show(self, ui),
+            Screen::Workspace => {
+                workspace::show(self, ui);
+                onboarding::flow::show_over_workspace(self, ui);
+            }
         }
-        // A plain chat's call waits in Waiting for you while a window you
-        // work in shows it, and sends no notification.
+        if !matches!(self.app.screen(), Screen::Loading) {
+            toasts::show(self, ui);
+        }
+        // What waits for you sends no notification while a window you work
+        // in shows it.
         if ui
             .ctx()
             .input(|input| input.viewport().focused != Some(false))
         {
-            self.app
-                .set_waiting_on_screen(workspace_shown && waiting::drawn(ui.ctx()));
+            let shown = if workspace_shown {
+                waiting::drawn(ui.ctx())
+            } else {
+                Vec::new()
+            };
+            self.app.set_waiting_on_screen(shown);
         }
         if let Some(controls) = &self.window_controls {
             // The workspace's title bar row draws them in their place.
@@ -475,7 +519,6 @@ impl NouraUi {
                 window_controls::show(ui, self.window, controls);
             }
         }
-        updates::restart_offer(ui, &mut self.app);
         let pass = plugin_view::Pass {
             window: self.window,
             frame: &self.plugin_frame,
@@ -485,12 +528,11 @@ impl NouraUi {
             &mut self.app,
             pass,
             &mut self.settings,
-            &mut *self.picker,
+            &mut self.dialogs,
             self.notes.spell_checker.is_some(),
         );
         plugins::install_dialog(ui, &mut self.app, &mut self.plugin_install);
         ai::tool_prompt(ui, &mut self.app, &mut self.tool_prompt);
-        ai::orb_review(ui, &mut self.app, &mut self.orb_review);
         palette::show(ui, &mut self.app, &mut self.palette);
         share::dialog(ui, &mut self.app);
         note::unsaved_prompt(ui, &mut self.app);
@@ -498,6 +540,14 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
+        let views = plugin_view::end_pass(ui.ctx(), self.window, &mut self.app);
+        plugin_view::close_left_popovers(
+            ui.ctx(),
+            self.window,
+            &mut self.popovers,
+            &views,
+            &mut self.app,
+        );
         escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());
     }
@@ -519,7 +569,11 @@ impl NouraUi {
     fn focus_area(&self, ctx: &egui::Context) -> Option<Area> {
         let active = self.app.active_tab().map(app_core::Tab::id);
         if self.notes.editor_focused(ctx, active) {
-            Some(Area::Note)
+            Some(if self.notes.has_selection(active) {
+                Area::NoteSelection
+            } else {
+                Area::Note
+            })
         } else if ctx.text_edit_focused() {
             Some(Area::Writing)
         } else if self.tree.has_focus(ctx) {
@@ -562,6 +616,14 @@ impl NouraUi {
                 continue;
             }
             if escape::pressed(&event) {
+                let held = matches!(event, Event::Key { repeat: true, .. });
+                if !escape_kept
+                    && self.app.layers().first() == Some(&Layer::ToolPrompt)
+                    && (held || !self.tool_prompt.counts_key(&ctx, &self.app))
+                {
+                    // It was meant for what showed before this question.
+                    continue;
+                }
                 match (!escape_kept).then(|| self.app.escape()).flatten() {
                     Some(layer) => self.escaped(layer),
                     None => kept.push(event),
@@ -578,6 +640,15 @@ impl NouraUi {
                 } => keys::press(*key, *physical_key, *modifiers, platform),
                 _ => None,
             };
+            // No command can take the Edit menu's Undo, so it goes here to
+            // what you did last, unless you're typing.
+            if press.is_some_and(|press| undoes(&press, platform))
+                && !matches!(focus, Some(Area::Writing | Area::Note))
+                && self.app.can_undo()
+            {
+                self.app.undo();
+                continue;
+            }
             let before = self.app.palette().map(|palette| palette.scope);
             if let Some(press) = &press
                 && self.app.command_for_key(press, focus).is_some()
@@ -608,15 +679,49 @@ impl NouraUi {
         }
     }
 
-    fn pick_and_open(&mut self) {
-        if let Some(folder) = self.picker.pick_folder(self.app.lang().pick(
-            "Open a folder",
-            "Ouvrir un dossier",
-            "Abrir una carpeta",
-        )) {
-            self.app.open_folder(folder);
+    fn pick_and_open(&mut self, ctx: &egui::Context) {
+        let title = self
+            .app
+            .lang()
+            .pick("Open a folder", "Ouvrir un dossier", "Abrir una carpeta");
+        self.dialogs.ask(ctx, Purpose::OpenFolder, title);
+    }
+
+    /// Carry out what the system's dialog was open for, once it closed.
+    fn take_dialog_answer(&mut self, ctx: &egui::Context) {
+        let Some((purpose, mut paths)) = self.dialogs.answered() else {
+            return;
+        };
+        if let Purpose::Attach(attach) = purpose {
+            plugin_view::attach_picked(ctx, &mut self.app, &attach, &paths);
+            return;
+        }
+        // A folder, or the recovery kit's file.
+        let Some(folder) = paths.pop() else {
+            return;
+        };
+        match purpose {
+            Purpose::OpenFolder => self.app.choose_folder(folder),
+            Purpose::PlaceWorkspace => self.app.place_new_workspace(folder),
+            Purpose::InstallPlugin => self.app.review_plugin(PluginSource::Folder(folder)),
+            Purpose::DownloadInvited => {
+                if self.app.account().invitation.is_some() {
+                    self.app.download_invited(folder);
+                }
+            }
+            Purpose::DownloadWorkspace(workspace) => {
+                self.app.download_workspace(workspace, folder);
+            }
+            Purpose::ExportKit => account::export_kit(&mut self.app, &folder),
+            Purpose::RecoveryKit => self.settings.account().choose_kit(folder),
+            Purpose::Attach(_) => {}
         }
     }
+}
+
+/// Whether `press` is ⌘Z on macOS, or Ctrl+Z elsewhere.
+fn undoes(press: &KeyPress, platform: Platform) -> bool {
+    Shortcut::command(app_core::Key::Z).matches(press, platform)
 }
 
 /// Draw with this device's appearance and zoom. In Match system, egui

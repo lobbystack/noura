@@ -85,6 +85,37 @@
           "default": []
         },
         {
+          "name": "routines",
+          "kind": {
+            "list": {
+              "object": [
+                {
+                  "name": "id",
+                  "kind": "string"
+                },
+                {
+                  "name": "title",
+                  "kind": "string"
+                },
+                {
+                  "name": "trigger",
+                  "kind": "string"
+                },
+                {
+                  "name": "task",
+                  "kind": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "enabled",
+                  "kind": "boolean"
+                }
+              ]
+            }
+          },
+          "default": []
+        },
+        {
           "name": "network",
           "kind": {
             "list": "string"
@@ -241,6 +272,11 @@
             "list": "number"
           },
           "default": []
+        },
+        {
+          "name": "turn",
+          "kind": "number",
+          "nullable": true
         },
         {
           "name": "manifest_version",
@@ -442,6 +478,7 @@
           "event transcription.finished",
           "schedule 30 8 * * 1-5"
         ],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -475,6 +512,7 @@
         "triggers": [
           "schedule @daily"
         ],
+        "routines": [],
         "network": [
           "api.github.com",
           "*.wikipedia.org"
@@ -507,6 +545,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -534,6 +573,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -621,6 +661,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -648,6 +689,7 @@
         "writes": [],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": false,
@@ -819,6 +861,7 @@
         ],
         "memory": null,
         "triggers": [],
+        "routines": [],
         "network": [],
         "connectors": [],
         "code": true,
@@ -827,6 +870,69 @@
         "approval": "auto",
         "paused": false,
         "env": []
+      }
+    },
+    {
+      "name": "named routines, enabled and disabled",
+      "path": "Orbs/Assistant/Assistant.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\nroutines:\n- id: routine_01jd8x3k9q2m7v4c6b1n0p5r81\n  title: Weekly reminder to text Mom\n  trigger: schedule 0 18 * * 0\n  task: Remind me to text Mom.\n  enabled: true\n- id: routine_01jd8x3k9q2m7v4c6b1n0p5r82\n  title: Meeting notes\n  trigger: event transcription.finished\n  task: null\n  enabled: false\n---\n",
+      "valid": true,
+      "orb": {
+        "title": "Assistant",
+        "instructions": "",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": null,
+        "tools": [],
+        "reads": [],
+        "writes": [],
+        "memory": null,
+        "triggers": [],
+        "routines": [
+          {
+            "id": "routine_01jd8x3k9q2m7v4c6b1n0p5r81",
+            "title": "Weekly reminder to text Mom",
+            "trigger": "schedule 0 18 * * 0",
+            "task": "Remind me to text Mom.",
+            "enabled": true
+          },
+          {
+            "id": "routine_01jd8x3k9q2m7v4c6b1n0p5r82",
+            "title": "Meeting notes",
+            "trigger": "event transcription.finished",
+            "task": null,
+            "enabled": false
+          }
+        ],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false,
+        "env": []
+      }
+    },
+    {
+      "name": "a routine ID repeats",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nroutines:\n- id: r1\n  title: First\n  trigger: schedule 0 9 * * *\n  task: null\n  enabled: true\n- id: r1\n  title: Second\n  trigger: schedule 0 10 * * *\n  task: null\n  enabled: true\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "routines",
+        "code": "duplicate_routine"
+      }
+    },
+    {
+      "name": "a routine with an invalid trigger",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nroutines:\n- id: r1\n  title: Bad\n  trigger: every day\n  task: null\n  enabled: true\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "routines",
+        "code": "invalid_trigger"
       }
     }
   ],
@@ -989,6 +1095,7 @@
         "step": 0,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1026,6 +1133,7 @@
         "step": 0,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1063,6 +1171,7 @@
         "step": 0,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1100,6 +1209,7 @@
         "step": 0,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1160,6 +1270,7 @@
         "step": 4,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1217,6 +1328,7 @@
         "step": 3,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1264,6 +1376,7 @@
         "step": 0,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1338,7 +1451,7 @@
     {
       "name": "a run carries its epochs and environment",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 4\nstep_epochs:\n- 3\n- 4\nmanifest_version: 7\ntoolchains:\n- python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n- node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13\nprograms:\n- /usr/bin/git\n- /usr/bin/python3\nrebuildable:\n- path: node_modules\n  lockfile: package-lock.json\n  command: npm ci\n- path: .venv\n  lockfile: uv.lock\n  command: uv sync\n- path: target\n  lockfile: Cargo.lock\n  command: cargo build --locked\nbase_archive: 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\ndelta_archive: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752\nbrowser_state: b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\nservices:\n- web · npm run dev\n---\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 4\nstep_epochs:\n- 3\n- 4\nturn: 3\nmanifest_version: 7\ntoolchains:\n- python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n- node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13\nprograms:\n- /usr/bin/git\n- /usr/bin/python3\nrebuildable:\n- path: node_modules\n  lockfile: package-lock.json\n  command: npm ci\n- path: .venv\n  lockfile: uv.lock\n  command: uv sync\n- path: target\n  lockfile: Cargo.lock\n  command: cargo build --locked\nbase_archive: 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\ndelta_archive: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752\nbrowser_state: b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\nservices:\n- web · npm run dev\n---\n",
       "valid": true,
       "run": {
         "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
@@ -1356,6 +1469,7 @@
           3,
           4
         ],
+        "turn": 3,
         "manifest_version": 7,
         "toolchains": [
           "python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
@@ -1430,6 +1544,16 @@
       }
     },
     {
+      "name": "a turn is a whole number",
+      "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nturn: -1\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "turn",
+        "code": "wrong_type"
+      }
+    },
+    {
       "name": "a queued run with stop_requested",
       "path": "Orbs/Meetings/Runs/2026-12-20/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8q.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8q\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: Check email\nstarted_by: you\nstatus: queued\nstop_requested: true\n---\n",
@@ -1447,6 +1571,7 @@
         "executor": null,
         "epoch": 0,
         "step_epochs": [],
+        "turn": null,
         "manifest_version": null,
         "toolchains": [],
         "programs": [],
@@ -1539,6 +1664,7 @@
         "properties": {
           "paused": false,
           "triggers": [],
+          "routines": [],
           "memory": "[[Memory]]",
           "reads": [],
           "tools": [],
@@ -1557,7 +1683,7 @@
           "env": []
         }
       },
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nroutines: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
     }
   ],
   "capabilities": [

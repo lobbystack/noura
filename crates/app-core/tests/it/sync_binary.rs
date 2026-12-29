@@ -47,7 +47,8 @@ const POSTGRES: &str = "NOURA_E2E_POSTGRES_URL";
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "drives the compiled sync-server; set NOURA_E2E_SYNC_SERVER_BIN"]
 async fn sqlite() {
-    run(None).await;
+    // Boxed: a debug build's frames outgrow a test thread's 2 MB stack.
+    Box::pin(run(None)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -55,7 +56,7 @@ async fn sqlite() {
 async fn postgres() {
     let url = std::env::var(POSTGRES).expect("NOURA_E2E_POSTGRES_URL names a PostgreSQL server");
     let database = Database::create(&url).await;
-    run(Some(&database)).await;
+    Box::pin(run(Some(&database))).await;
 }
 
 /// A mail transport the server reaches as Resend's API: it keeps each
@@ -989,13 +990,13 @@ async fn run(database: Option<&Database>) {
             a.desktop.id(),
         )
         .expect("the book opens");
-        let (sync, folder) = invite_and_join(
+        let (sync, folder) = Box::pin(invite_and_join(
             &mut a.desktop,
             &mut a.sync,
             &mut book,
             &mut desktop,
             sync_protocol::records::Role::Editor,
-        )
+        ))
         .await;
         Replica {
             desktop,

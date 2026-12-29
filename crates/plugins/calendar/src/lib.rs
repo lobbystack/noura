@@ -11,7 +11,9 @@
 //! view, and the workspace's settings keep what you hid. Selecting an
 //! entry opens a popover beside it: an event of yours edits in place
 //! there, and any other entry shows what it is and when, with Open.
-//! Calendar writes only files of its own types and its settings.
+//! Calendar writes only files of its own types and its settings. On the
+//! grid you can move an event of yours, and its end, by drag or with the
+//! keyboard.
 //!
 //! The rules that pick and order a range's entries are the kernel's,
 //! moved here from `workspace-format` in [`rules`].
@@ -28,12 +30,15 @@ mod rules;
 mod sidebar;
 mod types;
 
-use std::sync::Mutex;
+use std::{
+    hash::{BuildHasher, Hasher, RandomState},
+    sync::Mutex,
+};
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
-    CalendarMode, Color, Command, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin,
-    Target, Value, View,
+    CalendarMode, Color, Command, EntryChange, Error, Event, Icon, InboxSection, Node, ObjectType,
+    Page, Plugin, Target, Value, View,
     buttons::Icon as ButtonIcon,
     config::ConfigError,
     locale::{self, Lang},
@@ -43,7 +48,7 @@ use plugin_sdk::{
 
 use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
-use details::Edit;
+use details::{Draft, Edit};
 use entries::{Entries, Entry};
 use rules::select_calendar_entries;
 use types::{CALENDAR, EVENT};
@@ -161,10 +166,23 @@ pub(crate) struct State {
     focus: Option<Date>,
     /// The key of the entry whose popover shows.
     selected: Option<String>,
+    /// The new event whose popover shows, until its first change.
+    draft: Option<Draft>,
+    /// The number of the last new event you started, which names its fields:
+    /// a random one, so none comes back after a restart.
+    drafts: u64,
+    /// The last new event that got its file: its number and its stable ID.
+    /// Its fields keep their names, so you can go on typing in them.
+    made: Option<(u64, String)>,
+    /// The event the popover showed last, by its stable ID, as its file had
+    /// it.
+    read: Option<(String, details::Read)>,
     /// Why the last change in the popover failed.
     problem: Option<String>,
     /// Why the last Open or New event failed.
     notice: Option<String>,
+    /// The event that didn't take the text you typed in it last.
+    unsaved: Option<Unsaved>,
     /// The calendar you selected in the sidebar, which new events go to.
     pub(crate) calendar: Option<String>,
     /// Whether the sidebar shows a name field for a new calendar.
@@ -176,21 +194,167 @@ pub(crate) struct State {
     /// Why the last change to a calendar failed.
     pub(crate) sidebar_notice: Option<String>,
     entries: Entries,
+    /// The grid's entries you can move, as last drawn.
+    movable: Vec<Entry>,
+}
+
+/// An event that didn't take the text you typed in it. The click that left
+/// its field often closed its popover too, so the page says it, until you
+/// open the event again or an event takes your text.
+struct Unsaved {
+    /// What the entries' keys start with: the event's stable ID, or
+    /// `details::DRAFT` for a new event with no file.
+    event: String,
+    /// What the page says.
+    notice: String,
+    /// Why, which its popover says.
+    why: String,
+}
+
+impl Unsaved {
+    /// Whether the entry `key` is the event's.
+    fn is(&self, key: &str) -> bool {
+        key.strip_prefix(&self.event)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    }
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     mode: Mode::Month,
     focus: None,
     selected: None,
+    draft: None,
+    drafts: 0,
+    made: None,
+    read: None,
     problem: None,
     notice: None,
+    unsaved: None,
     calendar: None,
     naming_calendar: false,
     renaming: None,
     deleting: None,
     sidebar_notice: None,
     entries: Entries::new(),
+    movable: Vec::new(),
 });
+
+impl State {
+    /// Show the popover of the entry `key`, or none. A new event you
+    /// haven't changed goes away unless `key` is its own.
+    fn select(&mut self, key: Option<String>) {
+        if key.as_deref() != Some(details::DRAFT) {
+            self.draft = None;
+        }
+        self.selected = key;
+    }
+
+    /// The event `entry` as its file has it. While Noura can't read the file,
+    /// as when a copy of it has its ID too, the event stays as it was: with
+    /// other text in a field, what you typed there would be gone.
+    fn read(&mut self, entry: &Entry) -> details::Read {
+        let id = &entry.source_id;
+        if let Some(read) = details::read(id) {
+            self.read = Some((id.clone(), read));
+        }
+        self.read
+            .as_ref()
+            .filter(|(event, _)| event == id)
+            .map_or_else(
+                || details::Read {
+                    title: entry.title.clone(),
+                    ..details::Read::default()
+                },
+                |(_, read)| read.clone(),
+            )
+    }
+
+    /// What the fields of the event `entry` call it: its stable ID, or its
+    /// number when you made it here and no other since.
+    fn owner(&self, entry: &Entry) -> String {
+        match &self.made {
+            _ if entry.key == details::DRAFT => draft_name(self.drafts),
+            Some((number, id)) if *id == entry.source_id => draft_name(*number),
+            _ => entry.source_id.clone(),
+        }
+    }
+
+    /// The stable ID of the event the field name `owner` stands for, or
+    /// none when it's a new event with no file.
+    fn owned(&self, owner: &str) -> Option<String> {
+        match &self.made {
+            Some((number, id)) if draft_name(*number) == owner => Some(id.clone()),
+            _ if owner.starts_with(DRAFT_NAME) => None,
+            _ => Some(owner.to_owned()),
+        }
+    }
+}
+
+/// What the fields of a new event call it starts with, before its number: a
+/// stable ID, so its fields are its own, from the first instant of 1970, so no
+/// event has it.
+const DRAFT_NAME: &str = "event_0000000000";
+
+fn draft_name(number: u64) -> String {
+    format!("{DRAFT_NAME}{number:016x}")
+}
+
+/// Write `text`, which you typed in the field `name` of the event `owner`
+/// names. A new event gets its file with it, and one that closed before it
+/// had a file takes nothing.
+fn write_text(name: &str, owner: &str, text: Value) {
+    let Some(edit) = Edit::of(name, text) else {
+        return;
+    };
+    let (draft, id) = {
+        let state = state();
+        let open = draft_name(state.drafts) == owner;
+        (state.draft.clone().filter(|_| open), state.owned(owner))
+    };
+    let event = if let Some(draft) = draft {
+        create(draft, edit);
+        details::DRAFT.to_owned()
+    } else if let Some(id) = id {
+        let shown = {
+            let state = state();
+            let read = state.read.as_ref().filter(|(event, _)| *event == id);
+            read.map(|(_, read)| read.clone())
+        };
+        let none = serde_json::Map::new();
+        let written = details::apply(&Now::read(), &id, &none, shown.as_ref(), edit);
+        let mut state = state();
+        state.problem = match written {
+            // What you type next goes over this.
+            Ok(read) => {
+                if shown.is_some() {
+                    state.read = Some((id.clone(), read));
+                }
+                None
+            }
+            Err(problem) => Some(problem),
+        };
+        id
+    } else {
+        return;
+    };
+    let Some(why) = state().problem.clone() else {
+        state().unsaved = None;
+        return;
+    };
+    // A file that is gone, or a new event without one, has no name to say.
+    let notice = objects::get(&event).map_or_else(
+        |_| why.clone(),
+        |event| {
+            let title = event.title;
+            match locale::lang() {
+                Lang::En => format!("\u{201c}{title}\u{201d} wasn't saved."),
+                Lang::Fr => format!("«\u{a0}{title}\u{a0}» n'a pas été enregistré."),
+                Lang::Es => format!("«{title}» no se guardó."),
+            }
+        },
+    );
+    state().unsaved = Some(Unsaved { event, notice, why });
+}
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|error| error.into_inner())
@@ -228,6 +392,19 @@ impl Plugin for Calendar {
 
     fn handle_event(_page: String, event: Event) {
         handle(event);
+    }
+
+    fn changeable_entries(_page: String, _node: String) -> Vec<String> {
+        let state = state();
+        state
+            .movable
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect()
+    }
+
+    fn entry_changed(_page: String, change: EntryChange) -> Result<(), Error> {
+        move_event(&change)
     }
 
     fn render_panel(object: String) -> Vec<Node> {
@@ -273,7 +450,7 @@ impl Plugin for Calendar {
             if let Some(date) = target_date {
                 state.focus = Some(date);
             }
-            state.selected = Some(key);
+            state.select(Some(key));
             state.problem = None;
             state.notice = None;
             drop(state);
@@ -379,6 +556,8 @@ fn visible(all: Vec<Entry>, own: &[Own], settings: &Settings) -> Vec<(Entry, Col
                 return None;
             }
             let color = match &key {
+                // A task you're done with steps back behind what's left.
+                Key::Type(_) if entry.closed() => Color::Gray,
                 Key::Own(id) => own
                     .iter()
                     .find(|calendar| calendar.id == *id)
@@ -471,8 +650,16 @@ fn page() -> Vec<Node> {
     let focus = state.focus.unwrap_or(now.today);
     let mode = state.mode;
     let (first, count) = mode.days(focus);
-    let all = shown(&mut state);
+    let mut all = shown(&mut state);
     let own = all.as_ref().map(|all| all.own.clone()).unwrap_or_default();
+    // A new event shows even while its calendar is hidden.
+    if let (Some(draft), Ok(all)) = (&state.draft, &mut all) {
+        let color = own
+            .iter()
+            .find(|calendar| Some(&calendar.id) == draft.calendar.as_ref())
+            .map_or(Color::Blue, |calendar| calendar.color);
+        all.entries.push((draft.entry(&now), color));
+    }
     let selected = match (&state.selected, &all) {
         (Some(key), Ok(all)) => {
             let found = all
@@ -484,7 +671,7 @@ fn page() -> Vec<Node> {
             if found.is_none() {
                 // Its date or its object went away, or you hid its
                 // calendar.
-                state.selected = None;
+                state.select(None);
             }
             found
         }
@@ -533,8 +720,10 @@ fn page() -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
-    if let Some(id) = &state.deleting {
-        delete_panel(&mut view, &own, id);
+    if let Some(unsaved) = &state.unsaved
+        && !state.selected.as_ref().is_some_and(|key| unsaved.is(key))
+    {
+        view.text(View::ROOT, "unsaved", &unsaved.notice);
     }
     let entries = match shown {
         Ok(entries) => entries,
@@ -560,7 +749,11 @@ fn page() -> Vec<Node> {
         &focus.to_string(),
     );
     let mut drawn = false;
+    state.movable.clear();
     for (entry, color) in entries.iter().take(MOST_SHOWN) {
+        if details::movable(entry) {
+            state.movable.push(entry.clone());
+        }
         if let Some((start, end)) = entry.span() {
             let node = view.entry(grid, &entry.key, &entry.title, &start, end.as_deref());
             view.color(node, *color);
@@ -577,12 +770,22 @@ fn page() -> Vec<Node> {
                 Key::Own(id) => Some(id),
                 Key::Type(_) => None,
             };
-            let (path, notes) = details::notes(&entry.source_id);
+            let mut entry = entry.clone();
+            let mut read = details::Read::default();
+            if entry.key != details::DRAFT {
+                read = state.read(&entry);
+                entry.title.clone_from(&read.title);
+            }
             details::render(
                 &mut view,
                 &now,
-                entry,
-                Some(((&path, &notes), &own, calendar.as_deref())),
+                &entry,
+                Some((
+                    (&read.path, &read.notes),
+                    &own,
+                    calendar.as_deref(),
+                    &state.owner(&entry),
+                )),
                 state.problem.as_deref(),
             );
         } else {
@@ -590,49 +793,6 @@ fn page() -> Vec<Node> {
         }
     }
     view.into_nodes()
-}
-
-/// The question before a calendar that holds events moves to the trash.
-fn delete_panel(view: &mut View, own: &[Own], id: &str) {
-    let lang = locale::lang();
-    let Some(calendar) = own.iter().find(|calendar| calendar.id == id) else {
-        return;
-    };
-    let count = calendars::events_of(id).map_or(0, |events| events.len());
-    let panel = view.add_panel(
-        View::ROOT,
-        "delete-calendar",
-        Some(lang.pick(
-            "Delete calendar",
-            "Supprimer le calendrier",
-            "Eliminar calendario",
-        )),
-    );
-    let question = match lang {
-        Lang::En => format!("Delete \u{201c}{}\u{201d}?", calendar.name),
-        Lang::Fr => format!("Supprimer «\u{a0}{}\u{a0}» ?", calendar.name),
-        Lang::Es => format!("¿Eliminar «{}»?", calendar.name),
-    };
-    view.text(panel, "delete-title", &question);
-    let detail = match (lang, count) {
-        (Lang::En, 1) => "Its event moves to the trash too.".to_owned(),
-        (Lang::En, count) => format!("Its {count} events move to the trash too."),
-        (Lang::Fr, 1) => "Son événement ira aussi à la corbeille.".to_owned(),
-        (Lang::Fr, count) => format!("Ses {count} événements iront aussi à la corbeille."),
-        (Lang::Es, 1) => "Su evento también se moverá a la papelera.".to_owned(),
-        (Lang::Es, count) => format!("Sus {count} eventos también se moverán a la papelera."),
-    };
-    view.text(panel, "delete-detail", &detail);
-    view.button(
-        panel,
-        "confirm-delete",
-        lang.pick("Delete", "Supprimer", "Eliminar"),
-    );
-    view.button(
-        panel,
-        "cancel-delete",
-        lang.pick("Cancel", "Annuler", "Cancelar"),
-    );
 }
 
 /// The sidebar: your calendars, then the built-in ones of the types whose
@@ -660,6 +820,7 @@ fn handle(event: Event) {
     match event {
         Event::Pressed(node) => match node.as_str() {
             "new-event" => new_event(),
+            details::DELETE if state().draft.is_some() => state().select(None),
             details::DELETE => {
                 let source = selected_entry().map(|entry| entry.source_id);
                 if let Some(id) = source {
@@ -667,7 +828,7 @@ fn handle(event: Event) {
                     let mut state = state();
                     match deleted {
                         Ok(()) => {
-                            state.selected = None;
+                            state.select(None);
                             state.problem = None;
                         }
                         Err(problem) => state.problem = Some(problem),
@@ -680,24 +841,24 @@ fn handle(event: Event) {
                 state.renaming = None;
                 state.sidebar_notice = None;
             }
-            "confirm-delete" => {
+            sidebar::CONFIRM_DELETE => {
                 let id = state().deleting.take();
                 if let Some(id) = id {
                     delete_calendar(&id);
                 }
             }
-            "cancel-delete" => state().deleting = None,
+            sidebar::KEEP => state().deleting = None,
             "previous" | "next" => {
                 let today = Now::read().today;
                 let mut state = state();
                 let focus = state.focus.unwrap_or(today);
                 state.focus = Some(state.mode.step(focus, node == "next"));
-                state.selected = None;
+                state.select(None);
             }
             "today" => {
                 let mut state = state();
                 state.focus = None;
-                state.selected = None;
+                state.select(None);
             }
             details::OPEN => {
                 let selected = state().selected.clone();
@@ -707,22 +868,33 @@ fn handle(event: Event) {
             }
             _ => {}
         },
+        Event::Cancelled(node) if node == sidebar::ASK_DELETE => state().deleting = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
-            state.selected = None;
+            state.select(None);
             state.problem = None;
         }
         Event::Changed(field) if field.node.starts_with("event-") => {
+            if let Some((name, owner)) = field.node.split_once(':') {
+                write_text(name, owner, field.value);
+                return;
+            }
             let Some(edit) = Edit::of(&field.node, field.value) else {
                 return;
             };
+            let draft = state().draft.clone();
+            if let Some(draft) = draft {
+                create(draft, edit);
+                return;
+            }
             let Some(entry) = selected_entry().filter(|entry| entry.source_type == EVENT) else {
                 return;
             };
-            let written = details::apply(&Now::read(), &entry.source_id, &entry.properties, edit);
+            let now = Now::read();
+            let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
             state().problem = written.err();
         }
-        Event::Checked(check) if check.node == sidebar::MINE || check.node == sidebar::OTHER => {
+        Event::Checked(check) if check.node == sidebar::LIST => {
             if let Some(key) = Key::of_node(&check.item) {
                 let notice = Settings::set_hidden(&key, !check.checked)
                     .err()
@@ -748,13 +920,12 @@ fn handle(event: Event) {
                 state().sidebar_notice = notice;
             }
         }
-        Event::Selected(Target { node, item }) if node == sidebar::MINE => {
+        Event::Selected(Target { node, item }) if node == sidebar::LIST => {
             if let Some(Key::Own(id)) = Key::of_node(&item) {
                 state().calendar = Some(id);
             }
         }
-        Event::Selected(Target { node, .. }) | Event::Activated(Target { node, .. })
-            if node == sidebar::OTHER || node == sidebar::MINE => {}
+        Event::Activated(Target { node, .. }) if node == sidebar::LIST => {}
         Event::Named(naming) if naming.node == sidebar::NEW_NAME => {
             if !state().naming_calendar {
                 return;
@@ -772,21 +943,21 @@ fn handle(event: Event) {
             }
         }
         Event::Cancelled(node) if node == sidebar::NEW_NAME => state().naming_calendar = false,
-        Event::Named(naming) if naming.node == sidebar::RENAME => {
-            let Some(id) = state().renaming.clone() else {
-                return;
-            };
-            let renamed = calendars::rename(&id, &naming.name);
+        Event::Named(naming) if naming.node.starts_with(sidebar::RENAME) => {
+            let id = &naming.node[sidebar::RENAME.len()..];
+            let renamed = calendars::rename(id, &naming.name);
             let mut state = state();
             match renamed {
                 Ok(()) => {
-                    state.renaming = None;
+                    if state.renaming.as_deref() == Some(id) {
+                        state.renaming = None;
+                    }
                     state.sidebar_notice = None;
                 }
                 Err(error) => state.sidebar_notice = Some(calendar_problem(&error)),
             }
         }
-        Event::Cancelled(node) if node == sidebar::RENAME => {
+        Event::Cancelled(node) if node.starts_with(sidebar::RENAME) => {
             let mut state = state();
             state.renaming = None;
             state.sidebar_notice = None;
@@ -799,18 +970,21 @@ fn handle(event: Event) {
                 let mut state = state();
                 if state.mode != mode {
                     state.mode = mode;
-                    state.selected = None;
+                    state.select(None);
                 }
             }
         }
         Event::Selected(Target { item, .. }) => {
             let mut state = state();
-            state.selected = Some(item);
-            state.problem = None;
+            state.problem = state
+                .unsaved
+                .take_if(|unsaved| unsaved.is(&item))
+                .map(|unsaved| unsaved.why);
+            state.select(Some(item));
             state.notice = None;
         }
         Event::Activated(Target { item, .. }) => {
-            state().selected = Some(item.clone());
+            state().select(Some(item.clone()));
             open(&item);
         }
         _ => {}
@@ -827,25 +1001,64 @@ fn selected_entry() -> Option<Entry> {
         .find(|entry| entry.key == key)
 }
 
-/// Make an event on the day the grid shows, in the calendar you selected
-/// or your first, and open its popover.
-fn new_event() {
+/// Move the event you dropped on the grid, or its end, and show the period
+/// it went to when it left the one that shows, as one the keyboard moves
+/// can.
+fn move_event(change: &EntryChange) -> Result<(), Error> {
+    let entry = state()
+        .movable
+        .iter()
+        .find(|entry| entry.key == change.entry)
+        .cloned()
+        .ok_or_else(|| Error::NotFound(change.entry.clone()))?;
     let now = Now::read();
-    let (day, calendar, own) = {
-        let mut state = state();
-        let own = own_calendars(&mut state);
-        let day = state.focus.unwrap_or(now.today);
-        (day, default_calendar(&state, &own), own)
+    let covered = details::move_to(&now, &entry, &change.start, &change.end)?;
+    let mut state = state();
+    state.problem = None;
+    if let Some((first, last)) = covered {
+        let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
+        if last < shows || first >= add_days(shows, count) {
+            state.focus = Some(first);
+        }
+    }
+    Ok(())
+}
+
+/// Show a new event on the day the grid shows, in the calendar you
+/// selected or your first, with its popover open. Its first change makes
+/// its file.
+fn new_event() {
+    let today = Now::read().today;
+    let mut state = state();
+    let own = own_calendars(&mut state);
+    let draft = Draft {
+        day: state.focus.unwrap_or(today),
+        calendar: default_calendar(&state, &own),
     };
-    let created = details::create(&now, day, calendar, &own);
+    state.draft = Some(draft);
+    state.drafts = RandomState::new().build_hasher().finish();
+    state.selected = Some(details::DRAFT.to_owned());
+    state
+        .unsaved
+        .take_if(|unsaved| unsaved.event == details::DRAFT);
+    state.problem = None;
+    state.notice = None;
+}
+
+/// Create the event `draft` as `edit`, its first change, makes it, and
+/// keep its popover open. A failed create keeps the draft and says why.
+fn create(draft: Draft, edit: Edit) {
+    let own = own_calendars(&mut state());
+    let created = draft.create(&Now::read(), edit, &own);
     let mut state = state();
     match created {
-        Ok(id) => {
-            state.selected = Some(format!("{id}:start"));
+        Ok(Some(id)) => {
+            state.made = Some((state.drafts, id.clone()));
+            state.select(Some(format!("{id}:start")));
             state.problem = None;
-            state.notice = None;
         }
-        Err(problem) => state.notice = Some(problem),
+        Ok(None) => state.problem = None,
+        Err(problem) => state.problem = Some(problem),
     }
 }
 

@@ -22,17 +22,20 @@
 //! of a command that reached the network, or that ran where Noura can't
 //! tell, is untrusted and taints the run.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use local_core::egress_proxy::{
     EgressProxy, NetworkUse, ProxyOptions, ProxyPass, ProxyRun, Refusal, RunNetwork,
 };
-use local_core::{Reach, StageScope, WorkspaceEngine, WriteBack, WrittenBack};
+use local_core::{
+    HeldChange, HoldReason, Reach, Source, StageScope, WorkspaceEngine, WriteBack, WrittenBack,
+};
 use orb_runtime::toolchains::{ClientOptions, Installed, RunToolchains, Tool, ToolchainClient};
 use orb_runtime::{
     Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
@@ -40,9 +43,15 @@ use orb_runtime::{
 };
 use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
-use workspace_format::orb::{self, EVERYTHING, Orb, Service};
+use workspace_format::orb::{self, EVERYTHING, Orb, Service, ToolPattern};
 
-use super::{Ai, lock, tools::Settled};
+use super::{
+    Ai,
+    caller::{Caller, CommandCalls, LeftBehind},
+    lock,
+    run::lease::MaySend,
+    tools::Settled,
+};
 use crate::approvals::{self, Decision, Reason};
 
 /// The command tool's name.
@@ -151,7 +160,8 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
                  folder, {var}NOURA_SCRATCH, which is also {var}HOME. {var}NOURA_WORKSPACE \
                  holds a copy of the workspace: what you change there reaches the person's files once the command \
-                 ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
+                 ends, and removals ask first. To look through the workspace, use read, list and \
+                 search, since the person may have to approve each command. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
                  bash_poll. Give `background` to keep a server running until the run ends."
             ),
@@ -159,6 +169,12 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 "type": "object",
                 "properties": {
                     "command": { "type": "string", "minLength": 1 },
+                    "purpose": {
+                        "type": "string",
+                        "description": "What the command is for, in one short sentence without \
+                                        code, in the person's language. Always give it: they \
+                                        read it when they're asked to allow the command."
+                    },
                     "timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 3_600_000 },
                     "background": {
                         "type": "object",
@@ -246,6 +262,8 @@ pub(crate) struct Commands {
     proxy: Mutex<Option<Arc<EgressProxy>>>,
     toolchains: Mutex<Option<ToolchainClient>>,
     runs: Mutex<HashMap<String, Arc<RunCommands>>>,
+    /// The commands of runs that ended, until they ended too.
+    closing: Mutex<Vec<Arc<Session>>>,
 }
 
 impl Commands {
@@ -258,6 +276,7 @@ impl Commands {
             proxy: Mutex::new(None),
             toolchains: Mutex::new(None),
             runs: Mutex::new(HashMap::new()),
+            closing: Mutex::default(),
         };
         commands.open_toolchains();
         commands.start_probe();
@@ -424,20 +443,34 @@ impl Commands {
         lock(&self.runs).get(run).cloned()
     }
 
+    /// Every command that runs, those of runs that ended included.
+    fn running(&self) -> Vec<Arc<Session>> {
+        let runs = lock(&self.runs);
+        let mut running = lock(&self.closing).clone();
+        for run in runs.values() {
+            running.extend(lock(&run.sessions).values().cloned());
+        }
+        running
+    }
+
     /// End the run `run`'s commands: every process it still runs stops,
     /// and its stage goes unless `keep` says the run only waits.
     fn close_run(&self, run: &str, keep: bool) -> bool {
-        let Some(closed) = lock(&self.runs).remove(run) else {
+        let mut runs = lock(&self.runs);
+        let Some(closed) = runs.remove(run) else {
             return false;
         };
         let sessions: Vec<Arc<Session>> = std::mem::take(&mut *lock(&closed.sessions))
             .into_values()
             .collect();
+        lock(&self.closing).extend(sessions.iter().cloned());
+        drop(runs);
         let had_services = sessions.iter().any(|session| session.service.is_some());
         for session in sessions {
             let _ = session.sandbox.forget(session.process);
             lock(&session.pass).take();
             lock(&session.mcp_bridge).take();
+            lock(&self.closing).retain(|left| !Arc::ptr_eq(left, &session));
         }
         if !keep
             && let Some(stage) = lock(&closed.stage).take()
@@ -472,6 +505,107 @@ pub(super) struct RunCommands {
     tainted_allowed: Mutex<HashSet<String>>,
 }
 
+/// The run a command's MCP bridge belongs to.
+struct BridgeGate {
+    ai: std::sync::Weak<Ai>,
+    run: String,
+    orb: Option<String>,
+    /// The command's own call.
+    call: String,
+    /// The servers it could use as the command started.
+    allowed: Vec<String>,
+    /// What the Orb's file listed in `tools` then.
+    tools: Option<Vec<ToolPattern>>,
+    /// Held while a call asks: a command can call several tools at once,
+    /// and the run asks you about one at a time.
+    asking: Mutex<()>,
+}
+
+impl BridgeGate {
+    fn with<T>(&self, act: impl FnOnce(&Ai, &WorkspaceEngine) -> T) -> Option<T> {
+        let ai = self.ai.upgrade()?;
+        let engine = ai.engine().ok()?;
+        Some(act(&ai, &engine))
+    }
+}
+
+impl super::mcp::BridgeRun for BridgeGate {
+    fn allowed(&self) -> Vec<String> {
+        self.with(|ai, engine| ai.mcp_still_allowed(engine, self.orb.as_deref(), &self.allowed))
+            .unwrap_or_default()
+    }
+
+    fn approve(
+        &self,
+        caller: &Arc<Caller>,
+        (server, tool, arguments): (&str, &str, &Value),
+    ) -> Result<(), (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            ai.approve_server_call(
+                engine,
+                &self.run,
+                (self.orb.as_deref(), &self.allowed),
+                (&self.call, Some(caller)),
+                (server, tool, arguments),
+            )?;
+            ai.gate(tool, &arguments.to_string());
+            Ok(())
+        })
+        .unwrap_or_else(|| Err((403, "This MCP call was denied.".to_owned())))
+    }
+
+    fn take(&self, source: &str) -> bool {
+        self.with(|ai, engine| ai.take_server_text(engine, &self.run, source))
+            .unwrap_or(false)
+    }
+
+    fn plugin_tools(&self) -> Vec<crate::PluginTool> {
+        self.with(|ai, engine| {
+            ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref())
+        })
+        .unwrap_or_default()
+    }
+
+    fn may_send(&self) -> MaySend {
+        self.ai
+            .upgrade()
+            .map_or(MaySend::Never, |ai| ai.may_send(&self.run))
+    }
+
+    fn ended(&self, caller: &Caller) {
+        // A call that you allowed can also fail before it starts, as when
+        // its server doesn't answer. Its program hears that.
+        if let Some(ai) = self.ai.upgrade()
+            && caller.allowed_in_vain()
+            && (!caller.waits() || !ai.run_works(&self.run))
+        {
+            ai.note_allowed_too_late(&self.run);
+        }
+    }
+
+    fn call_plugin(
+        &self,
+        caller: &Arc<Caller>,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            let tools =
+                || ai.plugin_tools_since(engine, self.orb.as_deref(), self.tools.as_deref());
+            ai.call_plugin_inside(
+                engine,
+                &self.run,
+                (&self.call, caller),
+                &tools,
+                (tool, arguments),
+            )
+        })
+        .unwrap_or_else(|| Err((403, "This call was denied.".to_owned())))
+    }
+}
+
 /// A command still running, which a poll follows.
 struct Session {
     id: String,
@@ -481,7 +615,7 @@ struct Session {
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
     /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
-    mcp_bridge: Mutex<Option<super::mcp::McpBridge>>,
+    mcp_bridge: Mutex<Option<(Option<super::mcp::McpBridge>, orb_runtime::NouraMcp)>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -492,6 +626,9 @@ struct Session {
     /// Its stage held a file labelled member or download, so its output is
     /// untrusted however little else Noura can see.
     untrusted_stage: bool,
+    /// The domains of the restricted folders its stage lacked, or none in
+    /// a workspace without any and for one that ran outside the sandbox.
+    left_out: Option<Vec<String>>,
 }
 
 impl Session {
@@ -569,8 +706,10 @@ fn lossy_tail(bytes: &[u8]) -> String {
 
 /// How a call follows its command.
 enum Follow {
-    /// Until it ends, or until the system's clock reads this time.
-    Until(jiff::Timestamp),
+    /// Until it ends, or until the system's clock reads this time. After
+    /// a call that the command makes asked you, it follows for the whole
+    /// duration again.
+    Until(jiff::Timestamp, Duration),
     /// A background command: for this long, then it keeps running.
     Starting(Duration),
 }
@@ -742,7 +881,19 @@ fn reach_of(engine: &WorkspaceEngine, orb: &Orb, links: &[String]) -> Vec<String
 /// What a run's stage holds and what its commands may write: the Orb's
 /// `reads` and `writes`, the whole workspace for the default Orb, and
 /// each skill that's on, read-only.
-fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -> StageScope {
+/// It leaves out the restricted folders that `chat` hasn't read from, `seen`.
+fn stage_scope(
+    engine: &WorkspaceEngine,
+    orb: Option<&Orb>,
+    skills: &[String],
+    (chat, seen): (&str, Vec<Source>),
+) -> StageScope {
+    let chat = format!(
+        "{}/chat.md",
+        engine
+            .chat_folder(chat)
+            .unwrap_or_else(|_| "Chats".to_owned())
+    );
     let hidden = skills
         .iter()
         .map(|name| format!(".agents/skills/{name}"))
@@ -753,6 +904,8 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
             reads: Reach::Everything,
             writes: Reach::Everything,
             hidden,
+            seen,
+            chat,
         };
     };
     let reads = if orb.reads.is_empty() {
@@ -770,8 +923,25 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
         reads,
         writes,
         hidden,
+        seen,
+        chat,
     }
 }
+
+/// What the model hears when a stage lacks a folder.
+const LEFT_OUT: &str = "Some folders are missing here because not everyone who can read this chat can \
+                        read them. When the person's request needs one, call `read` with a path in it, \
+                        and the next command has that folder.";
+
+/// What the model hears about calls that a command made with `noura-mcp`
+/// and that lost their caller before they started.
+const NEVER_RAN: &str = "Nothing waited for these calls anymore, so they never ran. One with \
+                         `same_call_ran` ran when the command made the same call again.";
+
+/// What the model hears about such calls that started, and lost their
+/// caller before the answer came.
+const UNANSWERED: &str = "These calls started, but nothing received their answers. They may have \
+                          done their work, so check before you make them again.";
 
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
@@ -782,7 +952,15 @@ fn failed(code: &'static str, message: impl Into<String>) -> Settled {
 }
 
 /// What a command's write-back did, for the model.
-fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -> Value {
+/// What the model hears about the changes in `report`. Unless you `decided`
+/// on all of the `declined` ones, some lost their question as the run
+/// stopped here.
+fn changes_value(
+    report: &WriteBack,
+    approved: &[String],
+    declined: &[String],
+    decided: bool,
+) -> Value {
     let written: Vec<Value> = report
         .written
         .iter()
@@ -821,8 +999,12 @@ fn changes_value(report: &WriteBack, approved: &[String], declined: &[String]) -
     }
     if !declined.is_empty() {
         value["declined"] = json!(declined);
-        value["declined_note"] =
-            json!("The person declined these changes. They stay as they were.");
+        value["declined_note"] = json!(if decided {
+            "The person declined these changes. They stay as they were."
+        } else {
+            "The run stopped or moved to another device before the person decided on these \
+             changes. They stay as they were."
+        });
     }
     value
 }
@@ -971,8 +1153,43 @@ impl Ai {
         // in the workspace itself.
         let mut policy = Policy::new(commands.folders.clone());
         let mut untrusted_stage = false;
+        let not_marked = |error: local_core::CoreError| {
+            tracing::warn!(code = %error.code, "a command didn't start: no mark");
+            failed(
+                super::tools::TOOL_FAILED,
+                "Noura couldn't start the command.",
+            )
+        };
+        let mut left_out: Option<Vec<String>> = None;
+        // Outside the sandbox nothing keeps a command from any file, so it
+        // counts as having read every restricted folder.
+        if !sandboxed && engine.may_restrict() {
+            let all = engine.restricted_folders();
+            self.take_restricted(engine, run, &all)
+                .and_then(|()| engine.begin_loose(run, &all))
+                .map_err(not_marked)?;
+        }
         if !full_access {
-            let scope = stage_scope(engine, orb.as_ref(), &skills);
+            let chat = lock(&self.state)
+                .runs
+                .get(run)
+                .map(|run| run.chat.clone())
+                .unwrap_or_default();
+            let seen = self.run_sources(engine, run);
+            let mut scope = stage_scope(engine, orb.as_ref(), &skills, (&chat, seen));
+            if engine.may_restrict() {
+                let out: Vec<String> = engine
+                    .stage_leaves_out(&scope)
+                    .into_iter()
+                    .map(|source| source.domain)
+                    .collect();
+                let mut shown = engine.restricted_folders();
+                shown.retain(|source| !out.contains(&source.domain));
+                self.take_restricted(engine, run, &shown)
+                    .map_err(not_marked)?;
+                scope.seen = self.run_sources(engine, run);
+                left_out = Some(out);
+            }
             let mut held = lock(&commands.stage);
             let reopen = held
                 .as_ref()
@@ -1159,11 +1376,13 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
-        if let Some(orb) = &orb {
-            for (key, value) in self.orb_env_values(engine, orb) {
-                env.retain(|(existing, _)| existing != &key);
-                env.push((key, value));
-            }
+        let secrets = orb
+            .as_ref()
+            .map(|orb| self.orb_env_values(engine, orb))
+            .unwrap_or_default();
+        for (key, value) in &secrets {
+            env.retain(|(existing, _)| existing != key);
+            env.push((key.clone(), value.clone()));
         }
         // A host name carrying workspace text is refused before DNS even
         // when the Orb's `network` holds it, so it asks every time.
@@ -1180,81 +1399,53 @@ impl Ai {
         }
         let allowed_mcp = self.mcp.allowed_ids(orb.as_ref());
         let mut mcp_bridge = None;
-        if !allowed_mcp.is_empty() {
-            match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
-                Ok(bin_dir) => {
-                    policy = policy.with_path_entry(bin_dir);
-                    let run_id = run.to_owned();
-                    let orb_approve = orb.clone();
-                    let run_taint = run.to_owned();
-                    let ai_approve = self.weak_self();
-                    let ai_taint = self.weak_self();
-                    let approve = Arc::new(move |server: &str, tool: &str, args: &Value| -> bool {
-                        let Some(ai) = ai_approve.upgrade() else {
-                            return false;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return false;
-                        };
-                        if !ai.should_ask_mcp(&engine, &run_id, orb_approve.as_ref()) {
-                            return true;
-                        }
-                        let fake_call = AiToolCall {
-                            id: format!("mcp-{server}-{tool}"),
-                            name: format!("mcp:{server}/{tool}"),
-                            arguments: args.to_string(),
-                        };
-                        ai.ask_inside(
-                            &engine,
-                            &run_id,
-                            &fake_call,
-                            crate::approvals::Reason::External,
-                        )
-                    });
-                    let on_taint = Arc::new(move |server: &str, tool: &str| {
-                        let Some(ai) = ai_taint.upgrade() else {
-                            return;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return;
-                        };
-                        let step = engine
-                            .read_object(&run_taint)
-                            .ok()
-                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
-                            .map(|rec| rec.step)
-                            .unwrap_or(0);
-                        let _ = ai.note_untrusted(
-                            &run_taint,
-                            &engine,
-                            workspace_format::orb::UntrustedEntry {
-                                step,
-                                label: "mcp".to_owned(),
-                                source: format!("{server}/{tool}"),
-                            },
-                        );
-                    });
+        let patterns = orb.as_ref().map(|orb| orb.tools.clone());
+        let plugin_tools = self.plugin_tools_since(
+            engine,
+            orb.as_ref().map(|orb| orb.id.as_str()),
+            patterns.as_deref(),
+        );
+        if !allowed_mcp.is_empty() || !plugin_tools.is_empty() {
+            match orb_runtime::NouraMcp::stage(commands.folders.scratch()) {
+                Ok(cli) => {
+                    if let Some(folder) = cli.folder() {
+                        policy = policy.with_path_entry(folder);
+                    }
+                    let gate = BridgeGate {
+                        ai: self.weak_self(),
+                        run: run.to_owned(),
+                        orb: orb.as_ref().map(|orb| orb.id.clone()),
+                        call: call.id.clone(),
+                        allowed: allowed_mcp.clone(),
+                        tools: patterns,
+                        asking: Mutex::new(()),
+                    };
+                    let target = lock(&self.state)
+                        .runs
+                        .get(run)
+                        .and_then(|run| run.targets.get(&call.id).cloned());
                     match super::mcp::McpBridge::start(
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
-                        allowed_mcp,
-                        approve,
-                        on_taint,
+                        Arc::new(gate),
+                        Arc::new(CommandCalls::of(call.clone(), target, secrets)),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {
                                 p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
                             });
                             env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
-                            mcp_bridge = Some(bridge);
+                            mcp_bridge = Some((Some(bridge), cli));
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the MCP loopback bridge didn't start");
+                            // Without a bridge to call, `noura-mcp` says so.
+                            mcp_bridge = Some((None, cli));
                         }
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "the noura-mcp helper script didn't stage");
+                    tracing::warn!(%error, "`noura-mcp` wasn't staged");
                 }
             }
         }
@@ -1263,7 +1454,7 @@ impl Ai {
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
         let sandbox = (host.sandbox)(policy, mode);
         let request = StartRequest {
-            argv: orb_runtime::shell(&command, python),
+            argv: orb_runtime::shell(&command, python, mcp_bridge.is_some()),
             cwd: None,
             env,
             stdin: Stdin::Piped,
@@ -1275,6 +1466,12 @@ impl Ai {
         // window to count from when the command started, not from whenever
         // this thread next runs.
         let started_at = self.system.now();
+        // Its tools may have taken long to download, and the run may have
+        // stopped or moved meanwhile, or Noura may quit.
+        let quitting = self.quitting.read().unwrap_or_else(PoisonError::into_inner);
+        if *quitting || !self.run_works(run) {
+            return Err(Settled::Interrupted);
+        }
         let process = match sandbox.start(request) {
             Ok(process) => process,
             Err(error) => {
@@ -1297,8 +1494,10 @@ impl Ai {
             log_name,
             service: service.clone(),
             untrusted_stage,
+            left_out,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
+        drop(quitting);
         {
             let started: Vec<String> = session
                 .sandbox
@@ -1323,9 +1522,10 @@ impl Ai {
                 started_at
                     .checked_add(host.yield_after)
                     .unwrap_or(started_at),
+                host.yield_after,
             ),
         };
-        let followed = self.follow(run, &session, follow);
+        let followed = self.follow(run, &session, follow)?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1379,7 +1579,7 @@ impl Ai {
             .now()
             .checked_add(wait)
             .unwrap_or_else(|_| self.system.now());
-        let followed = self.follow(run, &session, Follow::Until(until));
+        let followed = self.follow(run, &session, Follow::Until(until, wait))?;
         let mut result = self.finish_call(run, engine, call, &commands, &session, followed);
         if !notes.is_empty() {
             result["notes"] = json!(notes);
@@ -1388,8 +1588,20 @@ impl Ai {
     }
 
     /// Read `session`'s output into its log until it ends or `follow`
-    /// says to stop reading. Stop ends the command.
-    fn follow(&self, run: &str, session: &Session, follow: Follow) -> Followed {
+    /// says to stop reading. Stop ends the command. One that a quit ended is
+    /// interrupted, with no result.
+    fn follow(
+        &self,
+        run: &str,
+        session: &Session,
+        mut follow: Follow,
+    ) -> Result<Followed, Settled> {
+        let calls = lock(&session.mcp_bridge)
+            .as_ref()
+            .and_then(|(bridge, _)| bridge.as_ref())
+            .map(|bridge| bridge.calls().clone());
+        let mut asked = false;
+        let mut looked = self.system.now();
         let mut cut = Cut::default();
         let mut log = std::fs::OpenOptions::new()
             .create(true)
@@ -1416,7 +1628,7 @@ impl Ai {
                 Ok(read) => read,
                 Err(error) => {
                     tracing::warn!(%error, "a command's output couldn't be read");
-                    return Followed {
+                    return Ok(Followed {
                         cut,
                         exit: Some(Exit {
                             code: None,
@@ -1426,7 +1638,7 @@ impl Ai {
                             sandbox_denied: false,
                         }),
                         stopped,
-                    };
+                    });
                 }
             };
             *lock(&session.seq) = read.next_seq;
@@ -1443,22 +1655,39 @@ impl Ai {
                 cut.push(&bytes);
             }
             if let Some(exit) = read.exit {
-                return Followed {
+                if exit.terminated && !stopped && self.is_quitting() {
+                    return Err(Settled::Interrupted);
+                }
+                return Ok(Followed {
                     cut,
                     exit: Some(exit),
                     stopped,
-                };
+                });
             }
+            // While you decide, the model has nothing to do: a call that
+            // returned would only have it poll, or end the run and with it
+            // the question.
+            let now = self.system.now();
+            let asks = calls
+                .as_ref()
+                .is_some_and(|calls| self.asks_inside(run, calls));
+            if asks || asked {
+                self.pause_clock(run, now.duration_since(looked));
+                if let Follow::Until(until, window) = &mut follow {
+                    *until = now.checked_add(*window).unwrap_or(now).max(*until);
+                }
+            }
+            (asked, looked) = (asks, now);
             let done = match &follow {
-                Follow::Until(until) => self.system.now() >= *until,
+                Follow::Until(until, _) => now >= *until,
                 Follow::Starting(window) => started.elapsed() >= *window,
             };
             if done && !stopped {
-                return Followed {
+                return Ok(Followed {
                     cut,
                     exit: None,
                     stopped,
-                };
+                });
             }
         }
     }
@@ -1475,16 +1704,34 @@ impl Ai {
         session: &Session,
         followed: Followed,
     ) -> Value {
+        // From here on, none of its calls starts, even one you allow now.
+        let left = if followed.exit.is_some() {
+            lock(&session.mcp_bridge)
+                .as_ref()
+                .and_then(|(bridge, _)| bridge.as_ref())
+                .map(|bridge| bridge.calls().end())
+                .unwrap_or_default()
+        } else {
+            LeftBehind::default()
+        };
         let (output, cut) = followed.cut.text(&session.log_name);
         let mut result = json!({ "output": output });
         if cut {
             result["log"] = json!(session.log_name);
         }
+        if let Some(left_out) = &session.left_out {
+            result["left_out"] = json!(left_out);
+            if !left_out.is_empty() {
+                result["left_out_note"] = json!(LEFT_OUT);
+            }
+        }
         let network = lock(&session.pass)
             .as_ref()
             .map(ProxyPass::network_use)
             .unwrap_or_default();
-        if session.took_in(&network) {
+        // The arguments of the calls it left are a program's words, which
+        // can carry what the program read.
+        if session.took_in(&network) || left != LeftBehind::default() {
             result["untrusted"] = json!("command");
         }
         if let Some(hosts) = self.ask_for_hosts(run, engine, call, commands, &network) {
@@ -1511,6 +1758,14 @@ impl Ai {
         }
         if exit.timed_out {
             result["timed_out"] = json!(true);
+        }
+        if !left.never_ran.is_empty() {
+            result["never_ran"] = json!(left.never_ran);
+            result["never_ran_note"] = json!(NEVER_RAN);
+        }
+        if !left.unanswered.is_empty() {
+            result["unanswered"] = json!(left.unanswered);
+            result["unanswered_note"] = json!(UNANSWERED);
         }
         if followed.stopped || exit.terminated {
             result["stopped"] = json!(true);
@@ -1579,6 +1834,9 @@ impl Ai {
                     .any(|entry| host_entry_covers(entry, host))
             })
         };
+        // Whether you decided on every declined host, or the run stopped
+        // here first.
+        let decided = Cell::new(true);
         // Ask about `host` for `reason` unless this call already asked or a
         // fresh approval of yours covers it; returns whether it may reach.
         let allow = |host: &str, reason: Reason, asked: &mut Vec<String>| -> Option<bool> {
@@ -1597,6 +1855,9 @@ impl Ai {
                 Decision::Runs => true,
                 Decision::Asks(_) => self.ask_inside(engine, run, call, reason),
             };
+            if !allowed_now && !self.run_works(run) {
+                decided.set(false);
+            }
             Some(allowed_now)
         };
         for attempt in &network.attempts {
@@ -1743,7 +2004,12 @@ impl Ai {
         }
         if !declined.is_empty() {
             value["declined"] = json!(declined);
-            value["declined_note"] = json!("The person declined these hosts.");
+            value["declined_note"] = json!(if decided.get() {
+                "The person declined these hosts."
+            } else {
+                "The run stopped or moved to another device before the person decided on these \
+                 hosts."
+            });
         }
         Some(value)
     }
@@ -1760,6 +2026,8 @@ impl Ai {
     ) -> Option<Value> {
         let mut held = lock(&commands.stage);
         let (stage, scope) = held.as_mut()?;
+        // It may have read more meanwhile, through a tool it called.
+        scope.seen = self.run_sources(engine, run);
         let mut report = match engine.write_back(stage, scope) {
             Ok(report) => report,
             Err(error) => {
@@ -1774,14 +2042,9 @@ impl Ai {
         };
         let mut approved = Vec::new();
         let mut declined = Vec::new();
+        let mut decided = true;
         for change in std::mem::take(&mut report.held) {
-            let facts = approvals::held_change_facts(&change);
-            let policy = self.policy(run, engine);
-            let allow = match approvals::decide(&facts, policy.context, policy.mode) {
-                Decision::Runs => true,
-                Decision::Asks(reason) => self.ask_inside(engine, run, call, reason),
-            };
-            if allow {
+            if self.allows_held(run, engine, call, scope, &change) {
                 match engine.apply_held(stage, scope, &change.path) {
                     Ok(applied) => {
                         report.written.extend(applied.written);
@@ -1797,11 +2060,47 @@ impl Ai {
                 if let Err(error) = engine.drop_held(stage, &change.path) {
                     tracing::warn!(code = %error.code, "a declined change stayed in the stage");
                 }
+                decided &= self.run_works(run);
                 declined.push(change.path);
             }
         }
-        let value = changes_value(&report, &approved, &declined);
+        let value = changes_value(&report, &approved, &declined, decided);
         (value.as_object().is_some_and(|object| !object.is_empty())).then_some(value)
+    }
+
+    /// Whether the held `change` may land, by your approvals or your answer.
+    /// That others may read what a command writes says nothing about where it
+    /// writes, unless you allowed this very change, as in `gate_call`.
+    fn allows_held(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        call: &AiToolCall,
+        scope: &StageScope,
+        change: &HeldChange,
+    ) -> bool {
+        let ask = |change: &HeldChange| {
+            let policy = self.policy(run, engine);
+            let shares = super::restricted::shares(engine, &policy.sources, &change.path);
+            let facts = approvals::held_change_facts(change, shares);
+            match approvals::decide(&facts, policy.context, policy.mode) {
+                Decision::Runs => Some(false),
+                Decision::Asks(reason) => self.ask_how(engine, run, call, reason, None, None),
+            }
+        };
+        match ask(change) {
+            None => false,
+            Some(false) if change.reason == HoldReason::SharesText => {
+                let place = engine
+                    .held_beside_sharing(scope, &change.path)
+                    .unwrap_or(Some(HoldReason::WriteOutside));
+                place.is_none_or(|reason| {
+                    let path = change.path.clone();
+                    ask(&HeldChange { path, reason }).is_some()
+                })
+            }
+            Some(_) => true,
+        }
     }
 
     /// Write the services the run keeps running, the programs it started,
@@ -1902,10 +2201,14 @@ impl Ai {
     /// The run `run` ended, or waits for you when `waiting`: its commands
     /// stop, and its stage goes once it ended.
     pub(crate) fn end_commands(&self, run: &str, waiting: bool) {
-        if !self.commands.close_run(run, waiting) {
-            return;
-        }
+        let had_services = self.commands.close_run(run, waiting);
         if let Ok(engine) = self.engine() {
+            if let Err(error) = engine.end_loose(run) {
+                tracing::warn!(code = %error.code, "a command's mark stayed open");
+            }
+            if !had_services {
+                return;
+            }
             let hint = self.record_path(run);
             if let Err(error) = super::orbs::update_record(
                 &engine,
@@ -1918,10 +2221,63 @@ impl Ai {
         }
     }
 
+    /// End every run's commands at once as Noura quits, each on a thread of
+    /// its own, and start none from now on. Their stages stay for the next
+    /// launch.
+    pub(super) fn stop_commands_to_quit(&self) -> Vec<std::thread::JoinHandle<()>> {
+        *self
+            .quitting
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+        self.commands
+            .running()
+            .into_iter()
+            .filter_map(|session| {
+                std::thread::Builder::new()
+                    .name("quit-command".to_owned())
+                    .spawn(move || {
+                        let _ = session.sandbox.terminate(session.process);
+                    })
+                    .inspect_err(|error| tracing::warn!(%error, "a command wasn't ended"))
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Kill every command that still runs, each on a thread of its own that
+    /// holds a copy of `killing` until then.
+    pub(super) fn kill_commands(&self, killing: &std::sync::mpsc::Sender<()>) {
+        for session in self.commands.running() {
+            let killing = killing.clone();
+            std::thread::spawn(move || {
+                let _ = session.sandbox.kill(session.process);
+                drop(killing);
+            });
+        }
+    }
+
+    /// Whether Noura quits.
+    pub(super) fn is_quitting(&self) -> bool {
+        *self.quitting.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The run `run` went to another device: its commands stop here. Its
+    /// record keeps its services for that device, and its stage stays, as
+    /// it may hold a change that waits for you.
+    pub(crate) fn leave_commands(&self, run: &str) {
+        self.commands.close_run(run, true);
+        if let Ok(engine) = self.engine()
+            && let Err(error) = engine.end_loose(run)
+        {
+            tracing::warn!(code = %error.code, "a command's mark stayed open");
+        }
+    }
+
     /// At launch: finish the write-backs a quit cut short, and let the
     /// stages of runs that ended go. A change the write-back holds stays
     /// in the stage for the run, which asks again when it goes on.
     pub(crate) fn tend_commands(&self, engine: &Arc<WorkspaceEngine>, records: &[orb::OrbRun]) {
+        engine.end_left_loose();
         let app_data = &self.commands.app_data;
         for run in Stage::interrupted(app_data) {
             let Some(record) = records.iter().find(|record| record.id == run) else {
@@ -1933,7 +2289,8 @@ impl Ai {
             let orb = (record.orb_id != orb::DEFAULT_ORB_ID)
                 .then(|| super::orbs::read(engine, &record.orb_id).ok())
                 .flatten();
-            let scope = stage_scope(engine, orb.as_ref(), &[]);
+            let seen = engine.chat_took_in(&record.chat_id);
+            let scope = stage_scope(engine, orb.as_ref(), &[], (&record.chat_id, seen));
             let Ok(mut stage) = Stage::open(&folders, scope.writable()) else {
                 continue;
             };

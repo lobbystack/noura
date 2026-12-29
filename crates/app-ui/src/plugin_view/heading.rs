@@ -2,7 +2,7 @@
 
 use app_core::{
     ButtonIcon, Choice, HeadingLevel, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind,
-    ViewNode,
+    ViewNode, i18n::Lang,
 };
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text::LayoutJob, vec2};
 
@@ -151,21 +151,23 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             match detail {
                 // A period heading's detail is the rest of its title.
                 Some(detail) if period => {
-                    let mut job = LayoutJob::default();
-                    title.append_to(
-                        &mut job,
-                        ui.style(),
-                        egui::FontSelection::Default,
-                        Align::Center,
-                    );
-                    themed_text(ui.ctx(), format!(" {detail}"), size, Weight::Regular)
-                        .color(palette.foreground)
-                        .append_to(
-                            &mut job,
-                            ui.style(),
-                            egui::FontSelection::Default,
-                            Align::Center,
-                        );
+                    let job_of = |ui: &Ui, text: &str| {
+                        let mut job = LayoutJob::default();
+                        let parts = [
+                            themed_text(ui.ctx(), text, size, weight),
+                            themed_text(ui.ctx(), format!(" {detail}"), size, Weight::Regular),
+                        ];
+                        for part in parts {
+                            part.color(color).append_to(
+                                &mut job,
+                                ui.style(),
+                                egui::FontSelection::Default,
+                                Align::Center,
+                            );
+                        }
+                        job
+                    };
+                    let job = job_of(ui, text);
                     // The buttons take their room first, from the end, and
                     // the title shortens to fit what's left in a narrow
                     // window.
@@ -181,6 +183,12 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &job));
                     controls(&mut end, node, page, fold, kit);
                     let room = row.width() - end.min_rect().width() - SPACE_16;
+                    // A title that still doesn't fit keeps its year and
+                    // shortens its month.
+                    let job = match short_month(crate::common::lang(ui.ctx()), text) {
+                        Some(short) if wanted(ui, &job) > room => job_of(ui, &short),
+                        _ => job,
+                    };
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         ui.add(egui::Label::new(job).truncate());
@@ -218,6 +226,23 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             ui.add_space(gap.max(0.0));
         }
     });
+}
+
+/// `title` with the month it names shortened, as `Dec` for `December`, or
+/// none when it names no month or its name is short already.
+fn short_month(lang: Lang, title: &str) -> Option<String> {
+    (1..=12).find_map(|month| {
+        let (name, short) = (lang.month_name(month), lang.short_month_name(month));
+        let lower = title.to_lowercase();
+        let at = lower.find(&name.to_lowercase())?;
+        let whole = title.get(at..at + name.len())?;
+        let mut short = short.to_owned();
+        if whole.starts_with(char::is_uppercase) {
+            let first: String = short.chars().take(1).flat_map(char::to_uppercase).collect();
+            short = first + short.chars().skip(1).collect::<String>().as_str();
+        }
+        (short.len() < name.len()).then(|| title.replacen(whole, &short, 1))
+    })
 }
 
 /// What a page heading's controls give up so its title stays readable,

@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura est l’espace de travail de bureau ouvert, sous licence MIT, conçu pour les humains et l’IA. Gardez votre second cerveau personnel ou les connaissances de votre entreprise en fichiers Markdown ordinaires dans un dossier qui vous appartient. Comme tout est en Markdown, l’IA peut gérer ce dossier directement pour créer et assigner des tâches, rédiger de la documentation, organiser des projets et enregistrer ce qu’elle doit retenir.
 
-Tout hors fichiers et éditeur est une extension. Noura intègre six extensions dès le départ (Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA) et s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
+Tout hors fichiers et éditeur est une extension. Tâches et Calendrier sont livrées avec Noura. Projets, Graphe, Dictée, Transcription, Chat et Orbs se téléchargent quand vous les ajoutez. Noura s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
 
 ## Premiers pas
 
@@ -44,9 +44,9 @@ Les fichiers, la recherche, l’éditeur Markdown et les visionneuses PDF et ima
 
 | Couche | Fonctionnalités | Par défaut dans les nouveaux espaces |
 | --- | --- | --- |
-| Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Settings** | Toujours actif |
-| Extensions intégrées | Tâches, Projets, Calendrier, Dictée, Transcription | Activé |
-| Extension IA | Clavardage IA, réglages des fournisseurs, Orbs | Désactivé jusqu’à activation dans `Settings > Plugins` |
+| Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Réglages** | Toujours actif |
+| Extensions livrées avec Noura | Tâches, Calendrier | Activé |
+| Extensions à télécharger | Projets, Graphe, Dictée, Transcription, Chat, Orbs | Désactivé jusqu’à ce que vous les ajoutiez |
 
 ## Extensions, auto-hébergement et référence
 

@@ -80,6 +80,8 @@ pub(super) struct Membership {
     listed: Option<Instant>,
     /// Whether you opened the section.
     opened: bool,
+    /// Whether the policy is fresh for the listing that comes next.
+    policy_fresh: bool,
     /// Whether Noura keeps trying a server it couldn't reach.
     pub(super) reaching: bool,
 }
@@ -98,21 +100,30 @@ impl Membership {
     /// When [`Self::tick`] lists the section again, opened or not. A round
     /// that waits for the server ends by then, so a request reaches you on
     /// time even while sync has nothing to pull.
-    pub(super) fn next_listing(&self) -> Instant {
+    pub(super) fn next_listing(&self, every: Duration) -> Instant {
+        self.listed
+            .map_or_else(Instant::now, |at| at + self.wait(every))
+    }
+
+    /// How long a listing lasts, at least `every`.
+    fn wait(&self, every: Duration) -> Duration {
         let wait = if self.opened { LIST_AGAIN } else { WATCH_AGAIN };
-        self.listed.map_or_else(Instant::now, |at| at + wait)
+        wait.max(every)
     }
 
     /// Follows the approval in progress, and lists the section again every
-    /// so often, opened or not, so a new request reaches you.
+    /// so often, at least `every` apart, opened or not, so a new request
+    /// reaches you. A listing takes two calls, which leaves time for what
+    /// you write in between. Returns whether it asked the server.
     pub(super) async fn tick(
         &mut self,
         service: Option<&mut SyncService>,
         folder: &mut Folder,
         app_data: &Path,
-    ) {
+        every: Duration,
+    ) -> bool {
         let Some(service) = service else {
-            return;
+            return false;
         };
         if let Some(offer) = self.offer.as_mut() {
             match service.approval_code(offer).await {
@@ -132,21 +143,30 @@ impl Membership {
                     self.screen.problem = Some(members_message(&error));
                 }
             }
-            return;
+            return true;
         }
-        let wait = if self.opened { LIST_AGAIN } else { WATCH_AGAIN };
-        if self.listed.is_some_and(|at| at.elapsed() < wait) {
-            return;
+        if self
+            .listed
+            .is_some_and(|at| at.elapsed() < self.wait(every))
+        {
+            return false;
         }
         let device = service.credentials().keys.device();
-        let listed = match InvitationBook::open(app_data, device) {
-            Ok(mut book) => self.refresh(service, folder, &mut book).await,
-            Err(error) => Err(error),
+        let listed = if std::mem::take(&mut self.policy_fresh) {
+            match InvitationBook::open(app_data, device) {
+                Ok(mut book) => self.list(service, folder, &mut book).await,
+                Err(error) => Err(error),
+            }
+        } else {
+            Self::refresh_policy(service, folder)
+                .await
+                .map(|fresh| self.policy_fresh = fresh)
         };
         if let Err(error) = listed {
             tracing::warn!(kind = ?error.code(), "the Members section didn't refresh");
             self.listed = Some(Instant::now());
         }
+        true
     }
 
     pub(super) async fn act(
@@ -220,9 +240,13 @@ impl Membership {
                     .await?;
                 self.screen.copy = Some(LinkText(created.url));
                 Some(format!(
-                    "Copied the {} invitation link. Send it over a channel you trust.",
+                    "Copied the {} invitation link.",
                     role_name(role).to_lowercase()
                 ))
+            }
+            MembersAction::SetName(name) => {
+                sync.set_your_name(&name)?;
+                None
             }
             MembersAction::CopyLink(invitation) => {
                 let url = service.invitation_url(&book, &invitation)?;
@@ -246,7 +270,7 @@ impl Membership {
             MembersAction::Remove(account) => {
                 sync.change_member(service, MemberChange::Remove(account))
                     .await?;
-                Some("Member removed. They keep files they already have.".into())
+                Some("Member removed.".into())
             }
             MembersAction::TransferOwner(account) => {
                 sync.change_member(service, MemberChange::TransferOwner(account))
@@ -258,9 +282,7 @@ impl Membership {
                 sync.change_member(service, MemberChange::Remove(own))
                     .await?;
                 self.screen = MembersScreen {
-                    unavailable: Some(
-                        "You left the workspace. Its files stay on this computer.".into(),
-                    ),
+                    unavailable: Some("You left the workspace.".into()),
                     ..MembersScreen::default()
                 };
                 return Ok(None);
@@ -328,14 +350,11 @@ impl Membership {
                 let mut list = access_of(sync, domain)?;
                 list.remove(&account);
                 sync.set_access(service, domain, &entries(&list)).await?;
-                Some(
-                    "Access removed. They can't read new changes, but keep copies they have."
-                        .into(),
-                )
+                Some("Access removed.".into())
             }
             MembersAction::HandOff { domain, account } => {
                 sync.hand_off_domain(service, domain, account).await?;
-                Some("Folder transferred. You keep copies you have.".into())
+                Some("Folder transferred.".into())
             }
             MembersAction::DeleteFolder(domain) => {
                 sync.delete_domain(service, domain).await?;
@@ -344,13 +363,13 @@ impl Membership {
                         .into(),
                 )
             }
-            MembersAction::ConfirmMove(rid) => {
-                sync.confirm_move(rid);
+            MembersAction::ConfirmMove { rid, shown } => {
+                sync.confirm_move(rid, shown);
                 sync.round(service, 0).await?;
                 Some("You confirmed the move.".into())
             }
-            MembersAction::ConfirmHeld(path) => {
-                sync.confirm_held(&path)?;
+            MembersAction::ConfirmHeld { folder, people } => {
+                sync.confirm_held(&folder, &people)?;
                 sync.round(service, 0).await?;
                 Some("Confirmed".into())
             }
@@ -377,17 +396,43 @@ impl Membership {
         folder: &mut Folder,
         book: &mut InvitationBook,
     ) -> Result<(), SyncError> {
+        self.policy_fresh = false;
+        Self::refresh_policy(service, folder).await?;
+        self.list(service, folder, book).await
+    }
+
+    /// Takes the workspace's policy again. False when nothing syncs.
+    async fn refresh_policy(
+        service: &mut SyncService,
+        folder: &mut Folder,
+    ) -> Result<bool, SyncError> {
         let Some(sync) = folder.sync_mut() else {
-            return Ok(());
+            return Ok(false);
         };
-        let workspace = sync.workspace();
         if sync.remote_mut().is_none() {
             sync.connect(service).await?;
         }
         let Some(remote) = sync.remote_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         service.refresh_policy(remote).await?;
+        Ok(true)
+    }
+
+    /// Lists the section again, once its workspace's policy is fresh.
+    async fn list(
+        &mut self,
+        service: &mut SyncService,
+        folder: &mut Folder,
+        book: &mut InvitationBook,
+    ) -> Result<(), SyncError> {
+        let Some(sync) = folder.sync_mut() else {
+            return Ok(());
+        };
+        let workspace = sync.workspace();
+        let Some(remote) = sync.remote_mut() else {
+            return Ok(());
+        };
         let policy = remote.policy().clone();
         let snapshot = policy.head_snapshot().clone();
         let account = service.credentials().account;
@@ -405,10 +450,15 @@ impl Membership {
         };
         let shown = MembersScreen::of(&snapshot, account, &invitations)
             .with_requests(&snapshot, &requests)
-            .with_folders(&policy, account, sync);
+            .with_folders(&policy, account, sync)
+            .with_names(sync);
         self.requests = requests;
         self.listed = Some(Instant::now());
         self.screen = MembersScreen {
+            your_name: snapshot
+                .role(&account)
+                .filter(|role| *role != crate::members::Role::Viewer)
+                .map(|_| sync.your_name().unwrap_or_default()),
             copy: self.screen.copy.take(),
             notice: self.screen.notice.take(),
             problem: self.screen.problem.take(),

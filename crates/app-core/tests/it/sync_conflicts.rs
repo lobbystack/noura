@@ -281,6 +281,56 @@ async fn two_new_files_whose_paths_collide_end_at_distinct_names() {
     );
 }
 
+/// Both devices make a file with one name. One of them sees the other's step
+/// aside, and deletes its own: the one that's left has its name everywhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_has_its_own_name_again_once_the_other_is_gone() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    // Which of two files steps aside goes by their digests, so there are
+    // several of each kind to meet both cases.
+    let names: Vec<String> = (0..6)
+        .flat_map(|n| [format!("Bonus {n}.png"), format!("Bonus {n}.md")])
+        .collect();
+    for name in &names {
+        a.write(name, format!("the laptop's {name}\n").as_bytes());
+        b.write(name, format!("the desktop's {name}\n").as_bytes());
+    }
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    let mut aside = 0;
+    for (path, bytes) in b.files() {
+        if path.contains("Bonus") && bytes.starts_with(b"the desktop's") {
+            aside += usize::from(!path.contains("(2)"));
+            std::fs::remove_file(b.path(&path)).unwrap();
+        }
+    }
+    assert!(aside > 0, "none of the laptop's files stepped aside");
+    for _ in 0..3 {
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+        sync_a.round(&mut service, 0).await.expect("a round");
+    }
+    assert_eq!(b.files(), a.files());
+    for name in &names {
+        assert!(b.path(name).exists(), "{name}");
+    }
+}
+
 /// A link rewrite after a rename is an ordinary edit of the linking file
 /// (ADR 0005): against an edit of the same file on another device, both
 /// versions stay and wait for you, as any two edits do. The device that

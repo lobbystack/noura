@@ -208,6 +208,7 @@ fn menu_places() {
     let places = SupportPlaces::new();
     let harness = &mut opened.harness;
     app(harness).set_orb_places(places.places.clone());
+    app(harness).set_runs_orbs_on_servers(true);
     settle(harness);
     open(harness, run);
 

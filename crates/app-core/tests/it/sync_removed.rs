@@ -198,10 +198,9 @@ async fn a_removed_member_stops_and_shows_who_removed_it() {
     let round = sync_c.round(&mut ben.service, 0).await.expect("a round");
     assert_eq!((round.captured, round.pushed, round.applied), (0, 0, 0));
     let screen = FolderSyncScreen::of(&sync_c.status(), sync_c.paused());
-    assert!(
-        screen.ended.as_ref().is_some_and(
-            |line| line.contains("removed your account") && line.contains("Your files stay")
-        ),
+    assert_eq!(
+        screen.ended.as_deref(),
+        Some("Another device removed your account from this workspace. Sync stopped."),
         "{:?}",
         screen.ended
     );

@@ -65,6 +65,17 @@ fn with_nothing_typed_search_lists_the_recent_notes_and_a_few_commands() {
     let commands: Vec<String> = app
         .commands()
         .into_iter()
+        // Search doesn't offer itself, or what acts on a note while none is
+        // open.
+        .filter(|command| {
+            ![
+                app_core::command_id::COMMAND_PALETTE,
+                app_core::command_id::RENAME_FILE,
+                app_core::command_id::SHARE_LINK,
+                app_core::command_id::SAVE,
+            ]
+            .contains(&command.id.as_str())
+        })
         .take(EMPTY_COMMANDS)
         .map(|command| command.label)
         .collect();
@@ -399,4 +410,105 @@ fn mod_k_again_or_closing_leaves_search() {
     assert!(app.palette().is_some());
     app.close_palette();
     assert_eq!(app.palette(), None);
+}
+
+/// The files `app` lists for `query`, by name and by contents in the order
+/// they show, once the contents search has answered.
+fn found_files(app: &mut App, query: &str) -> Vec<String> {
+    app.set_palette_query(query);
+    settle(app);
+    rows(app)
+        .into_iter()
+        .filter(|(group, path)| *group != PaletteGroup::Commands && !path.is_empty())
+        .map(|(_, path)| path)
+        .collect()
+}
+
+const KIDS: &str = "Kids activities, church event, planning trip.md";
+
+fn everyday() -> Fixture {
+    Fixture::new(&[
+        ("Renovation.md", b"The kitchen needs two coats of paint.\n"),
+        (KIDS, b"x"),
+        ("Billing.md", b"Send the invoice on Friday.\n"),
+        ("Internal voice notes.md", b"x"),
+        ("Windows.md", b"Clean the glass first.\n"),
+        ("Grocery list.md", b"x"),
+        ("Meeting notes.md", b"x"),
+        ("Projects/Launch brief.md", b"x"),
+        ("Proposal, just a launch.md", b"x"),
+        ("Modern art.md", b"x"),
+        ("Cartoon.md", b"x"),
+        ("Caf\u{e9} menu.md", b"x"),
+    ])
+}
+
+/// Ten searches as people type them. Whole words come first, in names and
+/// then in text, and letters scattered over other words come last.
+#[test]
+fn whole_words_come_before_scattered_letters() {
+    let fixture = everyday();
+    let mut app = opened(&fixture);
+
+    for (query, expected) in [
+        // Only a note's text holds the words.
+        ("kitchen paint", vec!["Renovation.md", KIDS]),
+        ("invoice", vec!["Billing.md", "Internal voice notes.md"]),
+        ("kitchen ren", vec!["Renovation.md", KIDS]),
+        // A name that holds them comes before the text.
+        ("notes meeting", vec!["Meeting notes.md"]),
+        ("list", vec!["Grocery list.md"]),
+        ("cafe menu", vec!["Caf\u{e9} menu.md"]),
+        ("art", vec!["Modern art.md", "Cartoon.md"]),
+        // So does one whose initials they are, or whose folder holds them.
+        ("gl", vec!["Grocery list.md", "Windows.md"]),
+        ("proj launch", vec!["Projects/Launch brief.md"]),
+        // Scattered letters still find a file when nothing else does.
+        ("mtng nts", vec!["Meeting notes.md"]),
+    ] {
+        assert_eq!(found_files(&mut app, query), expected, "{query}");
+    }
+
+    // Filtered to names, the scattered ones stay, after the others.
+    app.set_palette_query("art");
+    app.set_palette_scope(app_core::SearchScope::Names);
+    let names: Vec<String> = rows(&app).into_iter().map(|(_, path)| path).collect();
+    assert_eq!(names[..2], ["Modern art.md", "Cartoon.md"]);
+    assert!(names[2..].contains(&KIDS.to_owned()), "{names:?}");
+}
+
+/// While you type, no file shows at the top only to be pushed down by the
+/// contents that arrive a moment later.
+#[test]
+fn the_first_file_stays_first_when_the_contents_arrive() {
+    let fixture = everyday();
+    let mut app = opened(&fixture);
+
+    for typed in ["kitchen paint", "gl", "proj launch", "mtng nts"] {
+        app.set_palette_query("");
+        for end in 1..=typed.len() {
+            app.set_palette_query(&typed[..end]);
+            let first = |app: &App| {
+                rows(app)
+                    .into_iter()
+                    .next()
+                    .filter(|(group, _)| *group == PaletteGroup::Files)
+            };
+            let before = first(&app);
+            settle(&mut app);
+            if before.is_some() {
+                assert_eq!(first(&app), before, "{}", &typed[..end]);
+            }
+        }
+    }
+
+    // Letters no text holds show their file at once from then on.
+    app.set_palette_query("mtng");
+    settle(&mut app);
+    app.set_palette_query("mtng nts");
+    assert_eq!(app.palette().unwrap().state, SearchState::Searching);
+    assert_eq!(
+        rows(&app)[0],
+        (PaletteGroup::Files, "Meeting notes.md".to_owned())
+    );
 }

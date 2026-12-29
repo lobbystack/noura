@@ -6,7 +6,7 @@
 use crate::support;
 use std::collections::BTreeMap;
 
-use app_core::{AgentWorkspace, NoteChanges, SearchQuery, WorkspaceService};
+use app_core::{AgentWorkspace, NoteChanges, SearchQuery, WorkspaceService, i18n::Lang};
 use support::{Fixture, note, object_id};
 
 const A: &str = "01jbcdefghjkmnpqrstvwxyz0a";
@@ -148,7 +148,10 @@ fn paths_that_escape_the_workspace_are_refused_as_the_app_refuses_them() {
             .unwrap_err();
         assert_eq!(from_agent.code, "unsafe_path", "{folder}");
         assert_eq!(
-            app.workspace().unwrap().create_note(folder).unwrap_err(),
+            app.workspace()
+                .unwrap()
+                .create_note(folder, Lang::En)
+                .unwrap_err(),
             from_agent,
             "{folder}"
         );

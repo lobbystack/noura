@@ -157,7 +157,7 @@ pub fn switch_tab(app: &mut App, tab: &str) {
     );
 }
 
-/// Open the name field with the page header's New project and name the
+/// Open the name field with the sidebar's New project and name the
 /// new project `name`, as Enter does.
 pub fn name_new_project(app: &mut App, name: &str) {
     send(app, PluginEvent::Pressed("new-project".to_owned()));
@@ -175,17 +175,15 @@ pub fn name_new_project(app: &mut App, name: &str) {
 pub fn panel_with(app: &mut App, tab: TabId, node: &str) -> app_core::View {
     plugins::wait_until(app, &format!("the project's panel shows {node}"), |app| {
         app.plugin_panel(tab)
-            .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), node).is_some())
     });
-    app.plugin_panel(tab).unwrap().unwrap()
+    app.plugin_panel(tab).unwrap()
 }
 
 /// The panel the Projects plugin draws for the project open in `tab` now.
 pub fn panel(app: &App, tab: TabId) -> app_core::View {
     app.plugin_panel(tab)
         .expect("the project has a plugin panel")
-        .expect("the panel draws")
 }
 
 /// Send `event` to the panel of the project open in `tab` and wait for the

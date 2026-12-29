@@ -186,7 +186,7 @@ pub(crate) fn label(dated: &Dated, now: &Now) -> String {
 }
 
 /// A day or an instant as a short date, with the year when it isn't this
-/// year's, and an instant's 24-hour time in the device's time zone.
+/// year's, and an instant's time in the device's time zone.
 pub(crate) fn when(value: &str, now: &Now) -> Option<String> {
     when_in(value, now, locale::lang())
 }
@@ -200,7 +200,8 @@ pub(crate) fn when_in(value: &str, now: &Now, lang: Lang) -> Option<String> {
         return value.parse::<Date>().ok().map(day_name);
     }
     let at = value.parse::<Timestamp>().ok()?.to_zoned(now.zone.clone());
-    Some(format!("{}, {}", day_name(at.date()), at.strftime("%H:%M")))
+    let time = locale::time(at.hour(), at.minute());
+    Some(format!("{}, {time}", day_name(at.date())))
 }
 
 #[cfg(test)]

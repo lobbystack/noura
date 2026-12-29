@@ -9,7 +9,9 @@
 use crate::support;
 use std::{sync::Arc, time::Duration};
 
-use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
+use app_core::{
+    AiOrbRunStatus, AiOrbStart, AiOrbState, App, LeaseTransport, PluginEvent, PluginPlace,
+};
 use support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
@@ -91,9 +93,20 @@ fn a_schedule_missed_while_noura_was_closed_runs_once_at_launch_with_its_checkli
     assert_eq!(
         asked[0].messages,
         [
-            "user: **Schedule** `30 8 * * 1-5` · 2026-11-18 08:30\n\n- Read today's meetings.\n\
+            "user: Weekdays at 8:30 · 2026-11-18 08:30\n\n- Read today's meetings.\n\
           - Say HEARTBEAT_OK when nothing needs you."
         ]
+    );
+
+    // The run's view says what started it, and not that you wrote it.
+    let view = app.read_run_view(&runs[0].id).unwrap();
+    assert!(
+        matches!(
+            &view.thread[0],
+            app_core::ThreadItem::Line(line) if line == "Weekdays at 8:30 \u{b7} Today at 8:30 AM"
+        ),
+        "{:?}",
+        view.thread
     );
 
     // Checking again, or after a relaunch, starts nothing more.
@@ -114,6 +127,66 @@ fn a_schedule_missed_while_noura_was_closed_runs_once_at_launch_with_its_checkli
     assert_eq!(
         ai::frontmatter(&orbs::run_files(&fixture.root)[1].1, "slot").as_deref(),
         Some("2026-11-19T13:30:00Z")
+    );
+}
+
+/// What starts a run that nobody typed is for the model: it stays in the
+/// chat's files, and the chat shows the answer without it.
+#[test]
+fn a_chat_leaves_out_what_started_a_run_nobody_typed() {
+    let mut files = orbs::meetings(&[], &["schedule 30 8 * * 1-5"], "2026-11-16T06:00:00Z");
+    files.push((
+        "Orbs/Meetings/Heartbeat.md".to_owned(),
+        b"- Read today's meetings.\n".to_vec(),
+    ));
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|_| Reply::Text("Two meetings today.".to_owned()));
+    let (mut app, _) = launch(&fixture, "2026-11-18T18:00:00Z", &provider);
+    check(&mut app);
+    let chat = orbs::wait_for_runs(&mut app, MEETINGS, 1)[0].thread.clone();
+    app.send_to_orb(MEETINGS, "Run now").unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 2);
+    app.ai_chats("orbs").run_orb(MEETINGS).unwrap();
+    orbs::wait_for_runs(&mut app, MEETINGS, 3);
+
+    let engine = app.workspace_engine().unwrap();
+    let read = engine.read_chat(&chat).unwrap();
+    let mine: Vec<&str> = read
+        .messages
+        .iter()
+        .filter(|message| message.kind == local_core::ChatMessageKind::User)
+        .map(|message| message.content.trim())
+        .collect();
+    assert_eq!(mine.len(), 3, "{mine:?}");
+    assert!(mine[0].starts_with("Weekdays at 8:30"), "{mine:?}");
+
+    // Each answer still ends its turn, and what you typed shows, even when
+    // it says the same as Run now.
+    let shown: Vec<String> = app
+        .ai_chats("orbs")
+        .chat_flow(&chat, "en")
+        .unwrap()
+        .into_iter()
+        .map(|item| {
+            let said = |id: &str| {
+                let message = read.messages.iter().find(|message| message.id == id);
+                message.unwrap().content.trim().to_owned()
+            };
+            match item {
+                plugin_host::AiFlowItem::Message(id) => said(&id),
+                plugin_host::AiFlowItem::Answer(answer) => format!("= {}", said(&answer.message)),
+                plugin_host::AiFlowItem::Steps(_) => "steps".to_owned(),
+            }
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "= Two meetings today.",
+            "Run now",
+            "= Two meetings today.",
+            "= Two meetings today."
+        ]
     );
 }
 
@@ -274,7 +347,7 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
         .unwrap()
         .messages[0]
         .clone();
-    assert_eq!(opening, "user: **Ping** · [[Plan]]\n\nShip on Friday.");
+    assert_eq!(opening, "user: Ping · [[Plan]]\n\nShip on Friday.");
 
     // Once the note changes, the event starts it again.
     let plan = fixture.root.join("Notes/Plan.md");
@@ -311,6 +384,8 @@ struct Executors {
     provider: Arc<Scripted>,
     /// The app whose device the grants name first, when they name devices.
     first: Option<usize>,
+    /// An app's own way to the server's leases.
+    leases: Arc<app_core::sync::leases::ServerLeases>,
 }
 
 /// The run the schedule `30 8 * * *` starts for 18 November 2026.
@@ -404,10 +479,16 @@ impl Executors {
             support::settle(&mut app);
             (app, fixture)
         });
+        let leases = app_core::sync::leases::ServerLeases::new(
+            &pair.server.base,
+            &credentials[0].session_token,
+        )
+        .unwrap();
         Self {
             runtime,
             pair,
             apps,
+            leases,
             provider,
             first,
         }
@@ -458,7 +539,12 @@ impl Executors {
             .runtime
             .block_on(self.pair.laptop.service.client().lease(workspace, lease))
             .expect("the lease");
-        let record = response.record.0.body;
+        // The app reads the same, and hears of one the server doesn't hold.
+        let record = response.record.0;
+        assert_eq!(self.leases.get(workspace, lease), Ok(Some(record.clone())));
+        let unknown = sync_protocol::records::lease_id(&workspace, "unknown");
+        assert_eq!(self.leases.get(workspace, unknown), Ok(None));
+        let record = record.body;
         (record.holder, record.state, record.signer)
     }
 }
@@ -550,4 +636,147 @@ fn disabling_orbs_plugin_stops_triggers_and_client_only_refuses_orb_runs() {
     );
     check(&mut app);
     assert!(orbs::runs(&app, MEETINGS).is_empty());
+}
+
+/// A person's first Orb, from nothing to its first morning: a routine
+/// waits for something to do and says so, and then runs at its time.
+#[test]
+fn a_new_orbs_routine_needs_something_to_do_and_then_runs_at_its_time() {
+    let fixture = fixture_with(&[]);
+    let provider = Scripted::new(|_| Reply::Text("Three tasks are due.".to_owned()));
+    // The file's own dates come from this computer's clock, so the test
+    // starts now.
+    let now = jiff::Zoned::now().in_tz("America/Toronto").unwrap();
+    let (mut app, system) = launch(&fixture, &now.timestamp().to_string(), &provider);
+    let changes = |instructions: Option<&str>, trigger: Option<&str>| app_core::AiOrbChanges {
+        title: None,
+        instructions: instructions.map(str::to_owned),
+        avatar: None,
+        color: None,
+        provider: None,
+        model: None,
+        effort: None,
+        tools: None,
+        triggers: trigger.map(|trigger| vec![trigger.to_owned()]),
+    };
+    let orb = app.create_orb("Morning").unwrap();
+
+    let daily = Some("every day at 8:00");
+    let refused = app
+        .update_orb(&orb.id, changes(None, daily), &orb.revision)
+        .unwrap_err();
+    assert_eq!(
+        refused.message,
+        "Tell this Orb what to do before you add a routine."
+    );
+    assert!(orbs::orb(&app, &orb.id).triggers.is_empty());
+
+    // A checklist that lists nothing is nothing to do either.
+    let heartbeat = fixture.root.join("Orbs/Morning/Heartbeat.md");
+    std::fs::write(&heartbeat, "# Each morning\n").unwrap();
+    let told = app
+        .update_orb(
+            &orb.id,
+            changes(Some("List the tasks due today."), None),
+            &orb.revision,
+        )
+        .unwrap();
+    let refused = app
+        .update_orb(&orb.id, changes(None, daily), &told.revision)
+        .unwrap_err();
+    assert!(refused.message.contains("Heartbeat"), "{refused:?}");
+    std::fs::remove_file(&heartbeat).unwrap();
+
+    app.update_orb(&orb.id, changes(None, daily), &told.revision)
+        .unwrap();
+    check(&mut app);
+    assert!(orbs::runs(&app, &orb.id).is_empty(), "its time is to come");
+    let morning = now.tomorrow().unwrap().with().hour(8).minute(1).build();
+    let morning = morning.unwrap().timestamp().to_string();
+    system.set_clock(&morning, "America/Toronto");
+    check(&mut app);
+
+    let runs = orbs::runs(&app, &orb.id);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].started_by, AiOrbStart::Schedule);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
+    assert!(
+        provider.requests()[0]
+            .system
+            .join("\n")
+            .contains("List the tasks due today.")
+    );
+}
+
+/// A named routine runs with its own task even when the Orb's About body is
+/// empty, and does not run while toggled off.
+#[test]
+fn named_routine_fires_with_its_own_task_and_skips_when_disabled() {
+    use app_core::CapabilityChoice;
+    let fixture = fixture_with(&[]);
+    let provider = Scripted::new(|_| Reply::Text("Checked inbox.".to_owned()));
+    let now = jiff::Zoned::now().in_tz("America/Toronto").unwrap();
+    let (mut app, system) = launch(&fixture, &now.timestamp().to_string(), &provider);
+    let orb = app.create_orb("Assistant").unwrap();
+
+    // Add a named routine with its own task while the Orb's About body is empty.
+    app.choose_orb_capability(
+        &orb.id,
+        &CapabilityChoice::AddNamedRoutine {
+            title: "Morning digest".to_owned(),
+            trigger: "every day at 8:00".to_owned(),
+            task: Some("Summarize unread priorities.".to_owned()),
+        },
+    )
+    .unwrap();
+    let routine_id = app.orb_capabilities(&orb.id).unwrap().routines[0]
+        .id
+        .clone()
+        .expect("routine id");
+
+    // Disable it before the first morning: nothing fires.
+    app.choose_orb_capability(
+        &orb.id,
+        &CapabilityChoice::ToggleRoutine(routine_id.clone(), false),
+    )
+    .unwrap();
+    let day1 = now
+        .tomorrow()
+        .unwrap()
+        .with()
+        .hour(8)
+        .minute(1)
+        .build()
+        .unwrap();
+    system.set_clock(&day1.timestamp().to_string(), "America/Toronto");
+    check(&mut app);
+    assert!(
+        orbs::runs(&app, &orb.id).is_empty(),
+        "disabled routine must not fire"
+    );
+
+    // Re-enable it and advance to the next morning: fires with its own task.
+    app.choose_orb_capability(&orb.id, &CapabilityChoice::ToggleRoutine(routine_id, true))
+        .unwrap();
+    let day2 = day1
+        .tomorrow()
+        .unwrap()
+        .with()
+        .hour(8)
+        .minute(1)
+        .build()
+        .unwrap();
+    system.set_clock(&day2.timestamp().to_string(), "America/Toronto");
+    check(&mut app);
+
+    let runs = orbs::runs(&app, &orb.id);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].started_by, AiOrbStart::Schedule);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
+    let request = &provider.requests()[0];
+    let sent = request.messages.join("\n");
+    assert!(
+        sent.contains("Summarize unread priorities."),
+        "routine task should be passed to the run: {sent:?}"
+    );
 }

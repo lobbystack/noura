@@ -6,6 +6,7 @@ pub mod files;
 pub mod images;
 pub mod kit;
 pub mod orbs;
+pub mod painted;
 pub mod pane;
 pub mod plugins;
 pub mod scenes;
@@ -27,7 +28,7 @@ use std::{
 };
 
 use app_core::{App, Platform, System};
-use app_ui::{FolderPicker, NouraUi};
+use app_ui::{Answer, FolderPicker, NouraUi};
 use egui_kittest::Harness;
 
 /// A folder picker that answers with folders queued by the test and records
@@ -37,6 +38,8 @@ pub struct FakePicker {
     answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
     files: Arc<Mutex<VecDeque<Vec<PathBuf>>>>,
     pub titles: Arc<Mutex<Vec<String>>>,
+    /// Leave each dialog open: the test answers it itself.
+    pub open: Arc<Mutex<Option<Vec<Answer>>>>,
 }
 
 impl FakePicker {
@@ -52,17 +55,28 @@ impl FakePicker {
     pub fn answer_files(&self, files: &[PathBuf]) {
         self.files.lock().unwrap().push_back(files.to_vec());
     }
+
+    fn show(&self, title: &str, answer: Answer, paths: impl FnOnce() -> Vec<PathBuf>) {
+        self.titles.lock().unwrap().push(title.to_owned());
+        match &mut *self.open.lock().unwrap() {
+            Some(open) => open.push(answer),
+            None => answer.send(paths()),
+        }
+    }
 }
 
 impl FolderPicker for FakePicker {
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
-        self.titles.lock().unwrap().push(title.to_owned());
-        self.files.lock().unwrap().pop_front().unwrap_or_default()
+    fn pick_files(&mut self, title: &str, answer: Answer) {
+        self.show(title, answer, || {
+            self.files.lock().unwrap().pop_front().unwrap_or_default()
+        });
     }
 
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        self.titles.lock().unwrap().push(title.to_owned());
-        self.answers.lock().unwrap().pop_front().flatten()
+    fn pick_folder(&mut self, title: &str, answer: Answer) {
+        self.show(title, answer, || {
+            let folder = self.answers.lock().unwrap().pop_front().flatten();
+            folder.into_iter().collect()
+        });
     }
 }
 
@@ -212,12 +226,21 @@ pub struct FakeSystem {
     /// Whether the trash takes files, by deleting them, instead of refusing.
     pub trash_works: std::sync::atomic::AtomicBool,
     now: Mutex<Option<jiff::Timestamp>>,
+    /// The locale people chose on the computer.
+    pub locale: Mutex<String>,
     /// Keys the AI providers' settings save, in memory, so no test reaches
     /// this computer's credential store.
     pub credentials: Arc<app_core::MemoryCredentials>,
     /// Where speech models download from, so no test reaches Hugging
     /// Face. The default refuses every connection.
     pub speech_endpoint: Mutex<String>,
+    /// The microphone and the speech engine a recording hears through.
+    pub audio: Arc<speech::audio::FakeAudio>,
+    pub engine: Arc<speech::engine::FakeEngine>,
+    /// The account's Documents folder.
+    pub documents: Mutex<Option<PathBuf>>,
+    /// The account's home folder.
+    pub home: Mutex<Option<PathBuf>>,
 }
 
 impl FakeSystem {
@@ -228,8 +251,13 @@ impl FakeSystem {
             hour: AtomicU8::new(9),
             trash_works: false.into(),
             now: Mutex::new(None),
+            locale: Mutex::new("en-US".to_owned()),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
+            audio: speech::audio::FakeAudio::new(),
+            engine: Arc::default(),
+            documents: Mutex::new(None),
+            home: Mutex::new(None),
         })
     }
 
@@ -257,6 +285,14 @@ impl System for FakeSystem {
         self.platform
     }
 
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        self.documents.lock().unwrap().clone()
+    }
+
     /// A computer that sandboxes commands, without the probe's trial
     /// command or toolchains: no screen test runs a command.
     fn commands(&self) -> app_core::CommandHost {
@@ -266,6 +302,8 @@ impl System for FakeSystem {
     fn speech_devices(&self) -> app_core::SpeechDevices {
         app_core::SpeechDevices {
             download_endpoint: self.speech_endpoint.lock().unwrap().clone(),
+            audio: Arc::new(speech::audio::FakeBackend(self.audio.clone())),
+            engine: self.engine.clone(),
             ..app_core::SpeechDevices::fake()
         }
     }
@@ -333,7 +371,7 @@ impl System for FakeSystem {
     }
 
     fn locale(&self) -> Option<String> {
-        Some("en-US".to_owned())
+        Some(self.locale.lock().unwrap().clone())
     }
 
     fn credential_vault(&self) -> Arc<dyn app_core::CredentialVault> {

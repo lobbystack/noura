@@ -1,6 +1,7 @@
 //! Seam 1: New note and New folder from the file tree.
 
 use crate::support;
+use app_core::LanguageChoice;
 use support::{Fixture, current, document, object_id, rows, select};
 
 #[test]
@@ -64,6 +65,37 @@ fn new_note_skips_names_taken_in_any_case_and_by_files_not_downloaded() {
 
     assert!(fixture.exists("Untitled 2.md"));
     assert_eq!(fixture.read("untitled.md"), b"x");
+}
+
+#[test]
+fn new_items_are_named_in_the_language_noura_shows() {
+    // The last one's accent is written as two characters, as some other
+    // systems write it.
+    let fixture = Fixture::new(&[
+        ("Untitled.md", b"x"),
+        ("Sans titre.md", b"x"),
+        ("Sin ti\u{301}tulo.md", b"x"),
+    ]);
+    let mut app = fixture.app();
+
+    app.set_language(LanguageChoice::Fr);
+    app.new_note(None);
+    assert_eq!(document(&app).as_deref(), Some("Sans titre 1.md"));
+    app.new_folder(None);
+    assert_eq!(
+        app.renaming().map(|rename| rename.relative_path.as_str()),
+        Some("Sans titre")
+    );
+    app.cancel_rename();
+
+    app.set_language(LanguageChoice::Es);
+    app.new_note(Some(""));
+    assert_eq!(document(&app).as_deref(), Some("Sin título 1.md"));
+
+    // What was there keeps its name.
+    for name in ["Untitled.md", "Sans titre.md", "Sans titre 1.md"] {
+        assert!(fixture.exists(name), "{name}");
+    }
 }
 
 #[test]

@@ -36,11 +36,17 @@ export function run(
 	});
 }
 
+/** How long `waitFor` waits, well under a test's own limit. */
+const WAIT_MS = 45_000;
+
 /** A tool that keeps running, such as dev mode. */
 export interface Running {
 	/** Everything it printed so far. */
 	output(): string;
-	/** Wait until it printed `count` lines that match `pattern`. */
+	/**
+	 * Wait until it printed `count` lines that match `pattern`. Fails with
+	 * everything it printed when they don't come.
+	 */
 	waitFor(pattern: RegExp, count?: number): Promise<void>;
 	stop(): Promise<void>;
 }
@@ -69,12 +75,25 @@ export function start(
 			const matches = () =>
 				output.split('\n').filter((line) => pattern.test(line)).length >= count;
 			return new Promise((done, fail) => {
+				const settle = () => {
+					clearTimeout(timer);
+					listeners.delete(check);
+					child.off('exit', check);
+				};
+				const timer = setTimeout(() => {
+					settle();
+					fail(
+						new Error(
+							`${tool} didn't print ${pattern} ${count} time(s) in ${WAIT_MS / 1_000} s. It printed:\n${output}`,
+						),
+					);
+				}, WAIT_MS);
 				const check = () => {
 					if (matches()) {
-						listeners.delete(check);
+						settle();
 						done();
 					} else if (child.exitCode !== null) {
-						listeners.delete(check);
+						settle();
 						fail(
 							new Error(`${tool} stopped with ${child.exitCode}:\n${output}`),
 						);

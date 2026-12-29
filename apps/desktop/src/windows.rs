@@ -240,6 +240,12 @@ pub struct Windows {
     /// The buttons every window draws in its title bar row, on Linux,
     /// where windows have no frame; `None` elsewhere.
     window_controls: Option<Arc<Mutex<app_ui::WindowControls>>>,
+    /// The desktop's light or dark appearance on Linux, where winit
+    /// reports none; `None` elsewhere.
+    system_theme: Option<Arc<Mutex<Option<egui::Theme>>>>,
+    /// The last watched system theme seen in `logic`, to repaint secondary
+    /// windows when it changes.
+    last_system_theme: Option<egui::Theme>,
 }
 
 /// How often Noura follows Waiting for you for notifications, the icon's
@@ -315,6 +321,8 @@ impl Windows {
             motion: crate::motion::Motion::default(),
             orbs_due: None,
             window_controls: None,
+            system_theme: None,
+            last_system_theme: None,
         }
     }
 
@@ -325,6 +333,14 @@ impl Windows {
         controls: Option<Arc<Mutex<app_ui::WindowControls>>>,
     ) -> Self {
         self.window_controls = controls;
+        self
+    }
+
+    /// Supply the system's light or dark appearance on platforms where winit
+    /// reports none.
+    pub fn with_system_theme(mut self, theme: Option<Arc<Mutex<Option<egui::Theme>>>>) -> Self {
+        self.last_system_theme = theme.as_ref().and_then(|shared| *shared.lock());
+        self.system_theme = theme;
         self
     }
 
@@ -389,8 +405,8 @@ impl Windows {
             }
         }));
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let Some(menus) = self.changed_menu_bar() {
-            self.native_menu = match crate::menu::native::install(cc, &menus) {
+        if let Some((menus, lang)) = self.changed_menu_bar() {
+            self.native_menu = match crate::menu::native::install(cc, &menus, lang) {
                 Ok(native_menu) => Some(native_menu),
                 Err(error) => {
                     tracing::error!(%error, "the native menu bar failed to install");
@@ -750,7 +766,7 @@ impl Windows {
     /// The recent window's menus, when they changed since the menu bar
     /// last showed them.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    fn changed_menu_bar(&mut self) -> Option<Vec<app_core::Menu>> {
+    fn changed_menu_bar(&mut self) -> Option<(Vec<app_core::Menu>, app_core::i18n::Lang)> {
         let id = self.recent_window()?;
         let menus = |ui: &NouraUi, shown: Option<(ViewportId, u64, app_core::i18n::Lang)>| {
             let key = (id, ui.menu_key(), ui.lang());
@@ -764,7 +780,7 @@ impl Windows {
             menus(state.ui.as_ref()?, self.menu_key)?
         };
         self.menu_key = Some(key);
-        Some(menus)
+        Some((menus, key.2))
     }
 
     /// Show the menus the registry lists now, as when a command registered,
@@ -780,8 +796,8 @@ impl Windows {
             let Some(native_menu) = &mut self.native_menu else {
                 return;
             };
-            if let Some(menus) = menus
-                && let Err(error) = native_menu.update(&menus)
+            if let Some((menus, lang)) = menus
+                && let Err(error) = native_menu.update(&menus, lang)
             {
                 tracing::error!(%error, "the native menu bar failed to update");
             }
@@ -998,6 +1014,17 @@ impl Windows {
             state.opened.clear();
         }
     }
+
+    /// Repaint secondary windows when the watched Linux system theme changes.
+    fn follow_system_theme(&mut self, ctx: &Context) {
+        let current = self.system_theme.as_ref().and_then(|shared| *shared.lock());
+        if current != self.last_system_theme {
+            self.last_system_theme = current;
+            for window in &self.others {
+                ctx.request_repaint_of(window.id);
+            }
+        }
+    }
 }
 
 impl Window {
@@ -1106,6 +1133,8 @@ fn show_window_menu(ctx: &Context, frame: &eframe::Frame) {
 /// or a notification opens shows there.
 fn note_focus(ctx: &Context, id: ViewportId, recent: &Mutex<ViewportId>, window: &mut NouraUi) {
     if ctx.input(|input| input.viewport().focused == Some(true)) {
+        #[cfg(target_os = "windows")]
+        crate::menu::native::leave_k_to_the_note(window.links_selection(ctx));
         let mut recent = recent.lock();
         if *recent != id {
             *recent = id;
@@ -1119,6 +1148,7 @@ impl eframe::App for Windows {
     /// window is minimized or covered.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.motion.follow(ctx);
+        self.follow_system_theme(ctx);
         self.run_menu_choices(ctx);
         self.keep_saving(ctx);
         self.keep_up_waiting(ctx);
@@ -1156,6 +1186,11 @@ impl eframe::App for Windows {
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
+        if raw_input.system_theme.is_none()
+            && let Some(theme) = self.system_theme.as_ref().and_then(|shared| *shared.lock())
+        {
+            raw_input.system_theme = Some(theme);
+        }
         self.file_drags
             .lock()
             .entry(raw_input.viewport_id)
@@ -1191,7 +1226,6 @@ impl eframe::App for Windows {
 #[cfg(test)]
 mod tests {
     use std::{
-        path::PathBuf,
         thread::JoinHandle,
         time::{Duration, Instant},
     };
@@ -1208,13 +1242,9 @@ mod tests {
     struct NoFolder;
 
     impl FolderPicker for NoFolder {
-        fn pick_folder(&mut self, _title: &str) -> Option<PathBuf> {
-            None
-        }
+        fn pick_folder(&mut self, _title: &str, _answer: app_ui::Answer) {}
 
-        fn pick_files(&mut self, _title: &str) -> Vec<PathBuf> {
-            Vec::new()
-        }
+        fn pick_files(&mut self, _title: &str, _answer: app_ui::Answer) {}
     }
 
     /// kittest has one native window and draws only the first. The other
@@ -2221,5 +2251,74 @@ mod tests {
             flatpak_app_id(Some(" app.noura.Noura ")),
             Some("app.noura.Noura".to_owned())
         );
+    }
+
+    #[test]
+    fn raw_input_hook_applies_watched_system_theme_without_overriding_winit() {
+        let app_data = workspace();
+        let mut harness = harness(app_data.path());
+        let shared = Arc::new(Mutex::new(None));
+        harness.state_mut().system_theme = Some(shared.clone());
+        let ctx = harness.ctx.clone();
+
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, None);
+
+        *shared.lock() = Some(egui::Theme::Light);
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Light));
+
+        *shared.lock() = Some(egui::Theme::Dark);
+        let mut input = egui::RawInput::default();
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Dark));
+
+        // Leave winit's own report alone when present.
+        let mut input = egui::RawInput {
+            system_theme: Some(egui::Theme::Light),
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        assert_eq!(input.system_theme, Some(egui::Theme::Light));
+    }
+
+    #[test]
+    fn system_theme_changes_apply_live_when_match_system_is_active() {
+        let app_data = workspace();
+        let mut harness = harness(app_data.path());
+        let shared = Arc::new(Mutex::new(Some(egui::Theme::Light)));
+        harness.state_mut().system_theme = Some(shared.clone());
+        harness.state_mut().last_system_theme = Some(egui::Theme::Light);
+        let ctx = harness.ctx.clone();
+
+        // Confirm Match system is active.
+        assert_eq!(
+            harness
+                .state()
+                .first
+                .as_ref()
+                .unwrap()
+                .app()
+                .preferences()
+                .appearance,
+            app_core::Appearance::MatchSystem
+        );
+
+        let mut frame = eframe::Frame::_new_kittest();
+        for expected in [egui::Theme::Light, egui::Theme::Dark, egui::Theme::Light] {
+            *shared.lock() = Some(expected);
+            let mut input = egui::RawInput::default();
+            eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+            assert_eq!(input.system_theme, Some(expected));
+            let mut output = ctx.run_ui(input, |ui| {
+                eframe::App::logic(harness.state_mut(), ui.ctx(), &mut frame);
+                eframe::App::ui(harness.state_mut(), ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            assert_eq!(ctx.theme(), expected);
+            assert_eq!(harness.state().last_system_theme, Some(expected));
+        }
     }
 }

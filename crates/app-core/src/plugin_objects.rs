@@ -12,7 +12,10 @@ use plugin_host::{
     WorkspaceObjects, WorkspacePath,
 };
 
-use crate::Workspace;
+use crate::{
+    Workspace,
+    plugins::{Ticks, Written},
+};
 
 /// The folders Noura keeps to itself. A plugin's path that starts with one
 /// in any letter case is refused, since macOS and Windows match names
@@ -20,16 +23,37 @@ use crate::Workspace;
 const RESERVED_FOLDERS: [&str; 4] = [".noura", ".git", "node_modules", "target"];
 
 pub(crate) struct ObjectStore {
+    /// The plugin, whose reads the engine notes.
+    plugin: String,
     workspace: Arc<Workspace>,
     types: ObjectTypes,
+    /// Hears what the plugin writes while it answers a box you checked.
+    ticks: Arc<Ticks>,
 }
 
 impl ObjectStore {
-    pub(crate) fn new(workspace: Arc<Workspace>, types: ObjectTypes) -> Self {
-        Self { workspace, types }
+    pub(crate) fn new(plugin: &str, workspace: Arc<Workspace>, types: ObjectTypes) -> Self {
+        Self {
+            plugin: plugin.to_owned(),
+            workspace,
+            types,
+            ticks: Arc::default(),
+        }
+    }
+
+    /// The same store, whose updates `ticks` hears of.
+    pub(crate) fn noting(self, ticks: Arc<Ticks>) -> Self {
+        Self { ticks, ..self }
     }
 
     fn record(&self, object: WorkspaceObject) -> Result<ObjectRecord, ServiceError> {
+        self.workspace
+            .engine()
+            .plugin_read(&self.plugin, [object.relative_path.as_str()]);
+        self.record_of(object)
+    }
+
+    fn record_of(&self, object: WorkspaceObject) -> Result<ObjectRecord, ServiceError> {
         let path =
             WorkspacePath::new(&object.relative_path).map_err(|_| ServiceError::UnsupportedPath)?;
         let problem = self.types.problem(&object);
@@ -142,9 +166,13 @@ impl WorkspaceObjects for ObjectStore {
             .engine()
             .list_objects(object_type)
             .map_err(|error| service_error(&error, object_type))?;
+        self.workspace.engine().plugin_read(
+            &self.plugin,
+            objects.iter().map(|object| object.relative_path.as_str()),
+        );
         let mut records = Vec::with_capacity(objects.len());
         for object in objects {
-            match self.record(object) {
+            match self.record_of(object) {
                 Ok(record) => records.push(record),
                 Err(_) => tracing::warn!(
                     object_type,
@@ -155,11 +183,16 @@ impl WorkspaceObjects for ObjectStore {
         Ok(records)
     }
 
-    /// The engine's count of the file changes it announced, Noura's own and
-    /// those it found from other apps.
+    /// The engine's count of the file changes, Noura's own and those it
+    /// found from other apps, and of the changes to the registered types.
     fn version(&self) -> Option<u64> {
-        let counts = self.workspace.engine().change_counts();
-        Some(counts.own.wrapping_add(counts.outside))
+        // The schemas say which properties a listed object gets wrong.
+        Some(
+            self.workspace
+                .engine()
+                .files_version()
+                .wrapping_add(self.types.generation()),
+        )
     }
 
     fn update(
@@ -175,11 +208,23 @@ impl WorkspaceObjects for ObjectStore {
             remove_properties: changes.remove,
             expected_revision: expected_revision.to_owned(),
         };
-        let updated = self
-            .workspace
-            .engine()
+        let engine = self.workspace.engine();
+        // The update goes through only over the revision it expects, so
+        // what's read here is what it changes.
+        let before = self
+            .ticks
+            .listening()
+            .then(|| engine.read_object(id).ok())
+            .flatten();
+        let updated = engine
             .update_object_checked(id, patch, &self.types.schemas())
             .map_err(|error| service_error(&error, id))?;
+        if let Some(before) = before {
+            self.ticks.note(Written {
+                before,
+                after: updated.value.clone(),
+            });
+        }
         self.record(updated.value)
     }
 
@@ -416,16 +461,21 @@ mod tests {
     use super::*;
     use crate::NoSystem;
 
-    fn store() -> (tempfile::TempDir, ObjectStore) {
+    fn store() -> ([tempfile::TempDir; 2], ObjectStore) {
         let dir = tempfile::tempdir().unwrap();
-        let engine = local_core::WorkspaceEngine::create(dir.path()).unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine =
+            local_core::WorkspaceEngine::create_with_app_data(dir.path(), app_data.path()).unwrap();
         let workspace = Arc::new(Workspace::new(engine, Arc::new(NoSystem)).unwrap());
-        (dir, ObjectStore::new(workspace, ObjectTypes::new()))
+        (
+            [dir, app_data],
+            ObjectStore::new("tasks", workspace, ObjectTypes::new()),
+        )
     }
 
     #[test]
     fn folder_ops_create_rename_delete_empty_and_enforce_ownership() {
-        let (dir, store) = store();
+        let ([dir, _app_data], store) = store();
         let tasks_only = |object_type: &str| object_type == "task";
 
         let personal = WorkspacePath::new("Tasks/Personal").unwrap();

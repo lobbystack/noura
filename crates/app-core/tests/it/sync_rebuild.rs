@@ -18,7 +18,7 @@ use sync_protocol::messages::ChainsResponse;
 use sync_support::{Folder, Pair, approve, pair, pair_of_accounts_on, rounds};
 
 /// Removes `device`'s journal from `folder`, as a lost journal would.
-fn lose_journal(folder: &Folder, device: sync_protocol::types::Id) {
+pub(crate) fn lose_journal(folder: &Folder, device: sync_protocol::types::Id) {
     std::fs::remove_dir_all(folder.path(".noura/sync").join(device.to_hex())).unwrap();
 }
 
@@ -467,6 +467,56 @@ async fn a_change_that_arrives_leaves_a_held_version_in_place() {
     }
 }
 
+/// You edit a file again while its version waits, and keep yours: the version
+/// that waited is in no file and never synced, so you can still save it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_version_you_edited_since_stays_within_reach() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        service: _service,
+        a: _a,
+        sync_a: _sync_a,
+        mut desktop,
+        mut b,
+        sync_b,
+    } = pair().await;
+    drop(sync_b);
+    lose_journal(&b, desktop.id());
+    b.write("Plan.md", b"# Mine\n");
+    b.reopen();
+    let mut sync_b =
+        WorkspaceSync::rebuild(&mut desktop.service, b.engine.clone(), &mut b.registry)
+            .await
+            .expect("the folder syncs again");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    let (rid, _) = sync_b.held().pop().expect("the file is held");
+    b.write("Plan.md", b"# Mine, shorter\n");
+    sync_b
+        .resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(b.files()["Plan.md"], b"# Mine, shorter\n");
+    let paths: Vec<&str> = sync_b.archived().iter().map(|a| a.path.as_str()).collect();
+    assert_eq!(paths, ["Plan.md"]);
+
+    // Losing the journal again doesn't lose the version.
+    drop(sync_b);
+    lose_journal(&b, desktop.id());
+    b.reopen();
+    let mut sync_b =
+        WorkspaceSync::rebuild(&mut desktop.service, b.engine.clone(), &mut b.registry)
+            .await
+            .expect("the folder syncs again");
+    assert_eq!(sync_b.archived().len(), 1);
+    sync_b.resolve_archived(0, true).expect("saved");
+    assert_eq!(b.files()["Plan (2).md"], b"# Mine\n");
+    assert!(sync_b.archived().is_empty());
+}
+
 /// A note that enters text mode on another device while your version of it
 /// is held: the file keeps your version until you choose, and each choice
 /// ends with every device on the same bytes.
@@ -779,4 +829,72 @@ async fn a_chain_cut_back_after_the_rebuild_is_still_refused() {
         service.open_workspace(workspace).await.is_err(),
         "sync stays stopped"
     );
+}
+
+/// You remove a folder and download the workspace again on the computer
+/// that wrote most of it. Its own edits come back page by page, like
+/// anyone's, and each file ends at the last one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_download_ends_at_this_devices_own_last_edits() {
+    let mut pair = crate::sync_support::pair().await;
+    crate::sync_support::rounds(&mut pair).await;
+    // More than the mebibyte one page holds.
+    let long: String = (0..3_000).map(|line| format!("line {line}\n")).collect();
+    for text in 0..50 {
+        pair.a
+            .write("Plan.md", format!("# Plan {text}\n{long}").as_bytes());
+        pair.sync_a
+            .round(&mut pair.service, 0)
+            .await
+            .expect("a round");
+    }
+    crate::sync_support::rounds(&mut pair).await;
+    assert!(pair.sync_a.latest_checkpoint().is_none());
+
+    let (again, mut sync) =
+        crate::sync_support::downloaded_folder(&mut pair.service, pair.sync_a.workspace(), "Again")
+            .await;
+    for _ in 0..4 {
+        sync.round(&mut pair.service, 0).await.expect("a round");
+    }
+    let first = |files: std::collections::BTreeMap<String, Vec<u8>>| {
+        let text = String::from_utf8(files["Plan.md"].clone()).expect("text");
+        text.lines().next().map(str::to_owned)
+    };
+    assert_eq!(first(again.files()), first(pair.a.files()));
+    assert!(again.files() == pair.a.files());
+    assert_eq!(sync.status().held, 0);
+
+    // The next edit follows the last one.
+    again.write("Plan.md", b"# Plan, after\n");
+    sync.round(&mut pair.service, 0).await.expect("a round");
+    crate::sync_support::rounds(&mut pair).await;
+    assert_eq!(pair.b.files()["Plan.md"], b"# Plan, after\n");
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+/// Files with the same bytes go back to their own objects when the journal
+/// is lost, and none waits for a choice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_journal_tells_identical_files_apart() {
+    let mut pair = crate::sync_support::pair().await;
+    for file in 0..8 {
+        pair.b.write(&format!("Empty {file}.md"), b"");
+    }
+    crate::sync_support::rounds(&mut pair).await;
+    let files = pair.b.files();
+    let rids: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    pair.sync_b.lose_saves();
+    pair.sync_b = WorkspaceSync::rebuild(
+        &mut pair.desktop.service,
+        pair.b.engine.clone(),
+        &mut pair.b.registry,
+    )
+    .await
+    .expect("rebuilt");
+    crate::sync_support::rounds(&mut pair).await;
+    assert_eq!(pair.sync_b.held(), []);
+    assert_eq!(pair.b.files(), files);
+    let after: Vec<_> = files.keys().map(|path| pair.sync_b.rid_at(path)).collect();
+    assert_eq!(after, rids);
 }

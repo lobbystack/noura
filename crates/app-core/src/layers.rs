@@ -23,6 +23,9 @@ pub enum Layer {
     OrbReview,
     /// The plugin install dialog. Escape installs nothing.
     PluginInstall,
+    /// The dialog that makes a new workspace, over the open one. Escape
+    /// goes one step back, or closes it.
+    NewWorkspace,
     /// Search. Escape closes it.
     Palette,
     /// Settings. Escape closes it.
@@ -48,6 +51,7 @@ impl Layer {
             | Self::ToolPrompt
             | Self::OrbReview
             | Self::PluginInstall
+            | Self::NewWorkspace
             | Self::Trash
             | Self::ConflictReview(_) => Some(Overlay::Dialog),
             Self::Palette => Some(Overlay::Palette),

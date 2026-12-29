@@ -17,8 +17,8 @@ use crate::theme::{
     modal_radius,
 };
 use crate::{
-    FolderPicker,
     common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
+    dialogs::Dialogs,
     icons::{self, Icon},
     plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
@@ -48,6 +48,8 @@ pub(crate) struct SettingsView {
     ai: crate::ai::AiSettingsView,
     /// The Web search section.
     web: crate::web_search::WebSettingsView,
+    /// The Connected tools section.
+    tools: crate::connected_tools::ConnectedToolsView,
     /// The Speech section.
     speech: crate::speech::SpeechSettingsView,
     /// The release address being typed in Plugins.
@@ -58,6 +60,13 @@ pub(crate) struct SettingsView {
     ignored: crate::ignored_files::IgnoredFilesView,
     /// The AI plugin page's Skills list and Stop all Orbs.
     orbs: crate::orbs_settings::OrbsSettingsView,
+}
+
+impl SettingsView {
+    /// The Sync account section, for the file its dialog chose.
+    pub(crate) fn account(&mut self) -> &mut crate::account::AccountView {
+        &mut self.account
+    }
 }
 
 /// The icon a section shows in the list: the kernel's sections have the
@@ -79,6 +88,28 @@ fn section_icon(id: &str) -> Icon {
     }
 }
 
+/// Fade the ends of the section in `rect` where more of it is out of view,
+/// `above` and `below`, as egui's scroll areas do. The fade stops where the
+/// sheet's right corners start to turn, beside the contents.
+fn fade_ends(ui: &Ui, rect: Rect, (above, below): (f32, f32), strength: f32) {
+    let size = ui.spacing().scroll.fade.size;
+    let fill = ui.stack().bg_color();
+    let right = rect.right() - f32::from(modal_radius().se);
+    let ends = [
+        (above, rect.top(), egui::Direction::TopDown),
+        (below, rect.bottom() - size, egui::Direction::BottomUp),
+    ];
+    for (more, top, direction) in ends {
+        if more > 0.0 {
+            let end = Rect::from_min_max(pos2(rect.left(), top), pos2(right, top + size));
+            let fill = fill.gamma_multiply((more / size).min(1.0) * strength);
+            let colors = [fill, egui::Color32::TRANSPARENT];
+            ui.painter()
+                .add(egui::Shape::gradient_rect(end, direction, colors));
+        }
+    }
+}
+
 /// Draw Settings while it is open, with plugin pages from `pass`. Once it
 /// closes, the keyboard goes back where it was, or to the rail's Settings
 /// button when nothing had it.
@@ -87,7 +118,7 @@ pub(crate) fn show(
     app: &mut App,
     pass: Pass,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let Some(settings) = app.settings().cloned() else {
@@ -108,11 +139,11 @@ pub(crate) fn show(
     }
     let palette = Palette::of(ui.ctx());
     let mut close = false;
-    let screen = ui.ctx().content_rect().size();
-    let size = vec2(
-        MAX_WIDTH.min(screen.x - 48.0).max(320.0),
-        MAX_HEIGHT.min(screen.y - 48.0).max(240.0),
-    );
+    let width = MAX_WIDTH
+        .min(ui.ctx().content_rect().width() - 48.0)
+        .max(320.0);
+    let height = crate::toasts::height_for_dialog(ui.ctx(), width);
+    let size = vec2(width, MAX_HEIGHT.min(height - 48.0).max(240.0));
     let lang = app.lang();
     let frame = modal_frame(ui.ctx());
     let id = Id::unique("settings");
@@ -158,12 +189,17 @@ pub(crate) fn show(
                     .max_rect(content_rect)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
-            ScrollArea::vertical()
+            // egui's fade is square, so it would stick out of the sheet's
+            // round corners.
+            let fade = std::mem::take(&mut content_ui.spacing_mut().scroll.fade.strength);
+            let edge = if rect.width() < ROOMY { SPACE_24 } else { 40.0 };
+            let scrolled = ScrollArea::vertical()
                 .id_salt(("settings-content", &settings.section))
                 .auto_shrink(false)
                 .show(&mut content_ui, |ui| {
-                    let width = (ui.available_width() - 80.0).clamp(0.0, CONTENT_WIDTH);
-                    let side = ((ui.available_width() - width) / 2.0).clamp(40.0, i8::MAX as f32);
+                    ui.spacing_mut().scroll.fade.strength = fade;
+                    let width = (ui.available_width() - 2.0 * edge).clamp(0.0, CONTENT_WIDTH);
+                    let side = ((ui.available_width() - width) / 2.0).clamp(edge, i8::MAX as f32);
                     // The section's title shares the baseline of the
                     // sheet's own title across the sidebar.
                     Frame::new()
@@ -175,9 +211,12 @@ pub(crate) fn show(
                         })
                         .show(ui, |ui| {
                             ui.set_width(width);
-                            content(ui, app, pass, &settings, view, picker, spelling);
+                            content(ui, app, pass, &settings, view, dialogs, spelling);
                         });
                 });
+            let hidden = scrolled.content_size.y - scrolled.inner_rect.height();
+            let above = scrolled.state.clamped_offset().y;
+            fade_ends(&content_ui, content_rect, (above, hidden - above), fade);
             // The close button sits over the sheet's top right corner.
             let close_rect = Rect::from_min_size(
                 pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
@@ -371,7 +410,7 @@ fn content(
     pass: Pass,
     settings: &Settings,
     view: &mut SettingsView,
-    picker: &mut dyn FolderPicker,
+    dialogs: &mut Dialogs,
     spelling: bool,
 ) {
     let lang = app.lang();
@@ -409,20 +448,24 @@ fn content(
         settings_section::INTERFACE => interface(ui, app),
         settings_section::EDITOR => editor(ui, app, spelling),
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
-        settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
+        settings_section::SPEECH => {
+            crate::speech::first_model(ui, app, &mut view.speech);
+            crate::speech::settings(ui, app, &mut view.speech);
+        }
         settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {
                 pass,
                 ai: &mut view.ai,
                 web: &mut view.web,
+                tools: &mut view.tools,
                 speech: &mut view.speech,
                 orbs: &mut view.orbs,
             };
-            crate::plugins::section(ui, app, picker, &mut view.release_address, &mut pages);
+            crate::plugins::section(ui, app, dialogs, &mut view.release_address, &mut pages);
         }
         settings_section::SYNC_ACCOUNT => {
-            crate::account::section(ui, app, &mut view.account, picker)
+            crate::account::section(ui, app, &mut view.account, dialogs)
         }
         settings_section::SYNC => sync_section(ui, app, view),
         settings_section::ABOUT => about(ui, app),
@@ -441,7 +484,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     let palette = Palette::of(ui.ctx());
     let (role, color) = match notice.kind {
         NoticeKind::Problem => (Role::Alert, palette.destructive),
-        NoticeKind::Done => (Role::Status, palette.foreground),
+        NoticeKind::Done | NoticeKind::Waiting => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
     let frame = common::status_callout(ui.ctx(), matches!(notice.kind, NoticeKind::Problem))
@@ -547,15 +590,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
             field_label(ui, language_title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let current_label = current_language.title_in(lang);
-                let trigger = Btn::new(current_label)
-                    .variant(Variant::Outline)
-                    .size(Size::Sm)
-                    .show(ui);
-                ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                    node.set_role(Role::ComboBox);
-                    node.set_label(language_title);
-                    node.set_value(current_label);
-                });
+                let trigger = common::dropdown(ui, current_label, language_title);
                 egui::Popup::menu(&trigger)
                     .width(220.0)
                     .frame(common::menu_frame(ui.ctx()))
@@ -598,7 +633,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 ui,
                 lang.pick(
                     "Open at login",
-                    "Ouvrir à la session",
+                    "Lancer à l'ouverture de session",
                     "Abrir al iniciar sesión",
                 ),
                 None,
@@ -930,15 +965,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
             ui.horizontal(|ui| {
                 field_label(ui, save_in_label);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let trigger = Btn::new(&location_label)
-                        .variant(Variant::Outline)
-                        .size(Size::Sm)
-                        .show(ui);
-                    ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                        node.set_role(Role::ComboBox);
-                        node.set_label(save_in_label);
-                        node.set_value(location_label.clone());
-                    });
+                    let trigger = common::dropdown(ui, &location_label, save_in_label);
                     egui::Popup::menu(&trigger)
                         .width(240.0)
                         .frame(common::menu_frame(ui.ctx()))
@@ -1029,6 +1056,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 /// sharing.
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let lang = app.lang();
+    crate::members::waiting(ui, app);
     crate::folder_sync::section(ui, app);
     crate::members::refresh_once(app, &mut view.members);
     // Until this workspace syncs there is nobody to show, and the section
@@ -1040,148 +1068,119 @@ fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     }
 }
 
-/// The External tools section: the MCP configuration for the open workspace
-/// with Copy and Test connection inside one clean card.
+/// The Other AI apps section: one row for the open workspace's MCP
+/// configuration, with Copy and Test connection, and under it what the test
+/// says or why there's nothing to copy.
 fn ai_tools(ui: &mut Ui, app: &mut App) {
     let lang = app.lang();
     let Some(setup) = app.mcp_setup() else {
         no_workspace(ui, lang);
         return;
     };
-    let palette = Palette::of(ui.ctx());
-    let mut copy = false;
-    let mut test = false;
+    let title = lang.pick(
+        "MCP configuration",
+        "Configuration MCP",
+        "Configuración MCP",
+    );
+    let configured = setup.configuration.is_ok();
+    let mut copied = false;
+    let mut tested = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label(lang.pick("Configuration", "Configuration", "Configuración"));
+        .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
         common::section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_12;
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - 90.0).max(120.0));
-                        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                        field_label(
-                            ui,
-                            lang.pick(
-                                "MCP configuration",
-                                "Configuration MCP",
-                                "Configuración MCP",
-                            ),
-                        );
-                        description(
-                            ui,
-                            lang.pick(
-                                "Paste into your assistant\u{2019}s MCP settings.",
-                                "Collez-la dans les réglages MCP de votre assistant.",
-                                "Pégala en los ajustes MCP de tu asistente.",
-                            ),
-                        );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
-                            .icon(icons::COPY)
-                            .size(Size::Sm)
-                            .enabled(setup.configuration.is_ok())
-                            .show(ui)
-                            .clicked();
-                    });
-                });
-                match &setup.configuration {
-                    Ok(configuration) => {
-                        Frame::new()
-                            .fill(palette.muted)
-                            .stroke(Stroke::new(HAIRLINE, palette.border))
-                            .corner_radius(crate::theme::control_radius())
-                            .inner_margin(margin(SPACE_16))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(configuration)
-                                            .monospace()
-                                            .size(SUPPORTING_SIZE),
-                                    )
-                                    .selectable(true)
-                                    .wrap(),
-                                );
-                            });
-                    }
-                    Err(problem) => {
-                        let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                        ui.bounded_scope(builder, |ui| {
-                            ui.label(
-                                RichText::new(lang.message(problem)).color(palette.destructive),
-                            );
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_12;
-                    let testing = setup.test == McpTest::Testing;
-                    let configured = setup.configuration.is_ok();
-                    test = Btn::new(lang.pick(
-                        "Test connection",
-                        "Tester la connexion",
-                        "Probar conexión",
-                    ))
+                ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_12);
+                let copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
+                    .icon(icons::COPY)
                     .size(Size::Sm)
-                    .enabled(configured && !testing)
-                    .show(ui)
-                    .clicked();
-                    let (role, text, color) = match &setup.test {
-                        McpTest::NotRun => return,
-                        McpTest::Testing => (
-                            Role::Status,
-                            lang.pick(
-                                "Testing\u{2026}",
-                                "Test en cours\u{2026}",
-                                "Probando\u{2026}",
-                            )
-                            .to_owned(),
-                            palette.muted_foreground,
-                        ),
-                        McpTest::Works(server) => (
-                            Role::Status,
-                            match lang {
-                                app_core::i18n::Lang::En => format!("Connected to {server}."),
-                                app_core::i18n::Lang::Fr => format!("Connecté à {server}."),
-                                app_core::i18n::Lang::Es => format!("Conectado a {server}."),
-                            },
-                            palette.foreground,
-                        ),
-                        McpTest::Failed(reason) => (
-                            Role::Alert,
-                            match (lang, lang.message(reason)) {
-                                (app_core::i18n::Lang::En, reason) => {
-                                    format!("Connection failed. {reason}")
-                                }
-                                (app_core::i18n::Lang::Fr, reason) => {
-                                    format!("Échec de la connexion. {reason}")
-                                }
-                                (app_core::i18n::Lang::Es, reason) => {
-                                    format!("Falló la conexión. {reason}")
-                                }
-                            },
-                            palette.destructive,
-                        ),
-                    };
-                    let builder = UiBuilder::new().accessibility_role(role);
-                    ui.bounded_scope(builder, |ui| {
-                        ui.label(RichText::new(text).size(BODY_SIZE).color(color));
+                    .enabled(configured);
+                let test = Btn::new(lang.pick(
+                    "Test connection",
+                    "Tester la connexion",
+                    "Probar conexión",
+                ))
+                .size(Size::Sm)
+                .enabled(configured && setup.test != McpTest::Testing);
+                let buttons = copy.measure(ui) + SPACE_8 + test.measure(ui);
+                let words = egui::WidgetText::from(RichText::new(title).size(BODY_SIZE))
+                    .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body)
+                    .size()
+                    .x;
+                if words + SPACE_16 + buttons <= ui.available_width() {
+                    ui.horizontal(|ui| {
+                        field_label(ui, title);
+                        ui.add_space(ui.available_width() - buttons);
+                        copied = copy.show(ui).clicked();
+                        tested = test.show(ui).clicked();
                     });
-                });
+                } else {
+                    // The buttons go under the title in a narrow sheet.
+                    field_label(ui, title);
+                    ui.horizontal_wrapped(|ui| {
+                        copied = copy.show(ui).clicked();
+                        tested = test.show(ui).clicked();
+                    });
+                }
+                mcp_result(ui, &setup, lang);
             });
     });
-    if copy {
+    if copied {
         app.copy_mcp_configuration();
     }
-    if test {
+    if tested {
         app.test_mcp_connection();
     }
+}
+
+/// What Test connection found, or why this copy of Noura has no
+/// configuration.
+fn mcp_result(ui: &mut Ui, setup: &app_core::McpSetup, lang: app_core::i18n::Lang) {
+    use app_core::i18n::Lang;
+    let palette = Palette::of(ui.ctx());
+    let (role, text, color) = match (&setup.configuration, &setup.test) {
+        (Err(problem), _) => (
+            Role::Alert,
+            lang.message(problem).into_owned(),
+            palette.destructive,
+        ),
+        (_, McpTest::NotRun) => return,
+        (_, McpTest::Testing) => (
+            Role::Status,
+            lang.pick(
+                "Testing\u{2026}",
+                "Test en cours\u{2026}",
+                "Probando\u{2026}",
+            )
+            .to_owned(),
+            palette.muted_foreground,
+        ),
+        (_, McpTest::Works(server)) => (
+            Role::Status,
+            match lang {
+                Lang::En => format!("Connected to {server}."),
+                Lang::Fr => format!("Connecté à {server}."),
+                Lang::Es => format!("Conectado a {server}."),
+            },
+            palette.foreground,
+        ),
+        (_, McpTest::Failed(reason)) => (
+            Role::Alert,
+            match (lang, lang.message(reason)) {
+                (Lang::En, reason) => format!("Connection failed. {reason}"),
+                (Lang::Fr, reason) => format!("Échec de la connexion. {reason}"),
+                (Lang::Es, reason) => format!("Falló la conexión. {reason}"),
+            },
+            palette.destructive,
+        ),
+    };
+    let builder = UiBuilder::new().accessibility_role(role);
+    ui.bounded_scope(builder, |ui| {
+        ui.add(egui::Label::new(RichText::new(text).size(BODY_SIZE).color(color)).wrap());
+    });
 }
 
 /// One row of the About list: a label on the left and its value on the right.
@@ -1245,18 +1244,28 @@ fn about(ui: &mut Ui, app: &mut App) {
             );
         });
     ui.add_space(SPACE_24);
-    ui.spacing_mut().item_spacing.y = SPACE_8;
     let lang = app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label(lang.pick("Links", "Liens", "Enlaces"));
     ui.bounded_scope(builder, |ui| {
-        for link in &ABOUT_LINKS {
-            let title = about_link_title_in(link.title, lang);
-            if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
-                opened = Some(link);
+        common::section_card(ui.ctx()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (index, link) in ABOUT_LINKS.iter().enumerate() {
+                if index > 0 {
+                    let y = ui.cursor().top();
+                    let line = Stroke::new(HAIRLINE, palette.border);
+                    ui.painter().hline(ui.max_rect().x_range(), y, line);
+                }
+                Frame::new().inner_margin(margin(SPACE_4)).show(ui, |ui| {
+                    let title = about_link_title_in(link.title, lang);
+                    if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
+                        opened = Some(link);
+                    }
+                });
             }
-        }
+        });
     });
     if copy {
         app.copy_diagnostics();

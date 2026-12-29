@@ -317,7 +317,7 @@ pub(super) const WEB_SEARCH_OFF: &str = "web_search_off";
 pub(super) fn web_message<'a>(code: &str, error: Option<&'a CoreError>) -> &'a str {
     match code {
         "workspace_not_open" => "Open a workspace first.",
-        WEB_SEARCH_OFF => "Web search is off. Turn it on in Settings > Plugins > AI.",
+        WEB_SEARCH_OFF => "Web search is off. Turn it on in Settings > Plugins.",
         "web_call_not_requested" => {
             "Noura searches the web or reads a page only when the model asks for that query or \
              address."

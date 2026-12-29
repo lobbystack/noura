@@ -17,13 +17,16 @@
     - interface `noura:plugin/navigation@0.1.1`
     - interface `noura:plugin/ai@0.1.1`
     - interface `noura:plugin/speech@0.1.1`
+    - interface `noura:plugin/recording-signals@0.1.1`
     - interface `noura:plugin/global-shortcuts@0.1.1`
     - interface `noura:plugin/paste@0.1.1`
     - interface `noura:plugin/menu-bar@0.1.1`
     - interface `noura:plugin/notifications@0.1.1`
     - interface `noura:plugin/events@0.1.1`
     - interface `noura:plugin/config@0.1.1`
+    - interface `noura:plugin/links@0.1.1`
     - interface `noura:plugin/ui@0.1.1`
+    - interface `noura:plugin/graph@0.1.1`
  - Exports:
     - interface `noura:plugin/view@0.1.1`
     - interface `noura:plugin/object-types@0.1.1`
@@ -210,6 +213,19 @@ WIT string can't hold appears as `unsupported-path` in its place.
 
 - <a id="list_entries.0"></a> result<list<result<[`entry`](#entry), [`error`](#error)>>, [`error`](#error)>
 
+#### <a id="revision"></a>`revision: func`
+
+A number that stays the same while no file or folder in the workspace
+changed. Keep it with what you make from `list-entries`, `objects.list`
+or a link, ask again before you read them the next time, and skip the
+read when the number is the same. Ask before you read, not after. None
+when Noura can't tell, as while it can't watch the folder or the
+plugin lacks `workspace-read`: read again.
+
+##### Return values
+
+- <a id="revision.0"></a> option<`u64`>
+
 #### <a id="read_file"></a>`read-file: func`
 
 The file at a workspace-relative path.
@@ -302,6 +318,25 @@ project's title doesn't take the link over.
 ##### Return values
 
 - <a id="resolve_typed_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
+
+#### <a id="restricted_folder"></a>`restricted-folder: func`
+
+The restricted folder the file or folder at a workspace-relative path
+is in, or that folder itself, or none when everyone in the workspace
+can read what is there. A file moved out of a restricted folder counts
+as in it until the move is confirmed. Nothing needs to exist at the
+path yet. Ask before you write something that comes from another file,
+as a task from a meeting's notes, and put it in the same restricted
+folder: elsewhere, people who can't read that file would read what you
+took from it.
+
+##### Params
+
+- <a id="restricted_folder.path"></a>`path`: `string`
+
+##### Return values
+
+- <a id="restricted_folder.0"></a> result<option<`string`>, [`error`](#error)>
 
 ## <a id="noura_plugin_objects_0_1_1"></a>Import interface noura:plugin/objects@0.1.1
 
@@ -865,9 +900,9 @@ A section of Settings a plugin may open.
   <p>Plugins, where you turn plugins on and off.
 
 - <a id="settings_section.ai"></a>`ai`
-  <p>The AI providers and their keys, on the AI plugin's page in
-  Plugins, or on the page of another plugin that uses them while the
-  AI plugin isn't installed.
+  <p>The AI providers and their keys, on the page of Orbs or Chat in
+  Plugins, or on the page of another plugin that uses them while
+  neither is installed.
 
 - <a id="settings_section.sync"></a>`sync`
   <p>Sync and devices.
@@ -3198,6 +3233,150 @@ The last text `remember-dictation` kept, if any.
 
 - <a id="last_dictation.0"></a> result<option<`string`>, [`error`](#error)>
 
+## <a id="noura_plugin_recording_signals_0_1_1"></a>Import interface noura:plugin/recording-signals@0.1.1
+
+Noura's own indicator and sounds for a recording. The indicator shows
+above every app, full screen too. Needs the `speech` capability.
+
+Noura draws and plays both from the recording itself: the indicator says
+it listens only while the microphone's sound arrives, and moves with that
+sound. A plugin chooses where the indicator shows and whether sounds
+play, for recordings it starts here, and nothing else.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="recording_options"></a>`type recording-options`
+[`recording-options`](#recording_options)
+<p>
+
+#### <a id="position"></a>`enum position`
+
+The edge of the screen you work on.
+
+##### Enum Cases
+
+- <a id="position.top"></a>`top`
+- <a id="position.bottom"></a>`bottom`
+
+#### <a id="signals"></a>`record signals`
+
+
+
+##### Record Fields
+
+- <a id="signals.indicator"></a>`indicator`: option<[`position`](#position)>
+  <p>Where the indicator shows, or none for no indicator.
+
+- <a id="signals.sounds"></a>`sounds`: `bool`
+  <p>Whether Noura plays its start, stop and nothing-heard sounds, at
+  most one a second for each plugin. A recording that hears the system
+  audio plays none, since it would hear them.
+
+
+#### <a id="outcome"></a>`enum outcome`
+
+What became of a finished recording's text.
+
+##### Enum Cases
+
+- <a id="outcome.done"></a>`done`
+  <p>It went where you wanted it. The indicator leaves.
+
+- <a id="outcome.nothing_heard"></a>`nothing-heard`
+  <p>You said nothing the plugin could use.
+
+- <a id="outcome.not_pasted"></a>`not-pasted`
+  <p>The text is there but didn't go in.
+
+
+----
+
+### Functions
+
+#### <a id="indicator_available"></a>`indicator-available: func`
+
+Whether this desktop lets the indicator show. Sounds play either way.
+
+##### Return values
+
+- <a id="indicator_available.0"></a> result<`bool`, [`error`](#error)>
+
+#### <a id="start"></a>`start: func`
+
+Start a recording as `speech.start` does, with these signals. The
+indicator shows at once, before the microphone opens, and says so when
+it can't. Read, stop, cancel and forget the recording through `speech`.
+
+##### Params
+
+- <a id="start.options"></a>`options`: [`recording-options`](#recording_options)
+- <a id="start.signals"></a>`signals`: [`signals`](#signals)
+
+##### Return values
+
+- <a id="start.0"></a> result<`string`, [`error`](#error)>
+
+#### <a id="hands_free"></a>`hands-free: func`
+
+This recording goes on with the shortcut's keys up, so the indicator
+counts its time.
+
+##### Params
+
+- <a id="hands_free.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="hands_free.0"></a> result<_, [`error`](#error)>
+
+#### <a id="set_next_waiting"></a>`set-next-waiting: func`
+
+Whether another recording waits for this one's text.
+
+##### Params
+
+- <a id="set_next_waiting.id"></a>`id`: `string`
+- <a id="set_next_waiting.waiting"></a>`waiting`: `bool`
+
+##### Return values
+
+- <a id="set_next_waiting.0"></a> result<_, [`error`](#error)>
+
+#### <a id="finish"></a>`finish: func`
+
+Say what became of this finished recording's text, once and before
+`forget`. Without it, the indicator leaves 2 seconds after the text is
+ready. When a recording fails, Noura says so itself.
+
+##### Params
+
+- <a id="finish.id"></a>`id`: `string`
+- <a id="finish.outcome"></a>`outcome`: [`outcome`](#outcome)
+
+##### Return values
+
+- <a id="finish.0"></a> result<_, [`error`](#error)>
+
+#### <a id="preview"></a>`preview: func`
+
+Show and play these signals for 2 seconds without a recording, marked
+as a preview. It works only in answer to something you did on this
+plugin's page in Settings, and never while anything records.
+
+##### Params
+
+- <a id="preview.signals"></a>`signals`: [`signals`](#signals)
+
+##### Return values
+
+- <a id="preview.0"></a> result<_, [`error`](#error)>
+
 ## <a id="noura_plugin_global_shortcuts_0_1_1"></a>Import interface noura:plugin/global-shortcuts@0.1.1
 
 Keyboard shortcuts that work in any app, even with Noura's windows
@@ -3609,6 +3788,69 @@ loaded them replaces whatever is there.
 ##### Return values
 
 - <a id="save.0"></a> result<_, [`config-error`](#config_error)>
+
+## <a id="noura_plugin_links_0_1_1"></a>Import interface noura:plugin/links@0.1.1
+
+The links between the open workspace's files. Needs the
+`workspace-read` capability.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="linked_file"></a>`record linked-file`
+
+
+
+##### Record Fields
+
+- <a id="linked_file.path"></a>`path`: `string`
+  <p>Its workspace-relative path, or for a missing file, the path the
+  link writes.
+
+- <a id="linked_file.id"></a>`id`: option<`string`>
+  <p>The stable ID and the type of the object it holds.
+
+- <a id="linked_file.object_type"></a>`object-type`: option<`string`>
+- <a id="linked_file.missing"></a>`missing`: `bool`
+  <p>A link names it, but the workspace has no such file.
+
+
+#### <a id="link_graph"></a>`record link-graph`
+
+
+
+##### Record Fields
+
+- <a id="link_graph.files"></a>`files`: list<[`linked-file`](#linked_file)>
+- <a id="link_graph.links"></a>`links`: list<(`u32`, `u32`)>
+  <p>Pairs of places in `files`, each pair once: the `[[links]]` in a
+  file's text and properties, and the properties that hold another
+  object's ID.
+
+- <a id="link_graph.cut"></a>`cut`: `bool`
+  <p>The workspace holds more than one answer does, which is 50,000 files
+  and 200,000 links. The files with the most links are here, and the
+  rest aren't.
+
+
+----
+
+### Functions
+
+#### <a id="every"></a>`every: func`
+
+Every Markdown file, every other file one links to, and the links
+between them. The files of chats and Orbs stay out, and so do ignored
+files.
+
+##### Return values
+
+- <a id="every.0"></a> result<[`link-graph`](#link_graph), [`error`](#error)>
 
 ## <a id="noura_plugin_ui_0_1_1"></a>Import interface noura:plugin/ui@0.1.1
 
@@ -4768,6 +5010,103 @@ Something you did in a view.
   closed by Escape or a click outside it. Holds the field's or the
   popover's node ID.
 
+
+## <a id="noura_plugin_graph_0_1_1"></a>Import interface noura:plugin/graph@0.1.1
+
+Draws dots and the lines between them on a plane you pan and zoom. The
+plugin says what the dots are; Noura places and draws them. Needs the
+`views` capability.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="color"></a>`type color`
+[`color`](#color)
+<p>
+
+#### <a id="kind"></a>`record kind`
+
+A kind of dot, which the legend names.
+
+##### Record Fields
+
+- <a id="kind.id"></a>`id`: `string`
+  <p>Unique within the graph.
+
+- <a id="kind.label"></a>`label`: `string`
+- <a id="kind.color"></a>`color`: option<[`color`](#color)>
+  <p>Noura's own color when none. A page of dots draws each palette color
+  calmer than a button does.
+
+- <a id="kind.shown"></a>`shown`: `bool`
+  <p>Whether its dots show. The legend's switch for it sends the view
+  `checked`, with the graph's node ID as the node and the kind's ID as
+  the item. A kind may have no dots, for a switch whose dots the plugin
+  adds and leaves out by itself.
+
+
+#### <a id="dot"></a>`record dot`
+
+
+
+##### Record Fields
+
+- <a id="dot.id"></a>`id`: `string`
+  <p>Unique within the graph. It stays the same from one drawing to the
+  next, such as an object's stable ID, so the dot keeps its place.
+
+- <a id="dot.label"></a>`label`: `string`
+- <a id="dot.kind"></a>`kind`: `u32`
+  <p>Its place in `kinds`.
+
+- <a id="dot.path"></a>`path`: option<`string`>
+  <p>The file a click opens, as a link to it would. A path the workspace
+  doesn't hold does what a link to a missing file does.
+
+- <a id="dot.faint"></a>`faint`: `bool`
+  <p>It draws as a faint ring, such as for a missing file.
+
+
+#### <a id="picture"></a>`record picture`
+
+
+
+##### Record Fields
+
+- <a id="picture.kinds"></a>`kinds`: list<[`kind`](#kind)>
+- <a id="picture.dots"></a>`dots`: list<[`dot`](#dot)>
+- <a id="picture.lines"></a>`lines`: list<(`u32`, `u32`)>
+  <p>Pairs of places in `dots`.
+
+
+----
+
+### Functions
+
+#### <a id="draw"></a>`draw: func`
+
+Draw `picture` in the panel `node` of the page being drawn. The panel
+holds nothing else, and it's the last thing in the page's own panel, so
+the graph fills what the page has left. Call it each time you draw the
+page, from the function that returns the view. Between two drawings
+only the dots around a change move. A picture holds at most 32 kinds,
+50,000 dots and 200,000 lines; a larger one, or one whose IDs repeat or
+whose places lead nowhere, fails with `failed`, and Noura draws nothing
+for it.
+
+##### Params
+
+- <a id="draw.node"></a>`node`: `string`
+- <a id="draw.picture"></a>`picture`: [`picture`](#picture)
+
+##### Return values
+
+- <a id="draw.0"></a> result<_, [`error`](#error)>
 
 ## <a id="noura_plugin_view_0_1_1"></a>Export interface noura:plugin/view@0.1.1
 

@@ -16,6 +16,7 @@ pub(crate) struct DateNames {
     weekday_long: DateTimeFormatter<fieldsets::E>,
     day_number: DateTimeFormatter<fieldsets::D>,
     month_day: DateTimeFormatter<fieldsets::MD>,
+    day: DateTimeFormatter<fieldsets::MDE>,
     full_date: DateTimeFormatter<fieldsets::YMDE>,
     month: DateTimeFormatter<fieldsets::YM>,
     time: NoCalendarFormatter<fieldsets::T>,
@@ -55,6 +56,7 @@ impl DateNames {
             weekday_long: DateTimeFormatter::try_new(prefs(), fieldsets::E::long()).ok()?,
             day_number: DateTimeFormatter::try_new(prefs(), fieldsets::D::short()).ok()?,
             month_day: DateTimeFormatter::try_new(prefs(), fieldsets::MD::medium()).ok()?,
+            day: DateTimeFormatter::try_new(prefs(), fieldsets::MDE::medium()).ok()?,
             full_date: DateTimeFormatter::try_new(prefs(), fieldsets::YMDE::long()).ok()?,
             month: DateTimeFormatter::try_new(prefs(), fieldsets::YM::long()).ok()?,
             time: NoCalendarFormatter::try_new(prefs(), fieldsets::T::hm()).ok()?,
@@ -85,6 +87,11 @@ impl DateNames {
     /// for the first day of a month in a grid of days.
     pub(crate) fn month_day(&self, date: Date) -> String {
         plain(self.month_day.format(&iso(date)).to_string())
+    }
+
+    /// The day with its weekday, in short, such as `Sun, Sep 27`.
+    pub(crate) fn day(&self, date: Date) -> String {
+        plain(self.day.format(&iso(date)).to_string())
     }
 
     /// The whole date with its weekday, such as `Sunday, September 27,
@@ -161,5 +168,30 @@ mod tests {
 
         let unknown = DateNames::of(Some("not a locale"));
         assert_eq!(unknown.weekday(date(2026, 9, 27)), "Sun");
+    }
+    /// The plugins and the Inbox write times without ICU4X's data, so what
+    /// they write must be what the grid beside them shows.
+    #[test]
+    fn times_read_the_same_in_the_grid_the_plugins_and_the_inbox() {
+        let tags = [
+            "en", "en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IE", "en-IN", "en-ZA", "fr",
+            "fr-FR", "fr-CA", "fr-CH", "fr-BE", "es", "es-ES", "es-MX", "es-US", "es-419", "es-AR",
+            "es-CO", "es-CL", "es-PE", "es-VE", "es-UY", "es-EC", "es-DO", "es-PR", "es-CR",
+            "es-GT", "es-BO", "es-PY", "es-PA", "es-HN", "es-NI", "es-SV", "es-CU", "de-DE",
+            "it-IT", "pt-PT",
+        ];
+        let mut wrong = Vec::new();
+        for tag in tags {
+            let names = DateNames::of(Some(tag));
+            for (hour, minute) in [(0, 0), (9, 5), (12, 30), (13, 5)] {
+                let grid = names.time(time(hour, minute, 0, 0));
+                let inbox = app_core::i18n::time_in(tag, hour, minute);
+                let plugin = plugin_sdk::locale::time_in(tag, hour, minute);
+                if inbox != grid || plugin != grid {
+                    wrong.push(format!("{tag}: {grid:?}, {inbox:?}, {plugin:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

@@ -19,7 +19,7 @@ pub const MANIFEST_FILE: &str = "plugin.toml";
 /// The `noura:plugin` interface versions this host runs, oldest first. The
 /// last is the one plugin-sdk's WIT declares; the linker answers a plugin
 /// built against an earlier 0.1.x from it.
-pub const INTERFACE_VERSIONS: [&str; 2] = ["0.1.0", "0.1.1"];
+pub const INTERFACE_VERSIONS: [&str; 3] = ["0.1.0", "0.1.1", "0.1.2"];
 
 /// The largest manifest the host reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 << 10;
@@ -217,7 +217,7 @@ pub enum Capability {
         #[serde(default)]
         targets: Vec<String>,
     },
-    /// Add sections to the Inbox.
+    /// Add sections to the Files page.
     InboxSections,
     /// Add a page to Settings.
     Settings,
@@ -380,18 +380,17 @@ impl Capability {
         };
         match self {
             Self::WorkspaceRead => whole("Read the files and folders in your workspace."),
-            Self::Views => whole("Add pages to the rail and show panels in them."),
+            Self::Views => whole("Add pages to the sidebar."),
             Self::ObjectTypes => whole(
-                "Add its own kinds of objects, show their properties beside them, and create, \
-                 change, move and delete them.",
+                "Add its own kinds of files to your workspace, and create, change, move and \
+                 delete them.",
             ),
             Self::Network { hosts } => hosts
                 .iter()
                 .map(|host| (Grant::Host(host.clone()), format!("Connect to {host}.")))
                 .collect(),
             Self::Commands { targets } => {
-                let mut grants =
-                    whole("Add commands to the command palette and offer them to other plugins.");
+                let mut grants = whole("Add commands to search and let other plugins run them.");
                 grants.extend(targets.iter().map(|target| {
                     let description = match target.split_once('/') {
                         Some((plugin, command)) => {
@@ -403,14 +402,14 @@ impl Capability {
                 }));
                 grants
             }
-            Self::InboxSections => whole("Add sections to the Inbox."),
+            Self::InboxSections => whole("Add sections to the Files page."),
             Self::Settings => whole("Add a page to Settings."),
             Self::Tools { read_only } => {
                 let mut grants = whole("Offer tools that AI assistants can use.");
                 grants.extend(read_only.iter().map(|tool| {
                     (
                         Grant::ReadOnly(tool.clone()),
-                        format!("Run its {tool} tool without asking."),
+                        format!("Let AI use its “{tool}” tool without asking you."),
                     )
                 }));
                 grants
@@ -925,7 +924,7 @@ impl RawManifest {
             located(InstallErrorCode::InvalidManifest, text, Some(span), message)
         };
         let id = self.id.get_ref();
-        if id == KERNEL_PLUGIN_ID {
+        if id == KERNEL_PLUGIN_ID || workspace_format::is_person_settings_id(id) {
             return Err(invalid(
                 self.id.span(),
                 format!("The plugin ID \u{201c}{id}\u{201d} names Noura's own tools."),

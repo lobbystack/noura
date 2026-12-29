@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Decides which CI jobs run, and writes `rust`, `server`, `packages`, `website`
-# and `warm` to $GITHUB_OUTPUT as true or false. CONTRIBUTING.md describes the
-# rules.
+# Decides which CI jobs run, and writes `rust`, `server`, `packages`, `website`,
+# `warm` and `macos` to $GITHUB_OUTPUT as true or false. CONTRIBUTING.md
+# describes the rules.
 #
 # - A pull request runs only the scopes whose files it touches (`rust`,
 #   `server`, `packages`, `website`). Server-only paths skip the 3-OS desktop
@@ -13,6 +13,11 @@
 #   passed on the same tree, which a pull request's run does when main hasn't
 #   moved since. `warm` refills caches only if Rust files changed, and
 #   `server` runs only if server files changed.
+# - `macos` is false only on such a push to main, when the macOS jobs of a pull
+#   request's run passed on the same tree (ci-mac-evidence.sh). The macOS jobs
+#   then don't run, not even to refill caches: hosted macOS runners have run
+#   short since November 2026, and a job that gets none turns main red. When
+#   anything is unclear, `macos` stays true and the other outputs decide.
 # - Any other event runs everything.
 #
 # Needs a checkout of HEAD and its parent, and GH_TOKEN with `actions: read`.
@@ -24,6 +29,7 @@ server=false
 packages=false
 website=false
 warm=false
+macos=true
 
 # Whether a changed file can change what the desktop/shared Rust jobs check.
 # Rust code reads the format spec, its fixtures, the plugin guides and the
@@ -66,7 +72,10 @@ affects_packages() {
     crates/editor-* | crates/plugin-* | crates/plugins/* | crates/speech/*) return 0 ;;
     crates/orb-runtime/* | crates/collab-sandbox/* | assets/*) return 0 ;;
     scripts/package-desktop.sh | scripts/check-desktop-packages.sh) return 0 ;;
-    scripts/check-appimage-zsync.sh) return 0 ;;
+    scripts/check-macos-target.py | scripts/macos-imports.txt) return 0 ;;
+    scripts/check-appimage-zsync.sh | scripts/build-shipped-plugins.sh | scripts/plugin-files.py) return 0 ;;
+    scripts/package-linux.sh | scripts/check-linux-*.sh) return 0 ;;
+    scripts/*linux-repository*.sh | scripts/pacman-database.py) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/* | THIRD_PARTY_NOTICES.md) return 0 ;;
     *) return 1 ;;
   esac
@@ -75,6 +84,8 @@ affects_packages() {
 affects_website() {
   case "$1" in
     apps/website/* | package.json | bun.lock | prettier.config.js | .prettierignore) return 0 ;;
+    # The install commands name this key's fingerprint.
+    apps/desktop/packaging/linux/repository.asc) return 0 ;;
     .github/*) return 0 ;;
     *) return 1 ;;
   esac
@@ -120,6 +131,14 @@ case "${GITHUB_EVENT_NAME:?}" in
       echo "CI already passed on this tree: $evidence"
       warm="$rust_changed"
       server="$server_changed"
+      if [ "${GITHUB_REF:-}" = refs/heads/main ]; then
+        if mac_evidence="$("$here/ci-mac-evidence.sh" HEAD)"; then
+          echo "The macOS jobs already passed on this tree: $mac_evidence"
+          macos=false
+        else
+          echo "No pull request's macOS jobs are known to have passed on this tree."
+        fi
+      fi
     else
       rust=true
       server=true
@@ -135,11 +154,12 @@ case "${GITHUB_EVENT_NAME:?}" in
     ;;
 esac
 
-echo "rust=$rust server=$server packages=$packages website=$website warm=$warm"
+echo "rust=$rust server=$server packages=$packages website=$website warm=$warm macos=$macos"
 {
   echo "rust=$rust"
   echo "server=$server"
   echo "packages=$packages"
   echo "website=$website"
   echo "warm=$warm"
+  echo "macos=$macos"
 } >> "${GITHUB_OUTPUT:?}"

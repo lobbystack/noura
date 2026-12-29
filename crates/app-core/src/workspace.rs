@@ -10,6 +10,7 @@ use local_core::{ManifestUpdateInput, WORKSPACE_MANIFEST_PATH, WorkspaceEngine};
 use crate::{
     AppError, NoSystem, System,
     error::Access,
+    onboarding::{FolderKind, can_write, cannot_save},
     recents::{RecentStore, RecentWorkspace},
 };
 
@@ -198,6 +199,41 @@ impl WorkspaceService {
         self.opened(engine)
     }
 
+    /// What `folder` holds, without opening it or writing anything. Fails
+    /// for a folder Noura couldn't open or set up.
+    pub fn look_at(&self, folder: &Path) -> Result<FolderKind, AppError> {
+        let path = representable(folder)?;
+        check_folder(folder, path)?;
+        check_links(folder, path)?;
+        match folder.join(WORKSPACE_MANIFEST_PATH).try_exists() {
+            Ok(true) => Ok(FolderKind::Workspace),
+            Ok(false) if can_write(folder) => Ok(FolderKind::Plain),
+            Ok(false) => Err(AppError::new("folder_read_only", cannot_save(path))),
+            Err(error) => Err(unreadable(&error, path)),
+        }
+    }
+
+    /// Create a workspace in the new folder `folder` when `new`, or make
+    /// the plain folder `folder` one, with exactly `plugins` on.
+    pub(crate) fn set_up(
+        &self,
+        folder: &Path,
+        plugins: &[String],
+        new: bool,
+    ) -> Result<Workspace, AppError> {
+        let path = representable(folder)?;
+        let engine = if new {
+            WorkspaceEngine::create_new_folder(folder, &self.app_data, plugins)
+        } else {
+            check_folder(folder, path)?;
+            check_links(folder, path)?;
+            WorkspaceEngine::set_up(folder, &self.app_data, plugins)
+        };
+        self.opened(
+            engine.map_err(|error| AppError::from_core(error, path, Access::SetUpWorkspace))?,
+        )
+    }
+
     /// Open the workspace in `folder`, whichever workspace it holds now. A
     /// plain folder becomes a new workspace with a new ID, and its files
     /// keep their bytes. The recent list never lends
@@ -298,7 +334,7 @@ fn representable(folder: &Path) -> Result<&str, AppError> {
 
 /// Explain a folder that is gone, unreadable or not a folder before
 /// `local-core` turns it into a generic filesystem error.
-fn check_folder(folder: &Path, path: &str) -> Result<(), AppError> {
+pub(crate) fn check_folder(folder: &Path, path: &str) -> Result<(), AppError> {
     match std::fs::metadata(folder) {
         Ok(metadata) if metadata.is_dir() => Ok(()),
         Ok(_) => Err(AppError::new(

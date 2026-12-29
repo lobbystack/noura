@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use crate::widget::utils::wrap_layout::Format;
 
 use comrak::nodes::{AstNode, NodeHeading, NodeValue};
+use editor_core::links::wikilink_target;
+use editor_core::offset_types::Grapheme;
 use egui::{Pos2, Ui};
 
 use crate::MdRender;
@@ -308,11 +310,29 @@ impl<'ast> MdRender {
 /// before any read, so text_seq isn't part of the per-entry stamp.
 pub type HeightDeps = [u64; 3];
 
+/// A link or an image in the note, wherever it stands.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub range: (Grapheme, Grapheme),
+    pub url: String,
+    pub kind: TargetKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetKind {
+    Link,
+    WikiLink,
+    Image,
+}
+
 #[derive(Default)]
 pub struct LayoutCache {
     pub height: RefCell<editor_core::doc::NodeMap<editor_core::doc::NodeKey, (f32, HeightDeps)>>,
     pub height_approx:
         RefCell<editor_core::doc::NodeMap<editor_core::doc::NodeKey, (f32, HeightDeps)>>,
+
+    /// Every link and image of the note, listed once per text.
+    targets: RefCell<Option<Arc<[Target]>>>,
 
     /// The document's `bounds_seq` this cache was last consistent with,
     /// which moves when the text changes or a new parse of it arrives.
@@ -322,6 +342,10 @@ pub struct LayoutCache {
     /// stamping wouldn't help. Text-derived values live in `editor-core`'s
     /// `TextCache`.
     pub text_seq: std::cell::Cell<u64>,
+
+    /// How many times [`MdRender::targets`] visited the whole note.
+    #[cfg(test)]
+    pub target_walks: std::cell::Cell<u32>,
 }
 
 impl LayoutCache {
@@ -337,12 +361,44 @@ impl LayoutCache {
     pub fn ensure_text_consistent(&self, current: u64) {
         if self.text_seq.get() != current {
             self.clear();
+            self.targets.replace(None);
             self.text_seq.set(current);
         }
     }
 }
 
 impl MdRender {
+    /// Every link and image in the tree under `root`, in order. The first
+    /// call after the text changes visits the whole note; the frames until
+    /// the next change don't.
+    pub fn targets<'ast>(&self, root: &'ast AstNode<'ast>) -> Arc<[Target]> {
+        if let Some(targets) = &*self.layout_cache.targets.borrow() {
+            return targets.clone();
+        }
+        #[cfg(test)]
+        self.layout_cache
+            .target_walks
+            .set(self.layout_cache.target_walks.get() + 1);
+        let targets: Arc<[Target]> = root
+            .descendants()
+            .filter_map(|node| {
+                let (url, kind) = match &node.data.borrow().value {
+                    NodeValue::WikiLink(link) => (wikilink_target(&link.url), TargetKind::WikiLink),
+                    NodeValue::Link(link) => (link.url.clone(), TargetKind::Link),
+                    NodeValue::Image(link) => (link.url.clone(), TargetKind::Image),
+                    _ => return None,
+                };
+                Some(Target {
+                    range: self.node_range(node),
+                    url,
+                    kind,
+                })
+            })
+            .collect();
+        self.layout_cache.targets.replace(Some(targets.clone()));
+        targets
+    }
+
     /// Look up or shape a glyphon buffer for the given text and formatting.
     /// Delegates to the shared GlyphonCache so the same shaped buffer is reused
     /// across frames (and across widgets).

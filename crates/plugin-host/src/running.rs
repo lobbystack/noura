@@ -10,7 +10,10 @@
 //! waiting for it fails at once, so a cycle never hangs.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
@@ -18,11 +21,13 @@ use wasmtime::Engine;
 use wasmtime::component::Component;
 
 use crate::{
-    Capability, Command, ConfigScope, Drawn, Event, InboxSection, KernelEvent, Limits, Node, Page,
-    PluginError, PluginManifest, Services, Tool, VirtualRow,
+    Capability, ClockReading, Command, ConfigScope, Drawn, EntryChange, Event, InboxSection,
+    KernelEvent, Limits, Node, Page, PluginError, PluginManifest, Reads, ServiceError, Services,
+    Tool, VirtualRow,
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
+    slow_work,
 };
 
 /// How many failures stop a plugin for the session, when they come within
@@ -65,6 +70,9 @@ pub struct Health {
     /// It failed [`MAX_FAILURES`] times within [`FAILURE_WINDOW`] and runs
     /// no more calls until [`RunningPlugin::restart`].
     pub stopped: bool,
+    /// It stopped at its first call, because it needs a newer version of
+    /// Noura.
+    pub needs_newer_noura: bool,
 }
 
 /// A plugin's store, when it has one. A call holds it while it runs.
@@ -78,6 +86,8 @@ struct Failures {
     /// When each recent failure happened, oldest first.
     at: Vec<Instant>,
     stopped: bool,
+    /// Why this version of Noura can't start it, when it can't.
+    needs_newer_noura: Option<String>,
     /// What the last failure was.
     last: Option<String>,
 }
@@ -97,7 +107,12 @@ pub struct RunningPlugin {
     grants: Grants,
     services: Services,
     slot: Mutex<Slot>,
+    /// The lists the plugin read as it drew its views last. A drawing pass
+    /// holds them while it holds the slot.
+    lists: Mutex<Lists>,
     failures: Mutex<Failures>,
+    /// What it has read of the workspace.
+    reads: Arc<Reads>,
 }
 
 impl RunningPlugin {
@@ -124,7 +139,9 @@ impl RunningPlugin {
             grants,
             services,
             slot: Mutex::new(None),
+            lists: Mutex::default(),
             failures: Mutex::new(Failures::default()),
+            reads: Arc::default(),
         }
     }
 
@@ -134,6 +151,22 @@ impl RunningPlugin {
 
     pub fn manifest(&self) -> &PluginManifest {
         &self.manifest
+    }
+
+    /// What the plugin has read of the workspace since it started.
+    pub fn reads(&self) -> &Reads {
+        &self.reads
+    }
+
+    /// Whether the plugin read the clock on an earlier day, so what it
+    /// shows as today may be yesterday.
+    pub fn drew_another_day(&self) -> bool {
+        let now = self
+            .services
+            .clock
+            .as_ref()
+            .map_or_else(ClockReading::system, |clock| clock.now());
+        self.reads.is_from_another_day(&now.day())
     }
 
     /// What the plugin may use now: what it declares and you approved.
@@ -150,6 +183,9 @@ impl RunningPlugin {
             self.services.types.release(self.token);
         }
         *self.grants.write() = granted;
+        if let Some(router) = self.services.router.upgrade() {
+            router.changed();
+        }
     }
 
     /// Whether the plugin keeps failing. This doesn't wait for a call
@@ -160,6 +196,7 @@ impl RunningPlugin {
         Health {
             recent_failures: failures.at.len(),
             stopped: failures.stopped,
+            needs_newer_noura: failures.needs_newer_noura.is_some(),
         }
     }
 
@@ -300,24 +337,41 @@ impl RunningPlugin {
     }
 
     /// The nodes of the views at `surfaces`, in order, drawn as one pass:
-    /// no other call into the plugin runs between them, and each object
-    /// list the plugin reads answers every view of the pass until the
-    /// workspace changes. Each view is a call of its own, with its own
-    /// deadline.
+    /// no other call into the plugin runs between them, and each list the
+    /// plugin reads answers every view of the pass until the workspace
+    /// changes, and the next pass too when nothing changed before it. Each
+    /// view is a call of its own, with its own deadline.
     pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Drawn, PluginError>> {
         let mut slot = self.slot.lock();
-        let mut lists = Lists::default();
-        surfaces
+        let revision = self
+            .services
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace.revision());
+        let mut kept = self.lists.lock();
+        let mut lists = std::mem::take(&mut *kept);
+        lists.start_pass(revision);
+        let drawn = surfaces
             .iter()
             .map(|surface| {
                 self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
                     instance.lend_lists(std::mem::take(&mut lists));
-                    let drawn = instance.drawn(|instance| render_surface(instance, surface));
+                    let drawn = instance
+                        .drawn(|instance| render_surface(instance, surface))
+                        .and_then(|mut drawn| {
+                            if let Surface::Page(page) = surface {
+                                drawn.changeable =
+                                    instance.changeable_entries(page, &drawn.nodes)?;
+                            }
+                            Ok(drawn)
+                        });
                     lists = instance.take_lists();
                     drawn
                 })
             })
-            .collect()
+            .collect();
+        *kept = lists;
+        drawn
     }
 
     /// Tell the plugin about `event` in the view at `surface`.
@@ -331,6 +385,16 @@ impl RunningPlugin {
             Surface::InboxSection(section) => instance.handle_inbox_event(section, event),
             Surface::Settings => instance.handle_settings_event(event),
         })
+    }
+
+    /// Tell the plugin you moved an entry of a calendar grid on its page
+    /// `page`. The inner error is the plugin's own answer.
+    pub fn change_entry(
+        &self,
+        page: &str,
+        change: &EntryChange,
+    ) -> Result<Result<(), ServiceError>, PluginError> {
+        self.call(|instance| instance.change_entry(page, change))
     }
 
     /// What the plugin's last failure was, for whoever wrote it.
@@ -377,8 +441,17 @@ impl RunningPlugin {
         chain: Vec<String>,
         call: impl FnOnce(&mut PluginInstance) -> Result<R, PluginError>,
     ) -> Result<R, PluginError> {
-        if self.failures.lock().stopped {
-            return Err(PluginError::Stopped);
+        {
+            let failures = self.failures.lock();
+            if let Some(why) = &failures.needs_newer_noura {
+                return Err(PluginError::NeedsNewerNoura(why.clone()));
+            }
+            if failures.stopped {
+                return Err(PluginError::Stopped);
+            }
+        }
+        if slot.is_none() {
+            slow_work::note();
         }
         let instance = match &mut *slot {
             Some(instance) => instance,
@@ -390,6 +463,7 @@ impl RunningPlugin {
                 Owner {
                     plugin: &self.manifest.id,
                     token: self.token,
+                    reads: &self.reads,
                 },
                 self.grants.clone(),
                 self.services.clone(),
@@ -421,7 +495,10 @@ impl RunningPlugin {
         failures.forget_old();
         failures.at.push(Instant::now());
         failures.last = Some(error.to_string());
-        if failures.at.len() >= MAX_FAILURES {
+        if let PluginError::NeedsNewerNoura(why) = error {
+            failures.needs_newer_noura = Some(why.clone());
+            failures.stopped = true;
+        } else if failures.at.len() >= MAX_FAILURES {
             tracing::warn!(plugin = id, "a plugin kept failing and stopped");
             failures.stopped = true;
         }
@@ -470,6 +547,8 @@ pub type CalledListener = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Router {
     plugins: RwLock<BTreeMap<String, Arc<RunningPlugin>>>,
     called: RwLock<Option<CalledListener>>,
+    /// Counts the changes to which plugins run and what they may use.
+    changes: AtomicU64,
 }
 
 impl Router {
@@ -477,11 +556,28 @@ impl Router {
     /// with its ID.
     pub fn insert(&self, plugin: Arc<RunningPlugin>) {
         self.plugins.write().insert(plugin.id().to_owned(), plugin);
+        self.changed();
     }
 
     /// Stop routing calls to the plugin `id`, as when it turns off.
     pub fn remove(&self, id: &str) {
         self.plugins.write().remove(id);
+        self.changed();
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A number that grows with each change to which plugins run and what
+    /// they may use.
+    pub(crate) fn version(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
+
+    /// What the plugin `id` has read, while other plugins may call it.
+    pub(crate) fn reads(&self, id: &str) -> Option<Arc<Reads>> {
+        Some(self.plugins.read().get(id)?.reads.clone())
     }
 
     /// Call `listener` with a plugin's ID after it runs a command another

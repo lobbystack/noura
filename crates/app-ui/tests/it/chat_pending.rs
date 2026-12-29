@@ -626,12 +626,16 @@ fn an_open_page_goes_on(orb: &str, name: &str) {
         false,
     );
     settle(&mut desk.harness);
-    let panel = |harness: &Ui| {
+    let back = match orb == DEFAULT_ORB {
+        true => "Back to Chat",
+        false => "Back to Gardener",
+    };
+    let on_page = |harness: &Ui| {
         harness
-            .query_by_role_and_label(Role::Complementary, "Run")
+            .query_by_role_and_label(Role::Button, back)
             .is_some()
     };
-    wait_until(&mut desk.harness, panel);
+    wait_until(&mut desk.harness, on_page);
     shows(&mut desk.harness, "Running");
     shows(&mut desk.harness, "Pending");
 
@@ -641,13 +645,13 @@ fn an_open_page_goes_on(orb: &str, name: &str) {
     // The page shows the next run's answer, with no press, and it's still
     // a run's own page, at work.
     shows(&mut desk.harness, "Three beds");
-    assert!(panel(&desk.harness));
+    assert!(on_page(&desk.harness));
     assert!(has(&desk.harness, "Running"));
     wait_until(&mut desk.harness, |harness| !has(harness, "Pending"));
     assert_eq!(runs().len(), 2);
     held.end(say("."));
     shows(&mut desk.harness, "Done");
-    assert!(panel(&desk.harness));
+    assert!(on_page(&desk.harness));
     assert_eq!(held.count(), 2);
 }
 
@@ -662,7 +666,7 @@ fn an_open_orb_run_goes_on_to_the_run_that_answers_what_waits() {
 }
 
 #[test]
-fn resume_after_a_restart_answers_what_waits() {
+fn a_message_after_a_restart_takes_what_waits() {
     let Some((mut desk, _)) = working() else {
         return;
     };
@@ -673,43 +677,64 @@ fn resume_after_a_restart_answers_what_waits() {
     let held = Arc::new(Held::default());
     let mut desk = desk.restarted(held.clone());
     crate::support::kit::open_page(&mut desk.harness, "Chat");
-    wait_until(&mut desk.harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Button, "Resume")
-            .is_some()
-    });
-    // It waits for you: nothing goes out on its own.
-    for _ in 0..10 {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        settle(&mut desk.harness);
-    }
-    assert_eq!(held.count(), 0);
     let both = |harness: &Ui| -> Vec<String> {
         yours(harness)
             .into_iter()
             .map(|message| message.join(" "))
             .collect()
     };
+    wait_until(&mut desk.harness, |harness| {
+        both(harness) == ["Plan the beds.", "Make it three. Pending"]
+    });
+    // The message box is all it takes to go on.
+    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Send"]);
+    assert_eq!(held.count(), 0);
+
+    desk.type_in(CHAT_BOX, "And a path.");
+    press(&mut desk.harness, Key::Enter);
+    shows(&mut desk.harness, "And a path.");
+    app(&mut desk.harness).check_orbs();
+    asked(&mut desk.harness, &held, 1);
+    held.end(say("Three beds and a path."));
+    shows(&mut desk.harness, "Three beds and a path.");
+    wait_until(&mut desk.harness, |harness| !has(harness, "Pending"));
     assert_eq!(
         both(&desk.harness),
-        ["Plan the beds.", "Make it three. Pending"]
+        ["Plan the beds.", "Make it three.", "And a path."]
     );
+    assert_eq!(held.count(), 1);
+}
 
-    desk.harness
-        .get_by_role_and_label(Role::Button, "Resume")
-        .click();
+#[test]
+fn noura_goes_on_with_an_answer_a_quit_cut_off() {
+    let Some((desk, _)) = working() else {
+        return;
+    };
+    let held = Arc::new(Held::default());
+    let mut desk = desk.restarted(held.clone());
+    crate::support::kit::open_page(&mut desk.harness, "Chat");
+    // Noura takes the run up by itself in a few seconds. Until then the
+    // answer says that it isn't finished, with nothing to press.
+    shows(&mut desk.harness, "Not finished.");
+    settle(&mut desk.harness);
+    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Send"]);
+    for gone in ["Resume", "Try again"] {
+        assert!(!has(&desk.harness, gone), "{gone}");
+    }
+    assert_eq!(held.count(), 0);
+
+    app(&mut desk.harness).check_orbs();
     asked(&mut desk.harness, &held, 1);
-    assert!(held.last().contains("Make it three."));
+    wait_until(&mut desk.harness, |harness| !has(harness, "Not finished."));
     held.end(say("Three beds."));
     shows(&mut desk.harness, "Three beds.");
     wait_until(&mut desk.harness, |harness| {
-        !has(harness, "Pending")
-            && harness
-                .query_by_role_and_label(Role::Button, "Resume")
-                .is_none()
+        buttons(harness, CHAT_BOX) == ["Send"]
     });
-    assert_eq!(both(&desk.harness), ["Plan the beds.", "Make it three."]);
-    assert_eq!(held.count(), 1);
+    assert_eq!(yours(&desk.harness), [["Plan the beds."]]);
+    let engine = app(&mut desk.harness).workspace_engine().unwrap();
+    let runs = engine.list_objects("orb-run").unwrap();
+    assert_eq!(runs.len(), 1, "the same run went on");
 }
 
 /// What the box and a waiting message say in one language.

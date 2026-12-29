@@ -25,7 +25,9 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
             app_core::Area::Tabs => lang.pick("Tabs", "Onglets", "Pestañas"),
             app_core::Area::Pages => lang.pick("Pages", "Pages", "Páginas"),
             app_core::Area::Writing => lang.pick("Writing", "Rédaction", "Escritura"),
-            app_core::Area::Note => lang.pick("Notes", "Notes", "Notas"),
+            app_core::Area::Note | app_core::Area::NoteSelection => {
+                lang.pick("Notes", "Notes", "Notas")
+            }
             app_core::Area::Pdf => "PDFs",
         };
         crate::common::settings_group(ui, title, |ui| {

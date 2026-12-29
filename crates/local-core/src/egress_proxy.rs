@@ -52,6 +52,12 @@ use relay::{Directions, Stop};
 /// tunnels and plain requests together.
 pub const MAX_TUNNELS_PER_RUN: usize = 256;
 
+/// The most requests to Noura's own bridge that one run may hold open at
+/// once. They have a limit of their own, as each can wait hours for you:
+/// they never take a connection to the internet away, nor the other way
+/// round.
+pub const MAX_BRIDGE_REQUESTS_PER_RUN: usize = 64;
+
 /// How long a connection may carry no bytes before the proxy closes it.
 pub const TUNNEL_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -77,7 +83,11 @@ const MAX_ATTEMPTS: usize = 256;
 pub struct ProxyLimits {
     /// Open connections per run.
     pub max_tunnels_per_run: usize,
-    /// How long a connection may idle.
+    /// Open requests to the local routes of a run's passes, which don't
+    /// count as connections above.
+    pub max_bridge_requests_per_run: usize,
+    /// How long a connection may idle, except one that waits for the
+    /// answer of the pass's local route.
     pub idle_timeout: Duration,
     /// How long a client may take to send its request head.
     pub head_timeout: Duration,
@@ -91,6 +101,7 @@ impl Default for ProxyLimits {
     fn default() -> Self {
         Self {
             max_tunnels_per_run: MAX_TUNNELS_PER_RUN,
+            max_bridge_requests_per_run: MAX_BRIDGE_REQUESTS_PER_RUN,
             idle_timeout: TUNNEL_IDLE_TIMEOUT,
             head_timeout: Duration::from_secs(30),
             resolve_timeout: Duration::from_secs(10),
@@ -312,6 +323,8 @@ struct RunState {
     host_guard: Mutex<Option<HostGuard>>,
     ask: AskForHost,
     open: AtomicUsize,
+    /// Requests to the local routes of its passes.
+    open_bridge: AtomicUsize,
     closed: watch::Sender<bool>,
 }
 
@@ -365,6 +378,7 @@ impl EgressProxy {
                 host_guard: Mutex::new(None),
                 ask: network.ask,
                 open: AtomicUsize::new(0),
+                open_bridge: AtomicUsize::new(0),
                 closed: watch::Sender::new(false),
             }),
         }
@@ -505,7 +519,10 @@ impl ProxyPass {
 
     /// Route plain `http://<host>/...` requests arriving on this pass to
     /// `address` (which must be loopback), bypassing external egress rules.
-    /// Does not permit `CONNECT` tunnels or general loopback access.
+    /// Does not permit `CONNECT` tunnels or general loopback access. Only
+    /// the host sets the route, and only its requests may wait for an answer
+    /// without the idle limit, so a command can't reach anything else that
+    /// way.
     pub fn set_local_route(&self, host: &str, address: SocketAddr) -> bool {
         if !address.ip().is_loopback() {
             return false;
@@ -605,13 +622,9 @@ async fn serve(
         })
         .flatten();
     let (upstream, _slot) = if let Some(addr) = local_bridge {
-        match tokio::time::timeout(shared.limits.connect_timeout, TcpStream::connect(addr)).await {
-            Ok(Ok(stream)) => {
-                let _ = stream.set_nodelay(true);
-                (stream, None)
-            }
-            _ => {
-                let refusal = Refusal::Unreachable;
+        match shared.open_bridge(&pass, addr).await {
+            Ok(opened) => opened,
+            Err(refusal) => {
                 let reply = http::refusal(refusal.status(), &refusal.reason(&host));
                 let _ = client.write_all(&reply).await;
                 return;
@@ -625,7 +638,7 @@ async fn serve(
             refused: opened.as_ref().err().copied(),
         });
         match opened {
-            Ok((stream, slot)) => (stream, Some(slot)),
+            Ok(opened) => opened,
             Err(refusal) => {
                 tracing::debug!(%host, port = target.port, ?refusal, "the proxy refused a request");
                 let reply = http::refusal(refusal.status(), &refusal.reason(&host));
@@ -678,15 +691,41 @@ async fn serve(
             return;
         }
     }
-    relay::relay(client, upstream, Directions::ResponseOnly, idle, stop).await;
+    if local_bridge.is_some() {
+        relay::relay_answer(client, upstream, stop).await;
+    } else {
+        relay::relay(client, upstream, Directions::ResponseOnly, idle, stop).await;
+    }
 }
 
 /// Holds one of a run's open connections until dropped.
-struct Slot(Arc<RunState>);
+struct Slot {
+    run: Arc<RunState>,
+    of: fn(&RunState) -> &AtomicUsize,
+}
+
+impl Slot {
+    /// One of the `max` connections that `of` counts for `run`.
+    fn take(
+        run: &Arc<RunState>,
+        of: fn(&RunState) -> &AtomicUsize,
+        max: usize,
+    ) -> Result<Self, Refusal> {
+        of(run)
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |open| {
+                (open < max).then_some(open + 1)
+            })
+            .map(|_| Self {
+                run: Arc::clone(run),
+                of,
+            })
+            .map_err(|_| Refusal::TooManyTunnels)
+    }
+}
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.open.fetch_sub(1, Ordering::SeqCst);
+        (self.of)(&self.run).fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -742,7 +781,7 @@ impl Shared {
         {
             return Err(Refusal::LocalAddress);
         }
-        let slot = self.take_slot(&pass.run)?;
+        let slot = Slot::take(&pass.run, |run| &run.open, self.limits.max_tunnels_per_run)?;
         for address in addresses {
             let socket = SocketAddr::new(address, target.port);
             let connected =
@@ -754,6 +793,23 @@ impl Shared {
             }
         }
         Err(Refusal::Unreachable)
+    }
+
+    /// Connects a request to the pass's local route at `address`.
+    async fn open_bridge(
+        &self,
+        pass: &PassState,
+        address: SocketAddr,
+    ) -> Result<(TcpStream, Slot), Refusal> {
+        let max = self.limits.max_bridge_requests_per_run;
+        let slot = Slot::take(&pass.run, |run| &run.open_bridge, max)?;
+        let connected =
+            tokio::time::timeout(self.limits.connect_timeout, TcpStream::connect(address)).await;
+        let Ok(Ok(stream)) = connected else {
+            return Err(Refusal::Unreachable);
+        };
+        let _ = stream.set_nodelay(true);
+        Ok((stream, slot))
     }
 
     /// The decision that comes before any name lookup.
@@ -799,16 +855,6 @@ impl Shared {
                 Ok(())
             }
         }
-    }
-
-    fn take_slot(&self, run: &Arc<RunState>) -> Result<Slot, Refusal> {
-        let max = self.limits.max_tunnels_per_run;
-        run.open
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |open| {
-                (open < max).then_some(open + 1)
-            })
-            .map(|_| Slot(Arc::clone(run)))
-            .map_err(|_| Refusal::TooManyTunnels)
     }
 }
 

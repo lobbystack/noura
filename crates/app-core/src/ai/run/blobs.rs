@@ -612,7 +612,7 @@ impl Ai {
             .get(run)
             .and_then(|run| run.orb.as_ref().map(|orb| orb.orb_id.clone()))?;
         let due = self.archive_step_ended(run, now, changed);
-        if !due {
+        if !due || self.holds_restricted(run) {
             return None;
         }
         let site = self.run_blob_site()?;
@@ -683,6 +683,9 @@ impl Ai {
             .get(run)
             .and_then(|run| run.orb.as_ref().map(|orb| orb.orb_id.clone()))?;
         let base = self.base_archive_index(run)?;
+        if self.holds_restricted(run) {
+            return None;
+        }
         let site = self.run_blob_site()?;
         let lease = self.held_lease_id(run)?;
         let folders = orb_runtime::RunFolders::create(&self.app_data, run).ok()?;

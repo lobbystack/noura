@@ -68,6 +68,18 @@ fn change(app: &mut App, _pane: Pane, node: &str, value: InputValue) {
     settle(app);
 }
 
+/// The ID of the name field a subtask shows while you rename it.
+fn name_field(app: &App) -> String {
+    fn find(node: &app_core::ViewNode) -> Option<String> {
+        if matches!(node.kind, ViewKind::NameField { .. }) {
+            return Some(node.id.clone());
+        }
+        node.children.iter().find_map(find)
+    }
+    let view = tasks::page(app);
+    find(view.root()).expect("a subtask shows its name field")
+}
+
 fn choice(id: &str) -> InputValue {
     InputValue::Choice(Some(id.to_owned()))
 }
@@ -517,10 +529,11 @@ fn the_description_and_subtasks_are_the_body_a_checklist_ending_it() {
 
     // Delete and rename go through the subtask's menu.
     send(&mut app, PluginEvent::Chosen("subtask-rename:1".to_owned()));
+    let node = name_field(&app);
     send(
         &mut app,
         PluginEvent::Named(app_core::PluginNaming {
-            node: "subtask-name".to_owned(),
+            node,
             name: "Sand the gate".to_owned(),
         }),
     );
@@ -594,4 +607,126 @@ fn a_new_title_renames_the_file_and_the_task_keeps_its_id() {
         panel_text(&app, tab, "notice").as_deref(),
         Some("Names can't contain \\ / : * ? \" < > or |.")
     );
+}
+
+/// Whatever the plugin hears first, what you typed goes to the task you
+/// typed it in: here the pane shows another task by the time the text
+/// arrives, as when the plugin answers slowly.
+#[test]
+fn text_that_arrives_after_another_task_shows_goes_to_the_one_you_typed_it_in() {
+    let body = "Notes.\n\n- [ ] Sand\n- [ ] Prime\n";
+    let file = |id| with_body(id, body);
+    let fixture = Fixture::new(&[
+        ("tasks/Fence.md", file(A).as_bytes()),
+        ("tasks/Gate.md", file(B).as_bytes()),
+    ]);
+    let mut app = fixture.app();
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+    for (own, own_file, other, other_file) in [
+        (A, "tasks/Fence.md", B, "tasks/Gate.md"),
+        (B, "tasks/Gate.md", A, "tasks/Fence.md"),
+    ] {
+        let (own, other) = (format!("task_{own}"), format!("task_{other}"));
+        for (label, typed, holds) in [
+            ("Description", "Typed.", "\nTyped.\n\n- [ ] Sand"),
+            ("Assignee", "Ada", "assignee: Ada\n"),
+            ("Add subtask", "Paint", "- [ ] Paint\n"),
+            ("Subtask", "Scrape", "- [ ] Scrape\n- [ ] Prime"),
+            ("Title", "Renamed", ""),
+        ] {
+            select_in_pane(&mut app, &own);
+            if label == "Subtask" {
+                send(&mut app, PluginEvent::Chosen("subtask-rename:0".to_owned()));
+            }
+            let field = labeled(tasks::page(&app).root(), label)
+                .unwrap_or_else(|| panic!("the pane shows {label}"));
+            let before = fixture.read(other_file);
+            select_in_pane(&mut app, &other);
+            let text = typed.to_owned();
+            send(
+                &mut app,
+                match label {
+                    "Subtask" => PluginEvent::Named(app_core::PluginNaming {
+                        node: field,
+                        name: text,
+                    }),
+                    "Description" => PluginEvent::Changed(app_core::Field {
+                        node: field,
+                        value: InputValue::Multiline(text),
+                    }),
+                    _ => PluginEvent::Changed(app_core::Field {
+                        node: field,
+                        value: InputValue::Text(text),
+                    }),
+                },
+            );
+            assert_eq!(fixture.read(other_file), before, "{label}");
+            if label == "Title" {
+                assert!(fixture.exists("tasks/Renamed.md"), "{own_file}");
+                std::fs::remove_file(fixture.root.join("tasks/Renamed.md")).unwrap();
+                break;
+            }
+            let file = String::from_utf8(fixture.read(own_file)).unwrap();
+            assert!(file.contains(holds), "{label}: {file}");
+        }
+        // Both are there again for the other direction.
+        std::fs::write(fixture.root.join("tasks/Fence.md"), file(A)).unwrap();
+        std::fs::write(fixture.root.join("tasks/Gate.md"), file(B)).unwrap();
+        support::plugins::wait_until(&mut app, "both tasks show", |app| {
+            let shown = rows(app);
+            ["Fence", "Gate"]
+                .iter()
+                .all(|name| format!("{shown:?}").contains(name))
+        });
+    }
+}
+
+/// A subtask's new name goes nowhere once another app put another subtask
+/// in its place.
+#[test]
+fn a_subtask_s_new_name_never_goes_to_the_one_that_took_its_place() {
+    let task = |body: &str| with_body(A, body);
+    let fixture = Fixture::new(&[("tasks/Fence.md", task("- [ ] Sand\n").as_bytes())]);
+    let mut app = fixture.app();
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+    select_in_pane(&mut app, &format!("task_{A}"));
+    send(&mut app, PluginEvent::Chosen("subtask-rename:0".to_owned()));
+    let field = name_field(&app);
+    let theirs = task("- [ ] Buy paint\n- [ ] Sand\n");
+    std::fs::write(fixture.root.join("tasks/Fence.md"), &theirs).unwrap();
+    support::plugins::wait_until(&mut app, "their subtask shows", |app| {
+        labeled(tasks::page(app).root(), "Buy paint").is_some()
+    });
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: field,
+            name: "Scrape".to_owned(),
+        }),
+    );
+    assert_eq!(fixture.read("tasks/Fence.md"), theirs.as_bytes());
+}
+
+/// The file of the task `id`, whose body is `body`.
+fn with_body(id: &str, body: &str) -> String {
+    let file = task_file(id, "status: todo\n", "2026-10-01T10:00:00Z");
+    String::from_utf8(file).unwrap().replace("Notes.\n", body)
+}
+
+/// The ID of the field or the item labeled `label` under `node`.
+fn labeled(node: &app_core::ViewNode, label: &str) -> Option<String> {
+    let named = match &node.kind {
+        ViewKind::Editable { label, .. }
+        | ViewKind::NameField { label, .. }
+        | ViewKind::Item { label, .. } => label.as_str(),
+        _ => "",
+    };
+    if named == label {
+        return Some(node.id.clone());
+    }
+    node.children.iter().find_map(|child| labeled(child, label))
 }

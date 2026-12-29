@@ -16,8 +16,10 @@
 //!
 //! [`PULL_WAIT_SECONDS`]: crate::sync::workspace::PULL_WAIT_SECONDS
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use local_core::WorkspaceEngine;
 
@@ -27,10 +29,15 @@ use crate::folder_sync::{
 };
 use crate::sync::realtime::Live;
 use crate::sync::registry::Registry;
-use crate::sync::workspace::WorkspaceSync;
 use crate::sync::workspace::text::{TextReview, TextReviewKind};
+use crate::sync::workspace::{MoveReview, WorkspaceSync};
 use crate::sync::{Secrets, SyncError, SyncService};
 
+/// How often the edits of open notes reach the disk while the server can't
+/// be reached, as often as they go out otherwise.
+const OFFLINE_TICK: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long attachments go up before typing and other changes get a turn.
+const UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
 /// How many text review lines Settings lists.
 const TEXT_REVIEW_LINES: usize = 32;
 /// What Settings says after a device reports `sync_text_conflict`.
@@ -88,6 +95,151 @@ fn text_review_lines(sync: &WorkspaceSync) -> Vec<String> {
     lines
 }
 
+/// The pause between rounds while the server can't be reached. An open
+/// note runs the thread every 50 ms, which without this would be a new
+/// connection each time.
+#[derive(Default)]
+struct Unreached {
+    failures: u32,
+    until: Option<std::time::Instant>,
+    ticked: Option<std::time::Instant>,
+}
+
+impl Unreached {
+    /// A round failed for its connection: the next one waits 1 second, then
+    /// 2, then 4.
+    fn failed(&mut self) {
+        let wait = std::time::Duration::from_secs(1 << self.failures.min(2));
+        self.failures += 1;
+        self.until = Some(std::time::Instant::now() + wait);
+    }
+
+    fn resting(&self) -> bool {
+        self.until
+            .is_some_and(|until| std::time::Instant::now() < until)
+    }
+
+    /// Whether the notes' tick is due during the pause.
+    fn tick_due(&mut self) -> bool {
+        let due = self.ticked.is_none_or(|at| at.elapsed() >= OFFLINE_TICK);
+        if due {
+            self.ticked = Some(std::time::Instant::now());
+        }
+        due
+    }
+}
+
+/// What a quit asks about the notes open in their documents.
+#[derive(Default)]
+pub(super) struct OpenNotes {
+    /// Whether there are any.
+    pub(super) any: AtomicBool,
+    /// Whether the round follows the realtime channel meanwhile, so it ends
+    /// at the notes' next tick.
+    pub(super) ticking: AtomicBool,
+}
+
+impl OpenNotes {
+    fn set(&self, any: bool, connected: bool) {
+        self.any.store(any, Ordering::SeqCst);
+        self.ticking.store(any && connected, Ordering::SeqCst);
+    }
+}
+
+/// How many lines of a version a conflict shows, and how much of each.
+const ONLY_LINES: usize = 3;
+const ONLY_CHARS: usize = 80;
+
+/// The first lines of the version at `index` that no other version has.
+/// None when a version isn't text here, since any line could then differ.
+fn only_in(texts: &[Option<String>], index: usize) -> Vec<String> {
+    let mut others = std::collections::BTreeSet::new();
+    for (other, text) in texts.iter().enumerate() {
+        let Some(text) = text else {
+            return Vec::new();
+        };
+        if other != index {
+            others.extend(text.lines().map(str::trim));
+        }
+    }
+    let lines = texts[index].iter().flat_map(|text| text.lines());
+    lines
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !others.contains(line))
+        .take(ONLY_LINES)
+        .map(|line| match line.char_indices().nth(ONLY_CHARS) {
+            Some((end, _)) => format!("{}…", &line[..end]),
+            None => line.to_owned(),
+        })
+        .collect()
+}
+
+/// The versions of a conflict, each by whose it is.
+fn branch_entries(
+    sync: &WorkspaceSync,
+    rid: &sync_protocol::types::Id,
+    branches: &[crate::sync::workspace::Branch],
+) -> Vec<BranchEntry> {
+    let texts: Vec<Option<String>> = branches
+        .iter()
+        .map(|branch| sync.branch_text(rid, branch))
+        .collect();
+    let own = sync.device();
+    let yours = sync.account_of_device(&own);
+    let others = branches
+        .iter()
+        .filter(|branch| branch.path.is_some() && branch.device != own);
+    let alone = others.count() == 1;
+    let elsewhere = branches.iter().filter(|b| b.device != own).count();
+    branches
+        .iter()
+        .enumerate()
+        .map(|(index, branch)| {
+            let account = sync.account_of_device(&branch.device);
+            let name = account.and_then(|account| sync.name_of(&account));
+            let alone = if branch.path.is_some() {
+                alone
+            } else {
+                elsewhere == 1
+            };
+            let (name, label) = match name {
+                _ if branch.device == own => (
+                    "This computer".to_owned(),
+                    "Keep this computer's version".to_owned(),
+                ),
+                _ if alone && account.is_some() && account == yours => (
+                    "Your other device".to_owned(),
+                    "Keep your other device's version".to_owned(),
+                ),
+                Some(name) if account != yours => {
+                    (name.to_owned(), format!("Keep {name}'s version"))
+                }
+                _ if alone && account.is_some() => (
+                    "The other person".to_owned(),
+                    "Keep the other person's version".to_owned(),
+                ),
+                _ => {
+                    let device = short(&branch.device);
+                    let label = format!("Keep the version from device {device}");
+                    (format!("Device {device}"), label)
+                }
+            };
+            let deletes = branch.path.is_none();
+            BranchEntry {
+                name,
+                label: if deletes {
+                    "Delete the file".to_owned()
+                } else {
+                    label
+                },
+                deletes,
+                only: only_in(&texts, index),
+                key: branch.key,
+            }
+        })
+        .collect()
+}
+
 /// The open workspace and its sync.
 #[derive(Default)]
 pub(super) struct Folder {
@@ -102,6 +254,13 @@ pub(super) struct Folder {
     /// answers the editor, waits here and ends the next round's wait.
     heard: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     sync: Option<WorkspaceSync>,
+    /// The folder went away and came back, and no sync opened there since.
+    came_back: bool,
+    /// For a quit that waits for [`Self::save_typing`].
+    open_notes: Arc<OpenNotes>,
+    /// Notes whose documents stopped, for the next round to tell their
+    /// windows.
+    freed: Vec<crate::sync::workspace::text::LeftNote>,
     last_error: Option<String>,
     /// What a note's records reported, until its review entry goes.
     text_problem: Option<String>,
@@ -116,6 +275,10 @@ pub(super) struct Folder {
     account_lost: Option<sync_protocol::types::Id>,
     /// The workspace's realtime channel and its pull schedule.
     live: Live,
+    /// Whether the last round followed the channel, and could again.
+    followed: bool,
+    /// The pause between rounds while the server can't be reached.
+    unreached: Unreached,
     /// A round met the server's `unauthorized`, which the backend answers.
     session_ended: bool,
     /// The workspaces of your account that this computer doesn't keep.
@@ -138,9 +301,7 @@ pub(super) struct Folder {
 fn folder_message(error: &SyncError) -> String {
     tracing::warn!(kind = ?error.code(), "a sync action failed");
     match error {
-        SyncError::Network(_) => {
-            "The sync server can't be reached. Your changes wait on this computer.".into()
-        }
+        SyncError::Network(_) => "The sync server can't be reached.".into(),
         SyncError::Check("sync_reseal_limit") => {
             "The server keeps refusing a change, so sending stopped.".into()
         }
@@ -181,6 +342,18 @@ fn approvals_attention(invited: usize, devices: usize) -> Option<String> {
     }
 }
 
+/// The files and folders that wait before more people can read them (§9). A
+/// held file that only differs from its synced version isn't one of them.
+fn waiting(moves: &[MoveReview], roots: &[HeldRootEntry], held: &[HeldEntry]) -> BTreeSet<String> {
+    let moves = moves.iter().map(|review| review.rid.to_hex());
+    let roots = roots.iter().map(|root| root.folder.clone());
+    let held = held.iter().filter(|held| held.copy);
+    moves
+        .chain(roots)
+        .chain(held.map(|held| held.rid.to_hex()))
+        .collect()
+}
+
 /// What the window says about `waiting` moves and held folders, and about
 /// `moved_in` files whose earlier versions stayed behind (§9).
 fn attention(waiting: usize, moved_in: usize) -> Option<String> {
@@ -212,7 +385,6 @@ impl Folder {
         }
         let mut screen = match &self.sync {
             Some(sync) => {
-                let own = sync.device();
                 let mut screen = FolderSyncScreen::of(&sync.status(), sync.paused());
                 screen.conflicts = sync
                     .conflicts()
@@ -220,21 +392,7 @@ impl Folder {
                     .map(|conflict| ConflictEntry {
                         rid: conflict.rid,
                         path: sync.local_path(&conflict.rid).unwrap_or_default(),
-                        branches: conflict
-                            .branches
-                            .iter()
-                            .map(|branch| BranchEntry {
-                                label: match (&branch.path, branch.device == own) {
-                                    (None, _) => "Delete the file".into(),
-                                    (Some(_), true) => "Keep this computer's version".into(),
-                                    (Some(_), false) => format!(
-                                        "Keep the version from device {}",
-                                        short(&branch.device)
-                                    ),
-                                },
-                                key: branch.key,
-                            })
-                            .collect(),
+                        branches: branch_entries(sync, &conflict.rid, &conflict.branches),
                     })
                     .collect();
                 screen.stopped_notes =
@@ -257,8 +415,14 @@ impl Folder {
                 screen.held = sync
                     .held()
                     .into_iter()
-                    .map(|(rid, path)| HeldEntry { rid, path })
+                    .map(|(rid, path)| HeldEntry {
+                        rid,
+                        path,
+                        copy: sync.held_copy_of_moved(&rid),
+                        shown: sync.held_shown(&rid),
+                    })
                     .collect();
+                screen.chats_here = sync.chats_here();
                 screen.held_roots = sync
                     .held_roots()
                     .into_iter()
@@ -282,10 +446,14 @@ impl Folder {
                     .collect();
                 screen.removal_hold = sync.removal_hold();
                 screen.removal_over_limit = sync.removal_over_limit();
-                screen.attention = attention(
-                    sync.moves_for_review().len() + screen.held_roots.len(),
-                    sync.moved_in().len(),
-                );
+                let held: Vec<HeldEntry> = screen
+                    .held
+                    .iter()
+                    .filter(|held| !sync.held_for_a_run(&held.rid))
+                    .cloned()
+                    .collect();
+                screen.waiting = waiting(sync.moves_for_review(), &screen.held_roots, &held);
+                screen.attention = attention(screen.waiting.len(), sync.moved_in().len());
                 screen.deleted_away = sync.deleted_away();
                 screen.archived = sync
                     .archived()
@@ -318,7 +486,9 @@ impl Folder {
                     && !self.deleted
                     && !self.owner_denied,
                 deleted: self.deleted,
-                on_account: if !self.deleted && self.holds_no_files() {
+                // This runs every few seconds, so the folder is looked at last.
+                on_account: if !self.deleted && !self.on_account.is_empty() && self.holds_no_files()
+                {
                     self.on_account.clone()
                 } else {
                     Vec::new()
@@ -345,19 +515,67 @@ impl Folder {
         self.devices_waiting = devices;
     }
 
-    /// Whether the open workspace has no synced file yet.
+    /// Whether the open workspace has no file sync would carry yet.
     fn holds_no_files(&self) -> bool {
-        self.engine.as_ref().is_some_and(|engine| {
-            engine
-                .synced_listing()
-                .is_ok_and(|listing| listing.files.is_empty())
-        })
+        self.engine
+            .as_ref()
+            .is_some_and(|engine| engine.holds_synced_files().is_ok_and(|holds| !holds))
     }
 
     /// Takes the workspaces of your account that this computer doesn't
     /// keep, which an empty folder offers.
     pub(super) fn set_on_account(&mut self, workspaces: Vec<(sync_protocol::types::Id, String)>) {
         self.on_account = workspaces;
+    }
+
+    /// Lets the open notes save to their files again, as nothing sends
+    /// what their documents take. Their windows hear of it next round.
+    fn free_notes(&mut self) {
+        if let Some(sync) = self.sync.as_mut() {
+            self.freed.extend(sync.leave_every_editor());
+        }
+        self.open_notes.set(false, false);
+    }
+
+    /// A folder that keeps `open_notes` up to date.
+    pub(super) fn telling(open_notes: Arc<OpenNotes>) -> Self {
+        Self {
+            open_notes,
+            ..Self::default()
+        }
+    }
+
+    /// Writes what you typed in the open notes to the disk now, and says
+    /// whether all of it is there. It runs between two rounds, and sync
+    /// can't go on once this returned false.
+    pub(super) fn save_typing(&mut self) -> bool {
+        self.typing_sync().is_none_or(WorkspaceSync::save_typing)
+    }
+
+    /// [`Self::save_typing`] for sync that goes on afterwards.
+    pub(super) fn sign_typing(&mut self) -> bool {
+        self.typing_sync().is_none_or(WorkspaceSync::sign_typing)
+    }
+
+    /// [`Self::save_typing`] after the quit dropped a round halfway. The
+    /// thread has to end after it.
+    pub(super) fn save_typing_of_dropped_round(&mut self) -> bool {
+        self.typing_sync()
+            .is_none_or(WorkspaceSync::save_typing_of_dropped_round)
+    }
+
+    /// The sync with notes open. Those of a folder that waits for a reset
+    /// left their documents.
+    fn typing_sync(&mut self) -> Option<&mut WorkspaceSync> {
+        let held = self.reset_held;
+        self.sync
+            .as_mut()
+            .filter(|sync| !held && sync.text_active())
+    }
+
+    fn drop_sync(&mut self) {
+        self.free_notes();
+        self.sync = None;
     }
 
     /// Takes the workspace the windows show, and opens its journal when
@@ -369,10 +587,14 @@ impl Folder {
         store: &Secrets,
         app_data: &Path,
     ) {
-        self.sync = None;
+        if !self.save_typing() {
+            tracing::error!("words typed in the workspace before aren't on disk");
+        }
+        self.drop_sync();
         self.live = Live::default();
         self.last_error = None;
         self.rebuild = false;
+        self.came_back = false;
         self.not_connected = false;
         self.account_lost = None;
         self.deleted = false;
@@ -442,6 +664,8 @@ impl Folder {
 
     /// Takes a live sync and the facts its policy gives about this folder.
     fn connected(&mut self, sync: WorkspaceSync) {
+        // The sync this one replaces held the open notes' documents.
+        self.free_notes();
         self.has_entry = true;
         self.deleted = false;
         self.owner_cached = sync.may_set_up_again();
@@ -485,6 +709,7 @@ impl Folder {
         if let Some(entry) =
             registry.of_workspace(&server, &service.credentials().account, &workspace)
             && entry.folder.exists()
+            && !entry.is_replaced()
             && !self.shows(&entry.folder)
         {
             return Err(SyncError::Invalid(format!(
@@ -500,7 +725,7 @@ impl Folder {
         let sync = if rejoining {
             // The old workspace's sync lets go of the folder's journal; the
             // next tick opens it again after a failure.
-            self.sync = None;
+            self.drop_sync();
             WorkspaceSync::rejoin(service, engine, workspace, &mut registry).await?
         } else {
             WorkspaceSync::download(service, engine, workspace, &mut registry).await?
@@ -515,7 +740,7 @@ impl Folder {
     /// workspace of this folder, it stays out of sync until that workspace
     /// accepts the reset (§7) and the folder connects again.
     pub(super) fn after_reset(&mut self, waits: &[sync_protocol::types::Id], app_data: &Path) {
-        self.sync = None;
+        self.drop_sync();
         self.live = Live::default();
         self.rebuild = false;
         self.not_connected = false;
@@ -598,6 +823,25 @@ impl Folder {
         self.sync.as_ref().is_some_and(WorkspaceSync::text_active)
     }
 
+    /// Whether the last round followed the realtime channel, so the next
+    /// one waits by itself for something to do.
+    pub(super) fn followed(&self) -> bool {
+        self.followed
+    }
+
+    /// A request of the account failed for its connection, so the realtime
+    /// channel is most likely gone too.
+    pub(super) fn connection_lost(&mut self) {
+        if self.live.connected() {
+            self.live.disconnect();
+        }
+    }
+
+    /// Whether a change went out or came in within `time`.
+    pub(super) fn busy(&self, time: std::time::Duration) -> bool {
+        self.live.moved_within(time)
+    }
+
     /// Whether the open workspace syncs and isn't paused, so a round's
     /// pull may wait for new records.
     pub(super) fn waits(&self) -> bool {
@@ -621,6 +865,11 @@ impl Folder {
         wake: &tokio::sync::Notify,
         text: &crate::text_bridge::TextBridge,
     ) {
+        self.followed = false;
+        if service.is_none() || self.reset_held {
+            self.free_notes();
+        }
+        text.release(std::mem::take(&mut self.freed));
         let Some(service) = service else {
             text.set_served(false);
             return;
@@ -629,7 +878,20 @@ impl Folder {
             text.set_served(false);
             return;
         }
+        let left_behind = |sync: &WorkspaceSync| sync.is_left_behind();
+        if self.sync.as_ref().is_some_and(left_behind) {
+            tracing::info!("the synced folder is back, so its sync opens again");
+            self.drop_sync();
+            self.live = Live::default();
+            self.came_back = true;
+        }
         self.open(Some(service), store, app_data);
+        if self.came_back
+            && let Some(sync) = self.sync.as_mut()
+        {
+            sync.folder_came_back();
+            self.came_back = false;
+        }
         if self.rebuild
             && let Some(engine) = self.engine.clone()
             && let Ok(mut registry) = Registry::open(app_data)
@@ -652,7 +914,10 @@ impl Folder {
         };
         text.set_served(true);
         sync.follow_changes();
+        sync.set_upload_turn(UPLOAD_TURN);
         text.serve(sync);
+        self.open_notes
+            .set(sync.text_active(), long.is_some() && self.live.connected());
         // A note that couldn't enter text mode asks again 2 seconds on, so
         // the wait below ends by then.
         let until = text
@@ -661,8 +926,16 @@ impl Folder {
             .chain(long)
             .min()
             .map(tokio::time::Instant::from_std);
+        let resting = self.unreached.resting();
         let result = if sync.paused() {
             sync.capture().map(|_| ())
+        } else if resting {
+            // What you type still reaches the disk.
+            if self.unreached.tick_due() && sync.text_active() {
+                sync.sign_text_offline()
+            } else {
+                Ok(())
+            }
         } else {
             let live = &mut self.live;
             let events = &mut self.heard;
@@ -696,7 +969,10 @@ impl Folder {
             }
         };
         match result {
+            Ok(()) if resting => {}
             Ok(()) => {
+                self.unreached = Unreached::default();
+                self.followed = long.is_some() && self.live.connected();
                 self.last_error = self
                     .sync
                     .as_ref()
@@ -705,8 +981,21 @@ impl Folder {
             }
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "a sync round failed");
+                let mut first_try = false;
+                // The channel most likely went with the connection, though
+                // nothing says so.
+                if matches!(error, SyncError::Network(_)) {
+                    first_try = self.unreached.failures == 0 && !error.waited_out();
+                    self.connection_lost();
+                    self.unreached.failed();
+                }
                 self.session_ended = error.code() == Some("unauthorized");
-                self.last_error = Some(folder_message(&error));
+                // The server closes a connection that rests, and a request
+                // can leave just as it does. The next try, a second or two
+                // on, tells that from a server you can't reach.
+                if !first_try {
+                    self.last_error = Some(folder_message(&error));
+                }
             }
         }
         if self.sync.as_ref().is_some_and(|sync| sync.revoke_due()) {
@@ -741,17 +1030,20 @@ impl Folder {
         {
             self.owner_cached = owner;
             if let Ok(mut registry) = Registry::open(app_data)
-                && let Some(entry) = self
-                    .engine
-                    .as_ref()
-                    .and_then(|engine| registry.of_folder(engine.root()))
-                    .cloned()
+                && let Some(engine) = &self.engine
+                && let Some(entry) = registry.of_folder(engine.root()).cloned()
                 && !entry.deleted
-                && entry.owner != owner
             {
-                let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
-                    e.owner = owner;
-                });
+                // This sync may have opened on the journal of a folder that
+                // came back, with another workspace still in the window.
+                if engine.is_there() {
+                    let _ = registry.note_local(&entry, engine.manifest().id);
+                }
+                if entry.owner != owner {
+                    let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
+                        e.owner = owner;
+                    });
+                }
             }
         }
     }
@@ -810,7 +1102,12 @@ impl Folder {
                 let known = registry.of_folder(engine.root()).cloned();
                 let sync = match known {
                     Some(entry) if entry.deleted => {
-                        WorkspaceSync::turn_on_after_delete(service, engine, &mut registry).await?
+                        Box::pin(WorkspaceSync::turn_on_after_delete(
+                            service,
+                            engine,
+                            &mut registry,
+                        ))
+                        .await?
                     }
                     Some(entry)
                         if entry.server == service.client().base()
@@ -826,7 +1123,7 @@ impl Folder {
                     _ => {
                         let name = crate::workspace::folder_name(engine.root());
                         // A workspace your account has isn't made twice.
-                        let same = crate::sync::workspace::synced_workspaces(service)
+                        let same = Box::pin(crate::sync::workspace::synced_workspaces(service))
                             .await?
                             .into_iter()
                             .find(|(_, other)| same_name(other, &name));
@@ -836,9 +1133,15 @@ impl Folder {
                                     "Your account already has a workspace named {other}. Rename its folder to keep both."
                                 )));
                             }
-                            return self.download(service, workspace, app_data).await;
+                            return Box::pin(self.download(service, workspace, app_data)).await;
                         }
-                        WorkspaceSync::turn_on(service, engine, &name, &mut registry).await?
+                        Box::pin(WorkspaceSync::turn_on(
+                            service,
+                            engine,
+                            &name,
+                            &mut registry,
+                        ))
+                        .await?
                     }
                 };
                 self.connected(sync);
@@ -850,9 +1153,10 @@ impl Folder {
                         "Sign in to a sync account to download a workspace.".into(),
                     ));
                 };
-                self.download(service, workspace, app_data).await?;
+                Box::pin(self.download(service, workspace, app_data)).await?;
             }
             FolderSyncAction::TurnOff => {
+                self.free_notes();
                 if let Some(sync) = self.sync.take() {
                     let owner = sync.may_set_up_again();
                     sync.turn_off(&mut registry)?;
@@ -874,14 +1178,19 @@ impl Folder {
                     ));
                 };
                 if let Some(sync) = self.sync.as_ref() {
-                    sync.delete_synced(service, &mut registry).await?;
-                    self.sync = None;
+                    Box::pin(sync.delete_synced(service, &mut registry)).await?;
+                    self.drop_sync();
                     self.live = Live::default();
                 } else {
                     let Some(entry) = registry.of_folder(engine.root()).cloned() else {
                         return Err(SyncError::Invalid("This folder doesn't sync.".into()));
                     };
-                    WorkspaceSync::delete_turned_off(service, &mut registry, &entry).await?;
+                    Box::pin(WorkspaceSync::delete_turned_off(
+                        service,
+                        &mut registry,
+                        &entry,
+                    ))
+                    .await?;
                     self.owner_cached = entry.owner;
                 }
                 self.has_entry = true;
@@ -902,7 +1211,7 @@ impl Folder {
                 if action == FolderSyncAction::Resume
                     && let (Some(sync), Some(service)) = (self.sync.as_mut(), service)
                 {
-                    sync.round(service, 0).await?;
+                    Box::pin(sync.round(service, 0)).await?;
                     self.owner_cached = sync.may_set_up_again();
                 }
             }
@@ -916,9 +1225,14 @@ impl Folder {
                     sync.keep_last_good(rid)?;
                 }
             }
-            FolderSyncAction::KeepHeld { rid, choice } => {
+            FolderSyncAction::KeepHeld { rid, choice, shown } => {
                 if let Some(sync) = self.sync.as_mut() {
-                    sync.resolve_held(rid, choice)?;
+                    sync.resolve_shown(rid, choice, &shown)?;
+                }
+            }
+            FolderSyncAction::SyncChat(folder) => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.sync_chat_anyway(&folder)?;
                 }
             }
             FolderSyncAction::ConfirmFolder(folder) => {
@@ -961,16 +1275,18 @@ impl Folder {
                         "Sign in to a sync account to set this workspace up again.".into(),
                     ));
                 };
-                self.set_up_after_reset(service, self.account_lost, app_data)
-                    .await?;
+                Box::pin(self.set_up_after_reset(service, self.account_lost, app_data)).await?;
             }
             FolderSyncAction::SetUpAgain => {
+                // While their records are still where the old sync keeps
+                // them.
+                self.free_notes();
                 let (Some(sync), Some(service)) = (self.sync.as_mut(), service) else {
                     return Err(SyncError::Invalid(
                         "Sign in to a sync account to set this workspace up again.".into(),
                     ));
                 };
-                let fresh = sync.set_up_again(service, &mut registry).await?;
+                let fresh = Box::pin(sync.set_up_again(service, &mut registry)).await?;
                 self.connected(fresh);
             }
             FolderSyncAction::Connect => {
@@ -991,7 +1307,7 @@ impl Folder {
                     return Err(SyncError::Invalid("This folder doesn't sync.".into()));
                 };
                 registry.connect(&server, account, workspace, engine.root())?;
-                let sync = WorkspaceSync::rebuild(service, engine, &mut registry).await?;
+                let sync = Box::pin(WorkspaceSync::rebuild(service, engine, &mut registry)).await?;
                 self.connected(sync);
                 self.reset_held = false;
                 self.not_connected = false;
@@ -1004,7 +1320,13 @@ impl Folder {
 
 #[cfg(test)]
 mod tests {
-    use super::approvals_attention;
+    use super::{HeldEntry, approvals_attention, attention, folder_message, waiting};
+
+    #[test]
+    fn a_server_out_of_reach_says_only_that() {
+        let error = crate::sync::SyncError::Network("timed out".into());
+        assert_eq!(folder_message(&error), "The sync server can't be reached.");
+    }
 
     #[test]
     fn the_window_names_the_section_that_answers_an_approval() {
@@ -1015,5 +1337,20 @@ mod tests {
         assert!(line(0, 2).starts_with("New devices"));
         assert!(line(1, 1).contains("Settings > Sync"));
         assert!(line(2, 0).starts_with("People you invited"));
+    }
+
+    #[test]
+    fn a_file_held_from_more_people_says_so_in_the_window() {
+        let held = |copy| {
+            [HeldEntry {
+                rid: sync_protocol::types::Id([1; 16]),
+                path: "Plan.md".into(),
+                copy,
+                shown: Default::default(),
+            }]
+        };
+        let line = attention(waiting(&[], &[], &held(true)).len(), 0).unwrap();
+        assert!(line.starts_with("Files wait for you in Settings > Sync"));
+        assert_eq!(attention(waiting(&[], &[], &held(false)).len(), 0), None);
     }
 }

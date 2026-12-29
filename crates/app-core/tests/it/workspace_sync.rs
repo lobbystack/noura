@@ -374,3 +374,53 @@ async fn a_waiting_pull_returns_once_another_desktop_pushes() {
     assert_eq!(woken.expect("the woken round").applied, 0);
     assert!(started.elapsed() < Duration::from_secs(10));
 }
+
+/// Another app that answers a file's change at once, as a formatter does:
+/// what it writes the moment sync wrote the file goes out like any edit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_right_after_syncs_own_write_goes_out() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    let path = b.dir.path().join("Plan.md");
+    for n in 0..12 {
+        let theirs = format!("# Plan {n}\n");
+        let formatted = format!("# Plan {n}, tidy\n");
+        a.write("Plan.md", theirs.as_bytes());
+        sync_a.round(&mut service, 0).await.expect("a round");
+        let other_app = std::thread::spawn({
+            let (path, formatted) = (path.clone(), formatted.clone());
+            move || {
+                let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while std::fs::read(&path).unwrap_or_default() != theirs.as_bytes() {
+                    assert!(std::time::Instant::now() < end, "the change arrives");
+                }
+                std::fs::write(&path, formatted).unwrap();
+            }
+        });
+        for _ in 0..3 {
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+        }
+        other_app.join().unwrap();
+        for _ in 0..2 {
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+            sync_a.round(&mut service, 0).await.expect("a round");
+        }
+        assert_eq!(b.files()["Plan.md"], formatted.as_bytes(), "edit {n} stays");
+        assert_eq!(a.files(), b.files(), "edit {n} goes out");
+    }
+}

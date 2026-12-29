@@ -1,4 +1,4 @@
-//! Seam 3: the speech, global-shortcuts, paste and menu-bar interfaces in
+//! Seam 3: the speech, recording-signals, global-shortcuts, paste and menu-bar interfaces in
 //! the real host (ADR 0006). Each call reaches its service only when the
 //! plugin holds the capability, and the plugin gets kernel events only
 //! for the capabilities it declares. Every call returns at once: the
@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex};
 
 use plugin_host::{
     KernelEvent, Limits, MenuBarEntry, MenuBarService, MicrophoneUse, PasteMethod, PasteService,
-    Recording, RecordingOptions, RecordingState, RunningPlugin, ServiceError, Services,
-    ShortcutService, ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel,
-    SpeechPreferences, SpeechSegment, SpeechService, WorkspacePath,
+    Recording, RecordingOptions, RecordingOutcome, RecordingSignals, RecordingSignalsService,
+    RecordingState, RunningPlugin, ServiceError, Services, ShortcutService, ShortcutState,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechService,
+    WorkspacePath,
 };
 use support::plugins;
 
@@ -139,6 +140,47 @@ impl SpeechService for FakeSpeech {
     }
 }
 
+struct FakeSignals(Arc<Calls>);
+
+impl RecordingSignalsService for FakeSignals {
+    fn indicator_available(&self) -> Result<bool, ServiceError> {
+        self.0.push("available");
+        Ok(true)
+    }
+
+    fn start(
+        &self,
+        options: RecordingOptions,
+        signals: RecordingSignals,
+    ) -> Result<String, ServiceError> {
+        self.0.push(format!(
+            "start {:?} {:?} {}",
+            options.sources, signals.indicator, signals.sounds
+        ));
+        Ok("recording_1".into())
+    }
+
+    fn hands_free(&self, id: &str) -> Result<(), ServiceError> {
+        self.0.push(format!("hands-free {id}"));
+        Ok(())
+    }
+
+    fn set_next_waiting(&self, id: &str, waiting: bool) -> Result<(), ServiceError> {
+        self.0.push(format!("next {id} {waiting}"));
+        Ok(())
+    }
+
+    fn finish(&self, id: &str, outcome: RecordingOutcome) -> Result<(), ServiceError> {
+        self.0.push(format!("finish {id} {outcome:?}"));
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    fn preview(&self, signals: RecordingSignals) -> Result<(), ServiceError> {
+        self.0.push(format!("preview {:?}", signals.indicator));
+        Ok(())
+    }
+}
+
 struct FakeShortcuts(Arc<Calls>);
 
 impl ShortcutService for FakeShortcuts {
@@ -181,6 +223,7 @@ impl MenuBarService for FakeMenu {
 fn services(calls: &Arc<Calls>) -> Services {
     Services {
         speech: Some(Arc::new(FakeSpeech(calls.clone()))),
+        recording_signals: Some(Arc::new(FakeSignals(calls.clone()))),
         shortcuts: Some(Arc::new(FakeShortcuts(calls.clone()))),
         paste: Some(Arc::new(FakePaste(calls.clone()))),
         menu_bar: Some(Arc::new(FakeMenu(calls.clone()))),
@@ -229,6 +272,20 @@ fn without_their_capabilities_the_calls_reach_no_service() {
         lines(&plugin, "speech:last-dictation"),
         ["error capability-not-declared speech"]
     );
+    for call in [
+        "available",
+        "start",
+        "hands-free:x",
+        "next:x",
+        "finish:x",
+        "preview",
+    ] {
+        assert_eq!(
+            lines(&plugin, &format!("signals:{call}")),
+            ["error capability-not-declared speech"],
+            "{call}"
+        );
+    }
     assert_eq!(
         lines(&plugin, "shortcuts"),
         ["error capability-not-declared global-shortcuts"]
@@ -354,6 +411,35 @@ fn speech_calls_reach_the_kernel_and_return_at_once() {
         [
             "kernel KernelEvent::MicrophoneInUse(MicrophoneUse { app: Some(\"Zoom\") })",
             "kernel KernelEvent::RecordingChanged(\"recording_1\")",
+        ]
+    );
+}
+
+#[test]
+fn recording_signals_reach_the_kernel_with_the_speech_capability() {
+    let calls = Arc::new(Calls::default());
+    let Some((plugin, _folders)) = probe(&["name = \"views\"", "name = \"speech\""], &calls) else {
+        return;
+    };
+    for (call, answer) in [
+        ("available", "available true"),
+        ("start", "started recording_1"),
+        ("hands-free:recording_1", "ok"),
+        ("next:recording_1", "ok"),
+        ("finish:recording_9", "error not-found recording_9"),
+        ("preview", "ok"),
+    ] {
+        assert_eq!(lines(&plugin, &format!("signals:{call}")), [answer]);
+    }
+    assert_eq!(
+        calls.take(),
+        [
+            "available",
+            "start [Source::Microphone] Some(Position::Bottom) true",
+            "hands-free recording_1",
+            "next recording_1 true",
+            "finish recording_9 Outcome::NothingHeard",
+            "preview Some(Position::Bottom)",
         ]
     );
 }

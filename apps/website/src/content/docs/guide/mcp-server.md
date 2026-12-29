@@ -29,7 +29,7 @@ Check the binary path you point clients at:
 
 ## Configure an MCP client
 
-Open **Settings > External tools** in Noura to copy a prefilled configuration for your installed executable and run **Test connection**. The probe launches the command exactly as an MCP client does and reports the server name and version.
+Open **Settings > Other AI apps** in Noura to copy a prefilled configuration for your installed executable and run **Test connection**. The probe launches the command exactly as an MCP client does and reports the server name and version.
 
 For clients such as Claude Desktop or Cursor that read a `mcpServers` JSON map, add an entry like this:
 

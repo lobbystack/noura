@@ -17,6 +17,14 @@ impl App {
         self.session.account().screen()
     }
 
+    /// Whether another of your devices removed this computer.
+    pub(super) fn device_removed(&self) -> bool {
+        matches!(
+            self.account().phase,
+            crate::account::AccountPhase::Removed { .. }
+        )
+    }
+
     /// Carries out what you did on the account screens.
     pub fn account_action(&self, action: AccountAction) {
         self.session.account().act(action);
@@ -79,6 +87,12 @@ impl App {
     /// What the Workspace sync section shows.
     pub fn folder_sync(&self) -> FolderSyncScreen {
         self.session.folder_sync().screen()
+    }
+
+    /// When the workspace last synced, in a line, while sync stands still.
+    pub fn last_synced(&self, screen: &FolderSyncScreen) -> Option<String> {
+        let zone = self.system.time_zone();
+        screen.last_synced(self.system.now(), &zone, &self.effective_locale())
     }
 
     /// Where the windows reach text-mode notes.

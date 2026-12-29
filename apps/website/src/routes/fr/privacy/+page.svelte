@@ -90,8 +90,10 @@
 		s’il existe une mise à jour, GitHub reçoit votre adresse IP et des détails
 		de base sur la requête. L’application vérifie peu après son démarrage, puis
 		toutes les 6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace
-		de travail ni d’utilisation. Le paquet Linux <code>.deb</code> ne vérifie
-		pas les mises à jour. GitHub traite ces renseignements selon sa
+		de travail ni d’utilisation. À partir de la version 0.8.0, le
+		gestionnaire de paquets de votre système vérifie les mises à jour des paquets
+		Linux <code>.deb</code> et <code>.rpm</code>, par noura.app et GitHub. Les deux
+		reçoivent votre adresse IP et des détails de base sur la requête. GitHub traite ces renseignements selon sa
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 			>déclaration de confidentialité</a
@@ -101,7 +103,11 @@
 		il est public et régi par les conditions de GitHub.
 	</p>
 	<p>
-		Certaines fonctions téléchargent des fichiers à la première utilisation. Les
+		Certaines fonctions téléchargent des fichiers à la première utilisation.
+		Projets, Graphe, Dictée, Transcription, Chat et Orbs proviennent des versions
+		de Noura publiées sur GitHub quand vous les ajoutez, quand un espace que vous
+		ouvrez en utilise une absente de votre ordinateur et après une mise à jour de
+		Noura. Les
 		modèles vocaux proviennent de
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
 		Testing provient de l’espace de stockage Chrome for Testing de Google, et
@@ -112,6 +118,15 @@
 		L’application récupère sa liste d’outils signée sur GitHub à son démarrage
 		et environ une fois par jour, et vérifie chaque téléchargement par rapport à
 		cette liste ou à l’empreinte fixée dans l’application.
+	</p>
+	<p>
+		Lorsqu’une extension qui utilise l’IA est activée et que vous avez connecté
+		un fournisseur d’IA, l’application télécharge environ une fois par jour la
+		liste publique des modèles d’IA de
+		<a href="https://models.dev">models.dev</a>. La requête n’indique ni qui vous
+		êtes, ni les fournisseurs ou les modèles que vous utilisez, ni quoi que ce
+		soit sur votre espace de travail. models.dev reçoit votre adresse IP et des
+		détails de base sur la requête.
 	</p>
 
 	<h3>Quand vous utilisez l’application de bureau</h3>
@@ -575,17 +590,17 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Le code, les versions publiées, le manifeste d’outils, les fichiers de
+					Le code, les versions publiées, les extensions de Noura, le manifeste d’outils, les fichiers de
 					version de Python, d’uv et de <code>componentize-qjs</code>, et les
 					mises à jour. Il reçoit votre adresse IP de votre appareil.
 				</td>
 				<td>États-Unis</td>
 			</tr>
 			<tr>
-				<td>Google, Hugging Face et Node.js</td>
+				<td>Google, Hugging Face, Node.js et models.dev</td>
 				<td>
-					Les téléchargements de Chrome for Testing, de modèles vocaux et de
-					Node. Ils reçoivent votre adresse IP de votre appareil.
+					Les téléchargements de Chrome for Testing, de modèles vocaux, de Node
+					et de la liste des modèles d’IA. Ils reçoivent votre adresse IP de votre appareil.
 				</td>
 				<td>États-Unis et ailleurs</td>
 			</tr>
@@ -596,10 +611,12 @@
 		et {processor} traitent chacun vos renseignements selon une entente écrite, leurs
 		conditions de traitement des données, qui les limite à nous fournir leur service,
 		exige des mesures de sécurité et les oblige à nous signaler tout incident. Nous
-		n’avons pas d’entente de ce type avec GitHub, Google, Hugging Face ou Node.js,
+		n’avons pas d’entente de ce type avec GitHub, Google, Hugging Face, Node.js ou
+		models.dev,
 		qui n’agissent pas pour notre compte. Ils reçoivent votre adresse IP de votre
-		appareil quand vous téléchargez Noura, une mise à jour, un outil ou un modèle
-		vocal, et la traitent selon leur propre déclaration de confidentialité. {processor}
+		appareil quand vous téléchargez Noura, une mise à jour, une extension de
+		Noura, un outil, un modèle vocal ou la liste des modèles d’IA, et la traitent
+		selon leur propre déclaration de confidentialité. {processor}
 		suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		à titre de vendeur de votre forfait. Vous pouvez lire l’<a

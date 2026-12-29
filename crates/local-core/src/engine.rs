@@ -18,13 +18,13 @@ use crate::{
     AppendChatContextSummaryInput, AppendChatToolResultInput, AppendChatUserMessageInput,
     BeginChatAssistantInput, BeginChatToolCallInput, ChangeChatRetentionInput, Chat, ChatMessage,
     ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError, CoreEvent, CoreWarning,
-    CreateChatInput, ErrorCategory, EventSource, FinishChatAssistantInput, FinishChatToolCallInput,
-    GiveChatMessageInput, IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown,
-    RenameChatInput, Result, SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator,
-    WorkspaceEntry, WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase,
-    WorkspaceState, markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message,
-    path::resolve_for_write, serialize_chat, serialize_chat_message, valid_object_id,
-    valid_object_type, validate_retention,
+    CreateChatInput, ErrorCategory, EventSource, FileStamp, FinishChatAssistantInput,
+    FinishChatToolCallInput, GiveChatMessageInput, IndexStatus, IndexStore, MutationResult,
+    ParseStatus, ParsedMarkdown, RenameChatInput, Result, SearchInput, SearchResult,
+    WORKSPACE_MANIFEST_PATH, WatchCoordinator, WorkspaceEntry, WorkspaceEntryKind,
+    WorkspaceManifest, WorkspaceObject, WorkspacePhase, WorkspaceState, markdown, new_object_id,
+    now_rfc3339, parse_chat, parse_chat_message, path::resolve_for_write, serialize_chat,
+    serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
 };
 
 mod activity;
@@ -36,11 +36,16 @@ mod chats;
 mod consent;
 mod copy;
 mod durable;
+mod file_ids;
 mod files;
+mod graph;
+mod here;
 mod import;
+mod kept;
 mod links;
 mod manifest;
 mod objects;
+mod outside_check;
 mod own_writes;
 mod plugin_settings;
 mod raw_markdown;
@@ -54,11 +59,13 @@ mod scan;
 mod search;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod stage;
+mod still_restricted;
 mod synced;
 mod trash;
 mod trusted_paths;
+mod typed;
 
-pub use authorship::{AuthorRecord, Person};
+pub use authorship::{AuthorRecord, Person, RestrictedObject};
 use chat_journal::*;
 use chats::FailedChatRecovery;
 use durable::*;
@@ -67,6 +74,8 @@ use objects::*;
 use own_writes::OwnWrites;
 use raw_markdown::*;
 use scan::*;
+pub use still_restricted::{RestrictedFile, RestrictedFiles};
+pub use typed::WaitingText;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
@@ -74,7 +83,12 @@ pub use chat_files::{ChatFile, ChatFileSource, MAX_CHAT_FILE_BYTES};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
+#[cfg(any(test, feature = "test-hooks"))]
+pub use file_ids::StandIn;
+pub use graph::{LinkGraph, LinkedFile};
+pub use here::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};
 pub use import::ImportResult;
+pub use kept::EntryListing;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
     OutgoingLink, UnlinkedMention, UnlinkedMentions,
@@ -94,7 +108,7 @@ pub use stage::{
     WrittenBack,
 };
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
-pub use trash::{SystemTrash, os_trash};
+pub use trash::{KeptFile, SystemTrash, os_trash};
 pub use trusted_paths::TrustedPaths;
 
 /// What [`IndexStore::change_stamp`] returns.
@@ -115,6 +129,8 @@ pub struct WorkspaceEngine {
     /// update failed, and cleared when a workspace walk starts. Reads skip
     /// the walk while it and `watched` stay clear.
     dirty: Arc<AtomicBool>,
+    /// Where sync moved files lately, by local path, oldest first.
+    synced_moves: Mutex<Vec<(std::time::Instant, String, String)>>,
     /// Set by the watcher thread when a visible path changes, and cleared
     /// when a walk starts or a poll takes the watcher's reports.
     watched: Arc<AtomicBool>,
@@ -126,6 +142,15 @@ pub struct WorkspaceEngine {
     /// list before the watcher reports the rest of the write. Changed only
     /// under the index lock.
     malformed_objects: Mutex<HashMap<String, String>>,
+    /// How many walks and watcher reports that found the index stale are
+    /// under way, since they clear the marks above when they start.
+    catching_up: AtomicU64,
+    /// The last listing of the whole workspace, and what changed since.
+    kept_listing: Mutex<kept::KeptListing>,
+    /// Changes a walk found that no event announced.
+    unannounced_changes: AtomicU64,
+    /// The work this engine did, for the log and for tests.
+    work: Work,
     /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
     /// The workspace's ignore patterns, compiled, with the list they came
@@ -190,37 +215,96 @@ pub struct WorkspaceEngine {
     /// mapping to exercise it on another platform.
     #[cfg(any(test, feature = "test-hooks"))]
     windows_sync_names: AtomicBool,
+    /// What sync reads of the operating system's file IDs.
+    file_ids: file_ids::FileIds,
     /// Who last wrote each file, from the sync journal.
     authorship: Mutex<authorship::AuthorshipState>,
+    /// Held while a mark of what stays on this computer changes.
+    here: Mutex<()>,
+    /// The files with text that waits for your answer, once read.
+    typed: Mutex<Option<Vec<typed::TypedWords>>>,
+    /// What went away while that list didn't read, which it takes once it
+    /// does.
+    typed_late: Mutex<Vec<typed::TypedWords>>,
+    /// Whether the files name a restricted folder, looked up once while sync
+    /// hasn't said who reads what.
+    found_domains: std::sync::OnceLock<bool>,
+    /// The revisions this engine wrote while a command worked in the
+    /// workspace itself, by path.
+    own_revisions: Mutex<HashMap<String, String>>,
+    notes_own: AtomicBool,
+    /// What each plugin read of the restricted folders since it started.
+    plugin_reads: Mutex<HashMap<String, Vec<Source>>>,
 }
 
-impl WorkspaceEngine {
-    pub fn create(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = crate::default_app_data_dir().ok_or_else(|| {
-            CoreError::new(
-                "app_data_unavailable",
-                ErrorCategory::Filesystem,
-                "The operating system application-data directory is unavailable",
-                "workspace_create",
-            )
-        })?;
-        Self::create_with_app_data(root, app_data)
-    }
+/// The plugins that are on in a new workspace. You turn on the others that
+/// ship with Noura yourself, in the welcome dialog or in Settings. This is
+/// the only list of the defaults.
+pub const DEFAULT_PLUGINS: [&str; 2] = ["calendar", "tasks"];
 
+impl WorkspaceEngine {
     pub fn create_with_app_data(
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
     ) -> Result<Self> {
-        Self::create_with_identity(root, app_data, None, &[])
+        Self::create_with_identity(root, app_data, None, &DEFAULT_PLUGINS)
     }
 
-    /// `extra_plugins` are enabled in the new manifest in addition to the
-    /// default domain plugins.
+    /// Create a workspace in the new folder `root`, with exactly `plugins`
+    /// on. The folder must not exist yet, and the one above it must. The
+    /// manifest and its plugins go to disk in one write; when that fails,
+    /// the new folder goes too.
+    pub fn create_new_folder(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        std::fs::create_dir(root).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                CoreError::new(
+                    "folder_exists",
+                    ErrorCategory::Conflict,
+                    "Something already has this name",
+                    "workspace_create",
+                )
+            } else {
+                CoreError::io(error, "workspace_create", root.to_str())
+            }
+        })?;
+        let made = durable::sync_parent(root, "workspace_create")
+            .and_then(|()| Self::set_up(root, app_data, plugins));
+        if made.is_err() && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            // Only an empty folder goes: what another app put in it stays.
+            let _ = std::fs::remove_dir(root);
+        }
+        made
+    }
+
+    /// Make the plain folder `root` a workspace with exactly `plugins` on,
+    /// in one write. When that fails, the folder is as it was.
+    pub fn set_up(
+        root: impl AsRef<Path>,
+        app_data: impl AsRef<Path>,
+        plugins: &[String],
+    ) -> Result<Self> {
+        let root = root.as_ref();
+        let settings = root.join(".noura");
+        let had_settings = settings.exists();
+        let plugins: Vec<&str> = plugins.iter().map(String::as_str).collect();
+        let made = Self::create_with_identity(root, app_data, None, &plugins);
+        if made.is_err() && !had_settings && !root.join(WORKSPACE_MANIFEST_PATH).exists() {
+            let _ = std::fs::remove_dir(&settings);
+        }
+        made
+    }
+
+    /// `plugins` are the ones that are on in the new manifest.
     fn create_with_identity(
         root: impl AsRef<Path>,
         app_data: impl AsRef<Path>,
         workspace_id: Option<&str>,
-        extra_plugins: &[&str],
+        plugins: &[&str],
     ) -> Result<Self> {
         let root = root.as_ref();
         std::fs::create_dir_all(root)
@@ -237,23 +321,12 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
-        // Every plugin that ships with Noura except Chat and Orbs, which you
-        // turn on yourself because they send workspace content to a provider.
-        let mut enabled_plugins: Vec<String> = [
-            "calendar",
-            "dictation",
-            "projects",
-            "tasks",
-            "transcription",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-        for plugin in extra_plugins {
-            if !enabled_plugins.iter().any(|id| id == plugin) {
-                enabled_plugins.push((*plugin).to_owned());
-            }
-        }
+        let enabled_plugins: Vec<String> = plugins
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|id| (*id).to_owned())
+            .collect();
         let manifest = WorkspaceManifest {
             id: workspace_id.map(str::to_owned).unwrap_or_else(|| {
                 format!("workspace_{}", ulid::Ulid::new().to_string().to_lowercase())
@@ -297,19 +370,7 @@ impl WorkspaceEngine {
         {
             return Self::open_with_app_data(root, app_data);
         }
-        Self::create_with_identity(root, app_data, workspace_id, &[])
-    }
-
-    pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = crate::default_app_data_dir().ok_or_else(|| {
-            CoreError::new(
-                "app_data_unavailable",
-                ErrorCategory::Filesystem,
-                "The operating system application-data directory is unavailable",
-                "workspace_open",
-            )
-        })?;
-        Self::open_with_app_data(root, app_data)
+        Self::create_with_identity(root, app_data, workspace_id, &DEFAULT_PLUGINS)
     }
 
     pub fn open_with_app_data(root: impl AsRef<Path>, app_data: impl AsRef<Path>) -> Result<Self> {
@@ -331,9 +392,11 @@ impl WorkspaceEngine {
         let self_writes = Arc::new(Mutex::new(OwnWrites::default()));
         let dirty = Arc::new(AtomicBool::new(false));
         let watched = Arc::new(AtomicBool::new(false));
-        let watcher = WatchCoordinator::new(
+        let stale = dirty.clone();
+        let watcher = WatchCoordinator::start(
             &root,
             dirty_marker(root.clone(), self_writes.clone(), watched.clone()),
+            move || stale.store(true, Ordering::SeqCst),
         );
         let engine = Self {
             root,
@@ -345,8 +408,13 @@ impl WorkspaceEngine {
             watcher,
             self_writes,
             dirty,
+            synced_moves: Mutex::default(),
             watched,
             malformed_objects: Mutex::new(HashMap::new()),
+            catching_up: AtomicU64::new(0),
+            kept_listing: Mutex::default(),
+            unannounced_changes: AtomicU64::new(0),
+            work: Work::default(),
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
@@ -379,7 +447,15 @@ impl WorkspaceEngine {
             run_changes_logged: AtomicU64::new(0),
             #[cfg(any(test, feature = "test-hooks"))]
             windows_sync_names: AtomicBool::new(cfg!(windows)),
+            file_ids: file_ids::FileIds::default(),
             authorship: Mutex::new(authorship::AuthorshipState::default()),
+            here: Mutex::new(()),
+            typed: Mutex::default(),
+            typed_late: Mutex::default(),
+            found_domains: std::sync::OnceLock::new(),
+            own_revisions: Mutex::new(HashMap::new()),
+            notes_own: AtomicBool::new(false),
+            plugin_reads: Mutex::new(HashMap::new()),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
@@ -636,6 +712,7 @@ impl WorkspaceEngine {
     }
 
     fn write_lock(&self, operation: &str) -> Result<WorkspaceLock<'_>> {
+        ensure_folder(&self.root, operation)?;
         // Always before the file lock, so the two are taken in one order.
         let gate = self.hold_changes();
         if let Some(parent) = self.lock_path.parent() {
@@ -655,8 +732,22 @@ impl WorkspaceEngine {
         Ok(WorkspaceLock { file, _gate: gate })
     }
 
+    /// How much this engine read since it opened.
+    pub fn work_counts(&self) -> WorkCounts {
+        WorkCounts {
+            walks: self.work.walks.load(Ordering::Relaxed),
+            listings: self.work.listings.load(Ordering::Relaxed),
+            objects_listed: self.work.objects_listed.load(Ordering::Relaxed),
+            checks: self.work.checks.load(Ordering::Relaxed),
+            restricted_looks: self.work.restricted_looks.load(Ordering::Relaxed),
+            restricted_file_looks: self.work.restricted_file_looks.load(Ordering::Relaxed),
+            notes_read: self.work.notes_read.load(Ordering::Relaxed),
+        }
+    }
+
     fn emit(&self, event_type: &str, source: EventSource, payload: serde_json::Value) {
         if announces_file_change(event_type) {
+            self.note_listing_change(source, &payload);
             let count = match source {
                 EventSource::Application => &self.own_changes,
                 EventSource::External | EventSource::Reconciliation | EventSource::Sync => {
@@ -681,6 +772,12 @@ impl WorkspaceEngine {
     /// watcher can report the change before the write returns, and an
     /// unexpected change reads as another app's.
     fn expect_own_write(&self, relative: &str, revision: Option<&str>) {
+        if self.notes_own.load(Ordering::SeqCst)
+            && let Some(revision) = revision
+            && let Ok(mut own) = self.own_revisions.lock()
+        {
+            own.insert(relative.to_owned(), revision.to_owned());
+        }
         let expected = match revision {
             Some(revision) => own_writes::Expected::Revision(revision.to_owned()),
             None => own_writes::Expected::Deleted,
@@ -688,6 +785,16 @@ impl WorkspaceEngine {
         if let Ok(mut journal) = self.self_writes.lock() {
             journal.expect(&self.root, relative, expected, std::time::Instant::now());
         }
+    }
+
+    /// Whether this engine deleted or moved the file at `relative` a moment
+    /// ago, rather than another app.
+    pub fn deleted_here(&self, relative: &str) -> bool {
+        let now = std::time::Instant::now();
+        let path = self.root.join(relative);
+        self.self_writes
+            .lock()
+            .is_ok_and(|journal| journal.deleted(relative, &path, now))
     }
 
     /// Forget an expected write that failed.
@@ -877,6 +984,58 @@ pub struct WatchPoll {
     /// rescan can find changes no index entry holds, such as a new folder,
     /// so a caller that shows the files lists them again.
     pub rescanned: bool,
+}
+
+#[derive(Default)]
+struct Work {
+    walks: AtomicU64,
+    listings: AtomicU64,
+    objects_listed: AtomicU64,
+    checks: AtomicU64,
+    restricted_looks: AtomicU64,
+    restricted_file_looks: AtomicU64,
+    notes_read: AtomicU64,
+}
+
+/// How much an engine read since it opened. Every count only grows, so two
+/// readings tell what an action cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkCounts {
+    /// Walks of the whole workspace that updated the index.
+    pub walks: u64,
+    /// Listings that asked the disk for the whole workspace. One that
+    /// found the index stale counts as a walk too.
+    pub listings: u64,
+    /// Files read to list the objects of a type.
+    pub objects_listed: u64,
+    /// Checks for changes the watcher didn't report, which look at every
+    /// file's size and time and read only what differs.
+    pub checks: u64,
+    /// Looks through every folder for the restricted ones.
+    pub restricted_looks: u64,
+    /// Times every restricted file was looked for in its place.
+    pub restricted_file_looks: u64,
+    /// Files read whole for an editor.
+    pub notes_read: u64,
+}
+
+impl WorkCounts {
+    /// What was read between the reading `earlier` and this one.
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            walks: self.walks.saturating_sub(earlier.walks),
+            listings: self.listings.saturating_sub(earlier.listings),
+            objects_listed: self.objects_listed.saturating_sub(earlier.objects_listed),
+            checks: self.checks.saturating_sub(earlier.checks),
+            restricted_looks: self
+                .restricted_looks
+                .saturating_sub(earlier.restricted_looks),
+            restricted_file_looks: self
+                .restricted_file_looks
+                .saturating_sub(earlier.restricted_file_looks),
+            notes_read: self.notes_read.saturating_sub(earlier.notes_read),
+        }
+    }
 }
 
 /// File changes an engine has announced, by who made them. Both counts

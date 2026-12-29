@@ -10,7 +10,7 @@ pub(super) fn open(sink: AudioSink, failed: FailureSink) -> Result<Box<dyn Captu
     let Some(monitor) = super::mic::default_monitor() else {
         return Err(crate::SpeechError::failed(
             "system_audio_unavailable",
-            "Noura found no sound server to record system audio from.",
+            "Noura found no sound server to record system audio from. Start PipeWire or PulseAudio and try again.",
         ));
     };
     super::mic::open_with(Some(monitor), super::mic::default_monitor, sink, failed)
@@ -250,7 +250,7 @@ mod windows {
     fn unavailable() -> SpeechError {
         SpeechError::failed(
             "system_audio_unavailable",
-            "Noura can't record system audio from this output device.",
+            "Noura can't record system audio from this output device. Choose another in your system's sound settings.",
         )
     }
 

@@ -4,8 +4,8 @@
 
 use super::{App, Change};
 use crate::{
-    AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolPrompt,
-    AppError, ChatGptStatus,
+    AiKeyTry, AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion,
+    AiToolPrompt, AppError, ChatGptStatus,
     ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices},
 };
 
@@ -39,56 +39,32 @@ impl App {
     /// computer's credential store, and a provider you hadn't set up gets
     /// the catalog's kind, address and model, and turns on. A provider you had keeps its settings. Returns its ID.
     pub fn connect_ai_provider(&mut self, id: &str, key: &str) -> Result<String, AppError> {
-        let Some(choice) = self
-            .ai_provider_choices()
-            .into_iter()
-            .find(|choice| choice.id == id)
-        else {
-            return Err(AppError::new(
-                "provider_kind_invalid",
-                "Noura doesn't connect to that provider with a key.",
-            ));
-        };
-        if key.trim().is_empty() {
-            return Err(AppError::new(
-                "provider_key_missing",
-                "Paste the provider's key.",
-            ));
-        }
-        let rows = self.ai_providers();
-        let input = match choice
-            .provider
-            .as_ref()
-            .and_then(|id| rows.iter().find(|row| row.id == *id))
-        {
-            Some(row) => AiProviderInput {
-                id: Some(row.id.clone()),
-                name: row.name.clone(),
-                kind: row.kind.clone(),
-                model: row.model.clone(),
-                endpoint: row.endpoint.clone(),
-                enabled: row.enabled,
-                key: Some(key.to_owned()),
-                context_window: row.context_window,
-                shown_models: Some(row.shown_models.clone()),
-                hidden_models: Some(row.hidden_models.clone()),
-            },
-            None => AiProviderInput {
-                id: None,
-                name: choice.name.to_owned(),
-                kind: choice.kind.to_owned(),
-                model: choice.default_model.to_owned(),
-                endpoint: choice.endpoint.map(str::to_owned),
-                enabled: true,
-                key: Some(key.to_owned()),
-                // Noura reads each model's window from the catalog, so
-                // another model of the provider reads its own.
-                context_window: None,
-                shown_models: None,
-                hidden_models: None,
-            },
-        };
+        let input = self.session.ai.connection(id, key)?;
         self.save_ai_provider(input)
+    }
+
+    /// As [`Self::connect_ai_provider`], once the provider was asked about
+    /// `key`, off this thread. A key it refuses isn't saved, and one it
+    /// couldn't be asked about is saved and marked. [`Self::ai_key_try`]
+    /// says how it goes.
+    pub fn try_ai_provider_key(&mut self, id: &str, key: &str) -> Result<(), AppError> {
+        self.session.ai.try_key(id, key)
+    }
+
+    /// The key you saved last with [`Self::try_ai_provider_key`], while it's
+    /// checked or when it didn't go in.
+    pub fn ai_key_try(&self) -> Option<AiKeyTry> {
+        self.session.ai.key_try()
+    }
+
+    /// Forget that key: a check still under way saves nothing.
+    pub fn drop_ai_key_try(&mut self) {
+        self.session.ai.drop_key_try();
+    }
+
+    /// Check the saved key of the provider `id` again.
+    pub fn check_ai_provider_key(&mut self, id: &str) {
+        self.session.ai.check_saved_key(id);
     }
 
     /// How Continue with ChatGPT stands: signed in, waiting for the
@@ -325,7 +301,8 @@ impl App {
     /// Answer the approval sheet about `prompt`'s call: allow it for
     /// `scope`, or deny it with none. Allowing writes a signed approval,
     /// or for Always widens the Orb's file and signs its grant; the call
-    /// runs either way, and the error says what wasn't kept.
+    /// runs either way, and the error says what wasn't kept. Allowing a
+    /// call that no longer waits runs nothing, and a notice says so.
     pub fn answer_ai_approval(
         &mut self,
         prompt: &AiToolPrompt,
@@ -335,6 +312,11 @@ impl App {
             .session
             .ai
             .answer_approval(&prompt.run, &prompt.call, scope);
+        if let Err(error) = &answered
+            && error.code == "approval_gone"
+        {
+            self.show_notice("Couldn't do that", error.clone(), None);
+        }
         self.ai_changed();
         answered
     }
@@ -425,12 +407,26 @@ impl App {
         self.session.ai.stop_runs_at(stop);
     }
 
+    /// Whether calls of the run `run` may still start on this device.
+    #[cfg(feature = "test-hooks")]
+    pub fn ai_run_works(&self, run: &str) -> bool {
+        self.session.ai.run_works(run)
+    }
+
     /// Call `gate` with each AI tool call's tool name, on the call's own
     /// thread, before it runs. An install calls it again with
+    /// `install_plugin: trying` before each action of the trial, and at
     /// `install_plugin: checked` right before the build goes in.
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_tool_gate(gate);
+    }
+
+    /// Call `gate` with the ID of each AI tool call you allow, before Noura
+    /// saves the approval.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_approval_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_approval_gate(gate);
     }
 
     /// Call `gate` with each AI tool call's arguments as JSON, on the call's own
@@ -438,6 +434,14 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_call_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_call_gate(gate);
+    }
+
+    /// Call `gate` with what's typed after `@` in a message, on the thread
+    /// that finds its files, before it looks, and with `found` before it
+    /// hands them over.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_chat_mention_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_mention_gate(gate);
     }
 
     /// While `hold` is on, runs here leave a stop that another device wrote
@@ -476,7 +480,15 @@ impl App {
 
     pub(super) fn ai_changed(&mut self) {
         self.ai_seen = self.session.ai.version();
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
+    }
+
+    /// Say that a call you allowed didn't run, once.
+    fn show_allowed_too_late(&mut self) {
+        if let Some(error) = self.session.ai.take_allowed_too_late() {
+            self.show_notice("Couldn't do that", error, None);
+        }
     }
 
     /// Show what changed in the AI service since this window looked. The
@@ -495,6 +507,7 @@ impl App {
             return false;
         }
         self.ai_seen = version;
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
         true
     }

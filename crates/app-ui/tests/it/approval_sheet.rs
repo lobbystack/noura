@@ -477,14 +477,19 @@ fn always_allow_adds_the_path_to_the_orb_s_file() {
     support::kit::open_page(harness, "Orbs");
     meetings_reads_garden(harness, &sheet.workspace, "Read the secret note.");
     let title = "Read Notes/Secret.md";
-    // The Orb's call waits in Waiting for you, and Details opens the sheet.
+    // The Orb's call waits inline inside its conversation, and Details opens the sheet.
     let line = "Read Notes/Secret.md, Meetings";
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::List, "Waiting for you")
-            .and_then(|list| list.query_by_role_and_label(Role::Group, line))
+            .query_by_role(Role::Log)
+            .and_then(|log| log.query_by_role_and_label(Role::Group, line))
             .is_some()
     });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .is_none()
+    );
     harness
         .get_by_role_and_label(Role::Group, line)
         .get_by_role_and_label(Role::Button, "Details")
@@ -623,4 +628,52 @@ fn a_long_run_title_is_cut_between_words() {
         context[kept.len()..].starts_with(' '),
         "cut between words: {value}"
     );
+}
+
+/// A long command folds under what it's for, and one click shows all of it.
+#[test]
+fn a_long_command_folds_under_what_its_for() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    settle(&mut harness);
+    let script = "set -e\ncd \"$NOURA_WORKSPACE\"\nls Notes\nwc -l Notes/*.md\nrm Notes/Old.md";
+    harness
+        .state_mut()
+        .app_mut()
+        .show_ai_prompt(AiToolPrompt::sample(
+            (
+                "Planner",
+                PluginAvatar {
+                    text: None,
+                    color: None,
+                },
+            ),
+            "Morning summary",
+            "Run a command",
+            vec![
+                AiToolDetail::Field {
+                    label: "What the AI says it's for".to_owned(),
+                    value: "Count your notes".to_owned(),
+                },
+                AiToolDetail::Command(script.to_owned()),
+            ],
+            None,
+        ));
+    settle(&mut harness);
+    let shown = words(&harness.get_by_role_and_label(Role::AlertDialog, "Run a command"));
+    let purpose = shown
+        .iter()
+        .position(|line| line.contains("Count your notes"));
+    let command = shown.iter().position(|line| line.starts_with("set -e"));
+    assert!(purpose.is_some() && purpose < command, "{shown:?}");
+    assert!(shown[command.unwrap()].ends_with('\u{2026}'), "{shown:?}");
+    harness
+        .get_by_role_and_label(Role::Button, "Show the whole command")
+        .click();
+    settle(&mut harness);
+    let shown = words(&harness.get_by_role_and_label(Role::AlertDialog, "Run a command"));
+    assert!(shown.iter().any(|line| line == script), "{shown:?}");
 }

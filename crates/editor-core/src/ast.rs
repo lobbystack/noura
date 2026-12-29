@@ -70,6 +70,9 @@ impl Ast {
         let arena: Box<Arena<'static>> = Box::new(Arena::new());
         let root = comrak::parse_document(arena_ref(&arena), &source, options);
         let line_starts = line_starts(&source);
+        crate::lookahead::undo_lone_dash_headings(arena_ref(&arena), root, |line| {
+            line_text(&source, &line_starts, line)
+        });
         Self {
             root: NonNull::from(root),
             arena,
@@ -225,6 +228,9 @@ impl Ast {
         };
         for block in &new_blocks {
             shift_lines(block, start_line as isize);
+            crate::lookahead::undo_lone_dash_headings(arena_ref(&self.arena), block, |line| {
+                line_text(&source, &new_starts, line)
+            });
         }
 
         // Swap the run's old blocks for the new ones and move the blocks
@@ -326,6 +332,11 @@ fn line_of(starts: &[usize], at: usize) -> usize {
     starts
         .partition_point(|start| *start <= at)
         .saturating_sub(1)
+}
+
+/// The 0-based line `line` of `text`, with its line ending.
+fn line_text<'t>(text: &'t str, starts: &[usize], line: usize) -> &'t str {
+    &text[byte_of_line(starts, line, text.len())..byte_of_line(starts, line + 1, text.len())]
 }
 
 /// Where line `line` starts, or the end of the text past the last line.

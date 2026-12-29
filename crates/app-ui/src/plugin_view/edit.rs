@@ -20,7 +20,10 @@ use egui::{
     PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
     WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role},
-    pos2, vec2,
+    pos2,
+    text::CCursorRange,
+    text_edit::TextEditState,
+    vec2,
 };
 use jiff::{ToSpan, civil::Date};
 
@@ -45,12 +48,35 @@ use crate::{
 /// its ID.
 #[derive(Clone)]
 struct Draft {
-    /// The value the plugin drew last.
+    /// The value the plugin drew when this text began, which it takes the
+    /// place of. While you type, the plugin may draw another one: your text
+    /// stays, and what you typed it over still tells whether that changed.
     drawn: String,
     text: String,
+    /// You typed text that the plugin hasn't had. Text it had and couldn't
+    /// save counts again once you come back to it.
+    typed: bool,
+    /// The text the plugin got last. When it draws that, you type on over it.
+    gave: Option<String>,
     /// Whether the plugin drew it with `focus` last time, so only a new
     /// `focus` takes the keyboard.
     focus: bool,
+    /// The pass that drew it last, which tells whether it was on screen
+    /// until now or shows again, as in a popover you reopen.
+    pass: u64,
+    /// How often the plugin had drawn the view by that pass.
+    redraws: u64,
+    /// The text the plugin got since the keyboard last came here.
+    sent: Option<Sent>,
+}
+
+#[derive(Clone)]
+struct Sent {
+    text: String,
+    /// How many times you had done something besides typing by then.
+    acts: u64,
+    /// How often the plugin had drawn the view when you next did.
+    left: Option<u64>,
 }
 
 /// Text you edit in place, drawn as `style` says, a line after `icon`.
@@ -64,18 +90,61 @@ pub(super) fn editable(
         .filter(|_| style == EditableStyle::Line)
         .map(super::heading::icon);
     let id = kit.id(&node.id);
-    let held: Option<Draft> = ui.data(|data| data.get_temp(id));
+    let mut held: Option<Draft> = ui.data(|data| data.get_temp(id));
+    let pass = ui.ctx().cumulative_pass_nr();
+    let typing = Typing::id(kit.window);
+    if let Some(draft) = &mut held
+        && Typing::is_in(ui, typing, id)
+        && !kit
+            .app
+            .holds_plugin_text(&kit.place.plugin_place(), &node.id)
+    {
+        // It went to the plugin with the window that was about to close.
+        draft.given(kit.acts);
+        ui.data_mut(|data| data.remove::<Typing>(typing));
+    }
+    let over = held.as_mut().is_some_and(|draft| {
+        draft.is_over(&node.id, kit, pass) || draft.was_saved(node, kit, pass)
+    });
+    // Text that asks for the keyboard and wasn't on screen starts over.
+    let mut held = held.filter(|draft| !focus || draft.pass + 1 >= pass);
     let take_focus = focus && !held.as_ref().is_some_and(|draft| draft.focus);
+    let field_id = id.with("text");
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
+    if let Some(draft) = &mut held
+        && draft.typed
+        && draft.gave.as_deref().map(str::trim) == Some(value.trim())
+    {
+        value.clone_into(&mut draft.drawn);
+    }
+    let stays = |draft: &Draft| draft.drawn == value || (focused && draft.is_unsent(style));
+    if let Some(draft) = &held
+        && draft.text != value
+        && (!stays(draft) || over)
+    {
+        // The plugin shows other text, maybe another object's, so undo must
+        // not bring back what you typed over the text before it.
+        if let Some(mut state) = TextEditState::load(ui.ctx(), field_id) {
+            state.clear_undoer();
+            state.store(ui.ctx(), field_id);
+        }
+    }
     let mut draft = held
-        .filter(|draft| draft.drawn == value)
+        .filter(|draft| stays(draft) && !over)
         .unwrap_or_else(|| Draft {
             drawn: value.to_owned(),
             text: value.to_owned(),
+            typed: false,
+            gave: None,
             focus,
+            pass,
+            redraws: kit.redraws,
+            sent: None,
         });
     draft.focus = focus;
+    draft.pass = pass;
+    draft.redraws = kit.redraws;
     let palette = Palette::of(ui.ctx());
-    let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
     // Only a body shows its links as links: a title or a name is one.
@@ -87,6 +156,13 @@ pub(super) fn editable(
     let mut layouter = links.as_ref().map(|links| {
         |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| links.layout(ui, text.as_str(), width)
     });
+    // Beside chips, a line is as tall as they are.
+    let line = if kit.in_row {
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
+        ((CHIP_HEIGHT - row) / 2.0).round() as i8
+    } else {
+        4
+    };
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -111,8 +187,8 @@ pub(super) fn editable(
             Margin {
                 left: if icon.is_some() { 28 } else { 6 },
                 right: 6,
-                top: 4,
-                bottom: 4,
+                top: line,
+                bottom: line,
             },
         ),
         EditableStyle::Body => (
@@ -141,7 +217,13 @@ pub(super) fn editable(
         Some(layouter) => field.layouter(layouter),
         None => field,
     };
-    let output = field.show(ui);
+    let mut output = field.show(ui);
+    // A title that takes the keyboard is selected, so typing replaces it.
+    if take_focus && style == EditableStyle::Title {
+        let all = CCursorRange::select_all(&output.galley);
+        output.state.cursor.set_char_range(Some(all));
+        output.state.store(ui.ctx(), field_id);
+    }
     let response = output.response.response.accessible_name(label);
     if let Some(links) = &links {
         let missing = kit.app.lang().pick(
@@ -215,6 +297,10 @@ pub(super) fn editable(
             Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(ICON_SMALL));
         icons::paint(ui.painter(), icon, square, color, false);
     }
+    if response.gained_focus() || response.changed() {
+        draft.sent = None;
+        draft.typed |= response.changed() || !kit.app.plugin_frame().is_working();
+    }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     if response.lost_focus() {
         // Escape puts the text back, and the field takes the key, so it
@@ -224,7 +310,8 @@ pub(super) fn editable(
         }
         let sent = match style {
             _ if escaped && style != EditableStyle::Add => {
-                draft.text = value.to_owned();
+                value.clone_into(&mut draft.drawn);
+                value.clone_into(&mut draft.text);
                 None
             }
             EditableStyle::Add if escaped => {
@@ -241,8 +328,11 @@ pub(super) fn editable(
                 }
                 (entered && !text.is_empty()).then_some(InputValue::Text(text))
             }
-            _ => left(style, &mut draft.text, value),
+            _ => draft.leave(style, kit),
         };
+        if sent.is_some() && style != EditableStyle::Add {
+            kit.overs.push((node.id.clone(), draft.drawn.clone()));
+        }
         if let Some(value) = sent {
             kit.events.push(PluginEvent::Changed(Field {
                 node: node.id.clone(),
@@ -250,7 +340,155 @@ pub(super) fn editable(
             }));
         }
     }
+    // `Response::has_focus` is false while another app is in front, where you
+    // may change the file or quit Noura.
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
+    Typing::note(ui, kit, node, &draft, focused);
     ui.data_mut(|data| data.insert_temp(id, draft));
+}
+
+/// The field you're typing in, in egui's memory, while the app holds text of
+/// it that its plugin doesn't have. Only a field that is one object's.
+#[derive(Clone, Copy)]
+struct Typing {
+    /// Where its draft is.
+    draft: Id,
+    /// The pass that drew it last.
+    pass: u64,
+}
+
+impl Typing {
+    fn id(window: Id) -> Id {
+        window.with("plugin-typing")
+    }
+
+    /// Have the app hold what the field `node` sends if you leave it now,
+    /// while it has the keyboard as `focused` says, for when it goes away
+    /// before you do.
+    fn note(ui: &Ui, kit: &mut Kit, node: &ViewNode, draft: &Draft, focused: bool) {
+        let app_core::ViewKind::Editable { style, .. } = &node.kind else {
+            return;
+        };
+        let (slot, id) = (Self::id(kit.window), kit.id(&node.id));
+        let place = kit.place.plugin_place();
+        // Any other field stands for what the plugin shows, which may be
+        // another object by the time the text arrives.
+        let own = kit.is_one_object(&node.id);
+        let sends = (focused && own && !draft.is_sent())
+            .then(|| left(*style, &mut draft.text.clone(), &draft.drawn))
+            .flatten();
+        if let Some(sends) = sends {
+            let field = Field {
+                node: node.id.clone(),
+                value: sends,
+            };
+            kit.app.hold_plugin_text(&place, field, &draft.drawn);
+            let pass = draft.pass;
+            ui.data_mut(|data| data.insert_temp(slot, Self { draft: id, pass }));
+        } else if Self::is_in(ui, slot, id) {
+            // Text that goes now leaves the app's hold as it's sent.
+            kit.app.drop_plugin_text(&place, &node.id);
+            ui.data_mut(|data| data.remove::<Self>(slot));
+        }
+    }
+
+    /// Whether the field with the draft `id` is the one in `slot`.
+    fn is_in(ui: &Ui, slot: Id, id: Id) -> bool {
+        ui.data(|data| data.get_temp::<Self>(slot))
+            .is_some_and(|typing| typing.draft == id)
+    }
+}
+
+/// Whether the field you were typing in, in the window with the salt
+/// `window`, isn't in this pass, so its text goes to the plugin now: you left
+/// its page, or the plugin took it away. You had done something besides
+/// typing `acts` times.
+pub(super) fn typing_left(ctx: &egui::Context, window: Id, acts: u64) -> bool {
+    let slot = Typing::id(window);
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        let left: Option<Typing> = data
+            .get_temp(slot)
+            .filter(|typing: &Typing| typing.pass != pass);
+        let Some(typing) = left else {
+            return false;
+        };
+        data.remove::<Typing>(slot);
+        if let Some(mut draft) = data.get_temp::<Draft>(typing.draft) {
+            draft.given(acts);
+            data.insert_temp(typing.draft, draft);
+        }
+        true
+    })
+}
+
+impl Draft {
+    /// What the field sends as you leave it. Once: a field says it lost the
+    /// keyboard for two frames, and by the second one the plugin may show
+    /// another object there, which must not get the text.
+    fn leave(&mut self, style: EditableStyle, kit: &Kit) -> Option<InputValue> {
+        let sends = left(style, &mut self.text, &self.drawn)?;
+        if self.is_sent() {
+            return None;
+        }
+        self.given(kit.acts);
+        Some(sends)
+    }
+
+    /// Whether you typed text here that the plugin doesn't have.
+    fn is_unsent(&self, style: EditableStyle) -> bool {
+        self.typed && left(style, &mut self.text.clone(), &self.drawn).is_some()
+    }
+
+    /// Whether the plugin has the text as it is.
+    fn is_sent(&self) -> bool {
+        self.sent
+            .as_ref()
+            .is_some_and(|sent| sent.text == self.text)
+    }
+
+    /// Note that the plugin gets the text as it is, after you did something
+    /// besides typing `acts` times.
+    fn given(&mut self, acts: u64) {
+        self.typed = false;
+        self.gave = Some(self.text.clone());
+        self.sent = Some(Sent {
+            text: self.text.clone(),
+            acts,
+            left: None,
+        });
+    }
+
+    /// Whether the plugin saved the text before the field left the screen. If
+    /// it shows the text from before again, someone put that one back.
+    fn was_saved(&self, node: &ViewNode, kit: &Kit, pass: u64) -> bool {
+        let place = kit.place.plugin_place();
+        !self.typed
+            && self.pass + 1 < pass
+            && self.gave.as_ref() == Some(&self.text)
+            && kit.app.saved_plugin_text(&place, &node.id, &self.text)
+    }
+
+    /// Whether the plugin has the text and the view moved on since: you did
+    /// something else and the plugin drew the view again, or the field went
+    /// away. The field may stand for another object now, even one whose text
+    /// is the same as the first one's was, so it shows what the plugin drew.
+    ///
+    /// Never for a field that is one object's only, by its ID `node` or its
+    /// panel: when the plugin still draws the text from before, it couldn't
+    /// save yours, which stays for you to try again.
+    fn is_over(&mut self, node: &str, kit: &Kit, pass: u64) -> bool {
+        let Some(sent) = &mut self.sent else {
+            return false;
+        };
+        if kit.is_one_object(node) {
+            return false;
+        }
+        if sent.left.is_none() && kit.acts > sent.acts {
+            sent.left = Some(self.redraws);
+        }
+        self.pass + 1 < pass || sent.left.is_some_and(|redraws| redraws != kit.redraws)
+    }
 }
 
 /// What a title, a line or a body sends when you leave it holding `text`,
@@ -281,25 +519,35 @@ fn left(style: EditableStyle, text: &mut String, value: &str) -> Option<InputVal
 
 /// The change the editable text `node` would send if you left it now,
 /// while it has the keyboard, as when a click outside closes the popover
-/// it sits in before it can.
-pub(super) fn pending(ui: &Ui, node: &ViewNode, kit: &Kit) -> Option<PluginEvent> {
+/// it sits in before it can. With it, the text you typed it over.
+pub(super) fn pending(
+    ui: &Ui,
+    node: &ViewNode,
+    kit: &Kit,
+    leaving: bool,
+) -> Option<(PluginEvent, String)> {
     let app_core::ViewKind::Editable { value, style, .. } = &node.kind else {
         return None;
     };
+    if !leaving && kit.is_one_object(&node.id) {
+        // The app holds it.
+        return None;
+    }
     let id = kit.id(&node.id);
     if !ui.memory(|memory| memory.has_focus(id.with("text"))) {
         return None;
     }
     let mut draft: Draft = ui.data(|data| data.get_temp(id))?;
-    if draft.drawn != *value {
+    if draft.drawn != *value && !draft.is_unsent(*style) {
         return None;
     }
-    let value = left(*style, &mut draft.text, value)?;
-    ui.data_mut(|data| data.insert_temp(id, draft));
-    Some(PluginEvent::Changed(Field {
-        node: node.id.clone(),
-        value,
-    }))
+    let value = draft.leave(*style, kit)?;
+    let over = draft.drawn.clone();
+    if leaving {
+        ui.data_mut(|data| data.insert_temp(id, draft));
+    }
+    let node = node.id.clone();
+    Some((PluginEvent::Changed(Field { node, value }), over))
 }
 
 /// What a small button that opens a popup shows before its text.
@@ -308,6 +556,12 @@ enum Mark {
     /// A flag in this color.
     Flag(Color32),
 }
+
+/// How tall a chip is.
+pub(super) const CHIP_HEIGHT: f32 = 28.0;
+
+/// How far a chip's text starts after its flag does.
+pub(super) const CHIP_LEAD: f32 = 20.0;
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
@@ -321,9 +575,9 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if mark.is_some() { 20.0 } else { 0.0 };
+    let lead = if mark.is_some() { CHIP_LEAD } else { 0.0 };
     let trail = if caret { 16.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, 28.0);
+    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -782,7 +1036,7 @@ pub(super) fn picker_width(
         font(ui.ctx(), BODY_SIZE, Weight::Medium),
         Color32::PLACEHOLDER,
     );
-    let lead = if flagged { 20.0 } else { 0.0 };
+    let lead = if flagged { CHIP_LEAD } else { 0.0 };
     // As `chip` lays it out, with its caret.
     8.0 + lead + text.size().x + 16.0 + 8.0
 }

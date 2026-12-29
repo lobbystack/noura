@@ -7,8 +7,10 @@
 //! what the plugins show makes a new [`PluginFrame`] before it lets the
 //! lock go, so a frame is never older than the last change. Reading the
 //! frame takes only the frame's own lock, but [`PluginService::poll`],
-//! which each window calls before it draws, takes the service's lock, so
-//! it waits for an install or a review that compiles a plugin.
+//! which each window calls before it draws, takes the service's lock. So
+//! nothing compiles, loads or starts a plugin while it holds the lock:
+//! that happens on other threads (see [`super::preparing`]), and debug
+//! builds panic when it doesn't.
 //!
 //! The lock comes before the frame's own lock, and nothing that holds the
 //! frame's lock takes another.
@@ -21,10 +23,14 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
+use plugin_host::{
+    EntryChange, Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow,
+};
 
-use super::{Opening, PluginFrame, PluginInstall, PluginRow, PluginView, Plugins};
-use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
+use super::{
+    InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, Plugins,
+};
+use crate::{AppError, EntryMove, GlobalShortcut, Workspace, session::WindowKey};
 
 /// Something you ask of an installed plugin from Settings > Plugins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,11 +39,17 @@ pub enum PluginAction {
     /// plugins list changes, then a plugin installed and approved here
     /// runs or stops.
     SetEnabled(bool),
+    /// Download it to this device and turn it on in the open workspace, for
+    /// a plugin Noura makes that isn't inside the app. Tries again a
+    /// download that failed. The workspace remembers the choice until the
+    /// download is in.
+    Add,
     /// Remove it from this device: its code, its compiled code and your
     /// approvals. Workspace files stay as they are, the manifest's enabled
     /// plugins list included, for your other devices.
     Uninstall,
-    /// Approve what a new build adds, and run that build.
+    /// Approve what a new build adds, and run that build once it is in
+    /// place.
     ApproveUpdate,
     /// Keep running the installed build and drop the new build that waits
     /// for approval.
@@ -91,10 +103,20 @@ pub(crate) enum ViewAt<'a> {
 pub(crate) enum PluginInput<'a> {
     /// `event` in the view at `at`, in the window `window`. An input value
     /// of the wrong form, such as a date that isn't `YYYY-MM-DD`, never
-    /// reaches the plugin.
+    /// reaches the plugin, nor does text typed `over` one that changed
+    /// since.
     Event {
         at: ViewAt<'a>,
         event: &'a Event,
+        over: Option<&'a str>,
+        window: WindowKey,
+    },
+    /// An entry you moved in a calendar grid of the rail page `page`, in the
+    /// window `window`.
+    EntryMoved {
+        page: &'a str,
+        moved: EntryMove,
+        change: EntryChange,
         window: WindowKey,
     },
     /// The palette command `id`, run in the window `window`.
@@ -167,6 +189,7 @@ impl PluginService {
     /// changed what the plugins show.
     pub(super) fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
         let mut plugins = lock(&self.plugins);
+        let _quick = NoSlowWork::new();
         let result = operation(&mut plugins);
         let stamp = plugins.stamp();
         let mut frame = lock(&self.frame);
@@ -234,14 +257,9 @@ impl PluginService {
     /// The properties panel of the object `object_id` of type
     /// `object_type`, whose file has the revision `revision`, as the
     /// running plugin that holds the type draws it. `None` when no running
-    /// plugin holds the type. Until the plugin answers, the panel it drew
-    /// last shows, or an empty one.
-    pub(crate) fn panel(
-        &self,
-        object_type: &str,
-        object_id: &str,
-        revision: &str,
-    ) -> Option<PluginView> {
+    /// plugin holds the type or it has nothing to show. Until the plugin
+    /// answers, the panel it drew last shows.
+    pub(crate) fn panel(&self, object_type: &str, object_id: &str, revision: &str) -> Option<View> {
         self.with(|plugins| plugins.panel(object_type, object_id, revision))
     }
 
@@ -249,6 +267,7 @@ impl PluginService {
     pub(crate) fn act(&self, id: &str, action: &PluginAction) -> Result<(), AppError> {
         self.with(|plugins| match action {
             PluginAction::SetEnabled(enabled) => plugins.set_enabled(id, *enabled),
+            PluginAction::Add => plugins.add(id),
             PluginAction::Uninstall => plugins.uninstall(id),
             PluginAction::ApproveUpdate => plugins.approve_update(id),
             PluginAction::DeclineUpdate => plugins.decline_update(id),
@@ -260,30 +279,65 @@ impl PluginService {
     }
 
     /// Read the plugin at `source` for the install dialog, without running
-    /// any of its code. A release on GitHub downloads on a thread of its
-    /// own: the dialog says it is downloading, and the receiver gets the
-    /// dialog to show once the download is read and compiled.
+    /// any of its code. It downloads, reads and compiles on a thread of its
+    /// own: the receiver gets the dialog to show once that is done.
     pub(crate) fn review(
         &self,
         source: &PluginSource,
     ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
         self.with(|plugins| match source {
-            PluginSource::Folder(folder) => (plugins.review(folder), None),
-            PluginSource::Archive(archive) => (plugins.review_archive(archive), None),
+            PluginSource::Folder(folder) => plugins.review(folder),
+            PluginSource::Archive(archive) => plugins.review_archive(archive),
             PluginSource::Release(address) => plugins.review_release(address),
         })
     }
 
     /// Install the plugin the dialog shows, approving every capability it
-    /// lists. A plugin the open workspace enables starts at once.
-    pub(crate) fn install(&self, install: &PluginInstall) -> Result<(), AppError> {
+    /// lists. What it returns says when the plugin is in place, and
+    /// dropping it before then installs nothing.
+    pub(crate) fn install(&self, install: &PluginInstall) -> Result<InstallWait, AppError> {
         self.with(|plugins| plugins.install(install))
     }
 
-    /// Install and keep current the plugins in `folder`, the ones that
-    /// ship with Noura.
-    pub(crate) fn install_shipped(&self, folder: &Path) {
-        self.with(|plugins| plugins.set_shipped(folder));
+    /// Take the plugins Noura makes that aren't inside the app from
+    /// `downloads`.
+    pub(crate) fn set_downloads(&self, downloads: PluginDownloads) {
+        self.with(|plugins| plugins.set_downloads(downloads));
+    }
+
+    /// Download the plugins `ids` that you chose for a new workspace, also
+    /// those you had removed from this device.
+    pub(crate) fn chose(&self, ids: &[String]) {
+        if let Err(error) = self.with(|plugins| plugins.chose(ids)) {
+            tracing::warn!(code = %error.code, "a removed plugin wasn't chosen again");
+        }
+    }
+
+    /// The names of the chosen or missing plugins that didn't arrive, once.
+    pub(crate) fn take_missed(&self) -> Vec<String> {
+        self.with(|plugins| plugins.take_missed())
+    }
+
+    /// Download the plugins the open workspace uses for `version` of
+    /// Noura, before it takes this one's place. The lock is free while
+    /// they download.
+    pub(crate) fn download_for_update(&self, version: &str) {
+        let files = self.with(|plugins| plugins.files_for_update(version));
+        if let Some(files) = files {
+            files.get();
+        }
+    }
+
+    /// Install and keep current the plugins in `folder`, the ones inside
+    /// the app, and watch them for new builds when `watch` is on.
+    pub(crate) fn install_shipped(&self, folder: &Path, watch: bool) {
+        self.with(|plugins| plugins.set_shipped(folder, watch));
+    }
+
+    /// Whether Noura makes the plugin `id` and installed the build that
+    /// runs.
+    pub(crate) fn is_noura_made(&self, id: &str) -> bool {
+        self.with(|plugins| plugins.is_noura_made(id))
     }
 
     /// Run the plugins `workspace` enables that this device installed and
@@ -292,8 +346,22 @@ impl PluginService {
         self.with(|plugins| plugins.open_workspace(workspace));
     }
 
+    /// Hold the plugin of the rail page `page_id` before its next job, or
+    /// let it go on.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn pause(&self, page_id: &str, paused: bool) {
+        self.with(|plugins| plugins.pause(page_id, paused));
+    }
+
+    /// The work the plugin of the rail page `page_id` did.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn work(&self, page_id: &str) -> super::PluginWork {
+        self.with(|plugins| plugins.work(page_id))
+    }
+
     /// The files changed, as the listing `listing` shows: each running
-    /// plugin draws again, once per listing.
+    /// plugin draws again, once per listing, but not the pages nobody
+    /// looks at.
     pub(crate) fn files_changed(&self, listing: u64) {
         self.with(|plugins| plugins.files_changed(listing));
     }
@@ -308,10 +376,37 @@ impl PluginService {
     /// took it: for a command, whether one offers it.
     pub(crate) fn send(&self, input: PluginInput<'_>) -> bool {
         self.with(|plugins| match input {
-            PluginInput::Event { at, event, window } => plugins.event(at, event, window),
+            PluginInput::Event {
+                at,
+                event,
+                over,
+                window,
+            } => plugins.event(at, event, over, window),
+            PluginInput::EntryMoved {
+                page,
+                moved,
+                change,
+                window,
+            } => plugins.move_entry(page, moved, change, window),
             PluginInput::Command { id, window } => plugins.run_command(id, window),
             PluginInput::Kernel { plugin, event } => plugins.kernel_event(plugin, event),
         })
+    }
+
+    /// Have the window `window` show `opening` when it polls next.
+    pub(crate) fn tell(&self, window: WindowKey, opening: Opening) {
+        self.with(|plugins| plugins.tell(window, opening));
+    }
+
+    /// What the plugin that draws the view at `at` has been sent until now,
+    /// to wait for its answers with [`Self::has_answered`].
+    pub(crate) fn asked(&self, at: ViewAt<'_>) -> Option<super::Asked> {
+        self.with(|plugins| plugins.asked(at))
+    }
+
+    /// Whether the plugin did what it was `asked`, or stopped meanwhile.
+    pub(crate) fn has_answered(&self, asked: &super::Asked) -> bool {
+        self.with(|plugins| plugins.has_answered(asked))
     }
 
     /// Take new builds, finished checks and the running plugins' answers,
@@ -378,6 +473,13 @@ impl PluginService {
         call.run()
     }
 
+    /// Hold back what finished loading, compiling and installing until the
+    /// answer drops.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_prepared(&self) -> super::HeldPlugins {
+        self.with(|plugins| plugins.preparing.gate.hold())
+    }
+
     /// Send release downloads through `transport` in place of the
     /// network, as tests do with a stand-in for GitHub.
     #[cfg(feature = "test-hooks")]
@@ -386,6 +488,6 @@ impl PluginService {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

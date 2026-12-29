@@ -65,16 +65,17 @@ impl Session {
                     .collect();
                 Value::Array(pages)
             }
-            "view" => match self
-                .app
-                .plugin_frame()
-                .page(text(request, "page")?)
-                .cloned()
-            {
-                None => Value::Null,
-                Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
-                Some(Err(problem)) => json!({ "problem": problem }),
-            },
+            "view" => {
+                // Showing a page has the plugin draw what it missed.
+                let page = text(request, "page")?;
+                self.app.plugin_frame().page(page);
+                settle(&mut self.app)?;
+                match self.app.plugin_frame().page(page) {
+                    None => Value::Null,
+                    Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
+                    Some(Err(problem)) => json!({ "problem": problem }),
+                }
+            }
             "event" => {
                 let page = text(request, "page")?.to_owned();
                 let event = convert::event(request.get("event").unwrap_or(&Value::Null))?;
@@ -130,6 +131,7 @@ impl Session {
     /// Approve the plugin the install dialog shows, turn it on in the
     /// workspace and wait until it started.
     fn approve(&mut self) -> Result<Value, String> {
+        settle(&mut self.app)?;
         let Some(review) = self.app.plugin_install().cloned() else {
             return Err("The install dialog didn't open.".to_owned());
         };
@@ -137,7 +139,10 @@ impl Session {
             self.app.cancel_plugin_install();
             return Ok(json!({ "problem": problem }));
         }
-        if !self.app.approve_plugin_install() {
+        self.app.approve_plugin_install();
+        settle(&mut self.app)?;
+        // The dialog stays open to say why nothing installed.
+        if self.app.plugin_install().is_some() {
             let problem = self
                 .app
                 .plugin_install()

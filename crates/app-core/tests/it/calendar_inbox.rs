@@ -93,10 +93,10 @@ fn next_7_days_lists_five_entries_from_the_start_of_today_with_readable_dates() 
         Some((
             "Next 7 days".to_owned(),
             vec![
-                line("Standup", "09:00"),
-                line("Dentist", "14:30"),
+                line("Standup", "9:00 AM"),
+                line("Dentist", "2:30 PM"),
                 line("Market", "Tomorrow"),
-                line("Late call", "Tomorrow 21:00"),
+                line("Late call", "Tomorrow 9:00 PM"),
                 line("Retreat", "Saturday"),
             ]
         ))
@@ -167,7 +167,7 @@ fn an_entry_this_evening_lists_before_tomorrows_all_day_entries() {
     assert_eq!(
         section(&app).map(|(_, lines)| lines),
         Some(vec![
-            line("Evening call", "21:00"),
+            line("Evening call", "9:00 PM"),
             line("Fair", "Tomorrow"),
             line("Garden", "Tomorrow"),
             line("Harvest", "Tomorrow"),

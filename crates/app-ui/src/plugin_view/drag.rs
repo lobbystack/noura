@@ -3,11 +3,11 @@
 //! The drag stays inside the board or list it started in, and a drop only
 //! tells the plugin; nothing moves until the plugin draws it.
 
-use std::sync::Arc;
+use std::{any::Any, sync::Arc};
 
 use egui::{
-    CornerRadius, DragAndDrop, FontId, Id, LayerId, Order, Pos2, Rect, Response, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, accesskit::Role, pos2, vec2,
+    CornerRadius, DragAndDrop, FontId, Id, LayerId, Order, PointerButton, Pos2, Rect, Response,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, accesskit::Role, pos2, vec2,
 };
 
 use crate::common::NodeBounds;
@@ -15,6 +15,7 @@ use crate::theme::{BODY_SIZE, HAIRLINE, Palette, control_radius, popup_shadow};
 
 /// What a drag carries: the board or list it started in, the card or
 /// item by node ID, the label it shows, and where the pointer grabbed it.
+#[derive(Clone)]
 pub(super) struct Dragged {
     pub owner: Id,
     pub item: String,
@@ -24,7 +25,7 @@ pub(super) struct Dragged {
 
 /// Start dragging `item` when `response` starts a drag.
 pub(super) fn start(response: &Response, owner: Id, item: &str, label: &str) {
-    if response.drag_started() {
+    if response.drag_started_by(PointerButton::Primary) {
         let origin = response.ctx.input(|input| {
             input
                 .pointer
@@ -51,7 +52,27 @@ pub(super) fn start(response: &Response, owner: Id, item: &str, label: &str) {
 
 /// The drag under way that started in the board or list `owner`.
 pub(super) fn dragging(ui: &Ui, owner: Id) -> Option<Arc<Dragged>> {
-    DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|dragged| dragged.owner == owner)
+    carried::<Dragged>(ui).filter(|dragged| dragged.owner == owner)
+}
+
+/// What the drag under way carries. egui forgets it when any button lets go,
+/// so this gives it back while the one that carries it is still down.
+pub(super) fn carried<T: Any + Clone + Send + Sync>(ui: &Ui) -> Option<Arc<T>> {
+    let ctx = ui.ctx();
+    let kept = Id::unique("plugin-drag-kept");
+    if let Some(carried) = DragAndDrop::payload::<T>(ctx) {
+        if ctx.input(|input| input.pointer.any_released()) && !released(ui) {
+            ctx.data_mut(|data| data.insert_temp(kept, carried.clone()));
+        }
+        return Some(carried);
+    }
+    let carried = ctx.data(|data| data.get_temp::<Arc<T>>(kept))?;
+    ctx.data_mut(|data| data.remove::<Arc<T>>(kept));
+    if !released(ui) && !ctx.input(|input| input.pointer.primary_down()) {
+        return None;
+    }
+    DragAndDrop::set_payload(ctx, T::clone(&carried));
+    Some(carried)
 }
 
 /// Where the pointer is during the drag, or where it let go.
@@ -59,9 +80,10 @@ pub(super) fn pointer(ui: &Ui) -> Option<Pos2> {
     ui.input(|input| input.pointer.interact_pos())
 }
 
-/// Whether the pointer let go this frame, which drops what it carries.
+/// Whether the button that carries let go this frame, which drops what it
+/// carries.
 pub(super) fn released(ui: &Ui) -> bool {
-    ui.input(|input| input.pointer.any_released())
+    ui.input(|input| input.pointer.primary_released())
 }
 
 /// End the drag once its drop has gone to the plugin.

@@ -188,8 +188,9 @@ pub enum Touch {
     /// A command's connection to a host after untrusted content, or to a
     /// host name that carries workspace text.
     TaintedHost { host: String, carries: bool },
-    /// A write or edit copying text into a file more members can read:
-    /// the target path, the source path and the members who gain access.
+    /// A change after the run read a restricted folder, to a file that
+    /// more members read: the file, or nothing when Noura can't tell which
+    /// one, then the restricted files and the members who can't read them.
     ShareText {
         path: String,
         source: String,
@@ -197,6 +198,26 @@ pub enum Touch {
     },
     /// It installs this plugin, which the AI built.
     Plugin(Box<PluginBuild>),
+    /// It calls this tool of a connected MCP server.
+    Server(Box<ServerCall>),
+}
+
+/// A call to a tool of an MCP server you connected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServerCall {
+    /// The server's ID, and the name you gave it.
+    pub server: String,
+    pub name: String,
+    pub tool: String,
+    /// The hash of the tool's definition, which an approval binds to.
+    pub definition: String,
+    /// The server says that the tool only reads.
+    pub read_only: bool,
+    /// You accepted the tool as it's defined now, with its server or by
+    /// allowing a call.
+    pub accepted: bool,
+    /// Its arguments carry workspace text.
+    pub carries: bool,
 }
 
 /// What the kernel knows of a call before it runs.
@@ -267,7 +288,7 @@ pub enum Reason {
         host: String,
         carries: bool,
     },
-    /// Copying text into a file more members can read.
+    /// Changing a file that members read who can't read what the run read.
     ShareText {
         path: String,
         source: String,
@@ -275,6 +296,17 @@ pub enum Reason {
     },
     /// Installing a plugin the AI built, or giving one more.
     Plugin(Box<PluginBuild>),
+    /// A routine the Orb suggests for itself: its title, its schedule in
+    /// words, and the trigger that goes in its file.
+    Routine {
+        title: String,
+        words: String,
+        trigger: String,
+    },
+    /// A tool of an MCP server that may change something outside Noura,
+    /// that you haven't seen as it is now, or that gets workspace text
+    /// after untrusted content.
+    Server(Box<ServerCall>),
     /// A reversible change, while the Orb asks before changes.
     AskMode,
 }
@@ -297,6 +329,9 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("propose_change", Effect::Read),
     // Undo run removes the plugin a run added.
     ("install_plugin", Effect::Change),
+    // Suggesting a routine asks you itself, in every mode, and changes
+    // nothing until you allow it.
+    ("suggest_routine", Effect::Read),
     // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
@@ -305,7 +340,8 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     // the run's undo takes back; following one only reads.
     ("bash", Effect::Change),
     ("bash_poll", Effect::Read),
-    // Code Mode MCP tools (offered only when a run has no `bash` and >=1 MCP server).
+    // Reach MCP servers and plugins' tools on demand, in a run without
+    // `bash`. A call to a plugin's tool goes by that tool's own effect.
     ("mcp_search", Effect::Read),
     ("mcp_call", Effect::External),
 ];
@@ -342,13 +378,24 @@ pub fn plugin_effect(
 /// it names. Each then asks through the same approval records as a tool
 /// call, and runs at once under Full access.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn held_change_facts(change: &local_core::HeldChange) -> Facts {
+pub fn held_change_facts(
+    change: &local_core::HeldChange,
+    shares: Option<(String, Vec<String>)>,
+) -> Facts {
     use local_core::HoldReason;
     let path = change.path.clone();
     let touch = match change.reason {
         HoldReason::Delete => Touch::Delete(path),
         HoldReason::WriteOutside => Touch::WriteOutside(path),
         HoldReason::InstructionSurface => Touch::InstructionSurface(path),
+        HoldReason::SharesText => {
+            let (source, readers) = shares.unwrap_or_default();
+            Touch::ShareText {
+                path,
+                source,
+                readers,
+            }
+        }
     };
     Facts {
         effect: Some(Effect::Change),
@@ -397,12 +444,21 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
                 path,
                 source,
                 readers,
-            } => context.tainted.then(|| Reason::ShareText {
+            } => Some(Reason::ShareText {
                 path: path.clone(),
                 source: source.clone(),
                 readers: readers.clone(),
             }),
             Touch::Plugin(build) => build.asks.then(|| Reason::Plugin(build.clone())),
+            Touch::Server(call) => {
+                let sends = context.tainted && call.carries;
+                (!call.read_only || !call.accepted || sends).then(|| {
+                    Reason::Server(Box::new(ServerCall {
+                        carries: sends,
+                        ..(**call).clone()
+                    }))
+                })
+            }
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)
@@ -479,10 +535,22 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
             .clone()
             .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
         Reason::TaintedHost { host, .. } => format!("Reach {host}"),
-        Reason::ShareText { path, .. } => format!("Change {path}"),
+        Reason::ShareText { path, .. } if !path.is_empty() => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Plugin(build) => build.action(),
-        Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
+        Reason::Routine { title, words, .. } => {
+            if title.is_empty() {
+                format!("Add a routine: {words}")
+            } else {
+                format!("Add a routine: {title} \u{b7} {words}")
+            }
+        }
+        Reason::Server(call) => format!("Use {}: {}", call.name, call.tool),
+        Reason::Undeclared
+        | Reason::External
+        | Reason::Spend
+        | Reason::AskMode
+        | Reason::ShareText { .. } => tool
             .ask
             .clone()
             .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
@@ -527,9 +595,27 @@ pub fn target(reason: &Reason) -> String {
         Reason::Search { host, .. } => format!("site {host}"),
         Reason::SendsText { site, .. } => format!("site {site}"),
         Reason::TaintedHost { host, .. } => format!("tainted host {host}"),
-        Reason::ShareText { path, .. } => format!("share {path}"),
+        // One answer covers every file, until the run reads another
+        // restricted folder.
+        Reason::ShareText {
+            source, readers, ..
+        } => format!("share {source} with {}", readers.join(", ")),
         Reason::Remember => "memory".to_owned(),
         Reason::Plugin(build) => format!("{PLUGIN_TARGET}{} {}", build.id, build.build),
+        Reason::Routine { trigger, .. } => format!("routine {trigger}"),
+        // Approving one tool approves no other, nor the same one once its
+        // definition changes or it's to get workspace text.
+        Reason::Server(call) => format!(
+            "server tool {}/{} {}{}",
+            call.server,
+            call.tool,
+            call.definition,
+            if call.carries {
+                " with workspace text"
+            } else {
+                ""
+            }
+        ),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
         }
@@ -585,8 +671,9 @@ impl ApprovalScope {
 /// and `holds` says the Orb's file can hold it: the Orb has a file, and a
 /// path is an object's, since `reads` and `writes` link to objects.
 pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
-    // One answer covers one build of a plugin, so no longer scope helps.
-    if matches!(reason, Reason::Plugin(_)) {
+    // One answer covers one build of a plugin or one routine, so no longer
+    // scope helps.
+    if matches!(reason, Reason::Plugin(_) | Reason::Routine { .. }) {
         return vec![ApprovalScope::Once];
     }
     let mut scopes = vec![

@@ -28,6 +28,7 @@ use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 
 use super::super::{RemoteWorkspace, SyncError, SyncService, random};
 use super::capture::{Found, Skipped};
+use super::cleared::Cleared;
 use super::state::{Content as Carried, Frame, Local, Object, OpKey, StateInfo};
 use super::{WorkspaceSync, core, rebuild, stat};
 
@@ -200,6 +201,7 @@ impl WorkspaceSync {
             compared?;
         }
         self.update_roots()?;
+        self.forget_what_went_to_deleted();
         self.share_domain_keys();
         self.save()
     }
@@ -361,6 +363,8 @@ impl WorkspaceSync {
             match roots.iter().position(|r| r.domain == root.domain) {
                 None => roots.push(root.clone()),
                 Some(index) if roots[index].folder == root.folder => {}
+                // Your own rename of the folder is on its way (§9).
+                Some(index) if self.renamed_here(&roots[index]) => {}
                 Some(index) if self.move_changes_domain(root) => {
                     let folder = roots[index].folder.clone();
                     self.hold(folder, root.domain);
@@ -453,6 +457,46 @@ impl WorkspaceSync {
         }
     }
 
+    /// Whether this device moved `root`'s marker to where the root is
+    /// recorded, and the log hasn't brought that back. Someone else who
+    /// moved it meanwhile wrote a state that this device's doesn't cover.
+    fn renamed_here(&self, root: &RecordedRoot) -> bool {
+        let Some(object) = self.state.objects.get(&root.rid) else {
+            return false;
+        };
+        let own = self.credentials.keys.device();
+        let waits = |key: &OpKey| {
+            let outbox = match self.active {
+                Some(active) if active == root.domain => &self.state.outbox,
+                _ => match self.state.restricted.get(&root.domain) {
+                    Some(frame) => &frame.outbox,
+                    None => return false,
+                },
+            };
+            outbox.iter().any(|outgoing| {
+                let body = &outgoing.record.body;
+                body.rid == root.rid && body.counter == key.counter
+            })
+        };
+        let log = self.log_of(Some(root.domain));
+        let reached = self.applying.get(&root.domain).copied().unwrap_or(0);
+        let cursor = log.cursor.max(reached);
+        object.states.iter().any(|(key, state)| {
+            let content = state.content.as_ref();
+            key.device == own
+                && content.is_some_and(|content| {
+                    !content.delete
+                        && sync_protocol::matching::marker_folder(&content.path)
+                            == Some(root.folder.as_str())
+                })
+                && state.seq.map_or_else(|| waits(key), |seq| seq > cursor)
+                && log.live.live(&root.rid).iter().all(|(op, _)| {
+                    let mut covers = state.covers.iter();
+                    covers.any(|c| c.device == op.device && c.counter >= op.counter)
+                })
+        })
+    }
+
     /// Whether a marker moved to `root` would take in a file of another
     /// domain.
     fn move_changes_domain(&self, root: &RecordedRoot) -> bool {
@@ -500,7 +544,7 @@ impl WorkspaceSync {
     ) -> Result<Id, SyncError> {
         self.refuse_halted()?;
         if self.remote.is_none() {
-            self.connect(service).await?;
+            Box::pin(self.connect(service)).await?;
         }
         if !marker_allowed(folder, &self.state.roots) {
             return Err(SyncError::Invalid(
@@ -511,9 +555,7 @@ impl WorkspaceSync {
         let path =
             SyncPath::new(marker_path.clone()).map_err(|e| crate::sync::bad_path(e.name()))?;
         let mut remote = self.remote.take().ok_or(SyncError::KeyMissing)?;
-        let committed = self
-            .push_new_domain(service, &mut remote, path, grants)
-            .await;
+        let committed = Box::pin(self.push_new_domain(service, &mut remote, path, grants)).await;
         self.adopt(remote)?;
         let (domain, frame, runtime, object, marker_rid, entry) = committed?;
         self.state.log.domain_entries.extend(entry);
@@ -743,6 +785,8 @@ impl WorkspaceSync {
                         kept: None,
                         blob: None,
                         text: None,
+                        moved: None,
+                        told: false,
                     }),
                     epoch: 1,
                     policy_revision: change.body.revision,
@@ -785,6 +829,8 @@ impl WorkspaceSync {
         revision: Digest,
     ) -> Result<(), SyncError> {
         let (size, modified_ns, file_id) = stat(&self.engine, path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         if let Some(object) = self.state.objects.get_mut(&root.rid) {
             object.local = Some(Local {
@@ -842,7 +888,7 @@ impl WorkspaceSync {
     /// it, unless that takes in another domain's files or the root is held,
     /// which wait for review; one you deleted is written again, since only
     /// `delete_domain` retires a marker; one an outside edit changed is
-    /// rewritten; an iCloud placeholder counts as present. Returns how many
+    /// rewritten; one that is only in the cloud counts as present. Returns how many
     /// records it signed.
     pub(super) fn check_markers(&mut self) -> Result<usize, SyncError> {
         let mut signed = 0;
@@ -874,7 +920,11 @@ impl WorkspaceSync {
             }
             if names.iter().any(|name| name == MARKER) {
                 let path = format!("{}/{MARKER}", root.folder);
-                let there = self.engine.read_synced(&path).map_err(core)?;
+                let there = match self.engine.read_synced(&path) {
+                    // Only in the cloud, it counts as present too.
+                    Err(error) if error.code == "file_not_downloaded" => continue,
+                    there => there.map_err(core)?,
+                };
                 if there.as_deref() != Some(marker_content(&root.domain).as_bytes()) {
                     self.restore_marker(&root)?;
                 }
@@ -939,6 +989,8 @@ impl WorkspaceSync {
         let bytes = marker_content(&root.domain).into_bytes();
         let revision = hash(&bytes);
         let (size, modified_ns, file_id) = stat(&self.engine, &path)
+            .ok()
+            .flatten()
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         let found = Found {
             file: local_core::SyncedFile {
@@ -949,12 +1001,13 @@ impl WorkspaceSync {
             },
             revision,
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes),
         };
         let rid = root.rid;
         self.in_domain(Some(root.domain), |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::marker(&found, root.domain)?, covers)
         })
     }
 
@@ -972,13 +1025,14 @@ impl WorkspaceSync {
             },
             revision: hash(bytes),
             object_id: String::new(),
+            text_id: String::new(),
             bytes: Some(bytes.to_vec()),
         };
         let domain = self.object_domain(&rid);
         let kept = self.state.objects.get(&rid).cloned();
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_file(rid, &found, covers)
+            sync.sign_file(rid, Cleared::for_testing(&found, domain), covers)
         })?;
         let object = self.state.objects.get_mut(&rid).expect("signed");
         object.local = kept.as_ref().and_then(|o| o.local.clone());
@@ -994,7 +1048,7 @@ impl WorkspaceSync {
         let local = self.state.objects.get(&rid).and_then(|o| o.local.clone());
         self.in_domain(domain, |sync| {
             let covers = sync.edit_covers(&rid);
-            sync.sign_delete(rid, covers)
+            sync.sign_delete(rid, covers, super::unread::Gone::by_your_answer())
         })?;
         self.state.objects.get_mut(&rid).expect("signed").local = local;
         self.save()

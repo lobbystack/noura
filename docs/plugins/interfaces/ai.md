@@ -1,21 +1,21 @@
 # Chat with AI providers
 
-The `ai` interface sends your messages to the AI providers you set up in Noura, keeps each chat in the workspace, and completes one-off prompts. Import it from `noura:plugin/ai@0.1.1`. Each call needs the `ai` capability; without it, the call throws `capability-not-declared` with `ai`.
+The `ai` interface sends your messages to the AI providers you set up in Noura, keeps each chat in the workspace, and completes one-off prompts. Import it from `noura:plugin/ai@0.1.0`, or from `noura:plugin/ai@0.1.1` for `orbLevel`, `setOrbLevel`, `chatFlow`, `attachTo`, `attachments`, `sendAlong` and `pendingMessages`. Each call needs the `ai` capability; without it, the call throws `capability-not-declared` with `ai`.
 
 Noura keeps the providers and their keys on this device, and no call returns a key. Setting up a provider is your say-so: Noura sends a request to it, with whatever workspace content the request carries, without asking first.
 
 ## Functions
 
-- `providers()`: the providers you set up and turned on in the AI settings, on the AI plugin's page in Settings > Plugins. Each has an `id`, a `name`, a `kind`, such as `openai` or `ollama`, and the `model` it answers with.
+- `providers()`: the providers you set up and turned on in the AI settings, on the page of Orbs or Chat in Settings > Plugins. Each has an `id`, a `name`, a `kind`, such as `openai` or `ollama`, and the `model` it answers with.
 - `chats()`: the workspace's chats, the one changed last first. Each has a `title`, the `revision` of its `chat.md` and a `retention`: `permanent` until you delete it, or `ephemeral`, which Noura moves to the trash 30 days after the chat started.
 - `readChat(id)`: a chat and its messages, oldest first. A message has a `kind`, a `status` and its `content`: Markdown, or JSON text for a tool call or a tool result. `readChat` also reopens as `interrupted` any message that a crash or a quit left in progress, unless one of this session's runs still works in the chat.
-- `chatFlow(chat, locale)`: the chat as Noura shows it, oldest first. An item is a `message`, the ID of one `readChat` returns; an `answer`, the last message with text of a turn no run works on anymore; or `steps`, one line for the thoughts and tool calls between two messages, in Noura's words for `locale`, such as `Ran 2 commands · Read 3 files`. An `answer` has the `message` ID and its `details`: the model, how long the run worked and when it finished, such as `Claude Opus 5.6 · 42 s · 14:05`. Noura leaves out what it doesn't know, so `details` can be empty. Draw them as the message's last child, a `text` node, and Noura shows Copy under the answer. The line's `steps` hold what it opens on. Each has its own words and `state`, the ID of the message with the call's `result`, or the model's `thought` in Markdown. While a run works in the chat, the last item says what it does now, such as `Thinking`, and its `state` is `running`, or `waiting` when it waits for you. Noura keeps thoughts in memory only, so a chat you read after a restart has none.
+- `chatFlow(chat, locale)`: the chat as Noura shows it, oldest first. An item is a `message`, the ID of one `readChat` returns; an `answer`, the last message with text of a turn no run works on anymore; or `steps`, one line for the thoughts and tool calls between two messages, in Noura's words for `locale`, such as `Ran 2 commands · Read 3 files`. An Orb's chat leaves out what started a run that nobody typed, such as a schedule's message, which `readChat` still returns. An `answer` has the `message` ID and its `details`: the model, how long the run worked and when it finished, such as `Claude Opus 5.6 · 42 s · 14:05`. Noura leaves out what it doesn't know, so `details` can be empty. Draw them as the message's last child, a `text` node, and Noura shows Copy under the answer. The line's `steps` hold what it opens on. Each has its own words and `state`, the ID of the message with the call's `result`, or the model's `thought` in Markdown. While a run works in the chat, the last item says what it does now, such as `Thinking`, and its `state` is `running`, or `waiting` when it waits for you. Noura keeps thoughts in memory only, so a chat you read after a restart has none.
 - `createChat()`: a new chat titled `New chat`. Noura writes its files when its first message goes out, and `chats` lists it from then on. A chat whose first message never goes out leaves no file.
 - `send(request)`: send a message in a chat to a provider and get back a run. Noura writes your message and an empty answer to the chat before the request leaves this device. The answer then streams into the run, and Noura runs each tool call the model asks for and asks the model again, until it answers without a call. Noura picks the tools, as [Let the model use the workspace's tools](#let-the-model-use-the-workspaces-tools) describes; the request's `tools` must be well formed and are otherwise ignored. A chat answers one message at a time, so a second `send` to it fails while the first runs.
 - `sendAlong(request)` and `pendingMessages(chat)`: send a message while a run works in the chat, and list the ones the model hasn't read yet, as [Send while a run works](#send-while-a-run-works) describes.
 - `attachTo(composer, to)` and `attachments(to)`: let files be attached in a composer, and list them, as [Attach files](#attach-files) describes.
 - `renameChat(id, title, expectedRevision)` and `setRetention(id, retention, expectedRevision)`: change a chat's title or how long Noura keeps it. Pass the `revision` you read. If someone changed `chat.md` since, the call throws `revision-conflict` and leaves the file as it is. A chat whose first message hasn't gone out can't change yet.
-- `workspaceTools()`: the tools of the plugins on in the workspace, named `<plugin>__<tool>`, such as `tasks__create`, then Noura's note tools. `noura__search_notes` searches the workspace's notes, `noura__list_notes` lists a folder and `noura__read` reads a note's Markdown.
+- `workspaceTools()`: Noura's note tools. The tools of plugins aren't in the list, since a run looks them up when it needs them. `noura__search_notes` searches the workspace's notes, `noura__list_notes` lists a folder and `noura__read` reads a note's Markdown.
 - `runTools(run)`: throws `failed`, since Noura runs every run's tool calls itself.
 - `resume(chat, provider, tools)`: answer your last message in the chat again, as after a crash or a quit cut its answer off. Noura writes no new message of yours.
 - `readRun(id)`: the run as it stands now, with the answer so far in `text`.
@@ -93,7 +93,7 @@ A failure holds a `code` and a `message`. Compare the `code`, such as `provider_
 
 ## Let the model use the workspace's tools
 
-A plain chat offers the model every tool of the plugins on in the workspace, Noura's note tools and, while `webReady()` returns `true`, Noura's web tools. Noura runs each call itself, one answer's read-only calls side by side and the others in the model's order, writes each call and its result to the chat, and asks the model again. A call whose class asks, as [the tools interface](tools.md#say-what-each-tool-does) describes, runs only after you allow it on the approval sheet; meanwhile the run shows as `waiting-for-approval`. A plain chat starts in Auto mode, where a change you can undo runs at once, and asks before such changes too while you turned on Ask before the AI changes your workspace. A read-only call runs at once. A result holds the tool's answer, `{"denied":true}` when you deny the call, close the sheet, stop the run or open another workspace, or `{"error":{"code","message"}}` with `tool-failed`, `tool-not-found` or `plugin-disabled`. If you turn off a plugin while a run uses its tools, the run ends as `interrupted` with `plugin-disabled`. A run that reaches one of its budgets, such as 50 answers or 3 calls you deny in a row, ends as `interrupted` with a failure code that starts with `run_limit_` and a message that says what ran out, and its record says `waiting`. `resume` on its chat lets it continue with another budget. An Orb's run whose file came to ask for more than its grant while it ran ends as `interrupted` with `orb_review`, and each call of that step returns `{"error":{"code":"orb_review",…}}` without running.
+A plain chat lets the model use every tool of the plugins on in the workspace, which it [looks up when it needs them](tools.md#notes). It also offers Noura's note tools and, while `webReady()` returns `true`, Noura's web tools. Noura runs each call itself, one answer's read-only calls side by side and the others in the model's order, writes each call and its result to the chat, and asks the model again. A call whose class asks, as [the tools interface](tools.md#say-what-each-tool-does) describes, runs only after you allow it on the approval sheet; meanwhile the run shows as `waiting-for-approval`. A plain chat starts in Auto mode, where a change you can undo runs at once, and asks before such changes too while you turned on Ask before the AI changes your workspace. A read-only call runs at once. A result holds the tool's answer, `{"denied":true}` when you deny the call, close the sheet, stop the run or open another workspace, or `{"error":{"code","message"}}` with `tool-failed`, `tool-not-found` or `plugin-disabled`. If you turn off a plugin, the runs it sent end as `interrupted` with `plugin-disabled`, and other runs lose its tools. A run that reaches one of its budgets, such as 50 answers or 3 calls you deny in a row, ends as `interrupted` with a failure code that starts with `run_limit_` and a message that says what ran out, and its record says `waiting`. `resume` on its chat lets it continue with another budget. An Orb's run whose file came to ask for more than its grant while it ran ends as `interrupted` with `orb_review`, and each call of that step returns `{"error":{"code":"orb_review",…}}` without running.
 
 Each request starts with Noura's instructions for the model, then the body of the workspace's root `AGENTS.md` when it has one. When the chat outgrows the provider's context window, Noura asks the provider to summarize the earlier messages, writes the summary to the chat as a `context-summary` message and sends it in their place.
 
@@ -116,7 +116,7 @@ This plugin adds a page where you ask a question of the first provider you set u
 id = "example-ai"
 name = "Ask"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -130,7 +130,7 @@ name = "views"
 `handleEvent` starts a chat for each question and sends it. `render` reads the run each time Noura draws the page, and Noura draws it again as text arrives:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import {
 	type Run,
 	createChat,
@@ -138,8 +138,8 @@ import {
 	readRun,
 	send,
 	stop,
-} from 'noura:plugin/ai@0.1.1';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
+} from 'noura:plugin/ai@0.1.0';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
 
 /** The run of the last question you sent. */
 let run: string | undefined;
@@ -238,5 +238,5 @@ export const view: ViewExports = {
 - A failed run's `failure` holds a stable `code`, such as `provider_request_failed`, and a message. It never holds the provider's own answer, its headers or a key.
 - A chat is a folder of Markdown files in the workspace: `chat.md` and one file per message. A plugin with `workspace-read` reads them like other files, but only `ai` changes them.
 - The mock host asks no provider. Pass `providers` to `createMockHost` to list some. A run there streams until the plugin stops it, and `complete` fails with `no_provider`.
-- In the mock host, your plugin is the only one on, so `workspaceTools` returns your plugin's own tools, then Noura's note tools. No run there completes, so `resume` has nothing to do.
+- In the mock host, your plugin is the only one on, and `workspaceTools` returns its tools, then Noura's note tools. No run there completes, so `resume` has nothing to do.
 - The mock host has web search on, as Noura does. Its `webReady` returns `true`, and `webSearch` and `webFetch` fail with `web_call_not_requested`, as Noura's do.

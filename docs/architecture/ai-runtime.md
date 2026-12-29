@@ -20,7 +20,7 @@ The run loop, the provider requests, the credentials and every durable write sta
 - **Provider transport**: `local-core` streams through `genai`. A provider endpoint must use HTTPS, or HTTP to a loopback address.
 - **Credentials**: the operating system's credential store holds each provider key under the service `org.noura.ai.<profile ID>`, named from the app data folder's profile in `profile.json`. `ai/providers.json` in the app data keeps only a reference to it, and `local-core` reads the key only when a request starts. A copied settings file finds no key in another profile.
 
-The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: the AI plugin's page, which also holds the Web search switch, and Transcription's. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the AI plugin's page while it's installed, on or off, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with the AI plugin off.
+The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: Orbs, Chat and Transcription, each with the Web search switch. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the page of Orbs while it's installed, on or off, or else Chat's, or else the page of the first installed plugin that uses the providers. Other AI apps stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with Orbs and Chat off.
 
 Noura loads the provider file when the session starts. If it can't read them, AI requests fail with `ai_settings_unreadable` until Noura restarts.
 
@@ -119,7 +119,9 @@ Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its me
 
 The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the model's context window, Noura writes a summary message and sends that in place of the older messages, as [Compaction](#compaction) describes.
 
-Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
+Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, named `<plugin>__<tool>`. No request carries their schemas. A run finds and calls them on demand, as it does the tools of [MCP servers](#mcp-servers-you-connect): through `noura-mcp` in `bash`, or through `mcp_search` and `mcp_call` in a run without `bash`. They are one built-in source there, with the ID `plugins`, and `crates/app-core/src/ai/plugin_tools.rs` holds it. When a run may use any, one line of its prompt names their plugins.
+
+A plain chat may use every plugin tool, read again at each call, so a plugin that the chat installed works at once. An Orb may use the ones its file names, and `*` stands only for Noura's own tools. Through either way in, Noura treats the call as the plugin's tool: its effect class, its approval and words, its hosts, its `plugin` label and its undo. A command that only calls one plugin tool asks nothing of its own, so you answer one question. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started, with the code `plugin-disabled`; in any other run, its tools are no longer offered.
 
 ## One loop
 
@@ -173,7 +175,7 @@ The summary request holds the prompt, the summary before it, the messages it cov
 
 The summary is a context-summary message in the chat that starts with Codex's summary prefix and names the last message it covers. Every original message stays in the chat's files. A request sends the summary as a message of yours in place of the messages it covers. When it covers your last message, that message goes first, as it is. The prompt and the prefix come from `openai/codex` under Apache-2.0, as `docs/provenance/codex.md` records.
 
-Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. No provider reports a window to Noura yet.
+Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. An Ollama server reports how many tokens it runs the model with, which is often less than the model's maximum. Noura asks it only when a chat no longer fits 8,192 tokens, and keeps 8,192 when the server says less or nothing. Ollama knows the size once the model is loaded, so Noura loads it first when it isn't.
 
 ## Approval classes, modes and scopes
 
@@ -231,7 +233,7 @@ An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The def
 
 An address counts as verbatim when your messages or any tool result of the run holds it, a search result's and a fetched page's links included; that exemption holds even when the result is untrusted, because an attacker who doesn't know a secret it plants can't put it there. The carried-text check still asks for any address carrying workspace text, verbatim or not, and its sheet shows the address, the text it carries and the private source.
 
-When a call asks, the run waits and the approval sheet shows it: the Orb's avatar, the action in the kernel's words with its target's short form, such as "Open releases.rs", "Read Notes/Budget.md" or "Create a task", the Orb and the run, then only what the title doesn't say: the address, the whole command line, or the call's fields by the labels the tool's schema gives them. Deny leads and starts focused, and Escape or a click outside denies. Allow allows the call once, and its menu offers the other scopes. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
+When a call asks, the run waits and the approval sheet shows it: the Orb's avatar, the action in the kernel's words with its target's short form, such as "Open releases.rs", "Read Notes/Budget.md" or "Create a task", the Orb and the run, then only what the title doesn't say: the address, the command, or the call's fields by the labels the tool's schema gives them. A command shows what the model says it's for, under a label that says so, then its line, which folds after four lines until you open it. Those words decide nothing: the same calls ask with or without them. Deny leads and starts focused, and Escape or a click outside denies. Allow allows the call once, and its menu offers the other scopes. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
 
 Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
 
@@ -244,9 +246,25 @@ A run that waits looks for a matching approval every half second, so an approval
 
 An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. A run checks again at each step: when someone widened the file while it ran, none of the step's calls run, each returns `orb_review`, and the run ends `interrupted` with `orb_review`, which Continue doesn't take up. Noura's own tools check once more as they run, so a wider `reads` never counts. Plugins can't write Orb files, so no model tool can widen it.
 
+## MCP servers you connect
+
+Chat and Orbs can call Model Context Protocol (MCP) servers outside Noura. No server can take the ID `plugins`, which stands for the plugins' own tools. `crates/app-core/src/ai/mcp.rs` and its folder hold them. [MCP servers](../../crates/app-core/docs/mcp.md) gives the file format and the commands the model uses.
+
+You add a server under Connected tools (MCP), on the Chat or Orbs page in Settings > Plugins. Both pages show one list, which belongs to this device and doesn't sync. Settings > Other AI apps is something else: it sets up Noura's own server for other apps.
+
+- **Saving** connects to the server first and lists its tools. When that fails, the dialog says why, and you can fix it or keep the server anyway. Pasted JSON from another app fills in the dialog.
+- **Keys** go to the operating system credential store under `mcp-secret/<server>/<name>`. In the file, `${NAME}` stands in for a key inside an address or an argument.
+- **Sign-in** follows the MCP authorization specification through `rmcp`. It needs a server that publishes its sign-in addresses and lets an app register itself. For any other server, add a key. Windows keeps at most 2,560 bytes per credential, so `local-core` splits a longer AI secret over several.
+- **Programs** are found through your shell. An app opened from the Dock or Finder gets only the system's folders in `PATH`, so Noura starts your login shell once, for five seconds at most, and reads its `PATH`. Without an answer, it looks in the usual folders of Homebrew, nvm, mise, Volta and others.
+- **Older servers** that only speak HTTP with server-sent events, at addresses ending in `/sse`, don't work.
+- **Tools** have a switch each. `ai/mcp-tools.json` keeps a hash of each definition you accepted, and a new or changed tool asks in Auto until you allow a call to it.
+- **IDs** of removed servers stay reserved, so another server never takes over an Orb's access. Adding the same address or command again gives the ID back.
+
+Connections open on first use. The [threat model](../security/threat-model.md#mcp-connectors) lists what asks and what a local server can do.
+
 ## Note tools
 
-Every chat offers Noura's three note tools beside the plugins' tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
+Every chat offers Noura's three note tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
@@ -279,16 +297,16 @@ Four more of Noura's tools change things. `crates/app-core/src/ai/files.rs` hold
 
 An Orb whose `code` field is on, and every plain chat, runs commands with `noura__run` (ADR 0011). `crates/app-core/src/ai/commands.rs` serves the tool on `orb-runtime`'s sandbox, `local-core`'s stage and write-back, and the egress proxy, as [the Orb runtime](orb-runtime.md) describes. Phones run no commands.
 
-- `noura__run {command, timeout_ms?, background?: {name, restart?}}` runs the command with `/bin/sh -c` on macOS and Linux, and in Windows PowerShell on Windows, after the script imports the two modules PowerShell doesn't load by itself in the sandbox. The command starts in the run's scratch folder, `$NOURA_SCRATCH`, which is also `$HOME`. `timeout_ms` sets its time limit, 10 minutes unless it says otherwise, up to an hour.
+- `noura__run {command, purpose?, timeout_ms?, background?: {name, restart?}}` runs the command with `/bin/sh -c` on macOS and Linux, and in Windows PowerShell on Windows, after the script imports the two modules PowerShell doesn't load by itself in the sandbox. The command starts in the run's scratch folder, `$NOURA_SCRATCH`, which is also `$HOME`. `timeout_ms` sets its time limit, 10 minutes unless it says otherwise, up to an hour.
 - `noura__run_poll {session, wait_ms?, input?, stop?}` follows a command that's still running: it writes `input` to the command's standard input, stops it with `stop`, and reads its output for up to `wait_ms`, 10 seconds by default and 30 at most.
 
 ### What a call returns
 
-A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
+A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. A command that asks you something from inside doesn't return before you answer or it ends. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
 
 A command with `background` is a service, such as a web server: its call returns after a second with what it printed and its session, and it runs until the run ends. The run's record lists each service in `services`, with the command that starts it again, `restart` or the command itself, so a device that takes the run over can start it ([run records](../workspace-format/v1.md#run-records)).
 
-Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
+Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. When another device takes the run, its commands stop here too, and its record keeps its services for that device. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
 
 ### Files and the network
 
@@ -319,7 +337,16 @@ The desktop app opens the toolchain client at launch and keeps its manifest fres
 | Can't sandbox commands | Asks, with the whole command | Asks, with the whole command |
 | Full access | Runs, without sandbox, stage or proxy | Runs, without sandbox, stage or proxy |
 
-`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget.
+`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget, but it does count against the command's own limit.
+
+A call that a command makes with `noura-mcp` starts only while the program that made it still waits for the answer, which `crates/app-core/src/ai/caller.rs` tracks. When the program is killed, or the command ends or reaches its limit, Noura takes the question away. It checks once more right before the call starts, so a call you allow at that moment doesn't run either.
+
+The command's result lists the calls it left behind: at most 20 of each kind, then how many more there were. Noura cuts a call's name to 100 characters and its arguments to 200, and shows each of the Orb's `env` secrets in them as its variable, such as `$API_KEY`, because the result goes into the chat's file. The result counts as untrusted then, because a program can put what it read into those arguments:
+
+- `never_ran`: the calls that never started. An entry has `same_call_ran` when the command made the same call again and that one ran.
+- `unanswered`: the calls that started, but whose answers nothing received. They may have done their work, so the model hears to check before it makes them again.
+
+Several calls of a run can ask at once. The approval sheet shows one question at a time, and the others wait behind it. Waiting for you lists them all, and you can answer them in any order. A click or a key press counts only when it begins and ends on the same question, at least half a second after that question appeared or moved. Scrolling doesn't count as a move. A double-click or a held key therefore answers one question. A question from a running command stays while the model answers, until you decide or the program that asked goes.
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 
@@ -409,11 +436,11 @@ In a workspace that syncs, one device of your account at a time runs an Orb's ru
 
 - **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
 - **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
-- **Outside calls**: a web tool or a plugin's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds.
+- **Outside calls**: a web tool, a plugin's tool or an MCP server's tool waits while the last renewal the server accepted, of the run's lease or its chat's turn, is older than 45 seconds, and goes once a renewal succeeds. In a plain chat, it also goes once the server has accepted no renewal for 10 seconds, so the chat works offline. Noura looks right before the call goes out, also for a call that a command makes with `noura-mcp`. A command's own internet connections don't wait.
 - **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
-- **Losing it**: a renewal that finds another holder stops the run at its next step boundary, and leaves its record `running` for that device. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
+- **Losing it**: a renewal that finds another holder takes the run's questions away, starts none of its calls anymore, stops the run at its next step boundary, and leaves its record `running` for that device. Handing the run over does the same. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
 
-A plain chat and a workspace without sync take no lease. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers.
+A run in a chat, a plain one or an Orb's, also takes the chat's turn, a lease that keeps your devices to one answer at a time there ([Chat turns](../workspace-format/sync-v2.md#chat-turns), `crates/app-core/src/ai/run/turns.rs`). A plain chat takes no other lease, and a workspace without sync takes none. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers. A run that ends tells the server which waiting messages it answered, so a device that gets the files late doesn't answer them again.
 
 Every executor of an Orb fires the same trigger, so each one waits its rank times 5 seconds and then writes the lease's first record. The device whose record the server accepts starts the run. The rank follows the order of the devices the grant names, or `BLAKE3(run ID || device)` among the account's devices when the grant lets any of them run the Orb. A device that can't reach the server fires a trigger only when the grant names that device alone.
 
@@ -429,7 +456,7 @@ Provider errors reach a plugin as a stable code and a fixed message. They never 
 
 A chat runs one answer at a time, and a second start fails while the first runs. Stopping a stream cancels it and writes the partial text as a `cancelled` message.
 
-Noura takes up a plain chat's run after a quit as it takes up an Orb's, from the record and the chat, so a run can carry on wherever it stopped (ADR 0013). An answer the quit cut off stays `interrupted`. A tool call counts as completed only beside a completed result with the same run ID, call ID and tool name. A call that never started asks again when it asked before, and a call that may have run ends the run `interrupted`. The workspace format's [run records](../workspace-format/v1.md#run-records) list the rules. A run Noura can't take up becomes `interrupted`, and Resume answers your last message again in a new run.
+Noura takes up a plain chat's run after a quit as it takes up an Orb's, from the record and the chat, so a run can carry on wherever it stopped (ADR 0013). An answer the quit cut off stays `interrupted`. A tool call counts as completed only beside a completed result with the same run ID, call ID and tool name. A call that never started asks again when it asked before, and a call that may have run ends the run `interrupted`. The workspace format's [run records](../workspace-format/v1.md#run-records) list the rules. A run Noura can't take up becomes `interrupted`, and your next message goes on from there in a new run.
 
 ## Undo run
 

@@ -56,6 +56,10 @@ pub(super) struct RunScope {
     key: String,
     /// Where the run's record is, found when the scope opened.
     record: String,
+    /// The run's chat, and what it read that not everyone reads, once
+    /// [`WorkspaceEngine::scope_reads`] names them.
+    chat: Option<String>,
+    sources: Vec<Source>,
 }
 
 /// Keeps a [`RunScope`] open on this thread until it drops.
@@ -111,12 +115,72 @@ impl WorkspaceEngine {
                     run: run.to_owned(),
                     key: key.to_owned(),
                     record,
+                    chat: None,
+                    sources: Vec::new(),
                 },
             );
         Ok(RunScopeGuard {
             engine: self,
             thread,
         })
+    }
+
+    /// Name the chat of the scope open on this thread and the restricted
+    /// folders its run read. Each file it writes that more people read then
+    /// stays on this computer, marked before the write.
+    pub fn scope_reads(&self, chat: &str, sources: Vec<Source>) {
+        if let Ok(mut scopes) = self.run_scopes.lock()
+            && let Some(scope) = scopes.get_mut(&std::thread::current().id())
+        {
+            scope.chat = Some(chat.to_owned());
+            scope.sources = sources;
+        }
+    }
+
+    /// Mark what a change of `relative` puts elsewhere: the run's record
+    /// names the file, and the file may quote what the run read.
+    fn mark_change(&self, scope: &RunScope, relative: &str, after: Option<&[u8]>) -> Result<()> {
+        let split = |path: &str| {
+            path.rsplit_once('/').map_or_else(
+                || (String::new(), path.to_owned()),
+                |(folder, name)| (folder.to_owned(), name.to_owned()),
+            )
+        };
+        let mut named = self.sources_of(relative);
+        if !named.is_empty()
+            && let Some(chat) = &scope.chat
+        {
+            named = self.unshared_in(self.chat_folder(chat).ok().as_deref(), &named);
+        }
+        if named
+            .iter()
+            .any(|source| self.reaches_more(source, &scope.record))
+        {
+            let (folder, name) = split(&scope.record);
+            self.keep_here(&folder, &name, scope.chat.as_deref(), &named)?;
+        }
+        match after {
+            Some(after) => self.mark_run_text(relative, after, &scope.sources),
+            None => Ok(()),
+        }
+    }
+
+    /// Has the file at `relative` wait for your answer when `bytes`, about
+    /// to be written there, may quote what a run read in `sources` and more
+    /// people read the file. What you chose to sync there asks no more.
+    pub(super) fn mark_run_text(
+        &self,
+        relative: &str,
+        bytes: &[u8],
+        sources: &[Source],
+    ) -> Result<()> {
+        let sources = &self.unshared_at(relative, sources);
+        if !sources.iter().any(|s| self.reaches_more(s, relative)) {
+            return Ok(());
+        }
+        let name = relative.rsplit('/').next().unwrap_or(relative);
+        self.keep_here(here::parent(relative), name, None, sources)?;
+        self.note_read(relative, Some(bytes), sources)
     }
 
     /// The run and the call key of the scope open on this thread.
@@ -269,7 +333,7 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error(OPERATION))
             .and_then(|mut index| {
-                index.upsert_markdown(relative, bytes, mtime_ns(&destination), parsed)
+                index.upsert_markdown(relative, bytes, stamp_at(&destination), parsed)
             })
     }
 
@@ -330,6 +394,8 @@ impl WorkspaceEngine {
             (Some(_), None) => ChangeKind::Deleted,
             (None, None) => return Ok(None),
         };
+        let waits = before.map(|_| self.waits_in(&relative));
+        self.mark_change(&scope, &relative, after)?;
         let object =
             [after, before]
                 .into_iter()
@@ -343,6 +409,13 @@ impl WorkspaceEngine {
         let before_revision = before.map(markdown::revision);
         if let (Some(bytes), Some(revision)) = (before, &before_revision) {
             self.write_undo_copy(&scope.run, revision, bytes)?;
+            // An undo brings back what waited for your answer.
+            if let Some(waits) = waits.filter(|waits| !waits.is_empty())
+                && let Ok(waits) = serde_json::to_vec(&waits)
+            {
+                let relative = undo_waits(&scope.run, revision);
+                atomic_write(&self.root, Path::new(&relative), &waits, OPERATION)?;
+            }
         }
         let change = Change {
             kind,
@@ -580,6 +653,11 @@ impl WorkspaceEngine {
                 {
                     return Ok(ChangeState::Kept);
                 }
+                let waits = std::fs::read(self.root.join(undo_waits(run, before))).ok();
+                let waits = waits.and_then(|waits| serde_json::from_slice(&waits).ok());
+                if let Some(waits) = waits {
+                    self.note_again(relative, &bytes, &waits)?;
+                }
                 self.expect_own_write(relative, Some(before));
                 atomic_write_checked(
                     &self.root,
@@ -589,6 +667,7 @@ impl WorkspaceEngine {
                     OPERATION,
                 )
                 .inspect_err(|_| self.forget_own_write(relative))?;
+                self.wrote_typed(relative);
             }
         }
         drop(guard);
@@ -720,4 +799,10 @@ fn set_undo(record: &mut WorkspaceObject, undo: Option<UndoState>) {
             serde_json::Value::String(undo.as_str().to_owned())
         }),
     );
+}
+
+/// Where the undo folder of `run` says what waited for your answer in its
+/// copy of `revision`.
+fn undo_waits(run: &str, revision: &str) -> String {
+    format!("{UNDO_FOLDER}/{run}/{revision}.waits")
 }

@@ -74,6 +74,36 @@ fn labels(node: &egui_kittest::Node<'_>) -> Vec<String> {
 }
 
 #[test]
+fn install_cards_have_one_plain_label_per_action() {
+    let mut opened = opened(|_, _| {});
+    let harness = &mut opened.harness;
+    open_plugins_page(harness);
+    let settings = dialog(harness, "Settings");
+    for heading in ["Install from a folder", "Install from GitHub"] {
+        assert!(
+            settings
+                .query_by_role_and_label(Role::Group, heading)
+                .is_none(),
+            "{heading}"
+        );
+        assert!(
+            settings.query_all_by_label(heading).next().is_none(),
+            "{heading}"
+        );
+    }
+    assert!(
+        settings
+            .query_all_by_label("Choose a folder with plugin.toml. Noura reloads new builds.")
+            .next()
+            .is_none()
+    );
+    settings.get_by_label("Choose a folder with a plugin in it.");
+    settings.get_by_role_and_label(Role::Button, "Install from folder\u{2026}");
+    settings.get_by_role_and_label(Role::Button, "Install from GitHub\u{2026}");
+    settings.get_by_role_and_label(Role::TextInput, "Release address");
+}
+
+#[test]
 fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
     let Some(hello) = plugins::built("hello_plugin") else {
         return;
@@ -92,14 +122,14 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
     dialog(harness, "Settings")
         .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
         .click();
-    harness.run();
+    settle(harness);
 
     let install = dialog(harness, "Install plugin");
     let shown = labels(&install);
     for expected in [
         "Install Hello?",
         "Read the files and folders in your workspace.",
-        "Add pages to the rail and show panels in them.",
+        "Add pages to the sidebar.",
     ] {
         assert!(shown.iter().any(|label| label == expected), "{shown:?}");
     }
@@ -117,7 +147,7 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
             .is_focused()
     );
     harness.key_press(Key::Enter);
-    harness.run();
+    settle(harness);
 
     assert!(
         harness
@@ -140,9 +170,7 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
         "{shown:?}"
     );
     assert!(
-        shown
-            .iter()
-            .any(|label| label == "Read the files and folders in your workspace."),
+        shown.iter().any(|label| label == "Permissions"),
         "{shown:?}"
     );
     assert!(
@@ -169,7 +197,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
     dialog(harness, "Settings")
         .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
         .click();
-    harness.run();
+    settle(harness);
 
     let shown = labels(&dialog(harness, "Install plugin"));
     let tools = shown
@@ -180,7 +208,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
     dialog(harness, "Install plugin")
         .get_by_role_and_label(Role::Button, "Install")
         .click();
-    harness.run();
+    settle(harness);
 
     // Settings lists the tool on its own, so you can take it back.
     let details = "Probe settings";
@@ -192,19 +220,24 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
         .get_by_role_and_label(Role::Button, details)
         .click();
     harness.run();
-    let revoke = "Revoke: Run its echo tool without asking.";
     dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, revoke)
-        .scroll_to_me();
-    harness.run();
-    dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, revoke)
+        .get_by_role_and_label(Role::Button, "Modify: Permissions")
         .click();
     harness.run();
+    let echo = "Let AI use its “echo” tool without asking you.";
+    let press = |harness: &mut Ui, line: &str| {
+        let switch = dialog(harness, "Permissions").get_by_role_and_label(Role::Switch, line);
+        switch.click();
+        harness.run();
+    };
+    press(harness, echo);
+    // It needs the tools themselves, so it can't come back without them.
+    press(harness, "Offer tools that AI assistants can use.");
     assert!(
-        dialog(harness, "Settings")
-            .query_by_role_and_label(Role::Button, "Allow: Run its echo tool without asking.")
-            .is_some()
+        dialog(harness, "Permissions")
+            .get_by_role_and_label(Role::Switch, echo)
+            .accesskit_node()
+            .is_disabled()
     );
     let row = harness
         .state()
@@ -227,7 +260,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
 fn a_plugin_for_a_later_noura_asks_you_to_update() {
     let mut opened = opened(|_, _| {});
     let manifest = HELLO_MANIFEST.replace(
-        "interface-version = \"0.1.1\"",
+        "interface-version = \"0.1.2\"",
         "interface-version = \"9.0.0\"",
     );
     assert_ne!(manifest, HELLO_MANIFEST);
@@ -261,7 +294,7 @@ fn a_plugin_for_a_later_noura_asks_you_to_update() {
         let app = harness.state_mut().app_mut();
         app.set_language(lang);
         app.review_plugin(app_core::PluginSource::Folder(folder.clone()));
-        harness.run();
+        settle(harness);
         let shown = dialog(harness, title);
         assert!(
             labels(&shown).iter().any(|label| label == message),
@@ -276,6 +309,79 @@ fn a_plugin_for_a_later_noura_asks_you_to_update() {
         harness.key_press(Key::Escape);
         harness.run();
     }
+}
+
+/// The dialog and the plugin's row say that Noura works on it, for as long
+/// as that takes, and the window goes on drawing.
+#[test]
+fn a_plugin_shows_progress_while_it_is_read_installed_and_turned_on() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let mut opened = opened(|_, _| {});
+    let folder = plugins::folder(
+        opened.folders.1.path(),
+        HELLO_MANIFEST,
+        "hello_plugin.wasm",
+        &hello,
+    );
+    opened.picker.answer(Some(&folder));
+    let harness = &mut opened.harness;
+    open_plugins_page(harness);
+    let says = |harness: &Ui, title: &str| {
+        let install = dialog(harness, "Install plugin");
+        let shown = labels(&install);
+        assert!(shown.iter().any(|label| label == title), "{shown:?}");
+        assert!(
+            install
+                .query_by_role_and_label(Role::Button, "Install")
+                .is_none()
+        );
+    };
+
+    let held = harness.state().app().hold_prepared_plugins_for_testing();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
+        .click();
+    harness.run_steps(4);
+    says(harness, "Reading plugin\u{2026}");
+    drop(held);
+    settle(harness);
+
+    let held = harness.state().app().hold_prepared_plugins_for_testing();
+    dialog(harness, "Install plugin")
+        .get_by_role_and_label(Role::Button, "Install")
+        .click();
+    harness.run_steps(4);
+    says(harness, "Installing Hello\u{2026}");
+    drop(held);
+    settle(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Install plugin")
+            .is_none()
+    );
+
+    let held = harness.state().app().hold_prepared_plugins_for_testing();
+    harness.get_by_role_and_label(Role::Switch, "Hello").click();
+    harness.run_steps(2);
+    // A load that takes a moment shows a bar in place of the switch.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    harness.run_steps(2);
+    let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Hello");
+    assert!(bar.accesskit_node().numeric_value().is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Switch, "Hello")
+            .is_none()
+    );
+    drop(held);
+    settle(harness);
+    let switch = harness.get_by_role_and_label(Role::Switch, "Hello");
+    assert_eq!(
+        switch.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
 }
 
 #[test]
@@ -296,7 +402,7 @@ fn escape_closes_the_install_dialog_and_installs_nothing() {
     dialog(harness, "Settings")
         .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
         .click();
-    harness.run();
+    settle(harness);
 
     harness.key_press(Key::Escape);
     harness.run();

@@ -23,6 +23,7 @@ fn ready(app: &mut App, path: &str) -> TabId {
     let tab = app
         .tabs()
         .iter()
+        .chain(app.side_tabs())
         .find(|tab| tab.file().is_some_and(|file| file.relative_path == path))
         .map(app_core::Tab::id)
         .expect("the PDF's tab is open");
@@ -139,6 +140,32 @@ fn a_pdf_tab_opens_at_its_page_place_and_zoom_after_a_relaunch() {
     let top = show(&mut app, tab, 0.0);
     assert_eq!(view(&app, tab).page_at_top(), 2);
     assert!((down(&app, tab, top) - 100.0).abs() < 0.01, "{top}");
+}
+
+/// The side panel's PDF comes back where it was too, whatever the tab bar
+/// shows.
+#[test]
+fn a_pdf_in_the_side_panel_opens_at_its_page_after_a_relaunch() {
+    let fixture = Fixture::new(&[("text.pdf", &pdf("text.pdf"))]);
+    let mut app = fixture.app();
+    app.open_file_in_side_panel("text.pdf");
+    let tab = ready(&mut app, "text.pdf");
+    show(&mut app, tab, 0.0);
+    app.pdf_go_to(tab, 2);
+    show(&mut app, tab, 0.0);
+    assert_eq!(view(&app, tab).page_at_top(), 2);
+    app.open_file("text.pdf", app_core::OpenAs::Kept);
+    drop(app);
+
+    let mut app = fixture.app();
+    let side = app.side_tabs()[0].id();
+    wait_until(&mut app, "the PDF opens", |app| {
+        app.pdf(side).map(|pdf| pdf.state().clone()) == Some(PdfState::Ready)
+    });
+    app.size_pdf(side, 612.0, 1.0, 1.0);
+    show(&mut app, side, 0.0);
+
+    assert_eq!(view(&app, side).page_at_top(), 2);
 }
 
 #[test]

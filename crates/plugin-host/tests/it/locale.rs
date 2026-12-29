@@ -335,7 +335,7 @@ fn orbs_plugin_switches_locale_live() {
     };
 
     for (tag, new_orb, empty_title) in [
-        ("en", "New orb", "Create your first Orb"),
+        ("en", "New Orb", "Create your first Orb"),
         ("fr", "Nouvel Orb", "Créez votre premier Orb"),
         ("es", "Nuevo Orb", "Crea tu primer Orb"),
     ] {

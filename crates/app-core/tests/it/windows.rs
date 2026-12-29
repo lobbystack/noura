@@ -454,6 +454,37 @@ fn a_copy_of_the_open_workspace_opens_nothing_and_says_why() {
     assert!(!recents.exists(), "the copy opened");
 }
 
+/// Someone renamed the open workspace's folder. The windows still show the
+/// old place, where nothing is, so the new one is no copy and opens.
+#[cfg(not(windows))]
+#[test]
+fn the_open_workspace_opens_from_where_its_folder_moved() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let (old, new) = (parent.path().join("Old"), parent.path().join("New"));
+    std::fs::create_dir(&old).unwrap();
+    write(&old, "A.md", b"a");
+    let mut first = App::launch(app_data.path());
+    first.open_folder(old.clone());
+    settle(&mut first);
+    let id = first.workspace().unwrap().id().to_owned();
+    let mut second = first.new_window().unwrap();
+    std::fs::rename(&old, &new).unwrap();
+
+    second.open_folder(new.clone());
+    settle(&mut second);
+    first.poll();
+
+    assert!(second.notice().is_none(), "{:?}", second.notice());
+    let shown = second.workspace().unwrap();
+    assert_eq!(shown.id(), id);
+    let root = new.canonicalize().unwrap();
+    assert_eq!(shown.root(), root.to_str().unwrap());
+    assert_eq!(rows(&second), ["A.md"]);
+    assert_eq!(second.recents()[0].path, root.to_str().unwrap());
+    assert!(!old.exists());
+}
+
 /// A recent workspace whose folder now holds a copy of the open one
 /// opens nothing either, and leaves the shared index alone.
 #[test]

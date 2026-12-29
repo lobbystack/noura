@@ -142,7 +142,7 @@ fn recording_sets_the_shortcuts_aside_until_the_keys_go_in_or_settings_closes() 
 }
 
 #[test]
-fn settings_lists_a_shortcut_whose_plugin_is_off_and_one_the_system_refused() {
+fn settings_lists_a_shortcut_the_system_refused_and_none_of_a_plugin_that_is_off() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
     let Some(probe) = folder_for("probe_plugin", "probe", &["name = \"views\"", SHORTCUTS]) else {
@@ -155,24 +155,27 @@ fn settings_lists_a_shortcut_whose_plugin_is_off_and_one_the_system_refused() {
     app.shortcut_registered("probe", "paste", true);
     assert_eq!(status(&app, "paste"), ShortcutStatus::On);
 
-    // Off in the workspace, its shortcut registers nothing and still shows,
-    // with the keys you gave it.
+    // Off in the workspace, its shortcut registers nothing and shows
+    // nowhere. On again, it has the keys you gave it.
     app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+D"))
         .unwrap();
     assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(app.global_shortcuts().is_empty());
-    let shortcuts = app.speech_shortcuts();
-    assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
-    assert_eq!(shortcuts[0].status, ShortcutStatus::PluginOff);
-    assert_eq!(shortcuts[0].keys, "Ctrl+Alt+D");
-    assert_eq!(shortcuts[0].plugin_name, "probe");
+    assert_eq!(app.speech_shortcuts(), []);
     assert_eq!(
         app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+E"))
             .unwrap_err()
             .code,
         "shortcut_not_found"
     );
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
+    support::settle(&mut app);
+    let shortcuts = app.speech_shortcuts();
+    assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
+    assert_eq!(shortcuts[0].status, ShortcutStatus::On);
+    assert_eq!(shortcuts[0].keys, "Ctrl+Alt+D");
+    assert_eq!(shortcuts[0].plugin_name, "probe");
 }
 
 #[test]
@@ -348,6 +351,46 @@ fn settings_sorts_the_catalog_into_sections_graded_for_english_and_your_language
 }
 
 #[test]
+fn the_recommended_model_hears_nouras_language_and_the_computers() {
+    use app_core::LanguageChoice;
+    let recommended = |app: &app_core::App| {
+        let page = app.speech_models(&SpeechModelFilter::default());
+        let yours = section(&page, SpeechModelSection::ForYourLanguages).unwrap();
+        assert!(yours[0].recommended);
+        (yours[0].name.clone(), page.languages)
+    };
+    let open = |locale: &str| {
+        let fixture = Fixture::new(&[]);
+        let system = FakeSystem::new();
+        *system.locale.lock().unwrap() = locale.to_owned();
+        (fixture.app_with(system), fixture)
+    };
+    let english = "Parakeet Unified English 0.6B".to_owned();
+    let ultra = "Parakeet Ultra".to_owned();
+    let columns = |codes: &[&str]| codes.iter().map(|code| (*code).to_owned()).collect();
+
+    let (mut app, _fixture) = open("en-US");
+    assert_eq!(recommended(&app), (english.clone(), columns(&["en"])));
+    for (choice, code) in [(LanguageChoice::Fr, "fr"), (LanguageChoice::Es, "es")] {
+        let before = app.speech_version();
+        app.set_language(choice);
+        assert_eq!(recommended(&app), (ultra.clone(), columns(&["en", code])));
+        assert_eq!(app.speech_languages()[0], code);
+        assert_ne!(app.speech_version(), before, "Settings draws again");
+    }
+    // Nobody set a speech language, and nothing did it for them.
+    assert_eq!(app.speech_language(), None);
+
+    let (mut app, _fixture) = open("fr-CA");
+    assert_eq!(recommended(&app), (ultra.clone(), columns(&["en", "fr"])));
+    app.set_language(LanguageChoice::En);
+    assert_eq!(recommended(&app), (ultra, columns(&["en", "fr"])));
+    // The language you choose wins.
+    app.set_speech_language(Some("en")).unwrap();
+    assert_eq!(recommended(&app), (english, columns(&["en"])));
+}
+
+#[test]
 fn search_and_the_filters_narrow_the_models_and_hide_empty_sections() {
     let fixture = Fixture::new(&[]);
     let app = fixture.app();
@@ -491,4 +534,22 @@ fn a_kernel_event_notifies_and_opens_in_the_window_you_used_last() {
     support::settle(&mut app);
     assert_ne!(app.current_page(), events_page);
     assert!(events(&app).contains(&"kernel open ok".to_owned()));
+}
+
+#[test]
+fn the_first_model_is_the_recommended_one_until_a_model_is_here() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    app.set_speech_language(Some("fr")).unwrap();
+    let page = app.speech_models(&SpeechModelFilter::default());
+    let yours = section(&page, SpeechModelSection::ForYourLanguages).unwrap();
+    let first = app.first_speech_model().unwrap();
+    assert!(yours[0].recommended);
+    assert_eq!(first.id, yours[0].id);
+    assert_eq!(first.languages, ["fr"]);
+
+    let models = fixture.app_data.path().join("speech/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("whisper-small-Q8_0.gguf"), b"GGUF").unwrap();
+    assert_eq!(app.first_speech_model(), None);
 }

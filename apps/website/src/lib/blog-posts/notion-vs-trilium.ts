@@ -451,8 +451,8 @@ export const post: Record<Locale, BlogPost> = {
 					'Noura livre ces outils quotidiens dès l’installation sous forme d’extensions WebAssembly officielles, activables par dossier et remplaçables sur la même frontière de permissions que les extensions tierces :',
 				],
 				bullets: [
-					'Tâches avec les vues Today, Next 7 days, All et My lists, enregistrées directement en fichiers lisibles dans votre dossier.',
-					'Projets avec les vues Board, List et Files pour réunir suivi Kanban et documentation au même endroit.',
+					'Tâches avec les vues Aujourd’hui, 7 prochains jours, Toutes et Mes listes, enregistrées directement en fichiers lisibles dans votre dossier.',
+					'Projets avec les vues Tableau, Liste et Fichiers pour réunir suivi Kanban et documentation au même endroit.',
 					'Calendrier en vues mois, semaine et jour affichant vos tâches datées à côté de vos notes.',
 					'Dictée vocale et Transcription de réunions en local (micro et audio système) écrivant des transcriptions Markdown consultables dans votre dossier, gratuitement dans l’application MIT et sans rien téléverser vers un serveur externe.',
 				],

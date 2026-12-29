@@ -77,7 +77,54 @@ export interface Provider {
 }
 
 /** What a button is for, which picks its icon. */
-export type ButtonIcon = import('noura:plugin/buttons@0.1.1').Icon;
+export type ButtonIcon = import('noura:plugin/buttons@0.1.2').Icon;
+
+/** What a graph shows. */
+export type Picture = import('noura:plugin/graph@0.1.2').Picture;
+
+/** The most of each part a graph holds. */
+const GRAPH_LIMITS = { kinds: 32, dots: 50_000, lines: 200_000 } as const;
+
+/** Refuse a picture that Noura doesn't draw, saying why. */
+function checkPicture(picture: Picture): void {
+	const fail = (val: string): never => {
+		throw { tag: 'failed', val };
+	};
+	for (const what of ['kinds', 'dots', 'lines'] as const) {
+		const count = picture[what].length;
+		if (count > GRAPH_LIMITS[what]) {
+			fail(
+				`The graph has ${count} ${what}, and Noura draws at most ${GRAPH_LIMITS[what]}.`,
+			);
+		}
+	}
+	const kinds = new Set<string>();
+	for (const kind of picture.kinds) {
+		if (kind.id === '' || kind.label.trim() === '') {
+			fail('A kind of dot in the graph has no ID or no label.');
+		}
+		if (kinds.has(kind.id)) {
+			fail(`The graph has two kinds with the ID ${kind.id}.`);
+		}
+		kinds.add(kind.id);
+	}
+	const dots = new Set<string>();
+	for (const dot of picture.dots) {
+		if (dot.id === '') {
+			fail('A dot in the graph has no ID.');
+		}
+		if (dot.kind >= picture.kinds.length) {
+			fail(`The dot ${dot.id} is of a kind the graph doesn't have.`);
+		}
+		if (dots.has(dot.id)) {
+			fail(`The graph has two dots with the ID ${dot.id}.`);
+		}
+		dots.add(dot.id);
+	}
+	if (picture.lines.some((ends) => ends.some((end) => end >= dots.size))) {
+		fail("A line in the graph leads to a dot it doesn't have.");
+	}
+}
 
 /** Something the plugin asked Noura to show. */
 export type Opening =
@@ -132,34 +179,40 @@ export class PluginFailure extends Error {
 interface Interfaces {
 	'noura:plugin/types': Record<string, never>;
 	'noura:plugin/ui': Record<string, never>;
-	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.1');
-	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.1');
-	'noura:plugin/network': typeof import('noura:plugin/network@0.1.1');
-	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.1');
-	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.1');
-	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.1');
-	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.1');
-	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.1');
-	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.1');
-	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.1');
-	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.1');
-	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.1');
-	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.1');
-	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.1');
-	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.1');
-	'noura:plugin/events': typeof import('noura:plugin/events@0.1.1');
-	'noura:plugin/config': typeof import('noura:plugin/config@0.1.1');
+	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.2');
+	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.2');
+	'noura:plugin/network': typeof import('noura:plugin/network@0.1.2');
+	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.2');
+	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.2');
+	'noura:plugin/errors': typeof import('noura:plugin/errors@0.1.2');
+	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.2');
+	'noura:plugin/buttons': typeof import('noura:plugin/buttons@0.1.2');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.2');
+	'noura:plugin/graph': typeof import('noura:plugin/graph@0.1.2');
+	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.2');
+	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.2');
+	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.2');
+	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.2');
+	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.2');
+	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.2');
+	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.2');
+	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.2');
+	'noura:plugin/events': typeof import('noura:plugin/events@0.1.2');
+	'noura:plugin/config': typeof import('noura:plugin/config@0.1.2');
 }
 
-type MenuEntry = import('noura:plugin/menu-bar@0.1.1').Entry;
-type Notification = import('noura:plugin/notifications@0.1.1').Notification;
-type KernelEvent = import('noura:plugin/kernel-events@0.1.1').KernelEvent;
+type MenuEntry = import('noura:plugin/menu-bar@0.1.2').Entry;
+type RecordingSignals = import('noura:plugin/recording-signals@0.1.2').Signals;
+type EntryChange =
+	import('noura:plugin/calendar-changes@0.1.2').EntryChange;
+type Notification = import('noura:plugin/notifications@0.1.2').Notification;
+type KernelEvent = import('noura:plugin/kernel-events@0.1.2').KernelEvent;
 
-type Chat = import('noura:plugin/ai@0.1.1').Chat;
-type Orb = import('noura:plugin/ai@0.1.1').Orb;
-type Run = import('noura:plugin/ai@0.1.1').Run;
-type ChatRequest = import('noura:plugin/ai@0.1.1').Request;
-type ToolDefinition = import('noura:plugin/ai@0.1.1').ToolDefinition;
+type Chat = import('noura:plugin/ai@0.1.2').Chat;
+type Orb = import('noura:plugin/ai@0.1.2').Orb;
+type Run = import('noura:plugin/ai@0.1.2').Run;
+type ChatRequest = import('noura:plugin/ai@0.1.2').Request;
+type ToolDefinition = import('noura:plugin/ai@0.1.2').ToolDefinition;
 
 /**
  * The object types Noura keeps for itself, which no plugin registers. The
@@ -412,11 +465,15 @@ export class MockHost {
 	readonly openings: Opening[] = [];
 	/** The icon the plugin last gave each button, by node ID. */
 	readonly buttonIcons = new Map<string, ButtonIcon>();
+	/** The graph the plugin last drew in each panel, by node ID. */
+	readonly graphs = new Map<string, Picture>();
 	private exports: Exports | undefined;
 	/** The object types the plugin registered. */
 	private types = new Set<string>();
 	/** Whether the call running answers something you did, so navigation acts. */
 	private acting = false;
+	/** Whether that was on the plugin's page in Settings. */
+	private actingInSettings = false;
 	/**
 	 * The chats the plugin started, by ID. A chat gets its files once its
 	 * first message goes out, which no run here reaches.
@@ -430,6 +487,8 @@ export class MockHost {
 	readonly pastes: string[] = [];
 	/** What the plugin copied, oldest first. */
 	readonly copies: string[] = [];
+	/** The recording signals the plugin previewed, oldest first. */
+	readonly signalPreviews: RecordingSignals[] = [];
 	/** The plugin's menu bar entries now. */
 	menuEntries: MenuEntry[] = [];
 	/** The plugin's notifications that show now, by ID. */
@@ -678,6 +737,8 @@ export class MockHost {
 			'noura:plugin/ui': {},
 			'noura:plugin/workspace': {
 				listEntries: () => workspace().listEntries(),
+				revision: () =>
+					this.declares('workspace-read') ? workspace().revision() : undefined,
 				readFile: (path: string) => workspace().readFile(path),
 				readObject: (id: string) => workspace().readObject(id),
 				readObjectAt: (path: string) => workspace().readObjectAt(path),
@@ -689,6 +750,7 @@ export class MockHost {
 					from: string | undefined,
 					objectType: string,
 				) => workspace().resolveTypedLink(link, from, objectType),
+				restrictedFolder: (path: string) => workspace().restrictedFolder(path),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>
@@ -827,6 +889,18 @@ export class MockHost {
 			'noura:plugin/buttons': {
 				setIcon: (node: string, icon: ButtonIcon) => {
 					this.buttonIcons.set(node, icon);
+				},
+			},
+			'noura:plugin/links': {
+				every: () => workspace().links(),
+			},
+			'noura:plugin/graph': {
+				draw: (node: string, picture: Picture) => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
+					checkPicture(picture);
+					this.graphs.set(node, picture);
 				},
 			},
 			'noura:plugin/navigation': {
@@ -1193,6 +1267,26 @@ export class MockHost {
 				},
 				lastDictation: () => (speech(), this.lastDictation),
 			},
+			'noura:plugin/recording-signals': {
+				indicatorAvailable: () => (speech(), true),
+				start: () => {
+					speech();
+					throw { tag: 'failed', val: "The model isn't downloaded." };
+				},
+				handsFree: (id: string) => (speech(), notFound(id)),
+				setNextWaiting: (id: string) => (speech(), notFound(id)),
+				finish: (id: string) => (speech(), notFound(id)),
+				preview: (signals: RecordingSignals) => {
+					speech();
+					if (!this.actingInSettings) {
+						throw {
+							tag: 'failed',
+							val: 'Noura previews only when you act in Settings.',
+						};
+					}
+					this.signalPreviews.push({ ...signals });
+				},
+			},
 			'noura:plugin/global-shortcuts': {
 				shortcuts: () => {
 					if (!this.declares('global-shortcuts')) {
@@ -1376,6 +1470,28 @@ export class MockHost {
 	}
 
 	/**
+	 * The entries of the calendar grid `node` on the page that you can move,
+	 * by node ID: none when the plugin was built before `calendar-changes`.
+	 */
+	async changeable(page: string, node: string): Promise<string[]> {
+		await this.view(page);
+		return this.exports?.['calendarChanges']
+			? (this.call('calendarChanges', 'changeable', page, node) as string[])
+			: [];
+	}
+
+	/**
+	 * Move an entry of a calendar grid on the page, as a drag does. An error
+	 * the plugin answers with is thrown.
+	 */
+	async changeEntry(page: string, change: EntryChange): Promise<void> {
+		if (!(await this.changeable(page, change.node)).includes(change.entry)) {
+			throw new Error(`You can't move the entry ${change.entry}.`);
+		}
+		this.act(() => this.call('calendarChanges', 'changed', page, change));
+	}
+
+	/**
 	 * Hand the plugin a kernel event, as Noura does for a shortcut, a menu
 	 * bar entry, the microphone, a recording or a run it opened. It counts
 	 * as something you did. An event whose capability the manifest doesn't
@@ -1511,7 +1627,12 @@ export class MockHost {
 
 	async sendSettings(event: { tag: string; val?: unknown }): Promise<void> {
 		this.needs('settings');
-		this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		this.actingInSettings = true;
+		try {
+			this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		} finally {
+			this.actingInSettings = false;
+		}
 	}
 
 	/** The tools the plugin offers: none without the `tools` capability. */
@@ -1536,10 +1657,16 @@ export class MockHost {
 		return [...this.types].sort();
 	}
 
-	/** The properties panel of the object `id`. */
+	/**
+	 * The properties panel of the object `id`. A plugin that returns no nodes
+	 * shows no panel, as one that returns a root panel with no children does.
+	 */
 	async panel(id: string): Promise<ViewNode> {
 		this.needs('object-types');
-		return tree(this.call('objectTypes', 'renderPanel', id) as never);
+		const nodes = this.call('objectTypes', 'renderPanel', id) as never[];
+		return nodes.length === 0
+			? { id: 'panel', kind: { tag: 'panel' }, children: [] }
+			: tree(nodes);
 	}
 
 	async sendPanel(

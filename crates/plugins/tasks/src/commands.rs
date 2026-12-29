@@ -2,7 +2,8 @@
 //! `complete`, `reopen` and `list`. Each takes a JSON object. The first
 //! four answer with the task as its file holds it afterwards:
 //!
-//! - `create`: `title`, and optionally `properties` and `body`.
+//! - `create`: `title`, and optionally `properties` and `body`. A task
+//!   whose `source` is in a restricted folder goes in that folder too.
 //! - `update`: `id`, `expected_revision`, and `properties` to set, a
 //!   `null` clearing one, and optionally a new `body`.
 //! - `complete` and `reopen`: `id` and `expected_revision`. They mark the
@@ -33,6 +34,7 @@ use plugin_sdk::{
 use serde_json::{Map, Value, json};
 
 use crate::links::{self, LINK_FIELDS, Resolver};
+use crate::settings;
 use crate::task::{FIELDS, TASK};
 
 /// Run the command `id` with `input`.
@@ -116,10 +118,25 @@ fn create(input: &Map<String, Value>) -> Result<Object, String> {
         .ok_or_else(|| refusal("title_required", "A task needs a title.", json!({})))?;
     let (set, _) = fields(input)?;
     let body = text(input, "body")?.unwrap_or_default();
+    // The caller's own value: a stable ID finds the source wherever its
+    // file is now.
+    let source = match input
+        .get("properties")
+        .and_then(|set| set["source"].as_str())
+    {
+        Some(source) => links::path_of(source).map_err(|error| failure(&error))?,
+        None => None,
+    };
+    let path = match source {
+        Some(source) => {
+            settings::task_path_from(&source, title).map_err(|error| failure(&error))?
+        }
+        None => settings::default_task_path(title),
+    };
     objects::create(&NewObject {
         object_type: TASK.to_owned(),
         title: title.to_owned(),
-        path: crate::settings::default_task_path(title),
+        path,
         body,
         properties: Value::Object(set).to_string(),
     })

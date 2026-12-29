@@ -142,7 +142,12 @@ fn delete_path(path: &str) -> bool {
 
 /// Starts the live account backend for `device`'s folder `folder`, as the
 /// app does, through `base`.
-fn start_app(device: &Desktop, folder: &Folder, base: &str, original: &str) -> LiveAccount {
+pub(crate) fn start_app(
+    device: &Desktop,
+    folder: &Folder,
+    base: &str,
+    original: &str,
+) -> LiveAccount {
     let state = folder
         .app_data
         .path()
@@ -779,10 +784,7 @@ fn a_deleted_workspace_leaves_no_live_route_for_devices() {
     );
     let screen = FolderSyncScreen::of(&app.sync_b.as_ref().unwrap().status(), false);
     let notice = screen.restore.expect("the owner-closed notice");
-    assert_eq!(
-        notice.line,
-        "The owner closed this workspace. Your files stay on this computer."
-    );
+    assert_eq!(notice.line, "The owner closed this workspace.");
     assert!(!notice.set_up_again, "a member gets no owner-only way back");
     assert!(!screen.can_set_up_again);
     assert!(!screen.can_delete_remote);

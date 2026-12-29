@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura is the open, MIT-licensed desktop workspace for humans and AI. Keep your personal second brain or company knowledge as plain Markdown files in one folder you own. Because everything is Markdown, AI can manage that folder directly to create and assign tasks, write documentation, organize projects, and save what you want it to remember.
 
-Everything beyond files and the editor is a plugin. Noura ships with six built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI, and grows through community, custom, or Orb-built plugins for tools such as Pomodoro timers, team chat, calls, or CRMs.
+Everything beyond files and the editor is a plugin. Tasks and Calendar come with Noura. Projects, Graph, Dictation, Transcription, Chat, and Orbs download when you add them. Noura grows through community, custom, or Orb-built plugins for tools such as Pomodoro timers, team chat, calls, or CRMs.
 
 ## Get Started
 
@@ -45,8 +45,8 @@ Files, search, the Markdown editor, and the PDF and image viewers always run in 
 | Layer | Features | Default in new workspaces |
 | --- | --- | --- |
 | Rust core | File tree, full-text and name search, live Markdown editor, PDF viewer, image viewer, **Settings** | Always on |
-| Built-in plugins | Tasks, Projects, Calendar, Dictation, Transcription | Enabled |
-| AI plugin | AI chat, provider settings, Orbs | Off until you turn it on in `Settings > Plugins` |
+| Plugins that come with Noura | Tasks, Calendar | On |
+| Plugins that download | Projects, Graph, Dictation, Transcription, Chat, Orbs | Off until you add them |
 
 ## Plugins, self-hosting, and reference
 

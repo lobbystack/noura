@@ -38,7 +38,7 @@ fn hello_capabilities() -> Vec<CapabilityLine> {
             "workspace-read",
             "Read the files and folders in your workspace.",
         ),
-        line("views", "Add pages to the rail and show panels in them."),
+        line("views", "Add pages to the sidebar."),
     ]
 }
 
@@ -115,6 +115,7 @@ fn the_install_dialog_lists_every_capability_before_any_code_runs() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -141,6 +142,7 @@ fn declining_leaves_no_installed_plugin_compiled_code_or_approval() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     app.cancel_plugin_install();
 
@@ -166,6 +168,7 @@ fn a_folder_the_host_refuses_shows_why_and_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     let problem = review.problem.clone().expect("the dialog says why");
@@ -200,9 +203,11 @@ fn approving_installs_the_plugin_on_this_device_and_changes_no_workspace_file() 
             revoked: Vec::new(),
             installed: true,
             shipped: false,
+            download: None,
             built_by_ai: false,
             enabled: false,
             running: false,
+            preparing: false,
             failed: false,
             problem: None,
             update: Vec::new(),
@@ -374,9 +379,11 @@ fn a_fresh_device_shows_the_plugin_enabled_but_not_installed_and_runs_none_of_it
             revoked: Vec::new(),
             installed: false,
             shipped: false,
+            download: None,
             built_by_ai: false,
             enabled: true,
             running: false,
+            preparing: false,
             failed: false,
             problem: None,
             update: Vec::new(),
@@ -496,6 +503,7 @@ fn a_release_archive_installs_and_runs_without_the_archive_or_a_watch_on_it() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive.clone()));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -560,6 +568,7 @@ fn an_archive_file_larger_than_a_release_download_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(
@@ -579,6 +588,7 @@ fn an_archive_the_host_refuses_shows_why_and_installs_nothing() {
     let mut app = fixture.app();
 
     app.review_plugin(PluginSource::Archive(archive));
+    settle(&mut app);
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(review.problem.as_deref().unwrap().contains("zip"));
@@ -609,19 +619,67 @@ fn a_new_build_saved_in_the_folder_reloads_and_the_open_page_redraws() {
         rail_titles(&app),
         [
             "Files",
-            "Probe",
-            "Workspace",
-            "Markdown",
-            "Deep",
             "Broken",
+            "Deep",
             "Events",
-            "Paste",
-            "Notify",
+            "Markdown",
             "Menu",
-            "Opens"
+            "Notify",
+            "Opens",
+            "Paste",
+            "Probe",
+            "Workspace"
         ]
     );
     assert_eq!(app.active_tab().unwrap().title(), "Probe");
+}
+
+/// A window draws only when something wakes it, so each save has to wake it
+/// until the page shows that build, and not the one before.
+#[test]
+fn each_of_many_saves_shows_its_own_build_in_a_window_that_only_wakes() {
+    let (Some(folder), Some(hello), Some(probe)) = (
+        PluginFolder::hello(),
+        plugins::built("hello_plugin"),
+        plugins::built("probe_plugin"),
+    ) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install(&mut app, folder.path());
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
+    settle(&mut app);
+    app.open_page(HELLO_PAGE, OpenAs::Kept);
+    let (sender, wakes) = std::sync::mpsc::channel();
+    app.subscribe(move |_| {
+        let _ = sender.send(());
+    });
+    for save in 0..12 {
+        let (build, probes) = if save % 2 == 0 {
+            (&probe, true)
+        } else {
+            (&hello, false)
+        };
+        // A build tool writes the file in place, a part at a time.
+        let path = folder.path().join("hello_plugin.wasm");
+        let mut file = std::fs::File::create(path).unwrap();
+        for part in build.chunks(build.len() / 3 + 1) {
+            std::io::Write::write_all(&mut file, part).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        drop(file);
+        let latest = |app: &App| {
+            plugins::texts(app, HELLO_PAGE)
+                .is_ok_and(|texts| (texts == ["Probe is running."]) == probes)
+        };
+        while !latest(&app) {
+            let woken = wakes.recv_timeout(app_core::patience(std::time::Duration::from_secs(60)));
+            assert!(woken.is_ok(), "save {save} never showed");
+            while wakes.try_recv().is_ok() {}
+            app.poll();
+        }
+    }
 }
 
 #[test]
@@ -792,7 +850,7 @@ fn probe_tools_manifest(read_only: &str) -> String {
 fn read_only_line(tool: &str) -> CapabilityLine {
     CapabilityLine {
         name: "tools".into(),
-        description: format!("Run its {tool} tool without asking."),
+        description: format!("Let AI use its “{tool}” tool without asking you."),
         grant: Grant::ReadOnly(tool.into()),
     }
 }
@@ -915,7 +973,7 @@ fn an_update_that_only_removes_capabilities_runs_without_approval() {
     assert_eq!(
         probe.approved,
         [
-            line("views", "Add pages to the rail and show panels in them."),
+            line("views", "Add pages to the sidebar."),
             host_line("api.example.com"),
         ]
     );

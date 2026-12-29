@@ -8,7 +8,7 @@ order: 2
 contentType: Tutorial
 ---
 
-Une extension Noura est un composant WebAssembly compilé contre `noura:plugin@0.1.0`. Comme tout hors fichiers et éditeur est une extension, vous pouvez ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes d’entreprise. Chaque extension stocke ses données durables en Markdown ordinaire dans le dossier de l’espace de travail.
+Une extension Noura est un composant WebAssembly compilé contre l’interface `noura:plugin`. Comme tout hors fichiers et éditeur est une extension, vous pouvez ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes d’entreprise. Chaque extension stocke ses données durables en Markdown ordinaire dans le dossier de l’espace de travail.
 
 Vous pouvez écrire des extensions en TypeScript ou en Rust, ou demander à des [Orbs](/fr/docs/guide/orbs/) de vous aider à créer et personnaliser des extensions pour votre espace. Les extensions dans les deux langages tournent dans le même bac à sable Wasmtime avec les mêmes limites de ressources, et n’accèdent aux fichiers, à l’IA, à la voix et au réseau que par les capacités déclarées dans `plugin.toml` et approuvées sur chaque appareil.
 
@@ -35,7 +35,7 @@ Lors de l’édition de `plugin.toml` :
 
 - Utilisez uniquement des lettres minuscules, chiffres et tirets pour `id`, en commençant par une lettre. Les identifiants `folders`, `notes` et `sync` sont réservés à Noura.
 - Terminez `entry` par `.wasm`, à l’intérieur du dossier d’extension et hors de `src/`. La compilation refuse d’écraser un fichier à `entry` qui n’est pas déjà un composant WebAssembly.
-- Faites correspondre `interface-version` à la version présente dans chaque nom de module importé, comme `noura:plugin/workspace@0.1.0`.
+- Faites correspondre `interface-version` à la version présente dans chaque nom de module importé, comme `noura:plugin/workspace@0.1.0`. Les paquets npm utilisent `0.1.0`, et le modèle Rust de Noura 0.8.0 utilise `0.1.1`.
 
 ## TypeScript vs Rust
 
@@ -44,46 +44,40 @@ Choisissez le langage qui vous convient. Les deux se compilent vers la même int
 | Critère | TypeScript | Rust |
 | --- | --- | --- |
 | Emplacement du SDK | `sdk/typescript` | `crates/plugin-sdk` |
-| Modèle de départ | `create-noura-plugin` (`@noura/create-plugin`) | `crates/plugin-sdk/template` |
+| Modèle de départ | `create-noura-plugin` (`@nouraapp/create-plugin`) | `crates/plugin-sdk/template` |
 | Chaîne d’outils | Node `22.20+` (lignée 22), `24.12+` (lignée 24) ou `26+` (la CI teste Node 24) | Rust `1.99.1` (`rust-toolchain.toml`) avec `wasm32-wasip2` |
 | API d’entrée | Exporter des objets typés comme `ViewExports` | Implémenter `Plugin` et enregistrer avec `plugin_sdk::export!` |
-| Tests locaux | `@noura/mock-host` avec Vitest | `cargo doc --open -p plugin-sdk` et rechargement du dossier |
+| Tests locaux | `@nouraapp/mock-host` avec Vitest | `cargo doc --open -p plugin-sdk` et rechargement du dossier |
 | Compilation et surveillance | `noura-plugin` (`build`, `dev`, `package`) | `cargo build --release --target wasm32-wasip2` |
-| Distribution | Pas encore sur npm (utiliser un clone ou `npm pack --workspaces`) | Pas encore sur crates.io (dépendance par chemin vers un clone) |
+| Distribution | npm | Pas encore sur crates.io (dépendance par chemin vers un clone) |
 
 ## Créer avec TypeScript
 
 Le kit TypeScript vit dans `sdk/typescript` et exige Node `22.20` ou plus dans la lignée 22, `24.12` ou plus dans la lignée 24, ou Node `26` et plus. La CI teste le kit avec Node 24.
 
-- `@noura/create-plugin` génère un nouveau projet d’extension avec `create-noura-plugin`.
-- `@noura/plugin-cli` compile, surveille et empaquete les extensions avec `noura-plugin`.
-- `@noura/plugin-types` exporte les types TypeScript générés directement depuis le contrat WIT.
-- `@noura/mock-host` exécute votre composant compilé dans vos tests automatisés.
-
-> [!NOTE] Les paquets `@noura` ne sont pas encore publiés sur npm. Lancez le kit depuis un clone du dépôt, ou créez les archives de l’espace avec `npm pack --workspaces`.
+- `@nouraapp/create-plugin` génère un nouveau projet d’extension avec `create-noura-plugin`.
+- `@nouraapp/plugin-cli` compile, surveille et empaquete les extensions avec `noura-plugin`.
+- `@nouraapp/plugin-types` exporte les types TypeScript générés directement depuis le contrat WIT.
+- `@nouraapp/mock-host` exécute votre composant compilé dans vos tests automatisés.
 
 ### Créer un projet
 
-Compilez d’abord le kit une fois, puis créez le dossier de votre extension en dehors du dépôt. Le nom du dossier devient l’identifiant de l’extension.
+Créez le dossier de votre extension et installez le kit. Le nom du dossier devient l’identifiant de l’extension.
 
 ```sh
-git clone https://github.com/lobbystack/noura
-cd noura/sdk/typescript
-npm ci
-npm run build
-node packages/create-plugin/dist/cli.js ~/word-count
+npx @nouraapp/create-plugin word-count
+cd word-count
+npm install
 ```
-
-Pour installer les paquets du kit directement dans votre dossier d’extension, lancez `npm pack --workspaces` dans `sdk/typescript` puis installez les quatre fichiers `.tgz` générés avec `npm install`.
 
 Le modèle contient `plugin.toml`, `src/plugin.ts`, `test/plugin.test.ts`, `package.json`, `tsconfig.json` et `vitest.config.ts`.
 
 ### Implémenter une vue
 
-Importez les fonctions depuis `noura:plugin/<interface>@0.1.0` et exportez des objets typés depuis `@noura/plugin-types/0.1.0`. Chaque fonction d’une interface exportée est facultative ; la compilation fournit des implémentations vides pour ce que vous omettez.
+Importez les fonctions depuis `noura:plugin/<interface>@0.1.0` et exportez des objets typés depuis `@nouraapp/plugin-types/0.1.0`. Chaque fonction d’une interface exportée est facultative ; la compilation fournit des implémentations vides pour ce que vous omettez.
 
 ```ts
-import type { ViewExports } from '@noura/plugin-types/0.1.0';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
@@ -103,7 +97,7 @@ export const view: ViewExports = {
 L’hôte simulé implémente chaque interface `noura:plugin` à partir du même fichier WIT qui compile votre extension et rejette les capacités non déclarées avec la même erreur que Noura.
 
 ```ts
-import { createMockHost } from '@noura/mock-host';
+import { createMockHost } from '@nouraapp/mock-host';
 import { expect, test } from 'vitest';
 
 test('counts files in the workspace', async () => {
@@ -121,7 +115,7 @@ Configurez `files`, `clock`, `fetch`, `commands`, `providers` et `settings` dans
 Démarrez le mode développement pour que chaque enregistrement sous `src/` ou `plugin.toml` recompile `dist/plugin.wasm` :
 
 ```sh
-node packages/plugin-cli/dist/cli.js dev ~/word-count
+npm run dev
 ```
 
 ## Créer avec Rust
@@ -140,10 +134,10 @@ rustup target add wasm32-wasip2
 
 ### Créer une crate depuis le modèle
 
-Clonez Noura à côté du dossier de votre extension et copiez le modèle de départ depuis `crates/plugin-sdk/template`.
+Clonez la [dernière version](https://github.com/lobbystack/noura/releases/latest) de Noura à côté du dossier de votre extension et copiez le modèle de départ depuis `crates/plugin-sdk/template`.
 
 ```sh
-git clone https://github.com/lobbystack/noura
+git clone --branch v0.8.0 https://github.com/lobbystack/noura
 cp -r noura/crates/plugin-sdk/template word-count
 cd word-count
 mv gitignore .gitignore
@@ -230,13 +224,13 @@ cp target/wasm32-wasip2/release/word_count.wasm dist/plugin.wasm
 
 ## Installer et recharger dans Noura
 
-Ouvrez **Settings > Plugins** dans Noura, choisissez **Install from folder…** et sélectionnez le dossier de votre extension (`~/word-count` ou `word-count`). Noura affiche chaque capacité demandée avant d’exécuter le moindre code. Après votre approbation, la page de l’extension apparaît dans le rail et se recharge à chaque mise à jour de `dist/plugin.wasm` sans fermer les pages ouvertes. Si une nouvelle compilation ajoute une capacité ou un outil en lecture seule, elle attend dans **Settings > Plugins** jusqu’à votre approbation.
+Ouvrez **Réglages > Extensions** dans Noura, choisissez **Installer depuis un dossier…** et sélectionnez le dossier de votre extension (`~/word-count` ou `word-count`). Noura affiche chaque capacité demandée avant d’exécuter le moindre code. Après votre approbation, la page de l’extension apparaît dans le rail et se recharge à chaque mise à jour de `dist/plugin.wasm` sans fermer les pages ouvertes. Si une nouvelle compilation ajoute une capacité ou un outil en lecture seule, elle attend dans **Réglages > Extensions** jusqu’à votre approbation.
 
 ## Empaqueter pour une version GitHub
 
 Les archives de version contiennent `plugin.toml` à la racine du zip et le composant à son chemin `entry`, selon le motif `your_plugin_id-0.1.0.noura-plugin.zip`.
 
-Dans un projet TypeScript, lancez `noura-plugin package` (ou `npm run package` dans un projet empaqueté) pour compiler et produire `dist/your_plugin_id-0.1.0.noura-plugin.zip`.
+Dans un projet TypeScript, lancez `npm run package` pour compiler et produire `dist/your_plugin_id-0.1.0.noura-plugin.zip`.
 
 Dans un projet Rust, compressez directement le manifeste et le composant :
 
@@ -244,7 +238,7 @@ Dans un projet Rust, compressez directement le manifeste et le composant :
 zip word-count-0.1.0.noura-plugin.zip plugin.toml dist/plugin.wasm
 ```
 
-Joignez l’archive à une version GitHub pour que les utilisateurs puissent coller l’URL de la version sous **Install from GitHub…** dans **Settings > Plugins**. Noura télécharge une archive `.noura-plugin.zip` d’au plus `10 MiB`, rejette les archives contenant des liens symboliques, des traversées de chemin ou des entrées en double, et compile le composant WebAssembly localement sur chaque appareil.
+Joignez l’archive à une version GitHub pour que les utilisateurs puissent coller l’URL de la version sous **Installer depuis GitHub…** dans **Réglages > Extensions**. Noura télécharge une archive `.noura-plugin.zip` d’au plus `10 MiB`, rejette les archives contenant des liens symboliques, des traversées de chemin ou des entrées en double, et compile le composant WebAssembly localement sur chaque appareil.
 
 ## Étapes suivantes
 

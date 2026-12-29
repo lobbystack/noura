@@ -1,4 +1,8 @@
 //! Reloads a plugin installed from a folder when a new build lands there.
+//!
+//! The system's file events make a reload quick, but they aren't enough:
+//! macOS can report a save many seconds late, or never. So the watcher
+//! also looks at the build's own files every [`WATCH_WAIT`].
 
 use std::{
     path::PathBuf,
@@ -19,8 +23,8 @@ use super::Wake;
 /// reads it, so a build tool can finish writing.
 const QUIET: Duration = Duration::from_millis(200);
 
-/// How long a reload watcher waits for changes before it checks whether it
-/// should stop.
+/// How long a reload watcher waits for the system to report a change
+/// before it looks at the files itself, and checks whether it should stop.
 const WATCH_WAIT: Duration = Duration::from_millis(500);
 
 /// A new build a watcher found in a plugin's folder, or why it can't load.
@@ -124,31 +128,39 @@ impl ReloadWatcher {
     fn run(self) {
         let watcher = WatchCoordinator::new(&self.folder, |_| {});
         let mut last_problem: Option<String> = None;
+        let mut seen = None;
         // The folder may have changed while Noura wasn't running.
         let mut look = true;
         while !self.stop.load(Ordering::Relaxed) {
             let mut quiet = Duration::ZERO;
             if !look {
-                let changed = !watcher
+                let reported = !watcher
                     .drain_coalesced(WATCH_WAIT)
                     .unwrap_or_default()
                     .is_empty()
-                    || watcher.take_overflow()
-                    || !watcher.is_available();
-                if !changed {
+                    || watcher.take_overflow();
+                let mut stamp = self.host.folder_stamp(&self.folder);
+                if !reported && Some(&stamp) == seen.as_ref() {
                     continue;
                 }
                 // Let the build tool finish writing.
                 let waiting = Instant::now();
-                while !self.stop.load(Ordering::Relaxed)
-                    && !watcher
+                while !self.stop.load(Ordering::Relaxed) {
+                    let reported = !watcher
                         .drain_coalesced(QUIET)
                         .unwrap_or_default()
-                        .is_empty()
-                {}
+                        .is_empty();
+                    let now = self.host.folder_stamp(&self.folder);
+                    if !reported && now == stamp {
+                        break;
+                    }
+                    stamp = now;
+                }
                 quiet = waiting.elapsed();
             }
             look = false;
+            // Taken before the read, so a save during it shows next time.
+            seen = Some(self.host.folder_stamp(&self.folder));
             if self.stop.load(Ordering::Relaxed) {
                 return;
             }

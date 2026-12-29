@@ -1,14 +1,19 @@
 //! The Files home page view state: Waiting for you, Needs attention,
 //! and recent notes grouped chronologically.
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use local_core::{ObjectSummaryQuery, WorkspaceEngine};
 use plugin_host::View;
 #[cfg(feature = "test-hooks")]
 use plugin_host::{Node, NodeKind};
+use workspace_format::{chat_files, orb};
 
-use crate::{EntryKind, Page, Platform, Problem, files::shown_name, plugins::PluginSection};
+use crate::{
+    AppError, EntryKind, Page, Platform, Problem, error::Access, files::shown_name,
+    plugins::PluginSection,
+};
 
 /// How many notes Search's empty state and [`Inbox::recent`] list.
 pub const RECENT_NOTES: usize = 5;
@@ -114,6 +119,84 @@ impl RecentEntry {
             mtime_ns: summary.mtime_ns,
             preview,
             file_kind,
+        }
+    }
+}
+
+/// Which files are an Orb's own or a chat's own rather than yours. Recent
+/// files and search with nothing typed leave them out; the file tree and
+/// search by name list them like any other.
+pub(crate) struct KeptFiles {
+    /// The folder of each Orb's file.
+    orb_homes: HashSet<String>,
+}
+
+impl KeptFiles {
+    pub(crate) fn of(engine: &WorkspaceEngine, root: &str) -> Result<Self, AppError> {
+        let orbs = engine
+            .query_object_summaries(&ObjectSummaryQuery {
+                object_type: Some(orb::ORB_TYPE.to_owned()),
+                limit: Some(u32::MAX),
+                ..ObjectSummaryQuery::default()
+            })
+            .map_err(|error| AppError::from_core(error, root, Access::ReadWorkspace))?;
+        let homes = orbs
+            .iter()
+            .map(|orb| orb::orb_home(&orb.relative_path).to_owned());
+        Ok(Self {
+            orb_homes: homes.collect(),
+        })
+    }
+
+    /// Whether the file at `path` is an Orb's memory, heartbeat checklist or
+    /// run record, or a message of a chat.
+    fn holds(&self, path: &str) -> bool {
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if name == orb::MEMORY_FILE || name == orb::HEARTBEAT_FILE {
+            return self.is_orb_home(folder);
+        }
+        // `<Orb's folder>/Runs/<date>/<run>.md` and
+        // `Chats/<chat>/messages/<date>/<message>.md`.
+        let Some((parent, date)) = folder.rsplit_once('/') else {
+            return false;
+        };
+        if date.parse::<Date>().is_err() {
+            return false;
+        }
+        let (home, kind) = parent.rsplit_once('/').unwrap_or(("", parent));
+        (kind == orb::RUNS_FOLDER && self.is_orb_home(home))
+            || (kind == "messages"
+                && home
+                    .rsplit_once('/')
+                    .is_some_and(|(top, _)| top == chat_files::CHATS_FOLDER))
+    }
+
+    /// Whether an Orb's file is in `folder`, or `folder` is where Noura puts
+    /// an Orb: its file may be one Noura can't read.
+    fn is_orb_home(&self, folder: &str) -> bool {
+        self.orb_homes.contains(folder)
+            || folder
+                .rsplit_once('/')
+                .is_some_and(|(top, _)| top == orb::ORBS_FOLDER)
+    }
+
+    /// The `limit` newest files that aren't kept, from `newest`, which reads
+    /// at most as many files as it's asked for, newest first.
+    pub(crate) fn yours(
+        &self,
+        limit: usize,
+        newest: impl Fn(usize) -> Result<Vec<RecentEntry>, AppError>,
+    ) -> Result<Vec<RecentEntry>, AppError> {
+        let mut asked = limit.saturating_mul(2);
+        loop {
+            let mut found = newest(asked)?;
+            let all = found.len() < asked;
+            found.retain(|entry| !self.holds(&entry.relative_path));
+            if all || found.len() >= limit {
+                found.truncate(limit);
+                return Ok(found);
+            }
+            asked = asked.saturating_mul(4);
         }
     }
 }
@@ -253,21 +336,117 @@ pub enum LinkAction {
     /// Show the file or folder in the file manager, for problems you fix
     /// in another app, such as a name Noura can't represent.
     Reveal,
+    /// Open Settings at this section, where sync asks for your choice.
+    Settings(&'static str),
 }
 
 impl Attention {
+    /// What sync can't settle without you, or why it stopped for good. A
+    /// connection that comes and goes isn't here: sync catches up alone.
+    pub(crate) fn of_sync(
+        screen: &crate::folder_sync::FolderSyncScreen,
+        removed: bool,
+        lang: crate::i18n::Lang,
+    ) -> Vec<Self> {
+        let at = |message: String, label: &str, section| Self {
+            message,
+            links: vec![FileLink {
+                label: label.to_owned(),
+                relative_path: String::new(),
+                action: LinkAction::Settings(section),
+            }],
+        };
+        let asks = |message, label| at(message, label, crate::settings_section::SYNC);
+        let choose = lang.pick("Choose", "Choisir", "Elegir");
+        let settings = lang.pick(
+            "Sync settings",
+            "Réglages de synchronisation",
+            "Ajustes de sincronización",
+        );
+        let stopped = if removed {
+            let message = lang.pick(
+                "Another of your devices removed this computer. It stopped syncing.",
+                "Un autre de vos appareils a retiré cet ordinateur. Il a arrêté de se synchroniser.",
+                "Otro de tus dispositivos quitó este equipo. Dejó de sincronizarse.",
+            );
+            let section = crate::settings_section::SYNC_ACCOUNT;
+            Some(at(message.to_owned(), settings, section))
+        } else {
+            let ended = screen.ended.clone();
+            ended.map(|message| asks(message, settings))
+        };
+        let mut found: Vec<Self> = stopped.into_iter().collect();
+        found.extend(screen.conflicts.iter().map(|conflict| {
+            let message = crate::format_in!(
+                lang,
+                "{} has two versions.",
+                "{} a deux versions.",
+                "{} tiene dos versiones.",
+                conflict.path
+            );
+            asks(message, choose)
+        }));
+        found.extend(screen.held.iter().map(|held| {
+            let message = if held.copy {
+                crate::format_in!(
+                    lang,
+                    "{} may contain something from a restricted folder.",
+                    "{} contient peut-être des éléments d\u{2019}un dossier restreint.",
+                    "{} puede tener contenido de una carpeta restringida.",
+                    held.path
+                )
+            } else {
+                crate::format_in!(
+                    lang,
+                    "{} differs from the synced version.",
+                    "{} diffère de la version synchronisée.",
+                    "{} difiere de la versión sincronizada.",
+                    held.path
+                )
+            };
+            asks(message, choose)
+        }));
+        found.extend(screen.stopped_notes.iter().map(|note| {
+            let message = crate::format_in!(
+                lang,
+                "{} stopped syncing on this computer.",
+                "{} ne se synchronise plus sur cet ordinateur.",
+                "{} dejó de sincronizarse en este equipo.",
+                note.path
+            );
+            asks(message, choose)
+        }));
+        found.extend(screen.held_roots.iter().map(|root| {
+            let message = crate::format_in!(
+                lang,
+                "Files in {} wait until you confirm who sees them.",
+                "Les fichiers de {} attendent que vous confirmiez qui les voit.",
+                "Los archivos de {} esperan a que confirmes quién los ve.",
+                root.folder
+            );
+            asks(message, choose)
+        }));
+        found
+    }
+
     pub(crate) fn of(problem: &Problem, platform: Platform) -> Self {
-        let action = match problem.code.as_str() {
-            "unsupported_path" | "unreadable_file" | "unreadable_folder" => LinkAction::Reveal,
-            _ => LinkAction::Open,
+        let reveals = matches!(
+            problem.code.as_str(),
+            "unsupported_path" | "unreadable_file" | "unreadable_folder"
+        );
+        let action = if reveals {
+            LinkAction::Reveal
+        } else {
+            LinkAction::Open
         };
         let links = problem
             .paths
             .iter()
             .map(|path| FileLink {
-                label: match action {
-                    LinkAction::Open => format!("Open {path}"),
-                    LinkAction::Reveal => reveal_label(path, platform),
+                label: if reveals {
+                    reveal_label(path, platform)
+                } else {
+                    format!("Open {path}")
                 },
                 relative_path: path.clone(),
                 action,
@@ -392,13 +571,15 @@ pub(crate) fn folder_name(relative_path: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Concise date or time label for a recent note card, localized for `lang`.
+/// Concise date or time label for a recent note card, as the locale `tag`
+/// writes them.
 pub(crate) fn format_date_label_in(
     modified: Timestamp,
     now: Timestamp,
     zone: &TimeZone,
-    lang: crate::i18n::Lang,
+    tag: &str,
 ) -> String {
+    let lang = crate::i18n::Lang::from_tag(tag);
     let local = modified.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
@@ -407,7 +588,7 @@ pub(crate) fn format_date_label_in(
         .map(|span| i64::from(span.get_days()))
         .unwrap_or(0);
     match days_ago {
-        0 => local.strftime("%H:%M").to_string(),
+        0 => crate::i18n::time_in(tag, local.hour(), local.minute()),
         1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
         _ if date.year() == today.year() => lang.format_short_date(date.month(), date.day()),
         _ => lang.format_short_date_year(date.year(), date.month(), date.day()),
@@ -415,12 +596,12 @@ pub(crate) fn format_date_label_in(
 }
 
 impl RecentNote {
-    /// The notes from `entries`, localized for `lang`.
+    /// The notes from `entries`, as the locale `tag` writes their dates.
     pub(crate) fn list_in(
         entries: &[RecentEntry],
         now: Timestamp,
         zone: &TimeZone,
-        lang: crate::i18n::Lang,
+        tag: &str,
     ) -> Vec<Self> {
         let titles: Vec<String> = entries
             .iter()
@@ -452,7 +633,7 @@ impl RecentNote {
                     folder: folder_name(&entry.relative_path),
                     modified,
                     mtime_ns: entry.mtime_ns,
-                    date_label: format_date_label_in(modified, now, zone, lang),
+                    date_label: format_date_label_in(modified, now, zone, tag),
                     preview: entry.preview.clone(),
                 }
             })
@@ -465,18 +646,20 @@ impl RecentGroup {
     /// relative to `now` in `zone` (English default).
     #[cfg(test)]
     pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
-        Self::list_in(entries, now, zone, crate::i18n::Lang::En)
+        Self::list_in(entries, now, zone, "en-GB")
     }
 
-    /// Group `entries` into chronological sections, localized for `lang`.
+    /// Group `entries` into chronological sections, as the locale `tag`
+    /// writes their dates.
     pub(crate) fn list_in(
         entries: &[RecentEntry],
         now: Timestamp,
         zone: &TimeZone,
-        lang: crate::i18n::Lang,
+        tag: &str,
     ) -> Vec<Self> {
+        let lang = crate::i18n::Lang::from_tag(tag);
         let today = now.to_zoned(zone.clone()).date();
-        let notes = RecentNote::list_in(entries, now, zone, lang);
+        let notes = RecentNote::list_in(entries, now, zone, tag);
         let mut groups: Vec<Self> = Vec::new();
         for note in notes {
             let date = note.modified.to_zoned(zone.clone()).date();
@@ -774,6 +957,31 @@ mod tests {
             preview: preview.to_owned(),
             file_kind: FileKind::from_path(path),
         }
+    }
+
+    #[test]
+    fn a_file_that_may_quote_a_restricted_folder_says_so() {
+        let held = |path: &str, copy| crate::folder_sync::HeldEntry {
+            rid: sync_protocol::types::Id([1; 16]),
+            path: path.to_owned(),
+            copy,
+            shown: crate::folder_sync::Shown::default(),
+        };
+        let screen = crate::folder_sync::FolderSyncScreen {
+            held: vec![held("Bonus.md", true), held("Plan.md", false)],
+            ..Default::default()
+        };
+        let messages: Vec<String> = Attention::of_sync(&screen, false, crate::i18n::Lang::En)
+            .into_iter()
+            .map(|line| line.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "Bonus.md may contain something from a restricted folder.",
+                "Plan.md differs from the synced version."
+            ]
+        );
     }
 
     #[test]

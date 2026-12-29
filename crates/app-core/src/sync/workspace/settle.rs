@@ -132,6 +132,24 @@ pub(crate) fn free_name(path: &str, taken: &dyn Fn(&str) -> bool) -> String {
     unreachable!("some name is free")
 }
 
+/// Whether [`free_name`] may have made `aside` from `path`, or from another
+/// name it made from it.
+fn is_aside(aside: &str, path: &str) -> bool {
+    std::iter::successors(own_name(aside), |name| own_name(name)).any(|name| name == path)
+}
+
+/// The path [`free_name`] would have made `aside` from, if any.
+fn own_name(aside: &str) -> Option<String> {
+    let start = aside.rfind('/').map_or(0, |slash| slash + 1);
+    let end = match aside[start..].rfind('.') {
+        Some(dot) if dot > 0 => start + dot,
+        _ => aside.len(),
+    };
+    let (stem, digits) = aside[..end].strip_suffix(')')?.rsplit_once(" (")?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("{stem}{}", &aside[end..]))
+}
+
 /// The run record `body` at `path` with a stop asked for, while its run is
 /// live. Every device writes the same bytes, so the resolutions they sign
 /// at once agree.
@@ -165,6 +183,31 @@ fn with_stop(path: &str, body: Body, revision: Digest) -> (Body, Digest) {
     }
 }
 
+/// Whether the object's file still is the state it was written from, and
+/// `target` holds another one. Signing an edit moves the base along with
+/// the file, so only a state that came from the server is ahead of it.
+fn follows(object: &super::state::Object, target: OpKey) -> bool {
+    let content = |key: &OpKey| object.states.get(key).and_then(|s| s.content.as_ref());
+    let (Some(local), Some(base), Some(target)) = (
+        object.local.as_ref(),
+        object.base.as_ref().and_then(content),
+        content(&target),
+    ) else {
+        return false;
+    };
+    !base.delete && base.revision == local.revision && !super::same_state(base, target)
+}
+
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    /// What a test does between a write and its record in the journal.
+    static AFTER_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    /// What a test does once a file moved out of another's way.
+    static AFTER_ASIDE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 impl WorkspaceSync {
     /// The `marker_rid` of each domain in the verified policy.
     fn marker_rids(&self) -> Vec<Id> {
@@ -195,6 +238,12 @@ impl WorkspaceSync {
         // edit that waits in the outbox until the server takes it, as a
         // conflict branch if it must be.
         let edited = self.holds_its_file(&rid) || self.unsent_edit(&rid, &object);
+        // This page may be the one that brings this device's record back, as
+        // when a download reads the log again: it settles once the page is
+        // in.
+        if self.awaits_echo(&object) {
+            self.sending.sent.insert(rid);
+        }
         if branches.len() == 1 {
             // A text-mode note's file follows its document (§22).
             let text = object
@@ -205,6 +254,12 @@ impl WorkspaceSync {
             if text {
                 return Ok(());
             }
+            let deleted = object
+                .states
+                .get(&branches[0].key)
+                .and_then(|state| state.content.as_ref())
+                .is_some_and(|content| content.delete);
+            let edited = edited || (deleted && self.keep_typed_past(rid, branches[0].key)?);
             return self.adopt_state(rid, branches[0].key, edited, contents);
         }
         if let Some((path_branch, content_branch)) = self.disjoint(&rid, &branches) {
@@ -244,9 +299,10 @@ impl WorkspaceSync {
     }
 
     /// Whether a state of `rid` this device signed still waits in the
-    /// outbox. A rewrite carries no edit.
+    /// outbox, or the log hasn't brought it back since the server took it.
+    /// A rewrite carries no edit.
     fn unsent_edit(&self, rid: &Id, object: &super::state::Object) -> bool {
-        self.unsent_state(rid, object, |_| true)
+        self.unsent_state(rid, object, |_| true) || self.awaits_echo(object)
     }
 
     /// Whether a `file` operation of `rid` this device signed still waits
@@ -292,15 +348,16 @@ impl WorkspaceSync {
             return false;
         };
         match stat(&self.engine, &local.path) {
-            None => true,
-            Some((size, modified, file_id))
+            // One that doesn't read now may hold anything.
+            Err(_) | Ok(None) => true,
+            Ok(Some((size, modified, file_id)))
                 if size == local.size
                     && modified == local.modified_ns
                     && file_id == local.file_id =>
             {
                 false
             }
-            Some(_) => match self.engine.hash_synced(&local.path) {
+            Ok(Some(_)) => match self.engine.hash_synced(&local.path) {
                 Ok(Some(revision)) => revision != local.revision.to_hex(),
                 _ => true,
             },
@@ -374,9 +431,15 @@ impl WorkspaceSync {
         };
         self.place(rid, &path, &body, revision)?;
         let found_on_disk = self.found_on_disk(&path)?;
+        if found_on_disk.revision != revision {
+            return Ok(false);
+        }
         let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();
         let covers = self.covers_of(rid, &view);
-        self.sign_file(*rid, &found_on_disk, covers)?;
+        let domain = self.object_domain(rid);
+        if let Some(cleared) = self.clear(Some(*rid), &found_on_disk, domain)? {
+            self.sign_file(*rid, cleared, covers)?;
+        }
         self.save()?;
         Ok(true)
     }
@@ -393,8 +456,12 @@ impl WorkspaceSync {
         let own = self.credentials.keys.device();
         let object = &self.state.objects[&rid];
         // This device's own state is on disk already, unless a lost
-        // journal left the object with no file, as when the file went too.
-        if object.base == Some(target) || (target.device == own && object.local.is_some()) {
+        // journal left the object with no file, as when the file went too,
+        // or its own edits come back page by page, as when it downloads a
+        // workspace it wrote in before.
+        if object.base == Some(target)
+            || (target.device == own && object.local.is_some() && !follows(object, target))
+        {
             return Ok(());
         }
         let Some(content) = object.states.get(&target).and_then(|s| s.content.clone()) else {
@@ -425,6 +492,12 @@ impl WorkspaceSync {
         }
         if content.delete {
             if let Some(local) = object.local.clone() {
+                // A note that moved has its new file already.
+                let moved = content.moved.filter(|to| self.goes_on_as(&rid, to));
+                let moved = moved.and_then(|to| self.state.objects.get(&to));
+                if let Some(to) = moved.and_then(|o| o.local.as_ref()) {
+                    self.engine.goes_on_at(&local.path, &to.path);
+                }
                 match self
                     .engine
                     .delete_synced(&local.path, &local.revision.to_hex())
@@ -553,20 +626,29 @@ impl WorkspaceSync {
                 Err(error) => return Err(core(*error)),
             },
         }
+        #[cfg(feature = "test-hooks")]
+        if let Some(hook) = AFTER_WRITE.take() {
+            hook();
+        }
         // A folder that differs only in case on a file system that ignores
         // case keeps its own name: the journal records the file where the
         // walk will find it.
         let path = actual_path(&self.engine, path);
-        let (size, modified_ns, file_id) = stat(&self.engine, &path)
-            .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
-        self.state.objects.get_mut(rid).expect("present").local = Some(Local {
-            path,
-            revision,
-            size,
-            modified_ns,
-            file_id,
-        });
-        Ok(())
+        self.stands_at(rid, path, revision)
+    }
+
+    /// Runs `hook` once, on this thread, right after the next file sync
+    /// writes and before the journal records it.
+    #[cfg(feature = "test-hooks")]
+    pub fn after_next_write(hook: impl FnOnce() + 'static) {
+        AFTER_WRITE.set(Some(Box::new(hook)));
+    }
+
+    /// Runs `hook` once, on this thread, right after the next file moves out
+    /// of another's way.
+    #[cfg(feature = "test-hooks")]
+    pub fn after_next_aside(hook: impl FnOnce() + 'static) {
+        AFTER_ASIDE.set(Some(Box::new(hook)));
     }
 
     /// The bytes of the state at `key`: from the page, the review store, or
@@ -771,7 +853,15 @@ impl WorkspaceSync {
             let view = BTreeSet::from([path_branch, content_branch]);
             let covers = self.covers_of(&rid, &view);
             let found = self.found_on_disk(&path)?;
-            self.sign_file(rid, &found, covers)?;
+            // The file changed since: both versions wait for you.
+            if found.revision != revision {
+                self.keep_for_review(&rid, &path_branch, contents)?;
+                return self.keep_for_review(&rid, &content_branch, contents);
+            }
+            let domain = self.object_domain(&rid);
+            if let Some(cleared) = self.clear(Some(rid), &found, domain)? {
+                self.sign_file(rid, cleared, covers)?;
+            }
         } else {
             let author = self.author_account(&content_branch.device);
             let object = self.state.objects.get_mut(&rid).expect("present");
@@ -870,16 +960,57 @@ impl WorkspaceSync {
         self.engine
             .move_synced(&local.path, &free, &local.revision.to_hex())
             .map_err(core)?;
+        #[cfg(feature = "test-hooks")]
+        if let Some(hook) = AFTER_ASIDE.take() {
+            hook();
+        }
         let free = actual_path(&self.engine, &free);
-        let (size, modified_ns, file_id) = stat(&self.engine, &free)
-            .ok_or_else(|| SyncError::Invalid("the moved file went away".into()))?;
-        self.state.objects.get_mut(rid).expect("present").local = Some(Local {
-            path: free,
-            revision: local.revision,
+        self.stands_at(rid, free, local.revision)
+    }
+
+    /// Records that sync put `rid`'s file at `path` with the bytes of
+    /// `revision`. Another app may already have written it again, so the
+    /// size and time of the file count only once its bytes match; else the
+    /// next capture reads it and finds the edit.
+    fn stands_at(&mut self, rid: &Id, path: String, revision: Digest) -> Result<(), SyncError> {
+        let there = stat(&self.engine, &path);
+        // Someone moved or deleted a file sync knew right after sync wrote
+        // it. The next walk finds a moved one by its bytes, so the journal
+        // takes the ones written last. The round still ends here, so a
+        // delete doesn't count as one that saw them.
+        if matches!(there, Ok(None))
+            && let Some(object) = self.state.objects.get_mut(rid)
+            && let Some(local) = object.local.as_mut()
+        {
+            *local = Local {
+                path: path.clone(),
+                revision,
+                size: u64::MAX,
+                modified_ns: 0,
+                file_id: None,
+            };
+            self.finding.walk_again();
+        }
+        let (size, modified_ns, file_id) = there
+            .ok()
+            .flatten()
+            .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
+        let mut now = Local {
+            path,
+            revision,
             size,
             modified_ns,
             file_id,
-        });
+        };
+        let object = self.state.objects.get_mut(rid).expect("present");
+        if object.local.as_ref() != Some(&now) {
+            let there = self.engine.hash_synced(&now.path).ok().flatten();
+            if there != Some(revision.to_hex()) {
+                // No file has this size, so no walk takes it as unchanged.
+                now.size = u64::MAX;
+            }
+            object.local = Some(now);
+        }
         Ok(())
     }
 
@@ -891,6 +1022,7 @@ impl WorkspaceSync {
         self.state
             .objects
             .iter()
+            .filter(|(rid, _)| !self.is_left_copy(rid))
             .filter_map(|(rid, object)| {
                 let base = object.base?;
                 let local = object.local.as_ref()?;
@@ -905,8 +1037,58 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// Files that another device's object shows at `name (n).ext` although
+    /// nothing has its own name any more, as when the file that had it left
+    /// later on: each with the path it belongs at (§16).
+    fn shown_aside(&self) -> Vec<(Id, String)> {
+        let own = self.credentials.keys.device();
+        let objects = self.state.objects.iter();
+        objects
+            .filter_map(|(rid, object)| {
+                let base = object.base.filter(|base| base.device != own)?;
+                let local = object.local.as_ref()?;
+                own_name(&local.path)?;
+                let content = object.states.get(&base)?.content.as_ref()?;
+                if content.delete {
+                    return None;
+                }
+                // A text-mode note's document says where it goes.
+                let path = match content.text {
+                    Some(_) => self.note_path(rid)?,
+                    None => content.path.clone(),
+                };
+                let shown = match self.placement_of(rid, &path) {
+                    Placement::At(path) | Placement::Shared(path) => path,
+                    Placement::Outside(_) => return None,
+                };
+                (is_aside(&local.path, &shown)
+                    && !self.holds_its_file(rid)
+                    && !self.state.crossing.contains_key(rid)
+                    && !self.is_left_copy(rid))
+                .then_some((*rid, shown))
+            })
+            .collect()
+    }
+
+    /// Moves each file that no longer has to stand aside to its own name.
+    pub(super) fn end_asides(&mut self) {
+        for (rid, path) in self.shown_aside() {
+            let others = self.current_paths(&rid);
+            if others.iter().any(|(_, other, _)| collide(&path, other))
+                || self.engine.sync_local_join(&path).exists()
+            {
+                continue;
+            }
+            if let Err(error) = self.relocate(&rid, &path) {
+                tracing::warn!(%error, "a file keeps the name it got beside another");
+            }
+        }
+    }
+
     /// Objects with a readable live state that this device hasn't written
     /// yet, such as one whose path another file held: it tries them again.
+    /// What this device wrote last counts as soon as the server took it,
+    /// before the log brings it back: another domain's page can come first.
     pub(super) fn unsettled(&self) -> Vec<Id> {
         self.state
             .objects
@@ -917,6 +1099,16 @@ impl WorkspaceSync {
                     return None;
                 };
                 let content = object.states.get(single)?.content.as_ref()?;
+                let written = object
+                    .base
+                    .filter(|base| base.device == self.credentials.keys.device())
+                    .and_then(|base| object.states.get(&base));
+                #[cfg(feature = "test-hooks")]
+                let written = written.filter(|state| !self.leaves_copies || state.seq.is_none());
+                let cursor = self.log_of(object.domain).cursor;
+                if written.is_some_and(|state| state.seq.is_none_or(|seq| seq > cursor)) {
+                    return None;
+                }
                 let behind = object.base != Some(*single)
                     && object.local.is_none()
                     && !content.delete
@@ -949,6 +1141,15 @@ mod tests {
     fn the_first_free_name_counts_up_from_two() {
         let taken = |p: &str| ["Notes/Plan (2).md"].contains(&p);
         assert_eq!(free_name("Notes/Plan.md", &taken), "Notes/Plan (3).md");
+        for path in ["Notes/Plan.md", "README", ".hidden", "a.b/c", "Plan (2).md"] {
+            let aside = free_name(path, &|_| false);
+            assert!(is_aside(&aside, path), "{path}");
+            assert!(is_aside(&free_name(&aside, &|_| false), path), "{path}");
+        }
+        for path in ["Notes/Plan.md", "Plan (a).md", "Plan ().md", "a (2)/b.md"] {
+            assert_eq!(own_name(path), None, "{path}");
+            assert!(!is_aside(path, path), "{path}");
+        }
         assert_eq!(free_name("README", &|_| false), "README (2)");
         assert_eq!(free_name(".hidden", &|_| false), ".hidden (2)");
     }

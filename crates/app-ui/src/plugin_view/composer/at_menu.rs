@@ -5,11 +5,16 @@
 //!
 //! Another thread searches, one search at a time. Until it ends the last
 //! files found stay on screen, and what it finds for text you've changed
-//! since is dropped.
+//! since is dropped. Enter waits for the search a moment, so typing fast
+//! picks what typing slowly does.
 
 use std::{
     ops::Range,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use app_core::{App, ChatMention, FileKind};
@@ -37,6 +42,33 @@ const WIDTH: f32 = 340.0;
 const ROWS: f32 = 8.0;
 const FEWEST: f32 = 3.0;
 
+/// How long Enter waits for the first files, before it sends the message
+/// as typed, in seconds.
+const MOMENT: f64 = 0.5;
+
+/// A read of the notes' other names that may still run, counted until it
+/// ends.
+struct Reading(Arc<AtomicUsize>);
+
+impl Reading {
+    fn start(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count.clone())
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// What an Enter that waited does.
+pub(super) enum Waited {
+    Picks(Picked),
+    Sends,
+}
+
 /// What a search leaves for the interface.
 #[derive(Default)]
 struct Answer {
@@ -58,6 +90,9 @@ pub(super) struct AtMenu {
     answer: Arc<Mutex<Answer>>,
     /// The text a thread searches for now.
     searching: Option<String>,
+    /// The notes' other names were read since that search began, or since
+    /// the files on screen were found.
+    again: bool,
     /// The files on screen, what was typed for them, and the version of
     /// the workspace's files they come from.
     found: Option<(String, u64, Vec<ChatMention>)>,
@@ -66,6 +101,12 @@ pub(super) struct AtMenu {
     /// You picked before the files for what you typed were in: pick the
     /// first once they are.
     pick: bool,
+    /// Since when an Enter waits for the files for what's typed.
+    waits: Option<f64>,
+    /// The time of this frame, on egui's clock.
+    now: f64,
+    /// The reads of the notes' other names under way.
+    reading: Arc<AtomicUsize>,
     /// Where it drew last frame.
     rect: Option<Rect>,
 }
@@ -89,7 +130,80 @@ impl AtMenu {
         self.found = None;
         self.selected = 0;
         self.pick = false;
+        self.waits = None;
         self.rect = None;
+    }
+
+    /// Whether files for what's typed may still come, so it's too soon to
+    /// say what Enter does.
+    pub(super) fn pending(&self) -> bool {
+        if self.word.is_none() {
+            return false;
+        }
+        let none = match &self.found {
+            Some((typed, _, files)) => files.is_empty() && self.within(typed),
+            None => false,
+        };
+        if none {
+            // Another search may find a file by its other name.
+            let answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
+            return self.searching.is_some()
+                || self.reading.load(Ordering::SeqCst) > 0
+                || answer.again;
+        }
+        self.found
+            .as_ref()
+            .is_none_or(|(typed, ..)| *typed != self.typed)
+    }
+
+    /// Whether what's typed matches nothing `typed` doesn't: more letters
+    /// match no more files. A bare `@` offers recent files, not all.
+    fn within(&self, typed: &str) -> bool {
+        *typed == self.typed || (!typed.trim().is_empty() && self.typed.starts_with(typed))
+    }
+
+    /// Enter was pressed while [`Self::pending`].
+    pub(super) fn wait(&mut self) {
+        self.waits = Some(self.now);
+    }
+
+    /// Draw again when that Enter has waited long enough. A search that
+    /// ends sooner asks for a frame itself.
+    pub(super) fn wake(&self, ctx: &Context) {
+        if let Some(since) = self.waits.filter(|_| self.holds_keys()) {
+            let left = since + MOMENT - self.now;
+            ctx.request_repaint_after(Duration::from_secs_f64(left));
+        }
+    }
+
+    pub(super) fn waits(&self) -> bool {
+        self.waits.is_some()
+    }
+
+    /// Whether the keys pressed after that Enter wait too.
+    pub(super) fn holds_keys(&self) -> bool {
+        self.waits.is_some_and(|since| self.now - since < MOMENT)
+    }
+
+    /// Escape: the Enter that waits does nothing, and the word stays text.
+    pub(super) fn cancel(&mut self) {
+        self.closed = self.at();
+        self.close();
+    }
+
+    /// What the Enter that waits does, once that's known. While files are
+    /// on screen it picks one, however long the search takes.
+    pub(super) fn waited(&mut self) -> Option<Waited> {
+        self.waits?;
+        if self.pending() && (self.is_open() || self.holds_keys()) {
+            return None;
+        }
+        self.waits = None;
+        if self.pending() || !self.is_open() {
+            return Some(Waited::Sends);
+        }
+        self.pick = true;
+        Some(Waited::Picks(self.picked()))
     }
 
     /// Whether a press is on the menu, which takes the keyboard from the
@@ -198,15 +312,13 @@ impl AtMenu {
     /// Take what the last search found, and start one when what's typed
     /// has none.
     pub(super) fn search(&mut self, ctx: &Context, app: &App, to: &str) {
+        self.now = ctx.input(|input| input.time);
         let version = app.chat_files_version();
         let (found, again) = {
             let mut answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
             (answer.found.take(), std::mem::take(&mut answer.again))
         };
-        if again && let Some((_, seen, _)) = &mut self.found {
-            // No listing has this version, so this one is out of date.
-            *seen = u64::MAX;
-        }
+        self.again |= again;
         if let Some((typed, files)) = found {
             self.searching = None;
             if self.word.is_some() && typed == self.typed {
@@ -226,9 +338,14 @@ impl AtMenu {
         if self.word.is_none() || self.searching.is_some() {
             return;
         }
+        if std::mem::take(&mut self.again)
+            && let Some((_, seen, _)) = &mut self.found
+        {
+            // No listing has this version, so this one is out of date.
+            *seen = u64::MAX;
+        }
         let known = self.found.as_ref().is_some_and(|(typed, seen, files)| {
-            // More letters match no more files.
-            let narrower = files.is_empty() && self.typed.starts_with(typed.as_str());
+            let narrower = files.is_empty() && self.within(typed);
             *seen == version && (*typed == self.typed || narrower)
         });
         if known {
@@ -237,8 +354,10 @@ impl AtMenu {
         self.searching = Some(self.typed.clone());
         let viewport = ctx.viewport_id();
         let (answer, waker) = (self.answer.clone(), ctx.clone());
+        let reading = Reading::start(&self.reading);
         let read = move || {
             answer.lock().unwrap_or_else(PoisonError::into_inner).again = true;
+            drop(reading);
             waker.request_repaint_of(viewport);
         };
         let (answer, waker, typed) = (self.answer.clone(), ctx.clone(), self.typed.clone());

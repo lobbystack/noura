@@ -82,18 +82,43 @@ impl SignUpGuard {
         }
     }
 
+    /// The key and the limit that count `client`'s uses of `kind` in a day,
+    /// if any do.
+    fn count(&self, kind: &[u8], client: Option<ClientKey>) -> Option<(Vec<u8>, Limit)> {
+        let (allowance, ClientKey(client)) = self.per_day.zip(client)?;
+        let limit = Limit {
+            allowance,
+            window: Duration::from_secs(86_400),
+        };
+        Some(([kind, &client.0].concat(), limit))
+    }
+
+    /// Counts a request for a sign-in email, and says whether it's among
+    /// `client`'s first of the day, as many as the new accounts it may
+    /// start. Any address gets mail then. The count takes every address
+    /// alike, so unlike the count of new accounts it can't tell which
+    /// addresses have one.
+    pub(crate) async fn asks_early<B: Backend>(
+        &self,
+        store: &Store<B>,
+        client: Option<ClientKey>,
+    ) -> bool {
+        let Some((key, limit)) = self.count(b"sign-in-mail:", client) else {
+            return true;
+        };
+        matches!(
+            store.backend().limiter().take(&key, 1, limit).await,
+            Ok(Taken::Allowed)
+        )
+    }
+
     /// Takes one new account from `client`'s day, and returns false when
     /// the day holds no more. A request whose client the rate layer didn't
     /// name, as on a server that counts nothing, passes.
     pub async fn admit<B: Backend>(&self, store: &Store<B>, client: Option<ClientKey>) -> bool {
-        let (Some(per_day), Some(ClientKey(client))) = (self.per_day, client) else {
+        let Some((key, limit)) = self.count(b"sign-up:", client) else {
             return true;
         };
-        let limit = Limit {
-            allowance: per_day,
-            window: Duration::from_secs(86_400),
-        };
-        let key = [b"sign-up:".as_slice(), &client.0].concat();
         match store.backend().limiter().take(&key, 1, limit).await {
             Ok(Taken::Allowed) => true,
             Ok(Taken::Refused { .. }) => false,

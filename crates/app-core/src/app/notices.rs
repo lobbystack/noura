@@ -99,7 +99,11 @@ impl App {
         let waiting = self.waiting();
         let active_page = self.active_tab().and_then(|tab| tab.page_id());
         let on_screen = OnScreen {
-            waiting: focused && self.session.ai.waiting_shown(),
+            waiting: if focused {
+                self.session.ai.waiting_shown()
+            } else {
+                Vec::new()
+            },
             runs: focused && active_page == Some(crate::rail::ORBS_PAGE),
             chats: focused && active_page == Some(crate::rail::CHAT_PAGE),
         };
@@ -144,9 +148,13 @@ impl App {
                 }
             }
             WaitingKind::Review { .. } => {
-                self.open_page(page, OpenAs::Kept);
-                // An Orb approved since needs no sheet.
-                let _ = self.review_orb(&item.orb.id);
+                self.session.ai.undismiss_orb_review(&item.orb.id);
+                let opened = crate::RunRef {
+                    run: String::new(),
+                    chat: String::new(),
+                    title: String::new(),
+                };
+                self.open_ai_run(&item.orb.id, Some(&opened), false);
             }
             WaitingKind::Question { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), true),
             WaitingKind::Limit { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), false),

@@ -38,20 +38,6 @@ The project holds:
 - `test/plugin.test.ts`: its test, which runs the built plugin against the mock host.
 - `package.json`, `tsconfig.json` and `vitest.config.ts`, which set up the kit, TypeScript and Vitest.
 
-## Use the kit from this repository
-
-The `@nouraapp` packages aren't on npm yet. To try the kit, build it from a clone of this repository and run its commands from there:
-
-```sh
-cd sdk/typescript
-npm ci
-npm run build
-node packages/create-plugin/dist/cli.js ~/word-count
-node packages/plugin-cli/dist/cli.js dev ~/word-count
-```
-
-To install the packages into a project instead, run `npm pack --workspaces` in `sdk/typescript` and `npm install` the four `.tgz` files it writes.
-
 ## Declare what the plugin needs
 
 `plugin.toml` names the plugin and lists its capabilities:
@@ -60,7 +46,7 @@ To install the packages into a project instead, run `npm pack --workspaces` in `
 id = "word-count"
 name = "Word count"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -72,7 +58,7 @@ name = "views"
 ```
 
 - `id`: lowercase letters, digits and hyphens, starting with a letter, up to 64 characters.
-- `icon`: optional, the icon the plugin's pages show in the rail and in menus: `book`, `calculator`, `chart`, `clock`, `done`, `folder`, `heart`, `image`, `link`, `moon`, `note`, `person`, `star` or `sun`. Without one, the rail shows the first letter of the page's title. Noura 0.7.1 and earlier refuse a manifest that names an icon.
+- `icon`: optional, the icon the plugin's pages show in the rail and in menus: `book`, `calculator`, `chart`, `clock`, `done`, `folder`, `heart`, `image`, `link`, `moon`, `note`, `person`, `star` or `sun`. Without one, the rail shows the first letter of the page's title. Noura 0.7.2 and earlier refuse a manifest that names an icon.
 - `version`: the plugin's semantic version.
 - `interface-version`: the version of Noura's plugin interface, `noura:plugin`, that the plugin is built against. The build reads the interface of this version.
 - `entry`: the path the build writes the component to. It ends in `.wasm` and sits inside the plugin's folder but outside `src`, such as `dist/plugin.wasm`. The build won't replace a file there that isn't a component.
@@ -82,16 +68,16 @@ Each `[[capabilities]]` table asks for one capability:
 
 | Capability | Lets the plugin | Interfaces |
 | --- | --- | --- |
-| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md) |
+| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md), [`links`](interfaces/links.md) |
 | `object-types` | Add its own object types with a properties panel, and create, change, move and delete their objects | [`object-types`](interfaces/object-types.md), [`objects`](interfaces/objects.md) |
-| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md) |
+| `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md), [`graph`](interfaces/graph.md), [`calendar-changes`](interfaces/calendar-changes.md) |
 | `network` with `hosts` | Send HTTPS requests to the hosts it lists | [`network`](interfaces/network.md) |
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
 | `tools`, optionally with `read-only` and `words` | Offer tools to AI assistants, name the ones that only read the workspace, declare which perform their effect once per idempotency key, and give the words Noura shows for each call | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
-| `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
+| `speech` | Record the microphone and the system audio, and turn speech into text on this device, with an indicator and sounds | [`speech`](interfaces/speech.md), [`recording-signals`](interfaces/recording-signals.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `paste` | Paste text into the app you're typing in, and copy text | [`paste`](interfaces/paste.md) |
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
@@ -104,11 +90,11 @@ A call the manifest doesn't cover fails with `capability-not-declared`, naming t
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.1`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@nouraapp/plugin-types/0.1.1`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents`, `configEvents` and `calendarChanges`, typed with `@nouraapp/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
-import type { Node } from 'noura:plugin/ui@0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
+import type { Node } from 'noura:plugin/ui@0.1.0';
 
 export const view: ViewExports = {
 	pages: () => [{ id: 'hello', title: 'Hello' }],
@@ -124,11 +110,11 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`errors`](interfaces/errors.md), [`buttons`](interfaces/buttons.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
-- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`errors`](interfaces/errors.md), [`buttons`](interfaces/buttons.md), [`links`](interfaces/links.md), [`graph`](interfaces/graph.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md), [`config-events`](interfaces/config-events.md) and [`calendar-changes`](interfaces/calendar-changes.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
-The [interface reference](reference/noura-plugin-0.1.1.md) lists every type and function, from the WIT's own comments.
+The [interface reference](reference/noura-plugin-0.1.2.md) lists every type and function, from the WIT's own comments.
 
 A plugin runs with limits:
 
@@ -143,6 +129,11 @@ A call that runs past a limit or throws fails on its own, and Noura starts the p
 `npm run dev` runs `noura-plugin dev`. It builds `src/plugin.ts` into the component that `entry` names, then builds again each time you save a file in `src` or `plugin.toml`. Noura watches the folder you installed from and reloads the plugin after each build, keeping its open pages. A build that fails prints why and leaves the last good component in place.
 
 A new build that asks for a capability or names a read-only tool you haven't approved waits in Settings > Plugins until you approve it.
+
+If a change doesn't show up with kit 0.1.0:
+
+- **No new `Built` line in the terminal**: save the file again.
+- **A new `Built` line, but the page still shows the old build**: quit Noura and open it again.
 
 ## Test it against the mock host
 
@@ -169,11 +160,11 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 - `providers`: the AI providers that `ai` lists.
 - `settings`: the plugin's saved settings, by scope, that `config` loads.
 
-`buttonIcons` holds the icon the plugin last gave each button, by node ID.
+`buttonIcons` holds the icon the plugin last gave each button, by node ID. `graphs` holds the picture it last drew in each panel, the same way.
 
 The host's methods drive each export:
 
-- Pages: `pages`, `view`, `texts`, `sidebar`, `rows`, `send` and `press`.
+- Pages: `pages`, `view`, `texts`, `sidebar`, `rows`, `send`, `press`, `changeable` and `changeEntry`.
 - Commands: `commands`, `runCommand`, as the palette runs one, and `callCommand`, as another plugin calls one.
 - The Inbox and Settings: `inboxSections`, `inboxSection`, `sendInbox`, `settingsPage`, `settings` and `sendSettings`.
 - Tools: `tools` and `callTool`.
@@ -200,12 +191,13 @@ Noura reads only those two files and installs nothing from an archive that holds
 
 ## Interface versions
 
-The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.1`, and the manifest's `interface-version` names it. A plugin built against an older version keeps running when you update Noura, with no rebuild, and the kit keeps building it. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were.
+The interface's version is part of every module name, such as `noura:plugin/workspace@0.1.2`, and the manifest's `interface-version` names it. A plugin built against an older version keeps running when you update Noura, with no rebuild, and the kit keeps building it. `@nouraapp/plugin-types` keeps the types of each version too. Import your plugin's export types from `@nouraapp/plugin-types/<version>`, the version its manifest names, and a kit update leaves them as they were.
 
 | Version | First in | Adds |
 |---|---|---|
-| `0.1.1` | The release after Noura 0.7.1 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `resolve-typed-link` in `workspace`, `links-from` in `navigation`, more of `ai` |
-| `0.1.0` | Noura 0.7.1 and earlier | |
+| `0.1.2` | Noura 0.8.2 | `calendar-changes` |
+| `0.1.1` | Noura 0.8.0 | `today` and `redraw-after` in `clock`, `notify-after` in `notifications`, `errors`, `buttons`, `links`, `graph`, `recording-signals`, `revision`, `resolve-typed-link` and `restricted-folder` in `workspace`, `links-from` in `navigation`, more of `ai` |
+| `0.1.0` | Noura 0.7.2 and earlier | |
 
 A plugin needs a Noura that runs its interface version. An earlier Noura refuses to install it, so name the oldest version that has what you call. Noura also refuses a plugin that was built against a newer version than its `interface-version` says.
 
@@ -219,4 +211,4 @@ A new 0.1.x version may add:
 
 It never changes or removes a function or a type that an earlier version has. That rules out adding a field to a record, a case to a variant or enum, or a function to an interface that plugins export, since a plugin already built lacks it. Declare a new type or interface instead. A change that can't follow this rule needs version 0.2.0.
 
-Two tests in CI hold Noura to this. One compares the interface with the frozen copy of each earlier version. The other installs plugins built against `0.1.0`, draws their pages, calls their tools and updates them.
+Two tests in CI hold Noura to this. One compares the interface with the frozen copy of each earlier version. The other installs plugins built against each earlier version, draws their pages, calls their tools and updates them.

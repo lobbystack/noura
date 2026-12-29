@@ -230,14 +230,14 @@
 				retenir.
 			</p>
 			<p class="m-0">
-				Tout hors fichiers et éditeur est une extension. Noura intègre six
-				extensions dès le départ (Tâches, Projets, Calendrier, Dictée,
-				Transcription de réunions et IA), et s’enrichit d’extensions
-				communautaires, maison ou créées avec des Orbs pour des outils comme un
-				minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
-				Branchez des clients d’IA externes via MCP ou activez la synchronisation
-				chiffrée de bout en bout avec le service hébergé de Noura ou votre
-				propre serveur.
+				Tout hors fichiers et éditeur est une extension. Tâches et Calendrier
+				sont livrées avec Noura. Projets, Graphe, Dictée, Transcription, Chat et
+				Orbs se téléchargent quand vous les ajoutez. Noura s’enrichit
+				d’extensions communautaires, maison ou créées avec des Orbs pour des
+				outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou
+				un CRM. Branchez des clients d’IA externes via MCP ou activez la
+				synchronisation chiffrée de bout en bout avec le service hébergé de
+				Noura ou votre propre serveur.
 			</p>
 			<p class="m-0">
 				Chaque page existe aussi en Markdown pour les agents à l’adresse

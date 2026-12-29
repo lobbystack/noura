@@ -13,12 +13,14 @@
 //! out with its sync account; without one, [`NoMembers`] says that members
 //! need an account.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub use sync_protocol::messages::InvitationStatus;
 use sync_protocol::policy::{PolicyChain, Snapshot};
 pub use sync_protocol::records::{Level, Role};
 pub use sync_protocol::types::{Digest, Id};
+pub use workspace_format::PERSON_NAME_MAX_CHARS;
 
 use crate::account::fingerprint;
 use crate::folder_sync::local_time;
@@ -26,6 +28,7 @@ pub use crate::shares::LinkText;
 use crate::sync::invitations::WorkspaceInvitation;
 use crate::sync::joining::InvitedRequest;
 use crate::sync::workspace::WorkspaceSync;
+pub use crate::sync::workspace::gains::Shown;
 
 /// What the section says while Noura keeps trying a server it can't reach.
 pub const UNREACHABLE: &str = "Can't reach the sync server. Noura keeps trying.";
@@ -153,8 +156,12 @@ pub struct FolderEntry {
 pub struct MoveEntry {
     /// The object.
     pub rid: Id,
-    /// What the row says.
-    pub label: String,
+    /// Where the file sits.
+    pub path: String,
+    /// How many people would newly see it, or 0 when that isn't known yet.
+    pub people: usize,
+    /// What this says, which your answer covers and nothing else.
+    pub shown: Shown,
 }
 
 /// A held folder, whose files wait for you (§9).
@@ -164,6 +171,8 @@ pub struct HeldEntry {
     pub folder: String,
     /// What the row says.
     pub label: String,
+    /// The accounts it counts.
+    pub people: BTreeSet<Id>,
 }
 
 /// What the Members section shows.
@@ -174,6 +183,9 @@ pub struct MembersScreen {
     pub unavailable: Option<String>,
     /// Your role.
     pub you: Option<Role>,
+    /// The name the other members see beside your cursor, when you may
+    /// write files and so may give one.
+    pub your_name: Option<String>,
     /// The members, you first.
     pub members: Vec<MemberEntry>,
     /// The open invitations, which owners and admins see.
@@ -349,6 +361,32 @@ impl MembersScreen {
         self
     }
 
+    /// Puts the name each member gave before the account it belongs to. The
+    /// account stays, as anyone may take any name.
+    pub fn with_names(mut self, sync: &WorkspaceSync) -> Self {
+        let grants = self.folders.iter_mut().flat_map(|folder| {
+            folder
+                .grants
+                .iter_mut()
+                .map(|grant| (grant.account, &mut grant.label))
+        });
+        let members = self
+            .members
+            .iter_mut()
+            .map(|member| (member.account, &mut member.label));
+        for (account, label) in members.chain(grants) {
+            let known = format!("Account {}", short(&account));
+            if let Some(rest) = label.strip_prefix(&known)
+                && let Some(name) = sync.name_of(&account)
+            {
+                // A comma ends who the label is about.
+                let name = name.replace(',', " ");
+                *label = format!("{name} ({}){rest}", short(&account));
+            }
+        }
+        self
+    }
+
     /// Adds the restricted folders, and what waits for you on this device.
     pub fn with_folders(mut self, policy: &PolicyChain, account: Id, sync: &WorkspaceSync) -> Self {
         let snapshot = policy.head_snapshot();
@@ -424,11 +462,9 @@ impl MembersScreen {
             .iter()
             .map(|review| MoveEntry {
                 rid: review.rid,
-                label: format!(
-                    "{} left a restricted folder. Moving it shows it to {}.",
-                    review.path,
-                    people(review.people)
-                ),
+                path: review.path.clone(),
+                people: review.people,
+                shown: review.shown.clone(),
             })
             .collect();
         let held = sync.held_files();
@@ -438,7 +474,8 @@ impl MembersScreen {
             .into_iter()
             .map(|folder| {
                 let files: Vec<_> = held.iter().filter(|f| f.folder == folder).collect();
-                let reach = files.iter().map(|f| f.people).max().unwrap_or(0);
+                let readers = files.iter().flat_map(|f| &f.readers).copied();
+                let reach: BTreeSet<Id> = readers.collect();
                 let count = match files.len() {
                     1 => "1 file".to_owned(),
                     n => format!("{n} files"),
@@ -447,8 +484,9 @@ impl MembersScreen {
                     folder: folder.to_owned(),
                     label: format!(
                         "{count} in {folder} wait for you. Confirming shows them to {}.",
-                        people(reach)
+                        people(reach.len())
                     ),
+                    people: reach,
                 }
             })
             .collect();
@@ -486,6 +524,8 @@ pub enum MembersAction {
         /// Your name, as the invitee sees it.
         your_name: String,
     },
+    /// Give the name the other members see.
+    SetName(String),
     /// Copy again the link of an invitation this computer sent.
     CopyLink(Id),
     /// The window copied the link.
@@ -539,9 +579,19 @@ pub enum MembersAction {
     /// Delete a restricted folder's restriction.
     DeleteFolder(Id),
     /// Confirm a move that would show a file to more people.
-    ConfirmMove(Id),
+    ConfirmMove {
+        /// The object.
+        rid: Id,
+        /// What the row said.
+        shown: Shown,
+    },
     /// Confirm where a held folder's files go.
-    ConfirmHeld(String),
+    ConfirmHeld {
+        /// The folder.
+        folder: String,
+        /// The accounts the row counted.
+        people: BTreeSet<Id>,
+    },
     /// Dismiss the warning about files moved into a restricted folder.
     DismissMovedIn,
 }
@@ -554,6 +604,7 @@ impl std::fmt::Debug for MembersAction {
                 .debug_struct("Invite")
                 .field("role", role)
                 .finish_non_exhaustive(),
+            MembersAction::SetName(_) => f.write_str("SetName"),
             MembersAction::CopyLink(id) => f.debug_tuple("CopyLink").field(id).finish(),
             MembersAction::Copied => f.write_str("Copied"),
             MembersAction::Revoke(id) => f.debug_tuple("Revoke").field(id).finish(),
@@ -583,8 +634,10 @@ impl std::fmt::Debug for MembersAction {
                 .field("domain", domain)
                 .finish_non_exhaustive(),
             MembersAction::DeleteFolder(id) => f.debug_tuple("DeleteFolder").field(id).finish(),
-            MembersAction::ConfirmMove(id) => f.debug_tuple("ConfirmMove").field(id).finish(),
-            MembersAction::ConfirmHeld(_) => f.write_str("ConfirmHeld"),
+            MembersAction::ConfirmMove { rid, .. } => {
+                f.debug_tuple("ConfirmMove").field(rid).finish()
+            }
+            MembersAction::ConfirmHeld { .. } => f.write_str("ConfirmHeld"),
             MembersAction::DismissMovedIn => f.write_str("DismissMovedIn"),
         }
     }

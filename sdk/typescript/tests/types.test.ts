@@ -56,6 +56,7 @@ test('after a new interface version, a 0.1.0 plugin keeps its types and a new on
 		expect((await readdir(join(types, 'generated'))).sort()).toEqual([
 			'0.1.0',
 			'0.1.1',
+			'0.1.2',
 			'0.2.0',
 			'versions.d.ts',
 		]);

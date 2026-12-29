@@ -13,8 +13,9 @@ use plugin_sdk::{
 
 use crate::{complete, reason, state, task::Task};
 
-/// The node ID of the name field a row shows while you rename its task.
-pub(crate) const RENAME: &str = "rename";
+/// The name field a row shows while you rename its task, before the task's
+/// ID.
+pub(crate) const RENAME: &str = "rename-task:";
 
 /// Give the row at `item` its menu, or the rename field while you rename
 /// its task.
@@ -23,7 +24,7 @@ pub(crate) fn add(view: &mut View, item: u32, task: &Task, renaming: bool) {
     if renaming {
         view.name_field(
             item,
-            RENAME,
+            &format!("{RENAME}{}", task.id),
             lang.pick("Task name", "Nom de la tâche", "Nombre de la tarea"),
             &task.title,
         );
@@ -149,17 +150,16 @@ pub(crate) fn stop_renaming() {
     state.rename_problem = None;
 }
 
-/// Rename the task being renamed to `name`. An empty or unchanged name
-/// keeps the old one. A rename that fails keeps the field open and says
-/// why.
-pub(crate) fn rename(name: &str) {
-    let Some(id) = state().renaming.clone() else {
-        return;
-    };
-    match rename_task(&id, name) {
-        Ok(()) => stop_renaming(),
-        Err(problem) => state().rename_problem = Some(problem),
+/// Rename the task `id` to `name`, which you typed in its row. An empty or
+/// unchanged name keeps the old one. A rename that fails keeps the field open
+/// and says why.
+pub(crate) fn rename(id: &str, name: &str) {
+    let renamed = rename_task(id, name);
+    let mut state = state();
+    if renamed.is_ok() && state.renaming.as_deref() == Some(id) {
+        state.renaming = None;
     }
+    state.rename_problem = renamed.err();
 }
 
 /// Rename the task `id` to `name`, in the folder it is in, against its

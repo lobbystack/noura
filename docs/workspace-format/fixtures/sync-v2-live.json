@@ -1231,6 +1231,56 @@
 		{
 			"expect": [
 				{
+					"rid": "459ce0ea0989b08ff5edcd4a6e3dbe28",
+					"verdict": "adopt"
+				},
+				{
+					"rid": "a2b2b0deb8ce7851571aa16a7a02d452",
+					"verdict": "adopt"
+				}
+			],
+			"kind": "journal_less_match",
+			"locals": [
+				{
+					"object_id": "",
+					"path": "A.md",
+					"revision": "a77d0578deb9a5e2222e9128a2158dd87c6ca69fe661f8761ebb2d0b76858251"
+				},
+				{
+					"object_id": "",
+					"path": "B.md",
+					"revision": "a77d0578deb9a5e2222e9128a2158dd87c6ca69fe661f8761ebb2d0b76858251"
+				}
+			],
+			"name": "files_with_the_same_bytes_go_to_the_objects_at_their_paths",
+			"objects": [
+				{
+					"object_id": "",
+					"rid": "a2b2b0deb8ce7851571aa16a7a02d452",
+					"states": [
+						{
+							"delete": false,
+							"path": "B.md",
+							"revision": "a77d0578deb9a5e2222e9128a2158dd87c6ca69fe661f8761ebb2d0b76858251"
+						}
+					]
+				},
+				{
+					"object_id": "",
+					"rid": "459ce0ea0989b08ff5edcd4a6e3dbe28",
+					"states": [
+						{
+							"delete": false,
+							"path": "A.md",
+							"revision": "a77d0578deb9a5e2222e9128a2158dd87c6ca69fe661f8761ebb2d0b76858251"
+						}
+					]
+				}
+			]
+		},
+		{
+			"expect": [
+				{
 					"rid": "a2b2b0deb8ce7851571aa16a7a02d452",
 					"verdict": "held"
 				},

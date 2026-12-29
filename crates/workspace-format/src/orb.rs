@@ -73,6 +73,12 @@ const TOOL_SEPARATOR: &str = "__";
 /// The longest avatar, in characters: an emoji or a few letters.
 const MAX_AVATAR_CHARS: usize = 16;
 
+/// The longest routine title, in characters.
+pub const MAX_ROUTINE_TITLE_CHARS: usize = 100;
+
+/// The longest routine task, in characters.
+pub const MAX_ROUTINE_TASK_CHARS: usize = 2_000;
+
 /// The schema of an Orb, in canonical order.
 pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"avatar","kind":"string","nullable":true},
@@ -85,6 +91,13 @@ pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"writes","kind":{"list":"string"},"default":[]},
   {"name":"memory","kind":{"reference":"*"},"nullable":true},
   {"name":"triggers","kind":{"list":"string"},"default":[]},
+  {"name":"routines","kind":{"list":{"object":[
+    {"name":"id","kind":"string"},
+    {"name":"title","kind":"string"},
+    {"name":"trigger","kind":"string"},
+    {"name":"task","kind":"string","nullable":true},
+    {"name":"enabled","kind":"boolean"}
+  ]}},"default":[]},
   {"name":"network","kind":{"list":"string"},"default":[]},
   {"name":"connectors","kind":{"list":"string"},"default":[]},
   {"name":"env","kind":{"list":"string"},"default":[]},
@@ -114,6 +127,7 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"executor","kind":"string","nullable":true},
   {"name":"epoch","kind":"number","default":0},
   {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"turn","kind":"number","nullable":true},
   {"name":"manifest_version","kind":"number","nullable":true},
   {"name":"toolchains","kind":{"list":"string"},"default":[]},
   {"name":"programs","kind":{"list":"string"},"default":[]},
@@ -198,6 +212,8 @@ pub struct Orb {
     /// The link to its memory file, between `[[` and `]]`.
     pub memory: Option<String>,
     pub triggers: Vec<Trigger>,
+    /// Named, per-task, toggleable routines.
+    pub routines: Vec<Routine>,
     /// The hosts its web, code and connector calls may reach, beyond web
     /// search and page reads.
     pub network: Vec<String>,
@@ -215,6 +231,45 @@ pub struct Orb {
     pub approval: ApprovalMode,
     /// You paused it: none of its triggers fire.
     pub paused: bool,
+}
+
+/// A named, toggleable routine of an Orb.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Routine {
+    /// Stable identifier unique within the Orb (1..=64 ASCII letters, digits,
+    /// `_` or `-`).
+    pub id: String,
+    /// Short human-facing title (single line, 1..=100 chars).
+    pub title: String,
+    /// Schedule, event or watch trigger.
+    pub trigger: Trigger,
+    /// Optional task instructions for this routine (up to 2,000 chars).
+    pub task: Option<String>,
+    /// Whether this routine is active.
+    pub enabled: bool,
+}
+
+impl Routine {
+    /// The routine as an Orb's frontmatter holds it.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "id": self.id,
+            "title": self.title,
+            "trigger": self.trigger.canonical(),
+            "task": self.task,
+            "enabled": self.enabled,
+        })
+    }
+}
+
+/// Whether `id` is a valid routine identifier: 1 to 64 ASCII letters, digits,
+/// `_` or `-`.
+pub fn valid_routine_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
 /// Why an Orb's file doesn't make an Orb, naming the first property that
@@ -339,6 +394,56 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         }
         triggers.push(trigger);
     }
+    let mut routines = Vec::new();
+    let mut seen_routines = BTreeSet::new();
+    if let Some(entries) = properties.get("routines").and_then(Value::as_array) {
+        for entry in entries {
+            let Some(id) = entry.get("id").and_then(Value::as_str) else {
+                return Err(OrbProblem::new("routines", "wrong_type"));
+            };
+            if !valid_routine_id(id) {
+                return Err(OrbProblem::new("routines", "invalid_routine"));
+            }
+            if !seen_routines.insert(id.to_owned()) {
+                return Err(OrbProblem::new("routines", "duplicate_routine"));
+            }
+            let Some(title) = entry.get("title").and_then(Value::as_str) else {
+                return Err(OrbProblem::new("routines", "wrong_type"));
+            };
+            if !single_line(title) || title.chars().count() > MAX_ROUTINE_TITLE_CHARS {
+                return Err(OrbProblem::new("routines", "invalid_routine"));
+            }
+            let Some(trigger_text) = entry.get("trigger").and_then(Value::as_str) else {
+                return Err(OrbProblem::new("routines", "wrong_type"));
+            };
+            let trigger =
+                Trigger::parse(trigger_text).map_err(|code| OrbProblem::new("routines", code))?;
+            let task = match entry.get("task") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => {
+                    let trimmed = text.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().count() > MAX_ROUTINE_TASK_CHARS {
+                        return Err(OrbProblem::new("routines", "invalid_routine"));
+                    } else {
+                        Some(trimmed.to_owned())
+                    }
+                }
+                Some(_) => return Err(OrbProblem::new("routines", "wrong_type")),
+            };
+            let Some(enabled) = entry.get("enabled").and_then(Value::as_bool) else {
+                return Err(OrbProblem::new("routines", "wrong_type"));
+            };
+            routines.push(Routine {
+                id: id.to_owned(),
+                title: title.trim().to_owned(),
+                trigger,
+                task,
+                enabled,
+            });
+        }
+    }
     let network = distinct(properties.get("network"), "network", "host", valid_host)?;
     let connectors = distinct(
         properties.get("connectors"),
@@ -380,6 +485,7 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         writes,
         memory,
         triggers,
+        routines,
         network,
         connectors,
         env,
@@ -542,11 +648,23 @@ impl Orb {
         } else {
             sorted(self.writes.clone())
         };
+        let triggers = sorted(
+            self.triggers
+                .iter()
+                .map(Trigger::canonical)
+                .chain(
+                    self.routines
+                        .iter()
+                        .filter(|routine| routine.enabled)
+                        .map(|routine| routine.trigger.canonical()),
+                )
+                .collect(),
+        );
         Capabilities {
             tools: sorted(self.tools.iter().map(ToString::to_string).collect()),
             reads: sorted(self.reads.clone()),
             writes,
-            triggers: sorted(self.triggers.iter().map(Trigger::canonical).collect()),
+            triggers,
             network: sorted(self.network.clone()),
             connectors: sorted(self.connectors.clone()),
             env: sorted(self.env.clone()),
@@ -1304,8 +1422,8 @@ impl FromStr for Schedule {
 }
 
 /// A schedule from words a person types, such as `every weekday at 8`,
-/// `every day at 9:00` or `every Monday at 9`, or a `schedule` trigger as
-/// an Orb's file writes it. Fails with the same codes as
+/// `every day at 9:00` or `every Monday at 9`, in English, French or
+/// Spanish, or a `schedule` trigger as an Orb's file writes it. Fails with the same codes as
 /// [`Schedule::parse`].
 pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
     let trimmed = text.trim();
@@ -1313,18 +1431,53 @@ pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
         return Schedule::parse(pattern);
     }
     let lowered = trimmed.to_lowercase();
-    let rest = lowered
-        .strip_prefix("every ")
-        .or_else(|| lowered.strip_prefix("each "))
-        .unwrap_or(&lowered);
-    let (days, time) = rest.split_once(" at ").ok_or("invalid_trigger")?;
+    let rest = [
+        "every ",
+        "each ",
+        "tous les ",
+        "toutes les ",
+        "chaque ",
+        "todos los ",
+        "cada ",
+        "los ",
+    ]
+    .iter()
+    .find_map(|word| lowered.strip_prefix(word))
+    .unwrap_or(&lowered);
+    let (days, time) = [" at ", " à ", " a las ", " a la "]
+        .iter()
+        .find_map(|word| rest.split_once(word))
+        .ok_or("invalid_trigger")?;
+    // Optional 12-hour meridiem (`am`/`pm`, `a.m.`/`p.m.`).
     let time = time.trim();
+    let (time, meridiem) = if let Some(rest) = time
+        .strip_suffix("a.m.")
+        .or_else(|| time.strip_suffix("am"))
+    {
+        (rest.trim(), Some(false))
+    } else if let Some(rest) = time
+        .strip_suffix("p.m.")
+        .or_else(|| time.strip_suffix("pm"))
+    {
+        (rest.trim(), Some(true))
+    } else {
+        (time, None)
+    };
+    // French writes 8:30 as `8h30` or `8 h 30`.
+    let time = time.replace('h', ":");
+    let time = time.strip_suffix([':', ' ']).unwrap_or(&time).trim();
     let (hour, minute) = match time.split_once(':') {
         Some((hour, minute)) => (hour.trim(), minute.trim()),
         None => (time, "0"),
     };
-    let hour: u8 = hour.parse().map_err(|_| "invalid_trigger")?;
+    let raw_hour: u8 = hour.parse().map_err(|_| "invalid_trigger")?;
     let minute: u8 = minute.parse().map_err(|_| "invalid_trigger")?;
+    let hour = match meridiem {
+        Some(false) if (1..=12).contains(&raw_hour) => raw_hour % 12,
+        Some(true) if (1..=12).contains(&raw_hour) => (raw_hour % 12) + 12,
+        Some(_) => return Err("invalid_trigger"),
+        None => raw_hour,
+    };
     if hour > 23 || minute > 59 {
         return Err("invalid_trigger");
     }
@@ -1335,24 +1488,32 @@ pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
             other => other.strip_suffix('s').unwrap_or(other),
         };
         Some(match singular {
-            "sunday" | "sun" => 0,
-            "monday" | "mon" => 1,
-            "tuesday" | "tue" | "tues" => 2,
-            "wednesday" | "wed" => 3,
-            "thursday" | "thu" | "thur" | "thurs" => 4,
-            "friday" | "fri" => 5,
-            "saturday" | "sat" => 6,
+            "sunday" | "sun" | "dimanche" | "domingo" => 0,
+            "monday" | "mon" | "lundi" | "lune" => 1,
+            "tuesday" | "tue" | "tues" | "mardi" | "marte" => 2,
+            "wednesday" | "wed" | "mercredi" | "miércole" | "miercole" => 3,
+            "thursday" | "thu" | "thur" | "thurs" | "jeudi" | "jueve" => 4,
+            "friday" | "fri" | "vendredi" | "vierne" => 5,
+            "saturday" | "sat" | "samedi" | "sábado" | "sabado" => 6,
             _ => return None,
         })
     };
     let days = days.trim();
     let weekday_field = match days {
-        "day" | "days" | "daily" => "*".to_owned(),
-        "weekday" | "weekdays" => "1-5".to_owned(),
-        "weekend" | "weekends" => "0,6".to_owned(),
+        "day" | "days" | "daily" | "jour" | "jours" | "día" | "días" | "dia" | "dias" => {
+            "*".to_owned()
+        }
+        "weekday" | "weekdays" | "en semaine" | "entre semana" => "1-5".to_owned(),
+        "weekend" | "weekends" | "week-end" | "week-ends" | "la fin de semaine"
+        | "fines de semana" => "0,6".to_owned(),
         other => {
             let mut list = Vec::new();
-            for part in other.split([',', '&']).flat_map(|part| part.split(" and ")) {
+            for part in other
+                .split([',', '&'])
+                .flat_map(|part| part.split(" and "))
+                .flat_map(|part| part.split(" et "))
+                .flat_map(|part| part.split(" y "))
+            {
                 let part = part.trim();
                 let Some(day) = weekday(part) else {
                     return Err("invalid_trigger");
@@ -1373,6 +1534,17 @@ pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
 /// event's object and its revision. Run records hold it.
 pub fn trigger_key(orb: &str, trigger: &Trigger, occurrence: &str) -> String {
     format!("{orb}|{}|{occurrence}", trigger.canonical())
+}
+
+/// The key that names one firing of the named routine `routine_id` of the
+/// Orb `orb`, keeping distinct routines on the same trigger independent.
+pub fn routine_trigger_key(
+    orb: &str,
+    routine_id: &str,
+    trigger: &Trigger,
+    occurrence: &str,
+) -> String {
+    format!("{orb}|{routine_id}|{}|{occurrence}", trigger.canonical())
 }
 
 /// The ID of the run a trigger key starts: the first 128 bits of a BLAKE3
@@ -1559,6 +1731,8 @@ pub struct OrbRun {
     pub epoch: u64,
     /// The epoch that wrote each step, oldest first.
     pub step_epochs: Vec<u64>,
+    /// The number of its chat's turn that it took, or none without one.
+    pub turn: Option<u32>,
     /// The toolchain manifest version the run used, when it used one.
     pub manifest_version: Option<u64>,
     /// The toolchains the run used, as `<tool> · <version> · <id>`.
@@ -1867,6 +2041,10 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("step_epochs", "wrong_type"))?,
         Some(_) => return Err(OrbProblem::new("step_epochs", "wrong_type")),
     };
+    let turn = match properties.get("turn") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(count("turn")?),
+    };
     let manifest_version = match properties.get("manifest_version") {
         None | Some(Value::Null) => None,
         Some(value) => Some(
@@ -1963,6 +2141,7 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         executor: optional_string(properties.get("executor")),
         epoch,
         step_epochs,
+        turn,
         manifest_version,
         toolchains,
         programs,
@@ -2198,6 +2377,72 @@ mod tests {
     }
 
     #[test]
+    fn schedules_read_in_english_french_and_spanish() {
+        for (words, pattern) in [
+            ("every day at 8:00", "0 8 * * *"),
+            ("Weekdays at 9", "0 9 * * 1-5"),
+            ("every Sunday at 6:00 pm", "0 18 * * 0"),
+            ("every day at 12am", "0 0 * * *"),
+            ("every day at 12:30 PM", "30 12 * * *"),
+            ("Tous les jours à 8:00", "0 8 * * *"),
+            ("chaque jour à 8h", "0 8 * * *"),
+            ("en semaine à 8 h 30", "30 8 * * 1-5"),
+            ("tous les lundis et jeudis à 17h15", "15 17 * * 1,4"),
+            ("Todos los días a las 8:00", "0 8 * * *"),
+            ("los martes a la 1", "0 1 * * 2"),
+            ("entre semana a las 9:30", "30 9 * * 1-5"),
+        ] {
+            let read = parse_schedule_words(words).map(|schedule| schedule.pattern().to_owned());
+            assert_eq!(read.as_deref(), Ok(pattern), "{words}");
+        }
+        for words in [
+            "tous les jours",
+            "à 8h",
+            "every day at 8h75",
+            "every day at 13pm",
+            "now and then",
+        ] {
+            assert!(parse_schedule_words(words).is_err(), "{words}");
+        }
+    }
+
+    #[test]
+    fn enabled_routines_contribute_to_capabilities_and_disabled_do_not() {
+        let with_enabled = read_orb(&orb(serde_json::json!({
+            "routines": [
+                {
+                    "id": "routine_1",
+                    "title": "Weekly reminder to text Mom",
+                    "trigger": "schedule 0 18 * * 0",
+                    "task": "Remind me to text Mom.",
+                    "enabled": true,
+                },
+                {
+                    "id": "routine_2",
+                    "title": "Paused check",
+                    "trigger": "schedule 0 9 * * 1",
+                    "task": null,
+                    "enabled": false,
+                }
+            ]
+        })))
+        .unwrap();
+        assert_eq!(
+            with_enabled.capabilities().triggers,
+            vec!["schedule 0 18 * * 0"]
+        );
+
+        let legacy_equiv = read_orb(&orb(serde_json::json!({
+            "triggers": ["schedule 0 18 * * 0"]
+        })))
+        .unwrap();
+        assert_eq!(
+            with_enabled.capabilities().hash(),
+            legacy_equiv.capabilities().hash()
+        );
+    }
+
+    #[test]
     fn an_orb_reads_with_its_defaults() {
         let read = read_orb(&orb(serde_json::json!({}))).unwrap();
         assert!(read.tools.is_empty());
@@ -2390,6 +2635,7 @@ mod conformance {
                 let expected = &case["orb"];
                 let tools: Vec<String> = orb.tools.iter().map(ToString::to_string).collect();
                 let triggers: Vec<String> = orb.triggers.iter().map(Trigger::canonical).collect();
+                let routines: Vec<Value> = orb.routines.iter().map(Routine::value).collect();
                 let actual = serde_json::json!({
                     "title": orb.title,
                     "instructions": orb.instructions,
@@ -2402,6 +2648,7 @@ mod conformance {
                     "writes": orb.writes,
                     "memory": orb.memory,
                     "triggers": triggers,
+                    "routines": routines,
                     "network": orb.network,
                     "connectors": orb.connectors,
                     "env": orb.env,
@@ -2546,6 +2793,7 @@ mod conformance {
                     "executor": run.executor,
                     "epoch": run.epoch,
                     "step_epochs": run.step_epochs,
+                    "turn": run.turn,
                     "manifest_version": run.manifest_version,
                     "toolchains": run.toolchains.iter().map(Toolchain::entry).collect::<Vec<_>>(),
                     "programs": run.programs,

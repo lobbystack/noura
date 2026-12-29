@@ -22,7 +22,7 @@ Turning Tasks off hides its page and stops its tools while leaving every task `.
 
 ## Create a task
 
-Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New task**. In the **New task name** field, type a name and press <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura saves the task as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
+Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) and run **New task**. In the **New task name** field, type a name and press <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura saves the task as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
 
 When AI chat or the MCP server is enabled, assistants can call the Tasks plugin’s `list`, `create`, `update`, and `complete` tools, and other plugins can call its `create`, `update`, `complete`, `reopen`, and `list` commands.
 
@@ -38,7 +38,7 @@ The Tasks sidebar lists four built-in views alongside one view per project and o
 
 Within a view, tasks group under **Overdue**, **Today**, **Upcoming**, **No date**, and **Completed**. Each task row includes a menu to open, rename, check off, or move the file to the trash.
 
-Click **Filters** in the page heading to narrow the current view. You can combine filters by status, project (any, none, or a specific project), assignee (any, none, or a specific name ignoring case), folder, and due date (**due by**). Active filters stay visible above the list until you clear them.
+Click **Filters** in the page heading to narrow the current view. You can combine filters by status, project (any, none, or a specific project), assignee (any, none, or a specific name ignoring case), folder, and due date (**Due on or before**). Active filters stay visible above the list until you clear them.
 
 ## Edit details and subtasks
 

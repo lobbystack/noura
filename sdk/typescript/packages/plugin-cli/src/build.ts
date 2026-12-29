@@ -15,7 +15,7 @@ import {
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type Manifest, readManifest } from './manifest.js';
@@ -100,6 +100,13 @@ export const tools = part(exported('tools'), {
 });
 `;
 
+/** The same for the interface that 0.1.2 added. */
+const CALENDAR_CHANGES = `export const calendarChanges = part(exported('calendarChanges'), {
+	changeable: nothing,
+	changed: ignore,
+});
+`;
+
 /** A console whose every method does nothing. */
 const QUIET_CONSOLE = `const nothing = () => {};
 export default new Proxy({}, { get: () => nothing });
@@ -120,6 +127,10 @@ export async function build(folder: string): Promise<Built> {
 			`plugin.toml asks for plugin interface ${manifest.interfaceVersion}, which this version of the kit doesn't build.`,
 		);
 	}
+	const interfaces = await readFile(join(wit, 'plugin.wit'), 'utf8');
+	const defaults = interfaces.includes('\ninterface calendar-changes {')
+		? DEFAULTS + CALENDAR_CHANGES
+		: DEFAULTS;
 	const component = await componentPath(folder, manifest.entry);
 	const work = await mkdtemp(join(tmpdir(), 'noura-plugin-'));
 	try {
@@ -127,7 +138,7 @@ export async function build(folder: string): Promise<Built> {
 		const imported = source.split(sep).join('/');
 		await writeFile(
 			entry,
-			`// @ts-nocheck\nimport * as plugin from ${JSON.stringify(imported)};\n${DEFAULTS}`,
+			`// @ts-nocheck\nimport * as plugin from ${JSON.stringify(imported)};\n${defaults}`,
 		);
 		// Noura gives plugins no console, so `console` is one that drops
 		// what it's given rather than one the host would have to provide.
@@ -144,11 +155,64 @@ export async function build(folder: string): Promise<Built> {
 		// a component.
 		const staged = `${component}.${process.pid}.tmp`;
 		await writeFile(staged, await readFile(out));
-		await rename(staged, component);
+		await replace(staged, component);
 	} finally {
-		await rm(work, { recursive: true, force: true });
+		await discard(work);
 	}
 	return { manifest, component, milliseconds: performance.now() - started };
+}
+
+/** How long a build waits for another program to let go of the component. */
+const HELD_MS = 5_000;
+
+/** What Windows answers to a rename over a file that a program has open. */
+const HELD = ['EPERM', 'EACCES', 'EBUSY'];
+
+/**
+ * Move `staged` over `component`. Windows refuses while any program has
+ * the component open, as Noura and antivirus software do for a moment, so
+ * there it tries again until `patience` milliseconds went by.
+ */
+export async function replace(
+	staged: string,
+	component: string,
+	{
+		move = rename,
+		windows = process.platform === 'win32',
+		patience = HELD_MS,
+	} = {},
+): Promise<void> {
+	const deadline = performance.now() + patience;
+	for (;;) {
+		try {
+			await move(staged, component);
+			return;
+		} catch (error) {
+			const held =
+				windows && HELD.includes((error as NodeJS.ErrnoException).code ?? '');
+			if (held && performance.now() < deadline) {
+				await new Promise((wait) => setTimeout(wait, 20));
+				continue;
+			}
+			await discard(staged);
+			if (held) {
+				throw new BuildError(
+					`The build can't replace ${basename(component)}, because another program has it open. Close that program and build again.`,
+				);
+			}
+			throw error;
+		}
+	}
+}
+
+/**
+ * Remove what a build leaves behind. A file that another program still
+ * has open stays, since that doesn't make the build a failure.
+ */
+async function discard(path: string): Promise<void> {
+	await rm(path, { recursive: true, force: true, maxRetries: 5 }).catch(
+		() => {},
+	);
 }
 
 /** What a build reports: the plugin, where it went and how long it took. */

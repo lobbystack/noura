@@ -1,6 +1,6 @@
 # Record and transcribe speech
 
-The `speech` interface records the microphone and the sound other apps play, and turns speech into text with models on this device. Import it from `noura:plugin/speech@0.1.1`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
+The `speech` interface records the microphone and the sound other apps play, and turns speech into text with models on this device. Import it from `noura:plugin/speech@0.1.0`. Each call needs the `speech` capability; without it, the call throws `capability-not-declared` with `speech`.
 
 Noura records and transcribes on threads of its own, so each call returns at once. Start a recording, then read its text whenever Noura draws your views again or hands you a kernel event. Nothing you say leaves the device.
 
@@ -8,7 +8,7 @@ Models live in the app data folder on this device, never in the workspace, and n
 
 ## Functions
 
-- `models()`: the models in Noura's catalog, the downloaded ones first. Each has an `id`, such as `parakeet-ultra`, a `name`, its `languages`, its `size` in bytes, whether it shows text while you speak (`streaming`), whether it translates into English (`translation`), whether it's `downloaded` and whether Noura `recommended` it for your language. The catalog holds only models whose license allows commercial use.
+- `models()`: the models in Noura's catalog, the downloaded ones first. Each has an `id`, such as `parakeet-ultra`, a `name`, its `languages`, its `size` in bytes, whether it shows text while you speak (`streaming`), whether it translates into English (`translation`), whether it's `downloaded` and whether Noura `recommended` it for your language. Until you set a speech language, that's the language Noura shows and your computer's. The catalog holds only models whose license allows commercial use.
 - `microphones()`: the microphones this computer has now, each with an `id`, a `name` and whether it's the default (`isDefault`).
 - `readPreferences()` and `setPreferences(preferences)`: your plugin's choices on this device: a `model`, a `microphone`, whether recordings hear the system audio (`systemAudio`) and a `language`. Leave one out for Noura's recommendation or the computer's default. Noura keeps them in the app data folder.
 - `start(options)`: start a recording and get its ID. Pass the `sources`, `microphone` and `system-audio`, and optionally a `model`, a `microphone` and a `language` in place of your preferences. It throws `failed` when the model isn't downloaded or a microphone can't open.
@@ -30,7 +30,7 @@ This plugin adds a page that records you and shows the text so far. Its manifest
 id = "example-speech"
 name = "Listen"
 version = "0.1.0"
-interface-version = "0.1.1"
+interface-version = "0.1.0"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -44,13 +44,13 @@ name = "views"
 `handleEvent` starts and stops the recording, and `render` reads it each time Noura draws the page:
 
 ```ts
-import type { ViewExports } from '@nouraapp/plugin-types/0.1.1';
+import type { ViewExports } from '@nouraapp/plugin-types/0.1.0';
 import {
 	readRecording,
 	start,
 	stop,
-} from 'noura:plugin/speech@0.1.1';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.1';
+} from 'noura:plugin/speech@0.1.0';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
 
 /** The recording you started last. */
 let recording: string | undefined;
@@ -114,4 +114,5 @@ export const view: ViewExports = {
 - A model that doesn't stream shows text in chunks, a few seconds behind, as Noura cuts the audio where you pause.
 - A device that changes mid-recording, such as headphones you unplug, doesn't stop the recording: Noura moves to the computer's default.
 - The plugin hears about a recording that changes state, as when it finishes after `stop`, through a [kernel event](kernel-events.md).
+- To show Noura's indicator and play its sounds while you record, start the recording through [`recording-signals`](recording-signals.md).
 - The mock host has no microphone and no model, so `start` fails there.

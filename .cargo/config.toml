@@ -6,3 +6,8 @@
 # diagnostic events through the operating system (ADR 0011). orb-runtime's
 # build script fails a Windows build that doesn't see this empty value.
 MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
+# Keeps transcribe.cpp from linking the BLAS library it finds on the build
+# machine. Ubuntu's libblas.so.3 has the cblas functions it calls. Fedora,
+# openSUSE and Arch keep them in libcblas.so.3, so a program linked on Ubuntu
+# doesn't start there. macOS uses Accelerate either way.
+TRANSCRIBE_CMAKE_ARGS = "-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"

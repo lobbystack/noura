@@ -17,7 +17,12 @@ use plugin_host::{
     ClockReading, DeviceClock, DeviceLocale, Navigation, Placement, ServiceError, SettingsSection,
 };
 
-use crate::{LanguageChoice, OpenAs, System, session::WindowKey, settings::settings_section};
+use super::ticks::Written;
+use crate::{
+    EntryMove, LanguageChoice, OpenAs, System,
+    session::WindowKey,
+    settings::{AI_OF, SPEECH_OF, settings_section},
+};
 
 /// Something a plugin asked a window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +37,43 @@ pub(crate) enum Opening {
     Page(String),
     /// Move the object with this stable ID to the trash.
     Trash(String),
-    /// Open Settings on the section with this ID.
-    Settings(&'static str),
+    /// Open Settings on the section with this ID, which may be a plugin's
+    /// own page.
+    Settings(String),
+    /// Offer to undo what the plugin wrote when you checked the box of the
+    /// item with this node ID.
+    Ticked { item: String, written: Vec<Written> },
+    /// Say that the text you `typed` wasn't saved, since the one you typed
+    /// it over changed elsewhere, and offer to copy it.
+    ChangedElsewhere { typed: String },
+    /// Remember that the plugin saved the text you `typed` in the field
+    /// `node` to the file of `object`.
+    Saved {
+        object: String,
+        node: String,
+        typed: String,
+    },
+    /// Say that the text you `typed` wasn't saved, since its plugin didn't
+    /// take it in time, and offer to copy it.
+    NotTaken { typed: String },
+    /// Say that the plugin moved the entry you dropped, and offer to undo
+    /// what it wrote for it, on the rail page with this ID.
+    EntryMoved {
+        page: String,
+        moved: EntryMove,
+        written: Vec<Written>,
+    },
+    /// Say why the entry you dropped stayed where it was.
+    EntryStayed { title: String, why: Stayed },
+}
+
+/// Why a calendar entry you dropped stayed where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stayed {
+    /// It has another time than you saw, or it went away.
+    ChangedElsewhere,
+    /// The plugin couldn't save it.
+    Failed,
 }
 
 /// The requests waiting for each window, oldest first.
@@ -60,6 +100,9 @@ pub(crate) struct Navigator {
     /// The thread whose current call answers a kernel event, such as a
     /// shortcut press, which counts as something you did without a window.
     kernel: Mutex<Option<ThreadId>>,
+    /// The thread whose current call answers an event on the plugin's own
+    /// page in Settings.
+    settings: Mutex<Option<ThreadId>>,
     openings: Openings,
     link_sources: LinkSources,
 }
@@ -70,6 +113,7 @@ impl Navigator {
             plugin: plugin.to_owned(),
             origin: Mutex::new(None),
             kernel: Mutex::new(None),
+            settings: Mutex::new(None),
             openings,
             link_sources: LinkSources::default(),
         }
@@ -79,6 +123,15 @@ impl Navigator {
     /// the app that draws them.
     pub(crate) fn link_sources(&self) -> LinkSources {
         self.link_sources.clone()
+    }
+
+    /// The files the plugin said its texts come from.
+    pub(super) fn sources(&self) -> Vec<String> {
+        let sources = self
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        sources.values().cloned().collect()
     }
 
     /// Note that the plugin's next calls on this thread answer what you
@@ -100,6 +153,26 @@ impl Navigator {
             .unwrap_or_else(|error| error.into_inner()) = answering.then(|| thread::current().id());
     }
 
+    /// Note that the plugin's next calls on this thread answer an event on
+    /// its page in Settings, or don't when `false`.
+    pub(crate) fn set_settings(&self, answering: bool) {
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = answering.then(|| thread::current().id());
+    }
+
+    /// Whether the call running on this thread answers something you did on
+    /// the plugin's own page in Settings.
+    pub(crate) fn answering_settings(&self) -> bool {
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            == Some(thread::current().id())
+            && self.answering()
+    }
+
     /// Whether the call running on this thread answers something you did:
     /// an action in a window or a kernel event.
     pub(crate) fn answering(&self) -> bool {
@@ -117,14 +190,21 @@ impl Navigator {
                 == Some(here)
     }
 
-    fn request(&self, opening: Opening) -> Result<(), ServiceError> {
+    /// Ask the window you acted in for `opening`.
+    pub(super) fn request(&self, opening: Opening) -> Result<(), ServiceError> {
         let refusal = match opening {
             Opening::Trash(_) => "Noura trashes things only when you act.",
             Opening::Object { .. }
             | Opening::Path { .. }
             | Opening::Url(_)
             | Opening::Page(_)
-            | Opening::Settings(_) => REFUSED,
+            | Opening::Settings(_)
+            | Opening::Ticked { .. }
+            | Opening::ChangedElsewhere { .. }
+            | Opening::Saved { .. }
+            | Opening::NotTaken { .. }
+            | Opening::EntryMoved { .. }
+            | Opening::EntryStayed { .. } => REFUSED,
         };
         let origin = *self
             .origin
@@ -214,10 +294,12 @@ impl Navigation for Navigator {
 
     fn open_settings(&self, section: SettingsSection) -> Result<(), ServiceError> {
         let id = match section {
-            SettingsSection::Plugins => settings_section::PLUGINS,
-            SettingsSection::Ai => settings_section::AI,
-            SettingsSection::Sync => settings_section::SYNC,
-            SettingsSection::Speech => settings_section::SPEECH,
+            // The AI settings and the speech models show on the page of each
+            // plugin that uses them, so the one that asks opens its own.
+            SettingsSection::Ai => format!("{AI_OF}{}", self.plugin),
+            SettingsSection::Speech => format!("{SPEECH_OF}{}", self.plugin),
+            SettingsSection::Plugins => settings_section::PLUGINS.to_owned(),
+            SettingsSection::Sync => settings_section::SYNC.to_owned(),
         };
         self.request(Opening::Settings(id))
     }
@@ -294,7 +376,7 @@ mod tests {
             *openings.lock().unwrap(),
             [
                 (window, Opening::Page("plugin:probe:events".to_owned())),
-                (window, Opening::Settings(settings_section::AI)),
+                (window, Opening::Settings("ai-providers:probe".to_owned())),
             ]
         );
     }

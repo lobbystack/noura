@@ -1521,6 +1521,35 @@
 			"path": "Note.md",
 			"existing": "---\r\nid: note_01j00000000000000000000000\r\ntype: note\r\ntags: [a,   b]\r\n---\r\nBody",
 			"expected": "---\r\nid: note_01j00000000000000000000000\r\ntype: note\r\ntags: [a,   b]\r\n---\r\nBody"
+		},
+		{
+			"name": "a property edit keeps a created and an updated that aren't strings",
+			"path": "Note.md",
+			"existing": "---\nid: note_01j00000000000000000000000\ntype: note\nupdated: {day: 1, by: Ada}\ncreated: 20261001\n---\nBody\n",
+			"set_properties": {"status": "done"},
+			"expected": "---\nid: note_01j00000000000000000000000\ntype: note\nstatus: done\ncreated: 20261001\nupdated:\n  by: Ada\n  day: 1\n---\nBody\n"
+		},
+		{
+			"name": "a property edit keeps a created and an updated left empty",
+			"path": "Note.md",
+			"existing": "---\nid: note_01j00000000000000000000000\ntype: note\ncreated:\nupdated:\n---\nBody\n",
+			"set_properties": {"status": "done"},
+			"expected": "---\nid: note_01j00000000000000000000000\ntype: note\nstatus: done\ncreated: null\nupdated: null\n---\nBody\n"
+		},
+		{
+			"name": "a save that sets updated replaces one that isn't a string and keeps created",
+			"path": "Note.md",
+			"existing": "---\nid: note_01j00000000000000000000000\ntype: note\ncreated: 20261001\nupdated: 3\n---\nBody\n",
+			"set_properties": {"status": "done"},
+			"set_updated": "2026-12-26T12:00:00Z",
+			"expected": "---\nid: note_01j00000000000000000000000\ntype: note\nstatus: done\ncreated: 20261001\nupdated: 2026-12-26T12:00:00Z\n---\nBody\n"
+		},
+		{
+			"name": "a property edit reads .nan and .inf as null and shortens a decimal to a 64-bit float",
+			"path": "Note.md",
+			"existing": "---\nid: note_01j00000000000000000000000\ntype: note\na: .nan\nb: -.inf\nc: 0.1234567890123456789\n---\nBody\n",
+			"set_properties": {"status": "done"},
+			"expected": "---\nid: note_01j00000000000000000000000\ntype: note\na: null\nb: null\nc: 0.12345678901234568\nstatus: done\n---\nBody\n"
 		}
 	],
 	"domain_markers": [

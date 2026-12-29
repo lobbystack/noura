@@ -16,11 +16,12 @@ Orbs/<Name>/
 - `type`: `orb`
 - `avatar`, `color`: optional emoji/short text and palette color
 - `provider`, `model`, `effort`: AI provider ID (`null` for default), optional model override, and reasoning effort (`off`, `low`, `medium`, `high`, `xhigh`, `max`, or `null`)
-- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `install_plugin`, `ask`, mobile `list`/`search`, and `web_search`/`web_fetch` when configured).
+- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `install_plugin`, `ask`, mobile `list`/`search`, and `web_search`/`web_fetch` when configured). `'*'` leaves plugin tools out: add each as `<plugin>__<tool>`, such as `tasks__create`, or `tasks__*` for all of a plugin's tools. See `mcp.md` for how a run calls them.
 - `reads`: links limiting what the Orb can read; `[]` allows the whole workspace.
 - `writes`: links limiting what the Orb can write; `['*']` allows the whole workspace.
 - `memory`: link to the memory file (usually `'[[Memory]]'`).
-- `triggers`: list of trigger strings (see below).
+- `triggers`: list of legacy trigger strings (see below).
+- `routines`: list of named, toggleable routines (`id`, `title`, `trigger`, `task` or `null`, `enabled`). Enabled routines contribute their triggers to capabilities.
 - `network`: allowed hostnames for network commands and web calls (for example `api.example.com` or `*.example.com`).
 - `env`: approved OS-keychain credential bindings exposed only inside command child processes. Never store secret values in Markdown files.
 - `code`, `browser`, `full_access`: booleans. Keep `full_access: false` unless the user asks to run commands outside the sandbox.
@@ -35,10 +36,12 @@ See `examples/orb-example.md` for a starter file.
 - `watch <glob>`: starts one run for each change to a matching workspace file (for example `watch Inbox/**`), once the file holds still for 5 seconds, up to the hourly run cap. A note the user writes in inside Noura counts once they close it, or once nobody has typed in it for 2 minutes. The Orb's own edits start none.
 - `event <plugin>.<event>`: fires when a plugin emits a declared event (for example `event transcription.finished`).
 
+An Orb can't write its own file. When the person asks for something regular, clarify what it should do and when it should run if needed, then call `suggest_routine` with `title`, `when` (such as `every day at 8:00` or `every Sunday at 6:00 pm`), and `task`. Noura adds the named routine once they allow it.
+
 ## Memory and heartbeats
 
 - `Memory.md`: loaded once at run start. An Orb may edit its own `Memory.md` directly with `edit` or `write` when the run has not read untrusted content.
-- `Heartbeat.md`: sent as the prompt on scheduled runs. If missing or containing only whitespace and headings, the scheduled run skips without calling the model.
+- `Heartbeat.md`: sent as the prompt on scheduled runs. Without it, a scheduled run follows the instructions. If it holds only whitespace and headings, or if both are empty, the scheduled run skips without calling the model.
 - Quiet replies: answer `HEARTBEAT_OK` or `NO_REPLY` (optionally with a short note of 300 characters or fewer) when nothing needs attention. Noura marks the run `Nothing new` and hides its chatter from the main thread.
 
 ## Capabilities and grants

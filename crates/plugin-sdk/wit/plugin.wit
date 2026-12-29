@@ -1,7 +1,7 @@
 // Noura's plugin interface. Once a release ships a version, a change needs a
 // new one, and Noura keeps running plugins built against the earlier ones.
 // A 0.1.x version only adds, as docs/plugins/README.md describes.
-package noura:plugin@0.1.1;
+package noura:plugin@0.1.2;
 
 // What a capability interface returns when it refuses or fails a call.
 interface types {
@@ -114,6 +114,14 @@ interface workspace {
   // WIT string can't hold appears as `unsupported-path` in its place.
   list-entries: func() -> result<list<result<entry, error>>, error>;
 
+  // A number that stays the same while no file or folder in the workspace
+  // changed. Keep it with what you make from `list-entries`, `objects.list`
+  // or a link, ask again before you read them the next time, and skip the
+  // read when the number is the same. Ask before you read, not after. None
+  // when Noura can't tell, as while it can't watch the folder or the
+  // plugin lacks `workspace-read`: read again.
+  revision: func() -> option<u64>;
+
   // The file at a workspace-relative path.
   read-file: func(path: string) -> result<file, error>;
 
@@ -149,6 +157,16 @@ interface workspace {
   // but among that type's objects alone, so an event that shares the
   // project's title doesn't take the link over.
   resolve-typed-link: func(link: string, %from: option<string>, object-type: string) -> result<option<object>, error>;
+
+  // The restricted folder the file or folder at a workspace-relative path
+  // is in, or that folder itself, or none when everyone in the workspace
+  // can read what is there. A file moved out of a restricted folder counts
+  // as in it until the move is confirmed. Nothing needs to exist at the
+  // path yet. Ask before you write something that comes from another file,
+  // as a task from a meeting's notes, and put it in the same restricted
+  // folder: elsewhere, people who can't read that file would read what you
+  // took from it.
+  restricted-folder: func(path: string) -> result<option<string>, error>;
 }
 
 // Requests to the HTTPS hosts the manifest's `network` capability lists.
@@ -283,6 +301,94 @@ interface buttons {
   set-icon: func(node: string, icon: icon);
 }
 
+// The links between the open workspace's files. Needs the
+// `workspace-read` capability.
+interface links {
+  use types.{error};
+
+  record linked-file {
+    // Its workspace-relative path, or for a missing file, the path the
+    // link writes.
+    path: string,
+    // The stable ID and the type of the object it holds.
+    id: option<string>,
+    object-type: option<string>,
+    // A link names it, but the workspace has no such file.
+    missing: bool,
+  }
+
+  record link-graph {
+    files: list<linked-file>,
+    // Pairs of places in `files`, each pair once: the `[[links]]` in a
+    // file's text and properties, and the properties that hold another
+    // object's ID.
+    links: list<tuple<u32, u32>>,
+    // The workspace holds more than one answer does, which is 50,000 files
+    // and 200,000 links. The files with the most links are here, and the
+    // rest aren't.
+    cut: bool,
+  }
+
+  // Every Markdown file, every other file one links to, and the links
+  // between them. The files of chats and Orbs stay out, and so do ignored
+  // files.
+  every: func() -> result<link-graph, error>;
+}
+
+// Draws dots and the lines between them on a plane you pan and zoom. The
+// plugin says what the dots are; Noura places and draws them. Needs the
+// `views` capability.
+interface graph {
+  use types.{error};
+  use ui.{color};
+
+  // A kind of dot, which the legend names.
+  record kind {
+    // Unique within the graph.
+    id: string,
+    label: string,
+    // Noura's own color when none. A page of dots draws each palette color
+    // calmer than a button does.
+    color: option<color>,
+    // Whether its dots show. The legend's switch for it sends the view
+    // `checked`, with the graph's node ID as the node and the kind's ID as
+    // the item. A kind may have no dots, for a switch whose dots the plugin
+    // adds and leaves out by itself.
+    shown: bool,
+  }
+
+  record dot {
+    // Unique within the graph. It stays the same from one drawing to the
+    // next, such as an object's stable ID, so the dot keeps its place.
+    id: string,
+    label: string,
+    // Its place in `kinds`.
+    kind: u32,
+    // The file a click opens, as a link to it would. A path the workspace
+    // doesn't hold does what a link to a missing file does.
+    path: option<string>,
+    // It draws as a faint ring, such as for a missing file.
+    faint: bool,
+  }
+
+  record picture {
+    kinds: list<kind>,
+    dots: list<dot>,
+    // Pairs of places in `dots`.
+    lines: list<tuple<u32, u32>>,
+  }
+
+  // Draw `picture` in the panel `node` of the page being drawn. The panel
+  // holds nothing else, and it's the last thing in the page's own panel, so
+  // the graph fills what the page has left. Call it each time you draw the
+  // page, from the function that returns the view. Between two drawings
+  // only the dots around a change move. A picture holds at most 32 kinds,
+  // 50,000 dots and 200,000 lines; a larger one, or one whose IDs repeat or
+  // whose places lead nowhere, fails with `failed`, and Noura draws nothing
+  // for it.
+  draw: func(node: string, picture: picture) -> result<_, error>;
+}
+
 // Shows things in the window you acted in, and moves objects to the trash
 // there. Needs the `views` capability. Noura acts once the call returns,
 // and only for a call that answers something you did: an event in one of
@@ -328,9 +434,9 @@ interface navigation {
   enum settings-section {
     // Plugins, where you turn plugins on and off.
     plugins,
-    // The AI providers and their keys, on the AI plugin's page in
-    // Plugins, or on the page of another plugin that uses them while the
-    // AI plugin isn't installed.
+    // The AI providers and their keys, on the page of Orbs or Chat in
+    // Plugins, or on the page of another plugin that uses them while
+    // neither is installed.
     ai,
     // Sync and devices.
     sync,
@@ -1620,6 +1726,68 @@ interface speech {
   last-dictation: func() -> result<option<string>, error>;
 }
 
+// Noura's own indicator and sounds for a recording. The indicator shows
+// above every app, full screen too. Needs the `speech` capability.
+//
+// Noura draws and plays both from the recording itself: the indicator says
+// it listens only while the microphone's sound arrives, and moves with that
+// sound. A plugin chooses where the indicator shows and whether sounds
+// play, for recordings it starts here, and nothing else.
+interface recording-signals {
+  use types.{error};
+  use speech.{recording-options};
+
+  // The edge of the screen you work on.
+  enum position {
+    top,
+    bottom,
+  }
+
+  record signals {
+    // Where the indicator shows, or none for no indicator.
+    indicator: option<position>,
+    // Whether Noura plays its start, stop and nothing-heard sounds, at
+    // most one a second for each plugin. A recording that hears the system
+    // audio plays none, since it would hear them.
+    sounds: bool,
+  }
+
+  // What became of a finished recording's text.
+  enum outcome {
+    // It went where you wanted it. The indicator leaves.
+    done,
+    // You said nothing the plugin could use.
+    nothing-heard,
+    // The text is there but didn't go in.
+    not-pasted,
+  }
+
+  // Whether this desktop lets the indicator show. Sounds play either way.
+  indicator-available: func() -> result<bool, error>;
+
+  // Start a recording as `speech.start` does, with these signals. The
+  // indicator shows at once, before the microphone opens, and says so when
+  // it can't. Read, stop, cancel and forget the recording through `speech`.
+  start: func(options: recording-options, signals: signals) -> result<string, error>;
+
+  // This recording goes on with the shortcut's keys up, so the indicator
+  // counts its time.
+  hands-free: func(id: string) -> result<_, error>;
+
+  // Whether another recording waits for this one's text.
+  set-next-waiting: func(id: string, waiting: bool) -> result<_, error>;
+
+  // Say what became of this finished recording's text, once and before
+  // `forget`. Without it, the indicator leaves 2 seconds after the text is
+  // ready. When a recording fails, Noura says so itself.
+  finish: func(id: string, outcome: outcome) -> result<_, error>;
+
+  // Show and play these signals for 2 seconds without a recording, marked
+  // as a preview. It works only in answer to something you did on this
+  // plugin's page in Settings, and never while anything records.
+  preview: func(signals: signals) -> result<_, error>;
+}
+
 // Keyboard shortcuts that work in any app, even with Noura's windows
 // closed. Needs the `global-shortcuts` capability, which declares each
 // shortcut and the keys it starts with. You can change the keys in
@@ -2758,6 +2926,41 @@ interface config-events {
   config-changed: func(scope: scope);
 }
 
+// Moving a calendar grid's entries, and changing when they end, by drag or
+// with the keyboard. Noura calls this only when the plugin exports it and
+// holds the `views` capability, for the grids on its pages.
+interface calendar-changes {
+  use types.{error};
+
+  // When you dropped an entry.
+  record entry-change {
+    // The grid's node ID.
+    node: string,
+    // The entry's node ID.
+    entry: string,
+    // The new start and end, in the forms a `calendar-entry` takes: the
+    // first day and the day after the last for an all-day entry, or two
+    // instants with this device's offset.
+    start: string,
+    end: string,
+  }
+
+  // The node IDs of the entries in the grid `node` of the page `page` that
+  // you can move. The others stay where they are. Noura asks after each
+  // time it draws the page, so answer from what `render` read.
+  changeable: func(page: string, node: string) -> list<string>;
+
+  // You dropped an entry on another time or day, or moved its end. Write it
+  // where it's kept: the entry moves once `render` draws it there, and
+  // Noura draws the plugin's views right afterwards. Noura never sends a
+  // change that leaves the entry as it is, or one to an entry that no
+  // longer has the time you saw. Another app can still write the entry
+  // before this call does, so update its object over the revision that
+  // `render` read. After an error the entry goes back, and Noura says it
+  // couldn't move. Undo puts back what the plugin wrote to its objects.
+  changed: func(page: string, change: entry-change) -> result<_, error>;
+}
+
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
 // calls these only when the manifest declares the `tools` capability. The
 // capability's `read-only` list names the tools that only read the
@@ -3050,12 +3253,15 @@ world plugin {
   import navigation;
   import ai;
   import speech;
+  import recording-signals;
   import global-shortcuts;
   import paste;
   import menu-bar;
   import notifications;
   import events;
   import config;
+  import links;
+  import graph;
   export view;
   export object-types;
   export commands;
@@ -3064,4 +3270,5 @@ world plugin {
   export tools;
   export kernel-events;
   export config-events;
+  export calendar-changes;
 }

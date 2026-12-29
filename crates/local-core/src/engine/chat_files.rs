@@ -156,7 +156,7 @@ impl WorkspaceEngine {
             over: false,
             failed: false,
         };
-        let written = create_folders(&directory, OPERATION)
+        let written = create_folders_in(&self.root, &directory, OPERATION)
             .and_then(|()| self.write_new_file(&relative_path, &mut reader, OPERATION));
         if let Err(error) = written {
             self.drop_empty_chat_folders(folder);
@@ -289,6 +289,14 @@ impl WorkspaceEngine {
             let Ok(path) = resolve_for_write(&self.root, &relative, OPERATION) else {
                 return;
             };
+            // The mark of what it was about to hold goes with it.
+            let only_a_mark = std::fs::read_dir(&path).is_ok_and(|entries| {
+                let mut names = entries.flatten().map(|entry| entry.file_name());
+                names.next().is_some_and(|name| name == here::HERE_FILE) && names.next().is_none()
+            });
+            if only_a_mark {
+                let _ = std::fs::remove_file(path.join(here::HERE_FILE));
+            }
             // It refuses a folder that holds anything.
             if path == self.root || std::fs::remove_dir(&path).is_err() {
                 return;

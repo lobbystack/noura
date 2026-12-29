@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use app_core::{Key, MenuItem, Shortcut, SystemItem};
+use app_core::{Key, MenuItem, Shortcut, SystemItem, i18n::Lang};
 use egui::{Event, Modifiers, ViewportCommand, ViewportId};
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers as Held};
 
@@ -232,8 +232,9 @@ pub(crate) struct OwnItem {
     pub(crate) enabled: bool,
 }
 
-/// The muda item the app handles for a model item, if it is one.
-pub(crate) fn own_item(item: &MenuItem) -> Option<OwnItem> {
+/// The muda item the app handles for a model item, if it is one, named in
+/// `lang`.
+pub(crate) fn own_item(item: &MenuItem, lang: Lang) -> Option<OwnItem> {
     match item {
         MenuItem::Command {
             id,
@@ -248,7 +249,7 @@ pub(crate) fn own_item(item: &MenuItem) -> Option<OwnItem> {
         }),
         MenuItem::System(system) if OWN_ITEMS.contains(system) => Some(OwnItem {
             choice: Choice::System(*system),
-            label: system.label().to_owned(),
+            label: system.label_in(lang).to_owned(),
             shortcut: system.shortcut(),
             enabled: true,
         }),
@@ -279,7 +280,7 @@ pub(crate) fn enabled_items(menus: &[app_core::Menu]) -> HashMap<String, bool> {
     menus
         .iter()
         .flat_map(|menu| &menu.items)
-        .filter_map(own_item)
+        .filter_map(|item| own_item(item, Lang::En))
         .map(|item| (item_id(&item.choice), item.enabled))
         .collect()
 }
@@ -289,7 +290,7 @@ pub(crate) fn enabled_items(menus: &[app_core::Menu]) -> HashMap<String, bool> {
 pub(crate) mod native {
     use std::collections::HashMap;
 
-    use app_core::{Menu, MenuItem, SystemItem};
+    use app_core::{Menu, MenuItem, SystemItem, i18n::Lang};
     use muda::{IsMenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 
     use super::{accelerator, enabled_items, item_id, own_item, same_layout};
@@ -298,6 +299,9 @@ pub(crate) mod native {
     pub(crate) struct NativeMenu {
         menu: muda::Menu,
         shown: Vec<Menu>,
+        /// The language `shown` is in, for the menu bar of a new window.
+        #[cfg(target_os = "windows")]
+        lang: Lang,
         /// On Windows, the first window and its menu bar's accelerator
         /// table.
         #[cfg(target_os = "windows")]
@@ -315,9 +319,10 @@ pub(crate) mod native {
     pub(crate) fn install(
         cc: &eframe::CreationContext<'_>,
         menus: &[Menu],
+        lang: Lang,
     ) -> muda::Result<NativeMenu> {
         let menu = muda::Menu::new();
-        let window_menu = fill(&menu, menus)?;
+        let window_menu = fill(&menu, menus, lang)?;
         #[cfg(target_os = "windows")]
         let main = attach(cc, &menu, window_menu.as_ref())?;
         #[cfg(not(target_os = "windows"))]
@@ -325,6 +330,8 @@ pub(crate) mod native {
         let native = NativeMenu {
             menu,
             shown: menus.to_vec(),
+            #[cfg(target_os = "windows")]
+            lang,
             #[cfg(target_os = "windows")]
             main,
             #[cfg(target_os = "windows")]
@@ -343,7 +350,7 @@ pub(crate) mod native {
         ///
         /// When only which items can act changed, as when a note opens,
         /// it enables and disables the items in place.
-        pub(crate) fn update(&mut self, menus: &[Menu]) -> muda::Result<()> {
+        pub(crate) fn update(&mut self, menus: &[Menu], lang: Lang) -> muda::Result<()> {
             if self.shown == menus {
                 return Ok(());
             }
@@ -357,12 +364,13 @@ pub(crate) mod native {
                 self.shown = menus.to_vec();
                 return Ok(());
             }
-            let window_menu = refill(&self.menu, menus)?;
+            let window_menu = refill(&self.menu, menus, lang)?;
             after_update(&self.menu, window_menu.as_ref());
             #[cfg(target_os = "windows")]
             {
+                self.lang = lang;
                 for (_, menu) in &self.others {
-                    refill(menu, menus)?;
+                    refill(menu, menus, lang)?;
                 }
                 self.publish_accelerators();
             }
@@ -397,28 +405,28 @@ pub(crate) mod native {
 
     /// Take every submenu out of `menu` and fill it with `menus` again.
     /// Returns the Window menu.
-    fn refill(menu: &muda::Menu, menus: &[Menu]) -> muda::Result<Option<Submenu>> {
+    fn refill(menu: &muda::Menu, menus: &[Menu], lang: Lang) -> muda::Result<Option<Submenu>> {
         for item in menu.items() {
             if let MenuItemKind::Submenu(submenu) = item {
                 menu.remove(&submenu)?;
             }
         }
-        fill(menu, menus)
+        fill(menu, menus, lang)
     }
 
     /// Append one submenu per menu. Returns the Window menu.
-    fn fill(menu: &muda::Menu, menus: &[Menu]) -> muda::Result<Option<Submenu>> {
+    fn fill(menu: &muda::Menu, menus: &[Menu], lang: Lang) -> muda::Result<Option<Submenu>> {
         let mut window_menu = None;
         for spec in menus {
             let submenu = Submenu::new(&spec.title, true);
             for item in &spec.items {
                 let built: Box<dyn IsMenuItem> = match item {
                     MenuItem::Separator => Box::new(PredefinedMenuItem::separator()),
-                    MenuItem::System(system) if own_item(item).is_none() => {
-                        Box::new(predefined(*system))
+                    MenuItem::System(system) if own_item(item, lang).is_none() => {
+                        Box::new(predefined(*system, lang))
                     }
                     _ => {
-                        let Some(own) = own_item(item) else {
+                        let Some(own) = own_item(item, lang) else {
                             continue;
                         };
                         // Every Edit item is a custom item. muda's
@@ -444,15 +452,17 @@ pub(crate) mod native {
         Ok(window_menu)
     }
 
-    fn predefined(item: SystemItem) -> PredefinedMenuItem {
+    /// The system's own item, with the system's wording in English.
+    fn predefined(item: SystemItem, lang: Lang) -> PredefinedMenuItem {
+        let label = (lang != Lang::En).then(|| item.label_in(lang));
         match item {
-            SystemItem::Services => PredefinedMenuItem::services(None),
-            SystemItem::Hide => PredefinedMenuItem::hide(None),
-            SystemItem::HideOthers => PredefinedMenuItem::hide_others(None),
-            SystemItem::ShowAll => PredefinedMenuItem::show_all(None),
-            SystemItem::FullScreen => PredefinedMenuItem::fullscreen(None),
-            SystemItem::Minimize => PredefinedMenuItem::minimize(None),
-            SystemItem::Zoom => PredefinedMenuItem::maximize(None),
+            SystemItem::Services => PredefinedMenuItem::services(label),
+            SystemItem::Hide => PredefinedMenuItem::hide(label),
+            SystemItem::HideOthers => PredefinedMenuItem::hide_others(label),
+            SystemItem::ShowAll => PredefinedMenuItem::show_all(label),
+            SystemItem::FullScreen => PredefinedMenuItem::fullscreen(label),
+            SystemItem::Minimize => PredefinedMenuItem::minimize(label),
+            SystemItem::Zoom => PredefinedMenuItem::maximize(label),
             // The app carries out the rest itself.
             _ => PredefinedMenuItem::separator(),
         }
@@ -548,7 +558,7 @@ pub(crate) mod native {
                 // A new window may reuse the handle of one that closed.
                 self.others.retain(|(other, _)| *other != hwnd);
                 let menu = muda::Menu::new();
-                fill(&menu, &self.shown)?;
+                fill(&menu, &self.shown, self.lang)?;
                 // SAFETY: the handle is one of this thread's live windows.
                 unsafe { menu.init_for_hwnd_with_theme(hwnd, self.theme)? };
                 crate::title_bar::tint_caption(hwnd, appearance);
@@ -623,16 +633,34 @@ pub(crate) mod native {
     #[cfg(target_os = "windows")]
     static ACCELERATORS: std::sync::Mutex<Vec<(isize, isize)>> = std::sync::Mutex::new(Vec::new());
 
+    /// Whether the focused window's note links its selection with Ctrl+K,
+    /// so the key stays with it rather than opening search from the menu.
+    #[cfg(target_os = "windows")]
+    static K_LINKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Note whether Ctrl+K belongs to the focused window's note now.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn leave_k_to_the_note(links: bool) {
+        K_LINKS.store(links, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// winit's message hook: turns menu shortcuts into menu choices before
     /// the window sees the key, with the accelerator table of the window
     /// that got it. Returns true when it handled the message.
     #[cfg(target_os = "windows")]
     pub(crate) fn translate_accelerator(message: *const std::ffi::c_void) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GA_ROOT, GetAncestor, MSG, TranslateAcceleratorW,
+            GA_ROOT, GetAncestor, MSG, TranslateAcceleratorW, WM_KEYDOWN,
         };
 
         let message = message.cast::<MSG>();
+        // A letter's virtual key is its capital's ASCII code.
+        // SAFETY: winit passes a valid MSG for the duration of the hook.
+        let pressed_k =
+            unsafe { (*message).message == WM_KEYDOWN && (*message).wParam == usize::from(b'K') };
+        if pressed_k && K_LINKS.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
         // SAFETY: winit passes a valid MSG for the duration of the hook,
         // and GetAncestor only reads the handle.
         let window = unsafe { GetAncestor((*message).hwnd, GA_ROOT) };
@@ -709,7 +737,7 @@ mod tests {
         let shortcut = Shortcut::command;
         let items: Vec<_> = OWN_ITEMS
             .into_iter()
-            .filter_map(|item| own_item(&MenuItem::System(item)))
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::En))
             .map(|item| (item.label, item.shortcut))
             .collect();
         assert_eq!(
@@ -723,6 +751,8 @@ mod tests {
                 ("Select All".to_owned(), Some(shortcut(Key::A))),
             ]
         );
+        let undo = own_item(&MenuItem::System(SystemItem::Undo), Lang::Fr).unwrap();
+        assert_eq!(undo.label, "Annuler");
     }
 
     #[test]
@@ -733,7 +763,7 @@ mod tests {
             shortcut: Some(Shortcut::command(Key::P).with_shift()),
             enabled: true,
         };
-        let own = own_item(&item).unwrap();
+        let own = own_item(&item, Lang::En).unwrap();
         assert_eq!(own.choice, Choice::Command("test.ping".to_owned()));
         assert_eq!(own.label, "Ping");
         assert!(own.enabled);
@@ -741,7 +771,10 @@ mod tests {
             own.shortcut.as_ref().and_then(accelerator),
             Some(parse("CmdOrCtrl+Shift+P"))
         );
-        assert_eq!(own_item(&MenuItem::System(SystemItem::Services)), None);
+        assert_eq!(
+            own_item(&MenuItem::System(SystemItem::Services), Lang::En),
+            None
+        );
     }
 
     #[test]

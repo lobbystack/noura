@@ -7,7 +7,7 @@
 <p class="status" data-status role="status"></p>
 <div class="auth-divider" aria-hidden="true"><span>or</span></div>
 </form>
-<form method="post" action="/account/email-link">
+{% include "mail_notice.html" %}<form method="post" action="/account/email-link">
 <label for="email">Email</label>
 <input id="email" name="email" type="email" autocomplete="username" required>
 <button type="submit" class="link-button">Email me a sign-in link</button>

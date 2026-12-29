@@ -17,6 +17,7 @@
 //! folder holding `plugin.toml` and the built `tasks_plugin.wasm`.
 
 mod body;
+mod cache;
 mod commands;
 mod details;
 mod inbox;
@@ -40,7 +41,7 @@ use plugin_sdk::{
     locale::{self, Lang},
     navigation,
     objects::{self, Changes, NewObject},
-    workspace,
+    workspace::Entry,
 };
 use serde_json::json;
 
@@ -92,6 +93,9 @@ struct State {
     panels: BTreeMap<String, String>,
     /// What each task's details say about its last change.
     panel_notices: BTreeMap<String, String>,
+    /// The task that didn't take the text you typed in it last, which the
+    /// page says while you're elsewhere.
+    unsaved: Option<String>,
     /// The revision of each task as the Inbox's Due today drew it.
     due_listed: BTreeMap<String, String>,
     /// What Due today says about the last change from it.
@@ -127,6 +131,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     listed: BTreeMap::new(),
     panels: BTreeMap::new(),
     panel_notices: BTreeMap::new(),
+    unsaved: None,
     due_listed: BTreeMap::new(),
     due_notice: None,
     renaming: None,
@@ -268,17 +273,15 @@ fn tasks() -> Result<Vec<Task>, Error> {
         .collect())
 }
 
-/// Every project in the workspace, as (stable ID, title), by title. Two
+/// Every project among the workspace's `entries`, as (stable ID, title), by title. Two
 /// files with one ID, as after copying a project's folder outside Noura,
 /// show as one project, under the title that sorts first.
-fn projects() -> Vec<(String, String)> {
-    let mut projects: Vec<(String, String)> = workspace::list_entries()
-        .unwrap_or_default()
-        .into_iter()
-        .flatten()
+fn projects(entries: &[Entry]) -> Vec<(String, String)> {
+    let mut projects: Vec<(String, String)> = entries
+        .iter()
         .filter(|entry| entry.object_type.as_deref() == Some("project"))
         .filter_map(|entry| {
-            let id = entry.object_id?;
+            let id = entry.object_id.clone()?;
             let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
             let title = name.strip_suffix(".md").unwrap_or(name).to_owned();
             Some((id, title))
@@ -340,14 +343,14 @@ const LIST_WIDTH: u32 = 440;
 fn page() -> Vec<Node> {
     let lang = locale::lang();
     let now = Now::read();
-    let projects = projects();
-    let (root, live_lists) = settings::discover_lists();
-    let ordered_lists = Settings::read().ordered_lists(&live_lists);
+    let read = cache::read();
+    let (projects, root) = (&read.projects, read.root.as_str());
+    let ordered_lists = Settings::read().ordered_lists(&read.lists);
     let mut view = View::panel("root", Some(lang.pick("Tasks", "Tâches", "Tareas")));
-    let all = match tasks() {
+    let all = match &read.tasks {
         Ok(tasks) => tasks,
         Err(error) => {
-            let why = reason(&error);
+            let why = reason(error);
             let msg = match lang {
                 Lang::En => format!("Noura couldn't list the tasks: {why}"),
                 Lang::Fr => format!("Noura n'a pas pu lister les tâches : {why}"),
@@ -358,7 +361,7 @@ fn page() -> Vec<Node> {
         }
     };
     let mut state = state();
-    let name = view_name(&state.choice, &projects, lang);
+    let name = view_name(&state.choice, projects, lang);
     let heading = view.page_heading(View::ROOT, "view", &name, None, Some(Icon::Tasks));
     view.icon_button(
         heading,
@@ -377,23 +380,28 @@ fn page() -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
+    let unsaved = state.unsaved.as_ref();
+    let unsaved = unsaved.filter(|id| state.selected.as_ref() != Some(id));
+    if let Some(task) = unsaved.and_then(|id| all.iter().find(|task| task.id == *id)) {
+        let title = &task.title;
+        let msg = match lang {
+            Lang::En => format!("\u{201c}{title}\u{201d} wasn't saved."),
+            Lang::Fr => format!("«\u{a0}{title}\u{a0}» n'a pas été enregistré."),
+            Lang::Es => format!("«{title}» no se guardó."),
+        };
+        view.text(View::ROOT, "unsaved", &msg);
+    }
     if let Some(problem) = &state.rename_problem {
         view.text(View::ROOT, "rename-problem", problem);
     }
     if shown {
-        let people = assignees(&all);
-        filters(
-            &mut view,
-            &state.filters,
-            &projects,
-            &people,
-            &ordered_lists,
-        );
+        let people = assignees(all);
+        filters(&mut view, &state.filters, projects, &people, &ordered_lists);
     }
-    let mut shown: Vec<Task> = all
-        .into_iter()
+    let mut shown: Vec<&Task> = all
+        .iter()
         .filter(|task| {
-            views::holds(&state.choice, task, &now, &root) && state.filters.keep(task, &now, &root)
+            views::holds(&state.choice, task, &now, root) && state.filters.keep(task, &now, root)
         })
         .collect();
     views::order(&mut shown, &now);
@@ -441,8 +449,8 @@ fn page() -> Vec<Node> {
             &mut view,
             detail_pane,
             id,
-            &projects,
-            &root,
+            projects,
+            root,
             &ordered_lists,
             &mut state,
         );
@@ -463,7 +471,7 @@ fn page() -> Vec<Node> {
         _ => None,
     };
     let mut sections: BTreeMap<Section, Vec<&Task>> = BTreeMap::new();
-    for task in shown.iter().take(MOST_SHOWN) {
+    for task in shown.iter().copied().take(MOST_SHOWN) {
         sections
             .entry(views::section(task, &now))
             .or_default()
@@ -493,7 +501,7 @@ fn page() -> Vec<Node> {
             section.title(),
         );
         for task in tasks {
-            let (detail, overdue) = detail(task, &now, &projects, in_project);
+            let (detail, overdue) = detail(task, &now, projects, in_project);
             let item =
                 view.checkbox_item(list, &task.id, &task.title, detail.as_deref(), task.done());
             if let Some(overdue) = overdue {
@@ -530,11 +538,11 @@ fn page() -> Vec<Node> {
 /// section's key.
 const LIST_PREFIX: &str = "tasks-";
 
-/// A task's quieter detail: its due date unless it's overdue, its
-/// assignee, its priority unless it is medium, and its project unless the
-/// list is that project's. A row short of room cuts its detail from the
-/// end, so the project gives way first. An overdue task's due date comes
-/// second, to show as a warning.
+/// A task's quieter detail: that it's cancelled, its due date unless it's
+/// overdue, its assignee, its priority unless it is medium, and its
+/// project unless the list is that project's. A row short of room cuts its
+/// detail from the end, so the project gives way first. An overdue task's
+/// due date comes second, to show as a warning.
 fn detail(
     task: &Task,
     now: &Now,
@@ -542,7 +550,11 @@ fn detail(
     in_project: Option<&str>,
 ) -> (Option<String>, Option<String>) {
     let mut parts = Vec::new();
-    let overdue = !task.closed() && views::overdue(task, now);
+    // Its box is empty, so the row says why it's among the closed ones.
+    if task.status == "cancelled" {
+        parts.push(label(&STATUSES, &task.status));
+    }
+    let overdue = views::overdue(task, now);
     if let Some(due) = task.due
         && !overdue
     {
@@ -732,16 +744,16 @@ fn choice(
 fn sidebar() -> Vec<Node> {
     let lang = locale::lang();
     let now = Now::read();
-    let projects = projects();
-    let tasks = tasks().unwrap_or_default();
-    let (root, live_lists) = settings::discover_lists();
+    let read = cache::read();
+    let (projects, root) = (&read.projects, read.root.as_str());
+    let tasks = read.tasks.as_deref().unwrap_or_default();
     let settings = Settings::read();
-    let ordered_lists = settings.ordered_lists(&live_lists);
+    let ordered_lists = settings.ordered_lists(&read.lists);
     let state = state();
     let open = |choice: &Choice| {
         tasks
             .iter()
-            .filter(|task| !task.closed() && views::holds(choice, task, &now, &root))
+            .filter(|task| !task.closed() && views::holds(choice, task, &now, root))
             .count()
     };
     let count = |count: usize| (count > 0).then(|| count.to_string());
@@ -769,7 +781,7 @@ fn sidebar() -> Vec<Node> {
         let projects_label = lang.pick("Projects", "Projets", "Proyectos");
         view.text(View::ROOT, "projects-heading", projects_label);
         let list = view.list(View::ROOT, "projects", projects_label);
-        for (id, title) in &projects {
+        for (id, title) in projects {
             let node = format!("project:{id}");
             let shown = count(open(&Choice::Project(id.clone())));
             view.item(list, &node, title, shown.as_deref());
@@ -788,13 +800,18 @@ fn sidebar() -> Vec<Node> {
         let color = settings.color_for(name, &ordered_lists);
         let item = view.item(lists, &node, name, Some(&shown));
         view.color(item, color);
+        if state.choice == Choice::List(name.clone()) {
+            view.select(lists, &node);
+        }
         if state.renaming_list.as_deref() == Some(name.as_str()) {
             view.name_field(
                 item,
-                RENAME_LIST_NAME,
+                &format!("{RENAME_LIST_NAME}{name}"),
                 lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
                 name,
             );
+            // An item holds one thing, so the menu waits for the name.
+            continue;
         }
         let is_default = default_list == Some(name.as_str());
         let menu = view.menu(
@@ -838,9 +855,6 @@ fn sidebar() -> Vec<Node> {
             lang.pick("Delete", "Supprimer", "Eliminar"),
             true,
         );
-        if state.choice == Choice::List(name.clone()) {
-            view.select(lists, &node);
-        }
     }
     if state.naming_list {
         view.name_field(
@@ -876,6 +890,9 @@ fn stop_adding() {
 }
 
 fn handle(event: Event) {
+    if details::handle_text(&event) {
+        return;
+    }
     let selected = state().selected.clone();
     if let Some(id) = &selected
         && details::handle(id, &event)
@@ -905,8 +922,10 @@ fn handle(event: Event) {
             state.naming_list = false;
             state.list_problem = None;
         }
-        Event::Named(naming) if naming.node == RENAME_LIST_NAME => rename_list(&naming.name),
-        Event::Cancelled(node) if node == RENAME_LIST_NAME => {
+        Event::Named(naming) if naming.node.starts_with(RENAME_LIST_NAME) => {
+            rename_list(&naming.node[RENAME_LIST_NAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(RENAME_LIST_NAME) => {
             let mut state = state();
             state.renaming_list = None;
             state.list_problem = None;
@@ -919,8 +938,10 @@ fn handle(event: Event) {
             }
         }
         Event::Cancelled(node) if node == NEW_TASK_NAME => stop_adding(),
-        Event::Named(naming) if naming.node == menus::RENAME => menus::rename(&naming.name),
-        Event::Cancelled(node) if node == menus::RENAME => menus::stop_renaming(),
+        Event::Named(naming) if naming.node.starts_with(menus::RENAME) => {
+            menus::rename(&naming.node[menus::RENAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(menus::RENAME) => menus::stop_renaming(),
         Event::Chosen(node) if handle_list_menu(&node) => {}
         Event::Chosen(node) => menus::choose(&node),
         Event::Moved(moved) if moved.node == "views" => {
@@ -1051,10 +1072,8 @@ fn create_list(raw: &str) {
     }
 }
 
-fn rename_list(raw: &str) {
-    let Some(old) = state().renaming_list.clone() else {
-        return;
-    };
+fn rename_list(old: &str, raw: &str) {
+    let old = old.to_owned();
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == old {
         let mut state = state();
@@ -1136,6 +1155,8 @@ fn select(id: String) {
     if state.selected.as_deref() != Some(id.as_str()) {
         state.renaming_subtask = None;
     }
+    // Its details say why, beside your text.
+    state.unsaved.take_if(|unsaved| *unsaved == id);
     state.selected = Some(id);
 }
 

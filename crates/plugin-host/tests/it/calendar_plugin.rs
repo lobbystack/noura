@@ -10,11 +10,11 @@ use crate::support;
 use std::sync::{Arc, Mutex};
 
 use plugin_host::{
-    Capability, ClockReading, DeviceClock, Entry, EntryKind, FileRead, Listed, NodeKind,
-    ObjectRead, ObjectTypes, RunningPlugin, ServiceError, Services, WorkspacePath, WorkspaceReads,
-    read_manifest,
+    Capability, ClockReading, DeviceClock, Entry, EntryChange, EntryKind, Event, Field, FileRead,
+    Listed, NodeKind, ObjectRead, ObjectRecord, ObjectTypes, RunningPlugin, ServiceError, Services,
+    Target, Value, WorkspacePath, WorkspaceReads, read_manifest,
 };
-use support::plugins;
+use support::plugins::{self, FakeObjects};
 use workspace_format::PropertySchema;
 
 /// The Calendar plugin's manifest, as its crate ships it.
@@ -198,6 +198,14 @@ impl WorkspaceReads for ChangingWorkspace {
 fn calendar(
     workspace: Arc<ChangingWorkspace>,
 ) -> Option<(Arc<RunningPlugin>, [tempfile::TempDir; 2])> {
+    calendar_with(Services {
+        workspace: Some(workspace),
+        ..Services::default()
+    })
+}
+
+/// The Calendar plugin as it ships, on the fixed clock, with `services`.
+fn calendar_with(services: Services) -> Option<(Arc<RunningPlugin>, [tempfile::TempDir; 2])> {
     let calendar = plugins::built("calendar_plugin")?;
     let folder = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
@@ -209,9 +217,8 @@ fn calendar(
         &loaded,
         &loaded.manifest().capabilities,
         Services {
-            workspace: Some(workspace),
             clock: Some(Arc::new(FixedClock)),
-            ..Services::default()
+            ..services
         },
     );
     Some((plugin, [folder, library]))
@@ -288,4 +295,168 @@ fn a_file_read_before_the_index_saw_an_edit_reads_again_when_the_edit_is_undone(
     assert_eq!(workspace.reads(), 2);
     assert_eq!(starts(&plugin), ["2026-10-21"]);
     assert_eq!(workspace.reads(), 2);
+}
+
+const DINNER: &str = "event_01jbcdefghjkmnpqrstvwxyz1a";
+
+/// A workspace whose files are the objects in the service it holds.
+struct Objects(Arc<FakeObjects>);
+
+impl WorkspaceReads for Objects {
+    fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
+        let objects = self.0.objects.lock().unwrap();
+        let entry = |object: &ObjectRecord| {
+            Listed::Entry(Entry {
+                path: object.path.clone(),
+                kind: EntryKind::File,
+                object_id: Some(object.id.clone()),
+                object_type: Some(object.object_type.clone()),
+                revision: Some(object.revision.clone()),
+            })
+        };
+        Ok(objects.iter().map(entry).collect())
+    }
+
+    fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {
+        Err(ServiceError::NotFound(path.to_string()))
+    }
+
+    fn read_object(&self, id: &str) -> Result<ObjectRead, ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    fn read_object_at(&self, path: &WorkspacePath) -> Result<ObjectRead, ServiceError> {
+        let objects = self.0.objects.lock().unwrap();
+        let object = objects.iter().find(|object| object.path == *path);
+        let object = object.ok_or_else(|| ServiceError::NotFound(path.to_string()))?;
+        Ok(ObjectRead {
+            id: object.id.clone(),
+            object_type: object.object_type.clone(),
+            title: object.title.clone(),
+            path: object.path.clone(),
+            body: object.body.clone(),
+            properties: object.properties.clone(),
+            revision: object.revision.clone(),
+        })
+    }
+}
+
+/// The plugin over a workspace that holds one event, Dinner, and its files.
+fn with_dinner() -> Option<(Arc<RunningPlugin>, Arc<FakeObjects>, [tempfile::TempDir; 2])> {
+    let objects = Arc::new(FakeObjects::default());
+    objects.objects.lock().unwrap().push(ObjectRecord {
+        id: DINNER.into(),
+        object_type: "event".into(),
+        title: "Dinner".into(),
+        path: WorkspacePath::new("Events/Dinner.md").unwrap(),
+        body: "Bring wine.".into(),
+        properties: r#"{"start":"2026-10-21T22:00:00Z","end":"2026-10-21T23:00:00Z"}"#.into(),
+        revision: "rev-1".into(),
+        created: None,
+        updated: None,
+        problem: None,
+    });
+    let (plugin, folders) = calendar_with(Services {
+        workspace: Some(Arc::new(Objects(objects.clone()))),
+        objects: Some(objects.clone()),
+        ..Services::default()
+    })?;
+    for (_, registered) in plugin.register_object_types().unwrap() {
+        registered.unwrap();
+    }
+    Some((plugin, objects, folders))
+}
+
+/// Another app writes Dinner's file.
+fn elsewhere(objects: &FakeObjects, change: impl FnOnce(&mut ObjectRecord)) {
+    let mut objects = objects.objects.lock().unwrap();
+    change(&mut objects[0]);
+    objects[0].revision = "rev-2".into();
+}
+
+/// The writes that reached the files, and none of the reads.
+fn writes(objects: &FakeObjects) -> Vec<String> {
+    let mut calls = objects.calls();
+    calls.retain(|call| !call.starts_with("get") && !call.starts_with("list"));
+    calls
+}
+
+/// Noura checks that a field still shows what you typed over, and then
+/// hands your text over. Another app's title or notes that land in between
+/// stay.
+#[test]
+fn text_never_goes_over_what_another_app_wrote_since_the_popover_drew() {
+    let typed = |name: &str, text: &str| {
+        Event::Changed(Field {
+            node: format!("{name}:{DINNER}"),
+            value: Value::Text(text.into()),
+        })
+    };
+    for (name, theirs) in [
+        ("event-notes", "Bring dessert."),
+        ("event-title", "Late dinner"),
+    ] {
+        let Some((plugin, objects, _folders)) = with_dinner() else {
+            return;
+        };
+        let send = |event| plugin.handle_event("calendar", &event).unwrap();
+        send(Event::Selected(Target {
+            node: "calendar".into(),
+            item: format!("{DINNER}:start"),
+        }));
+        plugin.render("calendar").unwrap();
+
+        elsewhere(&objects, |event| {
+            if name == "event-notes" {
+                event.body = theirs.into();
+            } else {
+                event.title = theirs.into();
+            }
+        });
+        send(typed(name, "Mine"));
+        assert_eq!(writes(&objects), Vec::<String>::new(), "{name}");
+        let drawn = plugins::texts(&plugin.render("calendar").unwrap());
+        assert!(
+            drawn
+                .iter()
+                .any(|text| text.contains("changed in another app")),
+            "{drawn:?}"
+        );
+
+        // Over what the popover shows now, it goes in.
+        send(typed(name, "Mine"));
+        assert_eq!(writes(&objects).len(), 1, "{name}");
+        assert!(writes(&objects)[0].contains("rev-2"), "{name}");
+    }
+}
+
+/// Noura checks that an entry is still where you took it, and then hands
+/// the move over. A time another app writes in between stays.
+#[test]
+fn a_move_never_goes_over_a_time_another_app_wrote_since_the_grid_drew() {
+    let Some((plugin, objects, _folders)) = with_dinner() else {
+        return;
+    };
+    let later = EntryChange {
+        node: "calendar".into(),
+        entry: format!("{DINNER}:start"),
+        start: "2026-10-22T18:00:00-04:00".into(),
+        end: "2026-10-22T19:00:00-04:00".into(),
+    };
+    assert_eq!(starts(&plugin), ["2026-10-21T22:00:00Z"]);
+
+    elsewhere(&objects, |event| {
+        event.properties = event.properties.replace("T22:00", "T21:00");
+    });
+    let answer = plugin.change_entry("calendar", &later).unwrap();
+    assert!(
+        matches!(answer, Err(ServiceError::RevisionConflict(_))),
+        "{answer:?}"
+    );
+    assert_eq!(writes(&objects), Vec::<String>::new());
+
+    // From where the grid draws it now, it goes.
+    assert_eq!(starts(&plugin), ["2026-10-21T21:00:00Z"]);
+    plugin.change_entry("calendar", &later).unwrap().unwrap();
+    assert_eq!(writes(&objects).len(), 1);
 }

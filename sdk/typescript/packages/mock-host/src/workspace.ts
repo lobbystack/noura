@@ -291,10 +291,23 @@ function linkTarget(link: string): string {
 	return inner.split(/[#|^]/)[0]!.trim();
 }
 
+/** The `[[links]]` in `text`, outside code. */
+function linksIn(text: string): string[] {
+	const prose = text
+		.replace(/^ {0,3}(```+|~~~+)[\s\S]*?^ {0,3}\1[ \t]*$/gm, '')
+		.replace(/(`+)[^\n]*?\1/g, '');
+	return [...prose.matchAll(/\[\[([^\[\]\n]+)\]\]/g)]
+		.map((match) => match[1] ?? '')
+		.filter((link) => linkTarget(link) !== '');
+}
+
 function folderOf(path: string): string {
 	const cut = path.lastIndexOf('/');
 	return cut < 0 ? '' : path.slice(0, cut);
 }
+
+type LinkGraph = import('noura:plugin/links@0.1.2').LinkGraph;
+type LinkedFile = import('noura:plugin/links@0.1.2').LinkedFile;
 
 export class MockWorkspace {
 	/** The workspace's files, by path. Objects live in `objects`. */
@@ -303,8 +316,12 @@ export class MockWorkspace {
 	readonly objects = new Map<string, MockObject>();
 	/** Empty folders created explicitly. */
 	readonly folders = new Set<string>();
+	/** The restricted folders, which only some people in the workspace can read. */
+	readonly restricted = new Set<string>();
 	/** The properties each of the plugin's types declares, in order, by type. */
 	private readonly declared = new Map<string, string[]>();
+	/** The files and folders as `revision` saw them last, and its answer then. */
+	private seen = { entries: '', revision: 0n };
 
 	constructor(files: Record<string, string | Uint8Array> = {}) {
 		for (const [path, content] of Object.entries(files)) {
@@ -379,6 +396,15 @@ export class MockWorkspace {
 			.map((entry) => ({ tag: 'ok' as const, val: entry }));
 	}
 
+	/** A number that changes when a file or folder did since the last call. */
+	revision(): bigint {
+		const entries = JSON.stringify(this.listEntries());
+		if (entries !== this.seen.entries) {
+			this.seen = { entries, revision: this.seen.revision + 1n };
+		}
+		return this.seen.revision;
+	}
+
 	readFile(path: string) {
 		checkPath(path);
 		const bytes = this.files.get(path);
@@ -436,6 +462,17 @@ export class MockWorkspace {
 		return `[[${shared ? path.replace(/\.md$/, '') : titleOf(path)}]]`;
 	}
 
+	/** The restricted folder `path` is in, or is, if any. */
+	restrictedFolder(path: string): string | undefined {
+		checkPath(path);
+		for (let folder = path; folder !== ''; folder = folderOf(folder)) {
+			if (this.restricted.has(folder)) {
+				return folder;
+			}
+		}
+		return undefined;
+	}
+
 	/** The object `link` leads to from `from`, or none, as Noura resolves it. */
 	resolveLink(link: string, from?: string): ReadObject | undefined {
 		return this.resolveAmong(link, from, this.paths());
@@ -466,6 +503,23 @@ export class MockWorkspace {
 		from: string | undefined,
 		paths: string[],
 	): ReadObject | undefined {
+		const found = this.pathAmong(link, from, paths);
+		if (found === undefined || !isMarkdown(found)) {
+			return undefined;
+		}
+		try {
+			return this.readObjectAt(found);
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** The path `link` leads to from `from` among `paths`. */
+	private pathAmong(
+		link: string,
+		from: string | undefined,
+		paths: string[],
+	): string | undefined {
 		const target = linkTarget(link);
 		if (target === '') {
 			return undefined;
@@ -490,14 +544,87 @@ export class MockWorkspace {
 						left.toLowerCase().localeCompare(right.toLowerCase()),
 				)[0];
 		}
-		if (found === undefined || !isMarkdown(found)) {
-			return undefined;
+		return found;
+	}
+
+	/**
+	 * Every Markdown file, every other file one links to, and the links
+	 * between them, as Noura's `links` interface gives them.
+	 */
+	links(): LinkGraph {
+		const paths = this.paths().sort();
+		const files: LinkedFile[] = [];
+		const places = new Map<string, number>();
+		const add = (file: LinkedFile): number => {
+			const place = places.get(file.path) ?? files.push(file) - 1;
+			places.set(file.path, place);
+			return place;
+		};
+		const byId = new Map<string, number>();
+		for (const path of paths.filter(isMarkdown)) {
+			let object: ReadObject | undefined;
+			try {
+				object = this.readObjectAt(path);
+			} catch {
+				// A plain note.
+			}
+			const type = object?.objectType;
+			if (
+				path.startsWith('Chats/') ||
+				type?.startsWith('chat') ||
+				type === 'orb' ||
+				type === 'orb-run'
+			) {
+				continue;
+			}
+			const place = add({
+				path,
+				id: object?.id,
+				objectType: type,
+				missing: false,
+			});
+			if (object) {
+				byId.set(object.id, place);
+			}
 		}
-		try {
-			return this.readObjectAt(found);
-		} catch {
-			return undefined;
+		const pairs = new Map<string, [number, number]>();
+		const link = (from: number, to: number) => {
+			if (from !== to) {
+				const pair: [number, number] = [Math.min(from, to), Math.max(from, to)];
+				pairs.set(pair.join(), pair);
+			}
+		};
+		for (const [path, place] of [...places]) {
+			const text = new TextDecoder().decode(this.readFile(path).bytes);
+			for (const written of linksIn(text)) {
+				const found = this.pathAmong(written, path, paths);
+				if (found !== undefined && isMarkdown(found) && !places.has(found)) {
+					continue;
+				}
+				link(
+					place,
+					add({
+						path: found ?? linkTarget(written),
+						id: undefined,
+						objectType: undefined,
+						missing: found === undefined,
+					}),
+				);
+			}
+			for (const [id, to] of byId) {
+				const own = files[place]?.id === id;
+				if (!own && new RegExp(`^(\\s*- |\\S+: )['"]?${id}['"]?$`, 'm').test(text)) {
+					link(place, to);
+				}
+			}
 		}
+		return {
+			files,
+			links: [...pairs.values()].sort(
+				(left, right) => left[0] - right[0] || left[1] - right[1],
+			),
+			cut: false,
+		};
 	}
 
 	/** The object with the stable ID `id`, refused when more than one file holds it. */

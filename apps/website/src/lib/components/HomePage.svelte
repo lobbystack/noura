@@ -28,7 +28,6 @@
 	import { cn } from '$lib/utils';
 
 	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
-	import CheckIcon from '$lib/components/icons/check.svelte';
 	import CopyIcon from '$lib/components/icons/copy.svelte';
 
 	type DisplayRelease = ReleaseMeta & { longDate: string };
@@ -477,20 +476,20 @@ cargo run -p desktop`;
 									</div>
 									<p class="m-0 text-sm text-muted-foreground">
 										{meta.detail}
-										{#if download.alternate}
+										{#each download.alternates ?? [] as alternate (alternate.format)}
 											·
 											<a
 												class="font-semibold text-brand underline underline-offset-4"
-												href={download.alternate.url}
+												href={alternate.url}
 												onclick={() =>
 													trackDownload({
 														platform: toDownloadPlatform(download.platform),
-														format: download.alternate!.format,
+														format: alternate.format,
 														placement: 'download_section',
 													})}
-												>{download.alternate.label}</a
+												>{alternate.label}</a
 											>
-										{/if}
+										{/each}
 									</p>
 									{#if meta.installNote}
 										<p
@@ -517,22 +516,18 @@ cargo run -p desktop`;
 						</Card.Root>
 					{/each}
 
-					<p class="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
-						<CheckIcon class="mt-0.5 size-4 shrink-0 text-brand" />
-						<span>
-							{#if release}
-								<a
-									class="font-semibold text-brand underline underline-offset-4"
-									href={release.url}>v{release.version}</a
-								>
-								({release.longDate}) ·{' '}
-							{/if}
-							{copy.signedUpdates}
+					<p class="mt-2 text-xs text-muted-foreground">
+						{#if release}
 							<a
 								class="font-semibold text-brand underline underline-offset-4"
-								href={siteConfig.releasesUrl}>{copy.allReleases}</a
-							>.
-						</span>
+								href={release.url}>v{release.version}</a
+							>
+							({release.longDate}) ·{' '}
+						{/if}
+						<a
+							class="font-semibold text-brand underline underline-offset-4"
+							href={siteConfig.releasesUrl}>{copy.allReleases}</a
+						>
 					</p>
 				</div>
 
@@ -561,12 +556,11 @@ cargo run -p desktop`;
 					</Card.Content>
 					<Card.Footer>
 						<p class="m-0 text-xs leading-relaxed text-muted-foreground">
-							{copy.sourcePrereq}
 							<a
 								class="font-semibold text-brand underline underline-offset-4"
-								href={`${siteConfig.githubUrl}#run-noura-from-source`}
+								href={`${siteConfig.githubUrl}#run-from-source`}
 								>{copy.setupGuide}</a
-							>.
+							>
 						</p>
 						<span class="sr-only" aria-live="polite">
 							{copied ? copy.copiedSr : ''}

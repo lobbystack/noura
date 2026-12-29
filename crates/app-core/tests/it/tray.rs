@@ -45,16 +45,13 @@ fn menu_from_state() {
         menu.waiting,
         [TrayEntry {
             id: format!("review:{MEETINGS}"),
-            label: "Meetings is paused".to_owned(),
+            label: "Allow Meetings to run?".to_owned(),
             detail: None,
         }]
     );
-    // Choosing it opens the review sheet and brings Noura forward.
+    // Choosing it brings Noura forward to the Orb's conversation without a modal sheet.
     assert_eq!(app.choose_in_tray(&menu.waiting[0].id), TrayAnswer::Forward);
-    assert_eq!(
-        app.orb_review().map(|sheet| sheet.orb_id),
-        Some(MEETINGS.to_owned())
-    );
+    assert!(app.orb_review().is_none());
     app.answer_orb_review(MEETINGS, true).unwrap();
     assert!(!app.orbs_tray_menu().dot());
 

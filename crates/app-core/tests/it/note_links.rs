@@ -158,11 +158,18 @@ fn embed(links: &app_core::NoteLinks, target: &str) -> Option<app_core::NoteEmbe
 
 #[test]
 fn an_embedded_note_shows_its_title_and_the_first_800_characters_of_its_text() {
+    // Ends at the 800th character, between two lines, and in blank lines.
+    let whole = "a".repeat(800);
+    let code = format!("```\n{}\n```\nMore.\n", "b".repeat(792));
+    let blank = format!("{whole}\n\n");
     let long = "word ".repeat(400);
     let managed = "---\nid: note_01jbcdefghjkmnpqrstvwxyz0a\ntype: note\n\
         created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n---\nManaged body.\n";
     let mut files = FILES.to_vec();
     files.push(("Long.md", long.as_bytes()));
+    files.push(("Whole.md", whole.as_bytes()));
+    files.push(("Code.md", code.as_bytes()));
+    files.push(("Blank.md", blank.as_bytes()));
     files.push(("Notes/Managed.md", managed.as_bytes()));
     let fixture = Fixture::new(&files);
     let mut app = fixture.app();
@@ -177,7 +184,18 @@ fn an_embedded_note_shows_its_title_and_the_first_800_characters_of_its_text() {
     );
     let long_embed = embed(&links, "Long").expect("the note embeds");
     assert_eq!(long_embed.title, "Long");
-    assert_eq!(long_embed.text, long.chars().take(800).collect::<String>());
+    assert_eq!(
+        long_embed.text,
+        format!("{}\u{2026}", long[..800].trim_end())
+    );
+    for (name, text) in [
+        ("Whole", whole.clone()),
+        ("Blank", whole.clone()),
+        ("Code", format!("{}\n\n\u{2026}", &code[..800])),
+    ] {
+        let embed = embed(&links, name).expect("the note embeds");
+        assert_eq!(embed.text, text, "{name}");
+    }
     let managed_embed = embed(&links, "Managed").expect("the note embeds");
     assert_eq!(managed_embed.text, "Managed body.\n");
     for not_a_note in ["Nowhere", "diagram.png", "paper.pdf"] {
@@ -230,8 +248,9 @@ fn an_embed_reads_its_note_on_another_thread_and_says_when_the_read_ends() {
     assert_eq!(
         links.embed("Big", || {}),
         Some(app_core::NoteEmbedState::Read(app_core::NoteEmbed {
+            path: "Big.md".into(),
             title: "Big".into(),
-            text: big.chars().take(800).collect(),
+            text: format!("{}\u{2026}", big[..800].trim_end()),
         }))
     );
 }
@@ -348,7 +367,7 @@ fn a_section_embed_far_into_a_long_note_shows_at_most_800_characters() {
     let far = embed(&links, "Long#Far").expect("the note embeds").text;
 
     let section = &long[long.find("## Far").unwrap()..];
-    assert_eq!(far, section.chars().take(800).collect::<String>());
+    assert_eq!(far, format!("{}\u{2026}", section[..800].trim_end()));
 }
 
 #[test]

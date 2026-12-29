@@ -11,12 +11,12 @@ use plugin_host::{
     AiSource, AiStepIcon, AiStepState, AiThreadItem, ServiceError,
 };
 use workspace_format::{
-    orb::{self, Limit, OrbRun, RunStatus, UndoState},
+    orb::{self, Limit, OrbRun, RunStatus, StartedBy, UndoState},
     plan,
     run_log::{ChangeKind, RunLog},
 };
 
-use super::{Ai, copy, lock, orbs};
+use super::{Ai, copy, lock, orbs, plugin_tools};
 
 impl Ai {
     /// What the run `run` shows now, or which run record Noura can't
@@ -31,7 +31,7 @@ impl Ai {
         let platform = self.system.platform();
         let chat = self.chat_to_draw(&engine, &record.chat_id);
         let chat = chat.as_deref();
-        let title = self.run_title(&engine, chat, record);
+        let title = self.start_line(&self.run_title(&engine, chat, record));
         let here = self.executor_value();
         let location = self.run_location(run).or_else(|| {
             let ours = match (&record.executor, here.as_str()) {
@@ -141,6 +141,12 @@ impl Ai {
         })
     }
 
+    /// [`copy::start_line`] on this device now.
+    fn start_line(&self, line: &str) -> String {
+        let zone = self.system.time_zone();
+        copy::start_line(line, self.system.now(), &zone, &self.locale())
+    }
+
     fn run_title(
         &self,
         engine: &local_core::WorkspaceEngine,
@@ -230,8 +236,18 @@ impl Ai {
             .get(&record.id)
             .and_then(|run| run.message.clone().map(|id| (id, run.text.clone())));
         let mut thread = Vec::new();
+        // The message of a run you didn't start says what started it.
+        let start = messages
+            .iter()
+            .position(|message| message.kind == local_core::ChatMessageKind::User)
+            .filter(|_| record.started_by != StartedBy::You);
         for (index, message) in messages.iter().enumerate() {
             match message.kind {
+                local_core::ChatMessageKind::User if start == Some(index) => {
+                    let what = message.content.lines().next().unwrap_or_default();
+                    let what = what.replace("[[", "").replace("]]", "").replace('`', "");
+                    thread.push(AiThreadItem::Line(self.start_line(&what)));
+                }
                 local_core::ChatMessageKind::User => {
                     thread.push(AiThreadItem::Message(AiRunMessage {
                         id: message.id.clone(),
@@ -324,8 +340,11 @@ impl Ai {
         result: Option<&local_core::ChatMessage>,
     ) -> AiRunStep {
         let name = call.tool_name.as_deref().unwrap_or(tool);
-        let arguments = call.content.clone();
         let result_content = result.map(|result| result.content.clone());
+        let (name, arguments) =
+            plugin_tools::called_with(name, &call.content, result_content.as_deref())
+                .unwrap_or_else(|| (name.to_owned(), call.content.clone()));
+        let name = name.as_str();
         let denied = result_content
             .as_deref()
             .and_then(|content| serde_json::from_str::<serde_json::Value>(content).ok())

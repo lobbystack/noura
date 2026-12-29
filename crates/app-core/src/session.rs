@@ -22,7 +22,8 @@ use crate::{
     AppError, FileTree, LanguageChoice, PendingWrites, PluginTool, Preferences, Problem, System,
     Updates, Workspace, WorkspaceService,
     ai::{Ai, ToolBox},
-    app::{Change, Listeners},
+    app::{Change, Listeners, plugins::Typing},
+    i18n::Lang,
     links::LinkFiles,
     plugins::{PluginService, Plugins, SystemClock, SystemLocale},
     preferences::PreferencesStore,
@@ -32,6 +33,28 @@ use crate::{
     view_state::{StoredView, StoredWindow, ViewStore},
     watch::{Rescans, Snapshot, Update, Watch},
 };
+
+/// The languages you likely speak, for the speech model to recommend
+/// until you say: the one Noura shows, then the computer's first one,
+/// since someone may keep Noura in English and dictate in French.
+fn spoken_languages(
+    system: Arc<dyn System>,
+    choice: Arc<std::sync::RwLock<LanguageChoice>>,
+) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
+    Arc::new(move || {
+        let choice = *choice.read().unwrap_or_else(|error| error.into_inner());
+        let locale = system.locale();
+        let shown = Lang::from_tag(&crate::i18n::effective_locale(choice, locale.as_deref()));
+        let mut languages = vec![shown.code().to_owned()];
+        let computers = locale
+            .as_deref()
+            .and_then(|tag| tag.trim().split(['-', '_', '.']).next())
+            .map(str::to_ascii_lowercase)
+            .filter(|code| !code.is_empty() && *code != languages[0]);
+        languages.extend(computers);
+        languages
+    })
+}
 
 /// How many moves the session remembers for windows that haven't caught
 /// up yet. A window further behind lets its tabs follow their files by
@@ -84,7 +107,7 @@ struct Services {
 }
 
 /// A window's identity for this session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct WindowKey(u64);
 
 impl WindowKey {
@@ -121,6 +144,9 @@ pub(crate) struct Session {
     /// that only reads the session. It takes its lock for one operation
     /// at a time, and never while `state`'s is held.
     plugins: PluginService,
+    /// What you type in the plugins' fields of each window. Any window can
+    /// send it, as before it turns a plugin off.
+    typing: Mutex<Vec<(WindowKey, Typing)>>,
     /// Speech, shortcuts, paste and the menu bar, which the plugins that
     /// hold them reach and Settings shows.
     pub(crate) speech: Arc<SpeechKernel>,
@@ -208,8 +234,9 @@ struct Window {
     /// closing, as when Noura quits: its view state stays saved.
     listeners: Option<Listeners>,
     view: StoredWindow,
-    /// Whether the window shows notes, which a departure waits for.
-    has_notes: bool,
+    /// Whether the window shows notes or holds what you type in a plugin's
+    /// field, which a departure waits for.
+    has_text: bool,
 }
 
 /// Rail order and per-workspace UI customization shared across windows.
@@ -272,6 +299,14 @@ impl Session {
                 }),
                 Arc::new(move || clock.now()),
             );
+            // The next version's plugins download with it.
+            let updating = session.clone();
+            updates.set_prepare(Arc::new(move |version| {
+                let plugins = updating.upgrade().map(|session| session.plugins().clone());
+                if let Some(plugins) = plugins {
+                    plugins.download_for_update(version);
+                }
+            }));
             let mut plugins = Plugins::new(app_data);
             // A plugin's reload watcher wakes every window once it read a
             // new build.
@@ -340,6 +375,13 @@ impl Session {
                     .upgrade()
                     .and_then(|session| session.folder_sync().lease_site())
             }));
+            let pausing = session.clone();
+            ai.set_sync_paused(Arc::new(move || {
+                pausing.upgrade().is_some_and(|session| {
+                    session.folder_sync().screen().phase
+                        == crate::folder_sync::FolderSyncPhase::Paused
+                })
+            }));
             let blobs = session.clone();
             ai.set_run_blob_sites(Arc::new(move || {
                 blobs
@@ -349,7 +391,11 @@ impl Session {
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.
-            let speech = SpeechKernel::new(app_data, devices);
+            let speech = SpeechKernel::new(
+                app_data,
+                devices,
+                spoken_languages(system.clone(), language.clone()),
+            );
             let woken = session.clone();
             speech.set_wake(Arc::new(move || {
                 if let Some(session) = woken.upgrade() {
@@ -405,6 +451,7 @@ impl Session {
             link_files: LinkFiles::default(),
             remote_images: Arc::default(),
             gallery_previews,
+            typing: Mutex::default(),
             state: Mutex::new(State {
                 workspace: None,
                 opening: 0,
@@ -603,7 +650,7 @@ impl Session {
             key,
             listeners: Some(listeners),
             view: StoredWindow::default(),
-            has_notes: false,
+            has_text: false,
         });
         key
     }
@@ -641,6 +688,7 @@ impl Session {
     /// another window stays open. The last window's stays, so it comes
     /// back at the next launch as when Noura quits.
     pub(crate) fn close(&self, key: WindowKey) {
+        self.lock_typing().retain(|(window, _)| *window != key);
         let mut state = self.lock();
         let others = state
             .windows
@@ -859,6 +907,14 @@ impl Session {
         )
     }
 
+    /// Look in the background for files other apps changed without the
+    /// watcher reporting it.
+    pub(crate) fn check_outside_changes(&self) {
+        if let Some(watch) = &self.lock().watch {
+            watch.check_soon();
+        }
+    }
+
     /// The watch thread listed the files of the workspace opening
     /// `opening` again after a change. Every window wakes and hears who
     /// made the change; the listing replaces the session's unless that is
@@ -1007,6 +1063,9 @@ impl Session {
         let others = state.others(key);
         drop(state);
         if language_changed {
+            // Until you set a speech language, Noura's picks the models it
+            // recommends.
+            self.speech.changed();
             self.plugins.locale_changed();
         }
         wake(others);
@@ -1044,18 +1103,44 @@ impl Session {
         Some(round)
     }
 
-    /// Say whether the window `key` shows notes. A departure waits only
-    /// for the windows that do, since only they can hold edits that aren't
-    /// on disk.
-    pub(crate) fn set_has_notes(&self, key: WindowKey, has_notes: bool) {
+    /// Do `with` to what the window `key` holds of the text you type in
+    /// plugins' fields.
+    pub(crate) fn typing<R>(&self, key: WindowKey, with: impl FnOnce(&mut Typing) -> R) -> R {
+        let mut windows = self.lock_typing();
+        let at = windows.iter().position(|(window, _)| *window == key);
+        let at = at.unwrap_or_else(|| {
+            windows.push((key, Typing::default()));
+            windows.len() - 1
+        });
+        with(&mut windows[at].1)
+    }
+
+    /// The windows that hold text you type in plugins' fields, or did.
+    pub(crate) fn typing_windows(&self) -> Vec<WindowKey> {
+        self.lock_typing()
+            .iter()
+            .map(|(window, _)| *window)
+            .collect()
+    }
+
+    fn lock_typing(&self) -> std::sync::MutexGuard<'_, Vec<(WindowKey, Typing)>> {
+        self.typing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Say whether the window `key` shows notes or holds what you type in a
+    /// plugin's field. A departure waits only for the windows that do, since
+    /// only they can hold edits that aren't on disk.
+    pub(crate) fn set_has_text(&self, key: WindowKey, has_text: bool) {
         let mut state = self.lock();
         let Some(window) = state.window(key) else {
             return;
         };
-        if window.has_notes == has_notes {
+        if window.has_text == has_text {
             return;
         }
-        window.has_notes = has_notes;
+        window.has_text = has_text;
         let asker = state
             .departure
             .as_ref()
@@ -1162,7 +1247,7 @@ impl State {
         };
         self.windows
             .iter()
-            .filter(|window| window.listeners.is_some() && window.has_notes)
+            .filter(|window| window.listeners.is_some() && window.has_text)
             .all(|window| departure.ready.contains(&window.key))
     }
 

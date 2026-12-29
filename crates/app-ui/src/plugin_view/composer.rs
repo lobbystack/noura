@@ -8,6 +8,7 @@
 
 mod at_menu;
 mod chips;
+mod keys;
 mod pictures;
 pub(super) mod sent;
 mod written;
@@ -18,7 +19,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use app_core::{App, AppError, ChatAttachment, i18n::Lang};
+use app_core::{App, AppError, ChatAttachment, DEFAULT_ORB_ID, i18n::Lang};
 use egui::{
     Context, Event, EventFilter, FontSelection, Galley, Id, ImeEvent, Key, Rect, TextBuffer,
     TextFormat, Ui,
@@ -28,13 +29,13 @@ use egui::{
 };
 
 use self::{
-    at_menu::{AtMenu, Picked},
+    at_menu::{AtMenu, Picked, Waited},
     written::{Mention, Written, moved},
 };
 use super::{Kit, Place};
 use crate::{
-    FolderPicker,
     common::{Btn, NodeBounds},
+    dialogs::{Dialogs, Purpose},
     icons,
     theme::{Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE, anim_time, margin_xy},
 };
@@ -95,6 +96,24 @@ pub(super) struct Draft {
     before: String,
     /// What had the keyboard when the box drew last.
     focus: Option<Id>,
+    /// The keys pressed after an Enter that waits for the menu's files.
+    later: Vec<Event>,
+    /// An Enter that waited sends the message now.
+    enter: bool,
+    /// The pass the box drew in last.
+    pass: u64,
+    /// It didn't draw in the pass before this one.
+    appeared: bool,
+    /// Your unsent words as Noura kept them last, once the box looked.
+    kept: Option<Kept>,
+}
+
+/// The unsent words a box and Noura agreed on last.
+#[derive(Clone)]
+struct Kept {
+    key: String,
+    version: u64,
+    words: String,
 }
 
 impl Draft {
@@ -102,9 +121,11 @@ impl Draft {
     /// stays until the plugin draws another value or you send it.
     pub(super) fn load(ui: &Ui, node: &str, value: &str, kit: &mut Kit) -> Self {
         let id = kit.id(node);
-        let mut draft = ui
+        let before = ui
             .data_mut(|data| data.remove_temp::<Option<Self>>(id))
-            .flatten()
+            .flatten();
+        let first = before.is_none();
+        let mut draft = before
             .filter(|draft| draft.drawn == value)
             .unwrap_or_else(|| Self {
                 id,
@@ -121,6 +142,11 @@ impl Draft {
                 highlight: 0.0,
                 before: String::new(),
                 focus: None,
+                later: Vec::new(),
+                enter: false,
+                pass: 0,
+                appeared: true,
+                kept: None,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -142,10 +168,13 @@ impl Draft {
             }),
             _ => None,
         };
+        draft.keep(kit.app, first);
         if let Some(target) = &draft.target
             && let Some(words) = kit.app.take_composer_words(&target.to)
         {
-            // What you were writing stays, after the new words.
+            // What you were writing stays, after the new words, and an
+            // Enter that waited doesn't send them.
+            draft.menu.close();
             let mine = draft.written.message();
             draft.written = if mine.trim().is_empty() || mine == words {
                 Written::read(&words, [])
@@ -153,8 +182,65 @@ impl Draft {
                 read(kit.app, &format!("{words}\n\n{mine}"))
             };
         }
+        draft.keep(kit.app, false);
         draft.refresh(kit.app);
         draft
+    }
+
+    /// Keep the text on this device until you send it, and take the text
+    /// another window or the last launch left. What the box itself changed
+    /// wins. When the box draws for the `first` time, what Noura kept does.
+    fn keep(&mut self, app: &mut App, first: bool) {
+        let Some(target) = &self.target else {
+            return;
+        };
+        let key = app.unsent_key(&target.to);
+        let mine = self.written.message();
+        let version = app.unsent_version();
+        let yours = match &self.kept {
+            Some(kept) if kept.key == key => {
+                if kept.words == mine && kept.version == version {
+                    return;
+                }
+                kept.words != mine
+            }
+            // A new chat has its files now, so its words go with it, unless
+            // another window sent them.
+            Some(kept) => {
+                let moves = !mine.is_empty()
+                    && (kept.words != mine
+                        || app.unsent_words(&kept.key).as_deref() == Some(mine.as_str()));
+                if moves {
+                    app.keep_unsent_words(&kept.key, "");
+                }
+                moves
+            }
+            None => !mine.is_empty() && !(first && app.unsent_words(&key).is_some()),
+        };
+        if yours {
+            app.keep_unsent_words(&key, &mine);
+        } else {
+            let words = app.unsent_words(&key).unwrap_or_default();
+            // Noura keeps no blank words, and the box may hold some.
+            if words != mine && !(words.is_empty() && mine.trim().is_empty()) {
+                self.written = read(app, &words);
+            }
+        }
+        self.kept = Some(Kept {
+            key,
+            version: app.unsent_version(),
+            words: self.written.message(),
+        });
+    }
+
+    /// Whether the box of a chat you're starting just appeared, as after
+    /// New chat, so it takes the keyboard.
+    pub(super) fn starts_a_chat(&self) -> bool {
+        self.appeared
+            && self
+                .target
+                .as_ref()
+                .is_some_and(|target| target.plugin == "chat" && target.to == DEFAULT_ORB_ID)
     }
 
     pub(super) fn store(self, ui: &Ui) {
@@ -236,6 +322,10 @@ impl Draft {
         self.drops(ui, kit.app);
         self.pastes(ctx, focused, kit.app);
         self.refresh(kit.app);
+        if let Some(target) = self.target.clone() {
+            self.menu.search(ctx, kit.app, &target.to);
+            self.take_turns(ctx, text, focused);
+        }
         if focused {
             ctx.input(|input| {
                 for event in &input.events {
@@ -251,10 +341,9 @@ impl Draft {
         } else {
             self.composing = false;
         }
-        let Some(target) = self.target.clone() else {
+        if self.target.is_none() || self.menu.holds_keys() {
             return;
-        };
-        self.menu.search(ctx, kit.app, &target.to);
+        }
         if focused && !self.composing {
             let picked = self.menu.keys(ctx);
             self.pick(ctx, text, picked);
@@ -336,15 +425,22 @@ impl Draft {
         }
     }
 
-    /// Put the name of the file you picked in the text.
+    /// Put the name of the file you picked in the text, which gets the
+    /// keyboard back.
     fn pick(&mut self, ctx: &Context, text: Id, picked: Picked) {
+        if picked.0.is_some() {
+            ctx.memory_mut(|memory| memory.request_focus(text));
+        }
+        self.name(ctx, text, picked);
+    }
+
+    fn name(&mut self, ctx: &Context, text: Id, picked: Picked) {
         let Some((word, file)) = picked.0 else {
             return;
         };
         self.replace(ctx, text, word.end, |written| {
             written.mention(word, &file.title, &file.link)
         });
-        ctx.memory_mut(|memory| memory.request_focus(text));
         ctx.request_repaint();
     }
 
@@ -374,7 +470,7 @@ impl Draft {
     /// The keys the text field keeps for itself this frame.
     /// Escape is one while it stops what's under way, when `stops`.
     pub(super) fn keys(&self, stops: bool) -> EventFilter {
-        let open = self.menu.is_open();
+        let open = self.menu.is_open() || self.menu.waits();
         EventFilter {
             tab: open,
             horizontal_arrows: true,
@@ -383,9 +479,13 @@ impl Draft {
         }
     }
 
-    /// Whether an input method composes a character, so Enter is its key.
-    pub(super) fn composing(&self) -> bool {
-        self.composing
+    /// Whether Enter sends the message: it was pressed now, in the text
+    /// field when that's `focused`, or it waited for the menu's files. An
+    /// input method that composes a character keeps it.
+    pub(super) fn entered(&mut self, ctx: &Context, focused: bool) -> bool {
+        let waited = std::mem::take(&mut self.enter);
+        let pressed = || ctx.input(|input| input.events.iter().any(keys::enters));
+        waited || (focused && !self.composing && pressed())
     }
 
     /// Lays the text out with its names in the brand color.
@@ -413,7 +513,9 @@ impl Draft {
             return;
         };
         let focused = drawn.response.has_focus();
-        if focused && !self.composing {
+        if self.menu.holds_keys() {
+            // The word stays the one Enter was pressed on.
+        } else if focused && !self.composing {
             let word =
                 caret(&drawn.state, &self.written.text).and_then(|at| self.written.word_at(at));
             let undone = edited
@@ -428,12 +530,14 @@ impl Draft {
             } else {
                 self.menu.follow(&self.written.text, word, edited);
             }
-        } else if !focused && !self.menu.pressed(ctx) {
+        } else if !focused && !self.menu.waits() && !self.menu.pressed(ctx) {
             self.menu.close();
         }
         self.menu.search(ctx, kit.app, &target.to);
         let picked = self.menu.picked();
         self.pick(ctx, text, picked);
+        // The window may close before the next frame.
+        self.keep(kit.app, false);
         if let Some(at) = self.menu.at() {
             let at = CCursor::new(self.written.text[..at].chars().count());
             let at = drawn.galley.pos_from_cursor(at);
@@ -485,7 +589,7 @@ impl Draft {
             .show(ui)
             .clicked();
         if pressed {
-            let ask = Ask {
+            let ask = Attach {
                 target: target.clone(),
                 composer: self.id,
             };
@@ -495,7 +599,7 @@ impl Draft {
     }
 
     /// Take the message to send out of the box.
-    pub(super) fn send(&mut self, ctx: &Context) -> String {
+    pub(super) fn send(&mut self, ctx: &Context, app: &mut App) -> String {
         let written = std::mem::take(&mut self.written);
         let message = written.message();
         self.sent = Some(Sent {
@@ -504,6 +608,7 @@ impl Draft {
         });
         self.menu.close();
         self.forget_problems(ctx);
+        self.keep(app, false);
         message
     }
 
@@ -676,9 +781,9 @@ fn attach_label(lang: Lang) -> &'static str {
 }
 
 /// The attach button was pressed: the window asks for files once the page
-/// has drawn.
+/// has drawn, and attaches them here.
 #[derive(Clone)]
-struct Ask {
+pub(crate) struct Attach {
     target: Target,
     composer: Id,
 }
@@ -687,20 +792,22 @@ fn ask_id(ctx: &Context) -> Id {
     Id::unique(("chat-attach", ctx.viewport_id()))
 }
 
-/// Show the system's file picker when the attach button was pressed, and
-/// attach what you pick.
-pub(crate) fn answer(ctx: &Context, app: &mut App, picker: &mut dyn FolderPicker) {
+/// Open the system's file dialog when the attach button was pressed.
+pub(crate) fn ask_attach(ctx: &Context, app: &App, dialogs: &mut Dialogs) {
     let id = ask_id(ctx);
-    let ask = ctx.data_mut(|data| data.remove_temp::<Option<Ask>>(id));
-    let Some(ask) = ask.flatten() else {
-        return;
-    };
-    let picked = picker.pick_files(attach_label(app.lang()));
-    if !picked.is_empty() {
-        attach(ctx, app, &ask.target, ask.composer, &picked);
+    let ask = ctx.data_mut(|data| data.remove_temp::<Option<Attach>>(id));
+    if let Some(ask) = ask.flatten() {
+        dialogs.ask(ctx, Purpose::Attach(ask), attach_label(app.lang()));
     }
-    ctx.memory_mut(|memory| memory.request_focus(text_id(ask.composer)));
-    ctx.request_repaint();
+}
+
+/// Attach the files picked in the dialog that `to` asked for, and give its
+/// box the keyboard.
+pub(crate) fn attach_picked(ctx: &Context, app: &mut App, to: &Attach, picked: &[PathBuf]) {
+    if !picked.is_empty() {
+        attach(ctx, app, &to.target, to.composer, picked);
+    }
+    ctx.memory_mut(|memory| memory.request_focus(text_id(to.composer)));
 }
 
 /// The text field of the box `composer`.

@@ -961,7 +961,8 @@ trailer << /Size 5 /Root 1 0 R >>\nstartxref\n281\n%%EOF\n"
     #[test]
     fn image_preview_reads_workspace_file_and_rejects_traversal() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = WorkspaceEngine::create(dir.path()).unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine = WorkspaceEngine::create_with_app_data(dir.path(), app_data.path()).unwrap();
         let png = b"\x89PNG\r\n\x1a\nhello";
         std::fs::write(dir.path().join("photo.png"), png).unwrap();
 

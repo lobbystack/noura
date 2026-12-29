@@ -12,10 +12,16 @@ use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::text::{Entered, LeftWhy, TextReviewKind};
 use editor_core::text_mode::{CollabDocument, Utf16Splice};
+use sync_protocol::codec::Decode;
 use sync_protocol::matching::MARKER;
+use sync_protocol::messages::{PushRequest, RecordRef};
 use sync_protocol::records::{Access, Level, Role, marker_content};
+use sync_protocol::types::Id;
 use sync_store::Backend;
-use sync_support::{Desktop, Folder, Proxy, Server, first_desktop, invite, invite_and_join};
+use sync_support::{
+    Captured, Desktop, Folder, Proxy, Server, approve, downloaded_folder, first_desktop, invite,
+    invite_and_join,
+};
 
 /// The owner's desktop with a synced folder holding `Plan.md`.
 async fn owner<B: Backend>(server: &Server<B>) -> (Desktop, WorkspaceSync, Folder) {
@@ -34,7 +40,7 @@ async fn owner<B: Backend>(server: &Server<B>) -> (Desktop, WorkspaceSync, Folde
     (desktop, sync, folder)
 }
 
-async fn settle(sync: &mut WorkspaceSync, desktop: &mut Desktop) {
+pub(crate) async fn settle(sync: &mut WorkspaceSync, desktop: &mut Desktop) {
     for _ in 0..4 {
         sync.round(&mut desktop.service, 0).await.expect("a round");
     }
@@ -198,20 +204,20 @@ async fn a_grantee_reads_the_domain_and_an_outside_member_receives_nothing() {
 }
 
 /// An owner, a grantee of `Pay` and a member outside it, each syncing.
-struct Team {
-    owner: Desktop,
-    sync: WorkspaceSync,
-    folder: Folder,
-    grantee: Desktop,
-    grantee_sync: WorkspaceSync,
-    grantee_folder: Folder,
-    outsider: Desktop,
-    outsider_sync: WorkspaceSync,
-    outsider_folder: Folder,
-    domain: sync_protocol::types::Id,
+pub(crate) struct Team {
+    pub(crate) owner: Desktop,
+    pub(crate) sync: WorkspaceSync,
+    pub(crate) folder: Folder,
+    pub(crate) grantee: Desktop,
+    pub(crate) grantee_sync: WorkspaceSync,
+    pub(crate) grantee_folder: Folder,
+    pub(crate) outsider: Desktop,
+    pub(crate) outsider_sync: WorkspaceSync,
+    pub(crate) outsider_folder: Folder,
+    pub(crate) domain: sync_protocol::types::Id,
 }
 
-async fn team<B: Backend>(server: &Server<B>) -> Team {
+pub(crate) async fn team<B: Backend>(server: &Server<B>) -> Team {
     let (mut owner, mut sync, folder) = self::owner(server).await;
     let mut book = InvitationBook::open(owner.state.path(), owner.id()).unwrap();
     let mut grantee = first_desktop(server, "ben@example.com").await;
@@ -252,6 +258,38 @@ async fn team<B: Backend>(server: &Server<B>) -> Team {
         outsider_folder,
         domain,
     }
+}
+
+/// The engine knows which objects belong to a restricted folder. One that
+/// leaves still does until its move is confirmed.
+#[tokio::test]
+async fn a_file_belongs_to_its_restricted_folder_until_its_move_is_confirmed() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    let note = crate::support::note(crate::support::tasks::A, "Raise.\n");
+    team.folder.write("Pay/Raise.md", &note);
+    settle(&mut team.sync, &mut team.owner).await;
+    let belongs = [local_core::RestrictedObject {
+        domain: team.domain.to_hex(),
+        folder: Some("Pay".to_owned()),
+    }];
+
+    std::fs::rename(
+        team.folder.path("Pay/Raise.md"),
+        team.folder.path("Raise.md"),
+    )
+    .unwrap();
+    let still_in = |team: &Team| team.folder.engine.still_in("Raise.md");
+    assert_eq!(still_in(&team), belongs, "before sync looked");
+    settle(&mut team.sync, &mut team.owner).await;
+    let reviews = team.sync.moves_for_review().to_vec();
+    assert_eq!(reviews.len(), 1, "it waits");
+    assert_eq!(still_in(&team), belongs);
+
+    team.sync.confirm_move_as_asked(reviews[0].rid);
+    settle(&mut team.sync, &mut team.owner).await;
+    assert!(team.sync.moves_for_review().is_empty());
+    assert_eq!(still_in(&team), []);
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -714,6 +752,32 @@ async fn an_object_at_a_marker_path_that_no_domain_names_is_refused() {
     assert_eq!(team.sync.status().held_roots, 0);
 }
 
+/// A folder's marker comes back in one page with edits of other files. A
+/// device that never touched them follows, and asks about none.
+#[tokio::test]
+async fn edits_that_arrive_with_a_restored_marker_ask_nothing() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    let marker = team.sync.domain_roots()[0].rid;
+    team.sync.sign_delete_of(marker).expect("signed");
+    settle(&mut team.sync, &mut team.owner).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    assert_eq!(team.grantee_sync.status().held_roots, 1);
+
+    team.sync
+        .restore_domain_marker(team.domain)
+        .expect("restored");
+    settle(&mut team.sync, &mut team.owner).await;
+    team.folder.write("Plan.md", b"# Plan, later\n");
+    team.folder.write("Pay/Salaries.md", b"later\n");
+    settle(&mut team.sync, &mut team.owner).await;
+    settle(&mut team.grantee_sync, &mut team.grantee).await;
+    assert_eq!(team.grantee_sync.status().held_roots, 0);
+    assert_eq!(team.grantee_sync.held(), []);
+    assert_eq!(team.grantee_folder.files(), team.folder.files());
+}
+
 /// How a test breaks a domain's marker before a device downloads it.
 #[derive(Clone, Copy)]
 enum Broken {
@@ -724,7 +788,27 @@ enum Broken {
 
 async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     let server = Server::start().await;
+    let team = team(&server).await;
+    download_over_a_broken_marker(team, broken).await;
+}
+
+/// The same in a workspace so busy that the download starts from a
+/// checkpoint where the marker still stood.
+async fn a_download_from_a_checkpoint_over_a_broken_marker(broken: Broken) {
+    let server = Server::start_with_interval(5).await;
     let mut team = team(&server).await;
+    team.sync.set_checkpoint_wait(std::time::Duration::ZERO);
+    for text in 0..12 {
+        for path in ["Busy.md", "Pay/Busy.md"] {
+            team.folder.write(path, format!("# {text}\n").as_bytes());
+        }
+        settle(&mut team.sync, &mut team.owner).await;
+    }
+    assert!(team.sync.latest_checkpoint().is_some());
+    download_over_a_broken_marker(team, broken).await;
+}
+
+async fn download_over_a_broken_marker(mut team: Team, broken: Broken) {
     team.folder.write("Pay/Deep/Rates.md", b"rates\n");
     settle(&mut team.sync, &mut team.owner).await;
     settle(&mut team.grantee_sync, &mut team.grantee).await;
@@ -761,14 +845,29 @@ async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     .await
     .expect("the download starts");
     settle(&mut second, &mut team.owner).await;
-    assert!(second.domain_roots().is_empty());
+    if let Some(busy) = team.folder.files().get("Busy.md") {
+        assert_eq!(b.files().get("Busy.md"), Some(busy), "it follows the log");
+    }
     let mut held: Vec<String> = second.held_roots().into_iter().map(|h| h.0).collect();
     held.sort();
-    assert_eq!(held, ["Pay", "Pay/Deep"]);
+    // A device that saw the marker stand knows the folder is one root, as
+    // the owner's does. One that never did holds each folder of its files.
+    if second.domain_roots().is_empty() {
+        assert_eq!(held, ["Pay", "Pay/Deep"]);
+    } else {
+        assert_eq!(held, ["Pay"]);
+    }
     assert!(b.files().contains_key("Pay/Deep/Rates.md"));
     b.write("Pay/Local.md", b"local\n");
     settle(&mut second, &mut team.owner).await;
     assert_eq!(second.rid_at("Pay/Local.md"), None);
+    assert_eq!(
+        second.status().held,
+        0,
+        "{:?} {:?}",
+        second.held(),
+        b.files().keys()
+    );
 
     // The hold ends only through the held domain's own valid root, and the
     // files beneath it are matched before anything uploads.
@@ -785,7 +884,13 @@ async fn a_download_over_a_broken_marker_holds_each_folder(broken: Broken) {
     let local = second.rid_at("Pay/Local.md").expect("captured");
     assert_eq!(second.object_domain(&local), Some(team.domain));
     assert_eq!(second.status().pending, 0);
-    assert_eq!(second.status().held, 0);
+    assert_eq!(
+        second.status().held,
+        0,
+        "{:?} {:?}",
+        second.held(),
+        b.files().keys()
+    );
 }
 
 #[tokio::test]
@@ -794,13 +899,28 @@ async fn a_download_over_a_moved_marker_holds_each_folder_until_it_is_restored()
 }
 
 #[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_moved_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Moved).await;
+}
+
+#[tokio::test]
 async fn a_download_over_a_deleted_marker_holds_each_folder_until_it_is_restored() {
     a_download_over_a_broken_marker_holds_each_folder(Broken::Deleted).await;
 }
 
 #[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_deleted_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Deleted).await;
+}
+
+#[tokio::test]
 async fn a_download_over_a_conflicted_marker_holds_each_folder_until_it_is_restored() {
     a_download_over_a_broken_marker_holds_each_folder(Broken::Conflicted).await;
+}
+
+#[tokio::test]
+async fn a_download_from_a_checkpoint_over_a_conflicted_marker_holds_its_folder() {
+    a_download_from_a_checkpoint_over_a_broken_marker(Broken::Conflicted).await;
 }
 
 #[tokio::test]
@@ -1089,12 +1209,17 @@ async fn a_merged_path_outside_the_root_goes_to_review_until_you_keep_the_note()
 /// new workspace's live state.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn members_connect_their_folders_to_a_workspace_set_up_again() {
-    members_connect_their_folders(Server::start().await).await;
+    // On the heap: the test's own thread has a small stack.
+    Box::pin(members_connect_their_folders(Server::start().await)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn members_connect_their_folders_on_postgres() {
-    members_connect_their_folders(Server::start_postgres().await).await;
+    // On the heap: the test's own thread has a small stack.
+    Box::pin(members_connect_their_folders(
+        Server::start_postgres().await,
+    ))
+    .await;
 }
 
 async fn members_connect_their_folders<B: Backend>(server: Server<B>) {
@@ -1214,4 +1339,148 @@ async fn a_folder_of_an_open_workspace_stays_with_it() {
             .of_folder(team.folder.engine.root())
             .is_some_and(|entry| entry.workspace == team.sync.workspace())
     );
+}
+
+/// A new device of your account gets every folder you restricted, although
+/// the account side opened the workspace before you restricted it, and also
+/// once the folder's key rotated since (§8, §9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_device_reads_a_folder_restricted_since_the_account_opened_the_workspace() {
+    let server = Server::start().await;
+    let (mut desktop, mut sync, folder) = owner(&server).await;
+    let mut ben = first_desktop(&server, "ben@example.com").await;
+    let mut book = InvitationBook::open(desktop.state.path(), desktop.id()).unwrap();
+    let _joined = invite_and_join(&mut desktop, &mut sync, &mut book, &mut ben, Role::Editor).await;
+    settle(&mut sync, &mut desktop).await;
+    let workspace = sync.workspace();
+    let read_by = |account, level| Access { account, level };
+    let own = read_by(desktop.credentials.account, Level::Manage);
+    let bens = read_by(ben.credentials.account, Level::Read);
+    // The account side's own view of the workspace, which stays open.
+    let mut opened = [desktop
+        .service
+        .open_workspace(workspace)
+        .await
+        .expect("opened")];
+
+    folder.write("Pay/Salaries.md", b"secret\n");
+    let domain = sync
+        .restrict_folder(&mut desktop.service, "Pay", &[bens])
+        .await
+        .expect("restricted");
+    settle(&mut sync, &mut desktop).await;
+    let mut laptop = approve(&server, &mut desktop, &mut opened).await;
+    let (copy, mut copy_sync) =
+        downloaded_folder(&mut laptop.service, workspace, "Field notes").await;
+    settle(&mut copy_sync, &mut laptop).await;
+    assert!(
+        copy.files().contains_key("Pay/Salaries.md"),
+        "after a restriction"
+    );
+
+    // Without Ben, the folder gets another key.
+    sync.set_access(&mut desktop.service, domain, &[own])
+        .await
+        .expect("Ben is off the list");
+    folder.write("Pay/Later.md", b"written under the next key\n");
+    settle(&mut sync, &mut desktop).await;
+    let mut tablet = approve(&server, &mut desktop, &mut opened).await;
+    let (copy, mut copy_sync) =
+        downloaded_folder(&mut tablet.service, workspace, "Field notes").await;
+    settle(&mut copy_sync, &mut tablet).await;
+    let files = copy.files();
+    assert!(files.contains_key("Pay/Salaries.md"), "after a rotation");
+    assert!(files.contains_key("Pay/Later.md"), "after a rotation");
+}
+
+/// The domain and the recipient of every envelope in `requests`.
+fn envelopes_in(requests: &[Captured]) -> Vec<(Id, Id)> {
+    requests
+        .iter()
+        .filter(|sent| sent.path.ends_with("/ops"))
+        .flat_map(|sent| {
+            PushRequest::from_bytes(&sent.body)
+                .expect("a push")
+                .records
+                .0
+        })
+        .filter_map(|record| match record {
+            RecordRef::Envelope(envelope) => Some((envelope.body.domain, envelope.body.recipient)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A member's new device gets the key of the restricted folder they read,
+/// and nothing goes out for the one they don't, whether the owner's device,
+/// which holds both keys, brings the new device in or the member's own does
+/// (§8, §9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_device_gets_no_key_of_a_folder_its_person_cant_read() {
+    let server = Server::start().await;
+    let (mut ana, mut sync, folder) = owner(&server).await;
+    let mut ben = first_desktop(&server, "ben@example.com").await;
+    let mut book = InvitationBook::open(ana.state.path(), ana.id()).unwrap();
+    let _joined = invite_and_join(&mut ana, &mut sync, &mut book, &mut ben, Role::Editor).await;
+    settle(&mut sync, &mut ana).await;
+    let workspace = sync.workspace();
+    let proxy = Proxy::start(&server.base).await;
+    ana.service = ana.connect_through(&proxy.base).await;
+    ben.service = ben.connect_through(&proxy.base).await;
+    // The account side opened the workspace before either folder existed.
+    let mut anas = ana.service.open_workspace(workspace).await.expect("opened");
+    let mut bens = [ben.service.open_workspace(workspace).await.expect("opened")];
+
+    folder.write("Pay/Salaries.md", b"secret\n");
+    folder.write("Team/Rota.md", b"for Ben too\n");
+    let to_ben = Access {
+        account: ben.credentials.account,
+        level: Level::Write,
+    };
+    let pay = sync
+        .restrict_folder(&mut ana.service, "Pay", &[])
+        .await
+        .expect("restricted");
+    let team = sync
+        .restrict_folder(&mut ana.service, "Team", &[to_ben])
+        .await
+        .expect("restricted");
+    settle(&mut sync, &mut ana).await;
+
+    let domain = anas.domain;
+    let only_what_ben_reads = |before: usize, device: &Desktop| {
+        let requests = proxy.requests().split_off(before);
+        let mut sent = envelopes_in(&requests);
+        sent.sort();
+        let mut both = [domain, team].map(|domain| (domain, device.id()));
+        both.sort();
+        assert_eq!(sent, both);
+        for request in &requests {
+            assert!(!contains(&request.body, &pay.0), "{}", request.path);
+            let named = request.path.contains(&pay.to_base64url());
+            assert!(!named, "{}", request.path);
+        }
+    };
+
+    // Ana's device brings in the laptop Ben approved.
+    let mut laptop = approve(&server, &mut ben, &mut []).await;
+    let head = ben.service.own_chain().await.expect("a chain").head();
+    let before = proxy.requests().len();
+    let recorded = ana.service.record_heads(&mut anas, &[head]).await;
+    only_what_ben_reads(before, &laptop);
+    assert!(recorded.expect("recorded").is_some());
+
+    // Ben's own device brings in the tablet.
+    let before = proxy.requests().len();
+    let mut tablet = approve(&server, &mut ben, &mut bens).await;
+    only_what_ben_reads(before, &tablet);
+
+    for device in [&mut laptop, &mut tablet] {
+        let (copy, mut copy_sync) =
+            downloaded_folder(&mut device.service, workspace, "Field notes").await;
+        settle(&mut copy_sync, device).await;
+        let files = copy.files();
+        assert_eq!(files["Team/Rota.md"], b"for Ben too\n");
+        assert!(!files.keys().any(|path| path.starts_with("Pay")));
+    }
 }

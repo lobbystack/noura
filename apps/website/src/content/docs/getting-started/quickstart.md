@@ -22,26 +22,56 @@ Download the installer for your operating system. Each link points to the newest
 | Windows | Windows 10 and 11 | [Noura-Windows.msi](https://github.com/lobbystack/noura/releases/latest/download/Noura-Windows.msi) |
 | Linux | `x86_64` AppImage | [Noura-Linux.AppImage](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.AppImage) |
 | Linux | Debian/Ubuntu `.deb` | [Noura-Linux.deb](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.deb) |
+| Linux | Fedora/openSUSE `.rpm` | [Noura-Linux.rpm](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm) |
 
 Run the installer for your platform:
 
 1. On macOS, open `Noura-macOS.dmg` and drag Noura into **Applications**. If you’re testing an unsigned or ad hoc build and macOS blocks the first launch, open **System Settings** > **Privacy & Security** and select **Open Anyway**.
 2. On Windows, run `Noura-Windows.msi`. If Windows SmartScreen shows a warning, select **More info**, then **Run anyway**.
-3. On Linux, install `Noura-Linux.deb`, or make `Noura-Linux.AppImage` executable and run it.
+3. On Linux, install `Noura-Linux.deb` or `Noura-Linux.rpm`, or make `Noura-Linux.AppImage` executable and run it.
+
+### Install on Fedora
+
+```sh
+sudo dnf install https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+```
+
+### Install on openSUSE
+
+Add Noura’s key, then install:
+
+```sh
+sudo rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+sudo zypper install ./Noura-Linux.rpm
+```
+
+The key’s fingerprint is `{{linux-key-fingerprint}}`. To check it before you add the key, run `curl -fsSL https://noura.app/linux/rpm/repodata/repomd.xml.key | gpg --show-keys`.
+
+### Install on Arch Linux
+
+Add Noura’s repository, then install:
+
+```sh
+curl -fsSL https://noura.app/linux/arch/noura.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key {{linux-key-fingerprint}}
+printf '\n[noura]\nSigLevel = Required\nServer = https://noura.app/linux/arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu noura
+```
 
 ## Open or create a workspace
 
-The first time Noura launches, it asks you to pick a folder on your computer. Your files stay where they are, and Noura adds a `.noura/` folder for workspace metadata.
+The first time Noura launches, it asks you to create a workspace or open a folder you already have. Your files stay where they are, and Noura adds a `.noura/` folder for workspace metadata.
 
-1. Choose **Open folder…** to turn an existing folder of Markdown files into a workspace, or reopen a folder that already has `.noura/workspace.yaml`.
-2. Choose **New workspace…** to pick a folder for a new workspace. Noura names it after the folder, so renaming the folder renames the workspace.
-3. Later, select the workspace name in the top-left title bar to switch between recent workspaces (up to 20), open or create another one, or choose **Remove from recents** from an item’s menu. Removing a workspace from recents leaves its folder untouched on disk.
+1. Choose **New workspace**, enter a name, and click **Continue**. Noura creates a folder with that name in Documents unless you pick another **Location**. Renaming the folder later renames the workspace.
+2. Or choose **Open a folder** to use an existing folder of Markdown files. A folder that already has `.noura/workspace.yaml` opens right away.
+3. Turn on the plugins you want, then click **Create workspace** or **Open folder**.
+4. Later, select the workspace name in the top-left title bar to switch between recent workspaces (up to 20), open or create another one, or choose **Remove from recents** from an item’s menu. Removing a workspace from recents leaves its folder untouched on disk.
 
 When Noura opens a workspace with no tabs open, the Files home page shows **Recent**, plus **Waiting for you** and **Needs attention** whenever items need action.
 
 ## Check your enabled plugins
 
-New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default. The `ai` plugin starts off so nothing goes to an AI provider until you pick one.
+New workspaces turn on `calendar` and `tasks` by default. The others download when you add them. Nothing goes to an AI provider until you pick one.
 
 Open **Settings** (<kbd>⌘,</kbd> on macOS, <kbd>Ctrl+,</kbd> on Windows and Linux) and go to **Plugins** to turn plugins on or off for the current folder. Turning a plugin off hides its views and leaves its Markdown files on disk. See [Plugins Overview](/docs/plugins/overview/) for details.
 

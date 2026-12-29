@@ -5,7 +5,7 @@
 //! provider form labels each field and hides the key, and each model's
 //! switch turns it on and off.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     pin::Pin,
@@ -18,18 +18,18 @@ use std::{
 use app_core::{
     Platform, ViewKind, ViewNode,
     ai_client::{
-        AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
-        ResolvedAiStreamRequest, Result,
+        AiKeyCheck, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent, AiStreamer,
+        AiToolCall, ResolvedAiStreamRequest, Result,
     },
 };
-use egui::{Key, accesskit::Role};
+use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::{Ui, focused, open_page},
     plugins::{self, CHAT, ORBS, TRANSCRIPTION},
-    press, set_up_provider, settle, wait_until,
+    press, press_with, set_up_provider, settle, wait_until,
 };
 
 /// The chat message box.
@@ -41,6 +41,9 @@ const MESSAGE: &str = "Ask anything";
 struct Waiting {
     requests: AtomicUsize,
     dropped: Arc<AtomicBool>,
+    /// What it says about a key: that it works, unless a test says
+    /// otherwise.
+    key: std::sync::Mutex<Option<AiKeyCheck>>,
 }
 
 struct Dropped(Arc<AtomicBool>);
@@ -52,6 +55,15 @@ impl Drop for Dropped {
 }
 
 impl AiStreamer for Waiting {
+    fn check_key<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+        _key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
+        let said = self.key.lock().unwrap().unwrap_or(AiKeyCheck::Accepted);
+        Box::pin(async move { said })
+    }
+
     fn stream(
         &self,
         _request: ResolvedAiStreamRequest,
@@ -363,6 +375,12 @@ fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_star
 
     new_chat(harness);
     assert_eq!(written(harness), "", "a new chat starts empty");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+            .is_focused(),
+        "you can write at once"
+    );
     write(harness, "Which pots?");
     pick(harness, &first);
     assert_eq!(written(harness), "And beans?");
@@ -370,11 +388,9 @@ fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_star
     assert_eq!(written(harness), "Which pots?");
 }
 
-#[test]
-fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
-    let Some(mut opened) = opened() else {
-        return;
-    };
+/// A workspace with one chat, whose answer you stopped, and the chat's title.
+fn chatted() -> Option<(Opened, String)> {
+    let mut opened = opened()?;
     let harness = &mut opened.harness;
     send(harness, "When do seeds sprout?");
     wait_until(harness, |harness| {
@@ -394,8 +410,51 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
                 .is_some()
             && !labels_of(harness, chats()).is_empty()
     });
-    let title = labels_of(harness, chats());
+    let mut title = labels_of(harness, chats());
     assert_eq!(title.len(), 1, "{title:?}");
+    let title = title.remove(0);
+    Some((opened, title))
+}
+
+/// With one window, a chat's name you still type is saved however you leave.
+#[test]
+fn a_chats_name_you_still_type_is_saved_however_you_leave() {
+    for goes in own_object::ways_out() {
+        let Some((mut opened, title)) = chatted() else {
+            return;
+        };
+        let folder = opened._folders.1.path().join("Garden");
+        let harness = &mut opened.harness;
+        harness
+            .get_by_role_and_label(Role::ListBox, "Chats")
+            .get_by_role_and_label(Role::ListBoxOption, &title)
+            .click_secondary();
+        settle(harness);
+        harness
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Rename")
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text("Sowing dates".to_owned()));
+        settle(harness);
+        own_object::go_with_a_name(harness, goes, "chat", || {
+            own_object::contents(&folder).iter().any(|(path, text)| {
+                path.to_string_lossy().contains("Sowing dates")
+                    || String::from_utf8_lossy(text).contains("Sowing dates")
+            })
+        });
+    }
+}
+
+#[test]
+fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
+    let Some((mut opened, title)) = chatted() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let chats = || (Role::ListBox, "Chats");
+    let title = [title];
 
     // Sidebar rows omit the trailing More actions button; right-click opens the menu.
     harness
@@ -431,7 +490,33 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         labels_of(harness, chats()) == [renamed.clone()]
     });
 
-    // Remove after 30 days, from a right-click, says so over the thread.
+    // A name you still type is saved as you open another page.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Chat options")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Chat name")
+        .type_text(" again");
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Chat").click();
+    let renamed = format!("{renamed} again");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(chats().0, chats().1)
+            .is_some()
+            && labels_of(harness, chats()) == [renamed.clone()]
+    });
+
+    // Remove after 30 days, from a right-click.
     harness
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
@@ -451,11 +536,20 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
+    // The menu then offers only to keep it.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
+            .accesskit_node()
+            .is_disabled()
     });
+    press(harness, Key::Escape);
 
     // New chat opens an empty thread, and selecting the renamed chat brings it back.
     harness
@@ -471,9 +565,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+        all_labels(harness).contains(&"Stopped.".to_owned())
     });
 }
 
@@ -565,6 +657,7 @@ fn a_listed_provider_connects_with_a_pasted_key() {
         "sk-ui-test-key",
     );
     click_in(harness, openai, Role::Button, "Save key");
+    checked(harness);
 
     let openai = harness.get_by_role_and_label(Role::Group, "OpenAI");
     assert!(texts(openai.query_all(By::new().role(Role::Label))).contains(&"Connected".to_owned()));
@@ -628,6 +721,61 @@ fn connect(harness: &mut Ui, name: &str, key: &str) {
     click_in(harness, group, Role::Button, name);
     type_in(harness, group, Role::PasswordInput, "API key", key);
     click_in(harness, group, Role::Button, "Save key");
+    checked(harness);
+}
+
+/// Wait until the provider was asked about the key you saved.
+fn checked(harness: &mut Ui) {
+    wait_until(harness, |harness| {
+        let tried = harness.state().app().ai_key_try();
+        tried.is_none_or(|tried| tried.state != app_core::AiKeyTryState::Checking)
+    });
+    settle(harness);
+}
+
+/// A key the provider refuses says so where you pasted it, and stays there
+/// to correct. One it couldn't be asked about is saved and says that.
+#[test]
+fn a_wrong_key_says_so_and_stays_in_its_field() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let says = |provider: &Waiting, said| *provider.key.lock().unwrap() = Some(said);
+    let provider = opened.provider.clone();
+    let harness = &mut opened.harness;
+    let openai = |harness: &Ui| {
+        let row = harness.get_by_role_and_label(Role::Group, "OpenAI");
+        texts(row.query_all(By::new().role(Role::Label))).join(" / ")
+    };
+    says(&provider, AiKeyCheck::Refused);
+    connect(harness, "OpenAI", "sk-wrong");
+    harness.get_by_role_and_label(Role::Alert, "OpenAI refused this key.");
+    assert!(
+        openai(harness).contains("Key refused"),
+        "{}",
+        openai(harness)
+    );
+    assert!(!openai(harness).contains("Connected"));
+    let field = harness.get_by_role_and_label(Role::PasswordInput, "API key");
+    assert_eq!(field.value().map(|key| key.chars().count()), Some(8));
+    assert!(!choice(harness, "openai").connected);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    says(&provider, AiKeyCheck::Unknown);
+    let row = (Role::Group, "OpenAI");
+    click_in(harness, row, Role::Button, "Save key");
+    checked(harness);
+    assert!(
+        openai(harness).contains("Not checked"),
+        "{}",
+        openai(harness)
+    );
+    assert!(harness.query_by_role(Role::Alert).is_none());
+    assert!(choice(harness, "openai").connected);
+
+    says(&provider, AiKeyCheck::Accepted);
+    click_in(harness, row, Role::Button, "Check again");
+    wait_until(harness, |harness| openai(harness).contains("Connected"));
 }
 
 /// The app's choice with catalog ID `id`.
@@ -689,6 +837,36 @@ fn an_empty_search_lists_the_featured_providers_only() {
     assert!(harness.query_by_label("No providers").is_some());
     assert!(!lists(harness, "Anthropic"));
     assert!(lists(harness, "Local or custom"));
+}
+
+/// A search that finds Local or custom, by its name or by a provider set up
+/// there, doesn't say that it found nothing.
+#[test]
+fn a_search_that_finds_local_or_custom_never_says_no_providers() {
+    for (name, query) in [("Local", " LOCAL or"), ("Kitchen shelf", "kitchen sh")] {
+        let Some(mut opened) = ai_settings() else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        let app = harness.state_mut().app_mut();
+        app.save_ai_provider(app_core::AiProviderInput {
+            id: None,
+            name: name.into(),
+            kind: "ollama".into(),
+            model: "llama3".into(),
+            endpoint: None,
+            enabled: true,
+            key: None,
+            context_window: None,
+            shown_models: None,
+            hidden_models: None,
+        })
+        .unwrap();
+        search(harness, query);
+        assert!(!lists(harness, "Anthropic"), "{query}");
+        assert!(lists(harness, "Local or custom"), "{query}");
+        assert!(harness.query_by_label("No providers").is_none(), "{query}");
+    }
 }
 
 #[test]
@@ -861,7 +1039,7 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
     assert!(custom.has_key);
 }
 
-/// Neuralwatt connected, with Settings open on the AI plugin's page.
+/// Neuralwatt connected, with Settings open on the Orbs page.
 fn neuralwatt_settings() -> Option<(Opened, String)> {
     let mut opened = opened()?;
     let id = opened
@@ -1698,10 +1876,10 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
             .query_by_role_and_label(Role::Dialog, "Settings")
             .is_some()
     });
-    // The AI settings live on the Orbs plugin's page in Plugins when installed.
+    // Chat opens its own page in Plugins, with Orbs on too.
     let settings = harness.state().app().settings().unwrap().clone();
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
-    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
+    assert_eq!(settings.plugin_details.as_deref(), Some("chat"));
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Web search");
@@ -1861,7 +2039,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "AI")
+        .get_by_role_and_label(Role::Button, "AI providers")
         .click_accesskit();
     settle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
@@ -1942,7 +2120,7 @@ impl AiStreamer for ListsOnAndOn {
                     tool_calls: vec![AiToolCall {
                         call_id: format!("call_{index}"),
                         name: "read".into(),
-                        arguments: serde_json::json!({ "path": "Notes/Missing.md" }),
+                        arguments: serde_json::json!({ "path": format!("Notes/Missing {index}.md") }),
                     }],
                 })]
             } else {
@@ -1977,6 +2155,175 @@ fn wait_long(harness: &mut Ui, done: impl Fn(&Ui) -> bool) {
     settle(harness);
 }
 
+/// A model whose program isn't running until `running` says so.
+#[derive(Default)]
+pub(crate) struct Stopped {
+    running: std::sync::atomic::AtomicBool,
+}
+
+impl Stopped {
+    pub(crate) fn run(&self) {
+        self.running.store(true, Ordering::SeqCst);
+    }
+}
+
+impl AiStreamer for Stopped {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let running = self.running.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if !running {
+                return Err(app_core::ai_client::CoreError::new(
+                    "provider_not_running",
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider's program isn't running",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+#[test]
+fn a_model_that_isn_t_running_is_named_and_your_next_message_asks_it() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let model = Arc::new(Stopped::default());
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().set_ai_client(model.clone());
+    send(harness, "When do beans sprout?");
+    let said = "Ollama isn't running on this computer, so start it before your next message.";
+    let said_once = |harness: &Ui| {
+        let labels = all_labels(harness);
+        labels.iter().filter(|label| label.contains(said)).count() == 1
+    };
+    wait_until(harness, said_once);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Try again")
+            .is_none()
+    );
+
+    model.run();
+    send(harness, "And now?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"In April.".to_owned())
+    });
+    // The failed answer is history now, so it only says what happened.
+    let past = "Ollama wasn't running on this computer.";
+    let labels = all_labels(harness);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|label| label.contains("Ollama"))
+            .count(),
+        1,
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label.contains(past)),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("before your next message")),
+        "{labels:?}"
+    );
+}
+
+/// A model that refuses with `code` until switched to work.
+struct Refuses {
+    code: &'static str,
+    working: AtomicBool,
+}
+
+impl AiStreamer for Refuses {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let working = self.working.load(Ordering::SeqCst);
+        let code = self.code;
+        Box::pin(async move {
+            if !working {
+                return Err(app_core::ai_client::CoreError::new(
+                    code,
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider refused the request",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// The answer that just failed says what to do and links to Manage usage;
+/// once another answer follows, it only says what happened.
+#[test]
+fn a_live_failed_message_keeps_its_next_step_and_link_but_history_only_says_what_happened() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let model = Arc::new(Refuses {
+        code: "provider_plan_limit",
+        working: AtomicBool::new(false),
+    });
+    harness.state_mut().app_mut().set_ai_client(model.clone());
+    send(harness, "Plan the beds.");
+    let live = "Noura used its share of your ChatGPT plan, so check Manage usage below.";
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&live.to_owned())
+    });
+    harness.get_by_role_and_label(Role::Link, "Manage usage");
+
+    model.working.store(true, Ordering::SeqCst);
+    send(harness, "And now?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"In April.".to_owned())
+    });
+    let labels = all_labels(harness);
+    assert!(
+        labels.contains(&"Noura used its share of your ChatGPT plan.".to_owned()),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("Manage usage") || label.contains("below")),
+        "{labels:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Manage usage")
+            .is_none()
+    );
+}
+
 #[test]
 fn continue_lets_a_run_that_reached_its_limit_go_on() {
     let Some(mut opened) = opened() else {
@@ -1993,28 +2340,27 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     send(harness, "List my notes until I stop you.");
     wait_long(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Log, "List my notes until I stop you.")
-            .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
+            .query_by_role_and_label(Role::Button, "Continue")
             .is_some()
     });
     assert_eq!(provider.requests.load(Ordering::SeqCst), 50);
     assert!(
-        all_labels(harness).contains(&"Took 50 steps".to_owned()),
+        all_labels(harness)
+            .contains(&"Stopped after 50 steps. Continue for up to 50 more.".to_owned()),
         "{:?}",
         all_labels(harness)
     );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
+    // The page says it once.
     harness
-        .get_by_role_and_label(Role::Log, "List my notes until I stop you.")
         .get_by_role_and_label(Role::Button, "Continue")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"Done.".to_owned())
             && harness
-                .query_by_role_and_label(Role::Log, "List my notes until I stop you.")
-                .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
+                .query_by_role_and_label(Role::Button, "Continue")
                 .is_none()
     });
     assert_eq!(provider.requests.load(Ordering::SeqCst), 53);

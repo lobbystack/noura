@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 
 /// What the screens say when the server no longer takes this computer's
 /// session.
-pub(crate) const SESSION_ENDED: &str =
+pub const SESSION_ENDED: &str =
     "Your sync session ended. Sign in again; this device keeps its keys.";
 
 /// What Settings > Sync shows over the sign-in button when another profile
@@ -233,24 +233,52 @@ pub struct AccountWorkspace {
     pub folder: Option<PathBuf>,
 }
 
+impl AccountWorkspace {
+    /// Its name, or its short ID in `lang` when Noura couldn't read one.
+    pub fn name_in(&self, lang: crate::i18n::Lang) -> std::borrow::Cow<'_, str> {
+        name_or_id(&self.name, &self.workspace, lang)
+    }
+}
+
+/// `name`, in `lang` when it's what Noura calls a workspace whose name it
+/// couldn't read. Someone's own name stays as they wrote it.
+fn name_or_id<'a>(
+    name: &'a str,
+    workspace: &Id,
+    lang: crate::i18n::Lang,
+) -> std::borrow::Cow<'a, str> {
+    if name == unnamed_workspace(workspace) {
+        lang.message(name)
+    } else {
+        name.into()
+    }
+}
+
+/// What Noura calls a workspace whose name it couldn't read.
+pub(crate) fn unnamed_workspace(workspace: &Id) -> String {
+    format!("Workspace {}", short_id(workspace))
+}
+
 /// A workspace you own that's over your plan (§20, Over plan).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverPlanEntry {
     /// The workspace.
     pub workspace: Id,
-    /// Its name.
-    pub name: String,
-    /// When the server deletes its synced copy, as a date.
-    pub closes: String,
+    /// Its name, when this computer knows it.
+    pub name: Option<String>,
+    /// When the server deletes its synced copy, in Unix seconds.
+    pub closes_at: Option<u64>,
 }
 
 /// Your plan, on a server that sells plans (§20, Plans).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlanView {
-    /// The plan's name, such as "Free" or "Plus, yearly".
-    pub name: String,
-    /// Storage used against the plan's, one line.
-    pub usage: String,
+    /// The plan's ID on the server, such as `free` or `plus_year`.
+    pub plan: String,
+    /// The bytes used, history included.
+    pub used: u64,
+    /// The bytes the plan holds, or none when it has no limit.
+    pub storage: Option<u64>,
     /// Whether the last payment failed while the provider retries it.
     pub past_due: bool,
     /// Whether the account pays, so Manage billing has something to show.
@@ -264,7 +292,7 @@ pub struct PlanView {
 pub struct SignedInView {
     /// Your plan, when the server sells plans.
     pub plan: Option<PlanView>,
-    /// The account's devices, this one first, then removed ones.
+    /// The account's devices, this one first.
     pub devices: Vec<DeviceEntry>,
     /// What the device list warns you about.
     pub alerts: Vec<AlertEntry>,
@@ -327,8 +355,6 @@ pub struct DeviceEntry {
     /// Its full fingerprint, kept for protocol checks and not shown in
     /// normal Settings views.
     pub fingerprint: String,
-    /// How it joined.
-    pub how: String,
     /// Whether it's this device.
     pub this_device: bool,
     /// Whether it's a recovery identity.
@@ -338,13 +364,26 @@ pub struct DeviceEntry {
 }
 
 impl DeviceEntry {
-    /// What a device row calls it (English default).
-    pub fn title(&self) -> &'static str {
+    /// What Noura calls it (English default).
+    pub fn title(&self) -> String {
         self.title_in(crate::i18n::Lang::En)
     }
 
-    /// What a device row calls it, localized for `lang`.
-    pub fn title_in(&self, lang: crate::i18n::Lang) -> &'static str {
+    /// What Noura calls it, localized for `lang`, with the start of its ID
+    /// where that tells two of them apart. No device's name reaches your
+    /// other devices, and a name never shows its fingerprint.
+    pub fn title_in(&self, lang: crate::i18n::Lang) -> String {
+        let name = self.name_in(lang);
+        if self.this_device || self.recovery {
+            name
+        } else {
+            format!("{name} {}", short_id(&self.device))
+        }
+    }
+
+    /// What its row calls it in Settings, localized for `lang`, without
+    /// the code the row shows muted beside it.
+    pub fn name_in(&self, lang: crate::i18n::Lang) -> String {
         match (self.this_device, self.recovery, self.removed) {
             (true, _, _) => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
             (_, true, true) => lang.pick(
@@ -360,35 +399,9 @@ impl DeviceEntry {
             (_, false, true) => {
                 lang.pick("Removed device", "Appareil retiré", "Dispositivo quitado")
             }
-            _ => lang.pick("Device", "Appareil", "Dispositivo"),
+            (_, false, false) => lang.pick("Device", "Appareil", "Dispositivo"),
         }
-    }
-
-    /// What a keep checkbox calls it: its identity, never a fingerprint.
-    pub fn keep_label(&self) -> String {
-        self.keep_label_in(crate::i18n::Lang::En)
-    }
-
-    /// What a keep checkbox calls it, localized for `lang`.
-    pub fn keep_label_in(&self, lang: crate::i18n::Lang) -> String {
-        let device_word = lang.pick("Device", "Appareil", "Dispositivo");
-        match (self.this_device, self.recovery, self.removed) {
-            (true, _, _) => lang
-                .pick("This computer", "Cet ordinateur", "Este equipo")
-                .to_owned(),
-            (_, true, _) => lang
-                .pick(
-                    "Recovery kit",
-                    "Trousse de récupération",
-                    "Kit de recuperación",
-                )
-                .to_owned(),
-            (_, _, true) => lang
-                .pick("Removed device", "Appareil retiré", "Dispositivo quitado")
-                .to_owned(),
-            _ if self.how.is_empty() => format!("{device_word} {}", short_id(&self.device)),
-            _ => format!("{device_word} {} ({})", short_id(&self.device), self.how),
-        }
+        .to_owned()
     }
 }
 
@@ -737,9 +750,7 @@ impl AccountBackend for NoAccount {
     fn act(&self, action: AccountAction) {
         if let AccountAction::SetServer(server) = action {
             let mut screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
-            screen.server_problem = crate::sync::device::server_address(&server)
-                .err()
-                .map(str::to_owned);
+            screen.server_problem = live::sign_in_server(&server).err().map(str::to_owned);
             screen.server = server;
         }
     }

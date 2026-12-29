@@ -16,6 +16,9 @@ use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 /// The operation name the writes report.
 const OPERATION: &str = "sync_apply";
 
+/// How long [`WorkspaceEngine::synced_move`] knows a move.
+const MOVE_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A file the workspace scanner reports, as sync sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncedFile {
@@ -60,10 +63,36 @@ pub struct SyncedListing {
     pub files: Vec<SyncedFile>,
     /// The entries it leaves out.
     pub skipped: Vec<SkippedEntry>,
+    /// Those of them whose bytes live only in the cloud.
+    pub offline: Vec<SyncedFile>,
     /// Whether the walk saw the whole workspace. When it didn't, a file
     /// missing from `files` may still exist, so sync must not read it as
     /// deleted.
     pub complete: bool,
+}
+
+impl SyncedListing {
+    /// Whether it lists a file sync may carry, on this device or only in the
+    /// cloud.
+    fn holds_a_file(&self) -> bool {
+        !self.files.is_empty()
+            || self
+                .skipped
+                .iter()
+                .any(|entry| entry.reason == SkipReason::NotDownloaded)
+    }
+
+    /// Notes that `folder` didn't open, or not all of it: what is missing in
+    /// it may still be there, and the rest of the walk stands.
+    fn closed(&mut self, folder: &str) {
+        let entry = SkippedEntry {
+            relative_path: Some(folder.to_owned()),
+            reason: SkipReason::Unreadable,
+        };
+        if !self.skipped.contains(&entry) {
+            self.skipped.push(entry);
+        }
+    }
 }
 
 /// What one path holds for sync, without a walk.
@@ -87,17 +116,6 @@ pub enum SyncedExpect {
     Revision(String),
 }
 
-#[cfg(unix)]
-fn file_id(metadata: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(metadata.ino())
-}
-
-#[cfg(not(unix))]
-fn file_id(_metadata: &std::fs::Metadata) -> Option<u64> {
-    None
-}
-
 impl WorkspaceEngine {
     /// Lists every file the workspace scanner reports, with its size,
     /// modification time and file ID, and the entries sync leaves out:
@@ -107,12 +125,28 @@ impl WorkspaceEngine {
     /// workspace settings in `.noura/settings`, the consent records and the
     /// skills in `.agents/skills`, which sync carries too.
     pub fn synced_listing(&self) -> Result<SyncedListing> {
+        self.walk_synced(false)
+    }
+
+    /// Whether the workspace holds a file sync may carry, on this device or
+    /// only in the cloud. The walk ends at the first one, so a caller can ask
+    /// often.
+    pub fn holds_synced_files(&self) -> Result<bool> {
+        Ok(self.walk_synced(true)?.holds_a_file())
+    }
+
+    /// [`Self::synced_listing`], which ends at the first file with
+    /// `first_only`.
+    fn walk_synced(&self, first_only: bool) -> Result<SyncedListing> {
         let _changes = self.hold_changes();
         let mut listing = SyncedListing {
-            complete: true,
+            complete: self.is_there(),
             ..SyncedListing::default()
         };
         for entry in index_walker(&self.root, &self.current_ignore())? {
+            if first_only && listing.holds_a_file() {
+                return Ok(listing);
+            }
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
@@ -176,6 +210,10 @@ impl WorkspaceEngine {
             if !kind.is_file() {
                 continue;
             }
+            #[cfg(any(test, feature = "test-hooks"))]
+            if let Some(hook) = self.file_ids.on_listed.lock().unwrap().as_mut() {
+                hook(&relative);
+            }
             let name = entry.file_name().to_string_lossy();
             if let Some(real) = placeholder_target(&name) {
                 let real = self
@@ -192,15 +230,14 @@ impl WorkspaceEngine {
                 continue;
             }
             match entry.metadata() {
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(&mut listing, relative, entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -209,10 +246,75 @@ impl WorkspaceEngine {
             }
         }
         self.list_plugin_settings(&mut listing);
+        listing.complete &= self.is_there();
         listing
             .files
             .sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
         Ok(listing)
+    }
+
+    /// Whether the folder still is this workspace. One that is gone isn't,
+    /// nor is one without the workspace's settings or with another's: someone
+    /// moved or renamed the folder, or its drive went away, and another one
+    /// may sit in its place. What such a folder lacks isn't deleted, and what
+    /// it holds isn't this workspace's.
+    pub fn is_there(&self) -> bool {
+        let settings = self.root.join(WORKSPACE_MANIFEST_PATH);
+        match std::fs::symlink_metadata(&settings) {
+            // Reading it would start a download.
+            Ok(metadata) if is_dataless(&metadata) => true,
+            // Settings nobody can read right now say nothing of another
+            // workspace.
+            Ok(_) => std::fs::read(&settings)
+                .ok()
+                .and_then(|bytes| workspace_format::parse_workspace_manifest(&bytes).ok())
+                .is_none_or(|settings| settings.id == self.manifest().id),
+            Err(_) => icloud_placeholder(&settings).exists(),
+        }
+    }
+
+    /// Whether nothing is at `path`, a full path in the workspace. What a
+    /// cloud service hasn't downloaded, or keeps in a folder it hasn't
+    /// downloaded, isn't gone, and neither is anything while the workspace's
+    /// folder [isn't there](Self::is_there).
+    pub fn is_gone(&self, path: &Path) -> bool {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        std::fs::symlink_metadata(path)
+            .is_err_and(|error| matches!(error.kind(), NotFound | NotADirectory))
+            && !self.is_in_the_cloud(path)
+            && self.is_there()
+    }
+
+    /// Whether a placeholder stands in for `path`, or for the folder above
+    /// it that isn't there.
+    fn is_in_the_cloud(&self, path: &Path) -> bool {
+        path.ancestors()
+            .take_while(|above| *above != self.root && std::fs::symlink_metadata(above).is_err())
+            .any(|above| icloud_placeholder(above).exists())
+    }
+
+    /// Fails while a missing file at `path` may still exist
+    /// ([`Self::is_gone`]), so that sync doesn't take it for deleted.
+    fn ensure_known(&self, path: &Path, relative: &str) -> Result<()> {
+        if self.is_in_the_cloud(path) {
+            return Err(not_downloaded(relative, OPERATION));
+        }
+        self.ensure_there()
+    }
+
+    /// Fails with `workspace_folder_missing` unless the folder
+    /// [is there](Self::is_there), so that sync neither takes a file for
+    /// deleted nor makes the folder again.
+    pub(super) fn ensure_there(&self) -> Result<()> {
+        if self.is_there() {
+            return Ok(());
+        }
+        Err(CoreError::new(
+            "workspace_folder_missing",
+            ErrorCategory::Filesystem,
+            "Noura can't find this workspace's folder.",
+            OPERATION,
+        ))
     }
 
     /// Adds the files directly in `.noura/settings` (v1.md, Plugin
@@ -230,12 +332,15 @@ impl WorkspaceEngine {
             if !self.real_folder(listing, parent) {
                 continue;
             }
-            let Ok(entries) = std::fs::read_dir(self.root.join(parent)) else {
-                listing.complete = false;
-                continue;
+            let entries = match std::fs::read_dir(self.root.join(parent)) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    listing.closed(parent);
+                    continue;
+                }
             };
             let mut owners: Vec<String> = entries
-                .flatten()
+                .filter_map(|entry| entry.map_err(|_| listing.closed(parent)).ok())
                 .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
                 .filter(|name| !name.starts_with('.'))
                 .filter_map(|name| self.sync_canonical_path(&name))
@@ -277,17 +382,13 @@ impl WorkspaceEngine {
             let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
                 Ok(entries) => entries,
                 Err(_) => {
-                    listing.complete = false;
-                    listing.skipped.push(SkippedEntry {
-                        relative_path: Some(folder),
-                        reason: SkipReason::Unreadable,
-                    });
+                    listing.closed(&folder);
                     continue;
                 }
             };
             for entry in entries {
                 let Ok(entry) = entry else {
-                    listing.complete = false;
+                    listing.closed(&folder);
                     continue;
                 };
                 let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -346,20 +447,37 @@ impl WorkspaceEngine {
                     continue;
                 }
                 if is_dataless(&metadata) {
-                    listing.skipped.push(SkippedEntry {
-                        relative_path: Some(relative),
-                        reason: SkipReason::NotDownloaded,
-                    });
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
                 } else {
                     listing.files.push(SyncedFile {
                         relative_path: relative,
                         size: metadata.len(),
                         modified_ns: modified_ns(&metadata),
-                        file_id: file_id(&metadata),
+                        file_id: self.file_id(&entry.path(), &metadata),
                     });
                 }
             }
         }
+    }
+
+    /// Lists a file whose bytes live only in the cloud.
+    fn list_offline(
+        &self,
+        listing: &mut SyncedListing,
+        relative: String,
+        path: &Path,
+        metadata: &std::fs::Metadata,
+    ) {
+        listing.skipped.push(SkippedEntry {
+            relative_path: Some(relative.clone()),
+            reason: SkipReason::NotDownloaded,
+        });
+        listing.offline.push(SyncedFile {
+            relative_path: relative,
+            size: metadata.len(),
+            modified_ns: modified_ns(metadata),
+            file_id: self.file_id(path, metadata),
+        });
     }
 
     /// Whether `folder` and each folder above it under the root is a real
@@ -395,17 +513,13 @@ impl WorkspaceEngine {
         let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
             Ok(entries) => entries,
             Err(_) => {
-                listing.complete = false;
-                listing.skipped.push(SkippedEntry {
-                    relative_path: Some(folder.to_owned()),
-                    reason: SkipReason::Unreadable,
-                });
+                listing.closed(folder);
                 return;
             }
         };
         for entry in entries {
             let Ok(entry) = entry else {
-                listing.complete = false;
+                listing.closed(folder);
                 continue;
             };
             let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -447,15 +561,14 @@ impl WorkspaceEngine {
                     });
                 }
                 Ok(metadata) if !metadata.is_file() => {}
-                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
-                    relative_path: Some(relative),
-                    reason: SkipReason::NotDownloaded,
-                }),
+                Ok(metadata) if is_dataless(&metadata) => {
+                    self.list_offline(listing, relative, &entry.path(), &metadata);
+                }
                 Ok(metadata) => listing.files.push(SyncedFile {
                     relative_path: relative,
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&entry.path(), &metadata),
                 }),
                 Err(_) => listing.skipped.push(SkippedEntry {
                     relative_path: Some(relative),
@@ -480,11 +593,11 @@ impl WorkspaceEngine {
                     relative_path: relative.to_owned(),
                     size: metadata.len(),
                     modified_ns: modified_ns(&metadata),
-                    file_id: file_id(&metadata),
+                    file_id: self.file_id(&path, &metadata),
                 })
             }
             Ok(_) => SyncedEntry::Other,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => SyncedEntry::Absent,
+            Err(_) if self.is_gone(&path) => SyncedEntry::Absent,
             Err(_) => SyncedEntry::Other,
         }
     }
@@ -494,6 +607,10 @@ impl WorkspaceEngine {
     /// a file that lives only in the cloud fails with `file_not_downloaded`.
     pub fn read_synced(&self, relative: &str) -> Result<Option<Vec<u8>>> {
         let local = self.sync_local_path_checked(relative, OPERATION)?;
+        #[cfg(any(test, feature = "test-hooks"))]
+        if self.file_ids.online_only.lock().unwrap().as_deref() == Some(relative) {
+            return Err(not_downloaded(relative, OPERATION));
+        }
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
@@ -501,7 +618,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -522,6 +639,7 @@ impl WorkspaceEngine {
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let revision = markdown::revision(bytes);
         self.expect_own_write(&local, Some(&revision));
         let written = match expected {
@@ -538,6 +656,7 @@ impl WorkspaceEngine {
             self.forget_own_write(&local);
             return Err(error);
         }
+        self.came_from_sync(&local, bytes);
         drop(guard);
         self.follow_sync_change(&[&local]);
         Ok(())
@@ -567,7 +686,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -589,7 +708,7 @@ impl WorkspaceEngine {
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, &local, OPERATION)?;
+                self.ensure_known(&path, &local)?;
                 Ok(None)
             }
             Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
@@ -612,6 +731,7 @@ impl WorkspaceEngine {
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         self.expect_own_write(&local, Some(revision));
         let copy = |file: &mut atomic_write_file::AtomicWriteFile| -> Result<()> {
             let source =
@@ -651,6 +771,44 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Remembers a move before it happens, so whoever finds the file gone
+    /// from `from` can always ask [`Self::synced_move`] where it went.
+    fn note_synced_move(&self, from: &str, to: &str) {
+        let mut moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        moves.retain(|(at, old, _)| at.elapsed() < MOVE_KEPT && old != from);
+        moves.push((std::time::Instant::now(), from.to_owned(), to.to_owned()));
+    }
+
+    /// Remembers that the note at `from` goes on as the file at `to`, which
+    /// sync wrote on its own. Call it before [`Self::delete_synced`] takes
+    /// `from` away, so what shows the note follows it.
+    pub fn goes_on_at(&self, from: &str, to: &str) {
+        let local = |path| self.sync_local_path_checked(path, OPERATION);
+        if let (Ok(from), Ok(to)) = (local(from), local(to)) {
+            self.note_synced_move(&from, &to);
+        }
+    }
+
+    /// Where sync moved the file that was at `path`, for a file without an
+    /// ID to follow. A move is known for a minute, while the views catch up.
+    pub fn synced_move(&self, path: &str) -> Option<String> {
+        let moves = self
+            .synced_moves
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut now = None;
+        // Oldest first, so a file that moved twice is followed all the way.
+        for (at, from, to) in moves.iter() {
+            if at.elapsed() < MOVE_KEPT && from == now.as_deref().unwrap_or(path) {
+                now = Some(to.clone());
+            }
+        }
+        now
+    }
+
     /// Moves the file at `from`, whose bytes must still have
     /// `expected_revision`, to `to`, where nothing may be, except the file
     /// itself after a case-only rename. Folders the move empties go too.
@@ -662,6 +820,7 @@ impl WorkspaceEngine {
         let destination = resolve_for_write(&self.root, &local_to, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let current = revision_of_file(&source, &local_from, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
         if std::fs::symlink_metadata(&destination).is_ok() && !same_file(&source, &destination) {
@@ -672,6 +831,7 @@ impl WorkspaceEngine {
                 OPERATION,
             ));
         }
+        self.note_synced_move(&local_from, &local_to);
         self.move_item(&source, &destination, OPERATION)?;
         self.remove_emptied_folders(&source);
         drop(guard);
@@ -687,6 +847,7 @@ impl WorkspaceEngine {
         let source = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
+        self.ensure_there()?;
         let current = revision_of_file(&source, &local, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
         let noted = self.expect_own_move(&local, None);
@@ -789,5 +950,51 @@ impl<R: std::io::Read> std::io::Read for HashingReader<R> {
         let n = self.inner.read(buf)?;
         self.hasher.update(&buf[..n]);
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(not(windows))]
+    fn a_folder_that_took_a_moved_workspaces_place_deletes_nothing() {
+        let (parent, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = parent.path().join("Garden");
+        std::fs::create_dir(&root).unwrap();
+        let engine = WorkspaceEngine::create_with_app_data(&root, app_data.path()).unwrap();
+        std::fs::write(root.join("Plan.md"), "# Plan\n").unwrap();
+        assert!(engine.synced_listing().unwrap().complete);
+
+        std::fs::rename(&root, parent.path().join("Yard")).unwrap();
+        assert!(!engine.synced_listing().unwrap().complete);
+        std::fs::create_dir_all(root.join("Inbox")).unwrap();
+        assert!(!engine.synced_listing().unwrap().complete);
+
+        // Nothing is said to be deleted, and nothing lands there.
+        assert_eq!(engine.synced_entry("Plan.md"), SyncedEntry::Other);
+        assert!(engine.read_synced("Plan.md").is_err());
+        assert!(engine.hash_synced("Plan.md").is_err());
+        assert!(engine.open_synced("Plan.md").is_err());
+        let written = engine.write_synced("New/Plan.md", b"# Plan\n", &SyncedExpect::Absent);
+        assert_eq!(written.unwrap_err().code, "workspace_folder_missing");
+        assert!(!root.join("New").exists());
+    }
+
+    #[test]
+    fn a_file_or_folder_only_in_the_cloud_is_not_gone() {
+        let (folder, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = folder.path();
+        let engine = WorkspaceEngine::create_with_app_data(root, app_data.path()).unwrap();
+        std::fs::write(root.join(".Plan.md.icloud"), "").unwrap();
+        std::fs::write(root.join(".Notes.icloud"), "").unwrap();
+        for path in ["Plan.md", "Notes/Soup.md", "Notes/Deep/Soup.md"] {
+            assert_eq!(engine.synced_entry(path), SyncedEntry::Other, "{path}");
+            let read = engine.read_synced(path).unwrap_err();
+            assert_eq!(read.code, "file_not_downloaded", "{path}");
+        }
+        assert_eq!(engine.synced_entry("Bread.md"), SyncedEntry::Absent);
+        assert_eq!(engine.read_synced("Bread.md").unwrap(), None);
     }
 }

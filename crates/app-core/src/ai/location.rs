@@ -15,6 +15,11 @@ use workspace_format::orb::{OrbRun, RunStatus};
 use super::{Ai, lock, orbs};
 use crate::{Platform, ai::copy, i18n::Lang};
 
+/// Whether Noura offers to run Orbs away from your computers: Keep Orbs
+/// running, Runners, and Noura Cloud as a place to move a run. No server
+/// runs them yet, so it stays off; set it to `true` to offer them again.
+pub(super) const RUNS_ORBS_ON_SERVERS: bool = false;
+
 /// The stable ID of Noura Cloud as a place.
 pub const NOURA_CLOUD: &str = "noura-cloud";
 
@@ -310,9 +315,24 @@ impl Ai {
         lock(&self.executor_presence).clone()
     }
 
+    /// Whether Noura offers to run Orbs away from your computers, as
+    /// [`RUNS_ORBS_ON_SERVERS`] says unless a test turns it on.
+    pub(crate) fn runs_orbs_on_servers(&self) -> bool {
+        self.runs_on_servers
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Offer Orbs a place away from your computers, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_test_runs_on_servers(&self, on: bool) {
+        self.runs_on_servers
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+        self.changed();
+    }
+
     /// The places a run can move to: this device, online executors from
-    /// realtime presence, other known devices and runners, and Noura Cloud,
-    /// which needs the paid plan.
+    /// realtime presence, other known devices and runners, and, once
+    /// servers run Orbs, Noura Cloud, which needs the paid plan.
     pub(super) fn known_places(&self, plan_paid: bool) -> Vec<PlaceEntry> {
         let platform = self.system.platform();
         let here = self.executor_value();
@@ -357,9 +377,10 @@ impl Ai {
             }
             places.push(entry.clone());
         }
-        if !places
-            .iter()
-            .any(|known| matches!(known.location, Location::NouraCloud))
+        if self.runs_orbs_on_servers()
+            && !places
+                .iter()
+                .any(|known| matches!(known.location, Location::NouraCloud))
         {
             places.insert(
                 1,
@@ -453,15 +474,27 @@ impl Ai {
     /// The place the run `run` runs or last ran, or none when the record
     /// names another computer Noura can't name yet.
     pub(crate) fn run_location(&self, run: &str) -> Option<Location> {
-        if let Some(to) = lock(&self.moving).get(run).cloned() {
-            return Some(Location::Moving { to: Box::new(to) });
+        self.on_its_way(run)
+            .or_else(|| self.location_of(&self.run_record(run)?))
+    }
+
+    /// The place the run `run` is on its way to, if any.
+    fn on_its_way(&self, run: &str) -> Option<Location> {
+        let to = lock(&self.moving).get(run).cloned()?;
+        Some(Location::Moving { to: Box::new(to) })
+    }
+
+    /// As [`Ai::run_location`], from the run's `record`. A list of runs has
+    /// them all, and finding each one again would read them all each time.
+    pub(super) fn location_of(&self, record: &workspace_format::orb::OrbRun) -> Option<Location> {
+        if let Some(way) = self.on_its_way(&record.id) {
+            return Some(way);
         }
-        let record = self.run_record(run)?;
         let platform = self.system.platform();
         // The device that works on it says more than the place it was sent
         // to, which a run started where it works doesn't name.
         if let Some(executor) = &record.executor {
-            return Some(if self.ran_here(&record) {
+            return Some(if self.ran_here(record) {
                 Location::ThisDevice(platform)
             } else {
                 self.device_named(executor, record.place.as_deref())

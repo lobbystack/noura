@@ -324,6 +324,7 @@
 			monospace;
 		font-size: 0.875em;
 		font-weight: 500;
+		overflow-wrap: break-word;
 	}
 	.docs-prose kbd {
 		display: inline-flex;
@@ -469,9 +470,6 @@
 		padding: 0.65rem 0.85rem;
 		border-bottom: 1px solid var(--border);
 		vertical-align: top;
-	}
-	.docs-prose td code {
-		overflow-wrap: break-word;
 	}
 	.docs-prose tbody tr:last-child td {
 		border-bottom: 0;

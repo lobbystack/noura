@@ -12,6 +12,7 @@ pub enum PageKind {
     Projects,
     Chat,
     Orbs,
+    Graph,
     /// Dictation and Transcription.
     Speech,
     Other,
@@ -36,6 +37,7 @@ impl PageKind {
             "projects" => Self::Projects,
             "chat" => Self::Chat,
             "orbs" => Self::Orbs,
+            "graph" => Self::Graph,
             "dictation" | "transcription" => Self::Speech,
             _ => Self::Other,
         }

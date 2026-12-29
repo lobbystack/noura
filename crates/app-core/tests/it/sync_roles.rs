@@ -374,9 +374,9 @@ async fn removal<B: Backend>(server: Server<B>) {
         assert_eq!(ended.by_account, Some(account(&ana.desktop)));
         assert!(ended.account_removed);
         let line = FolderSyncScreen::of(&sync.status(), false).ended.unwrap();
-        assert!(
-            line.contains("removed your account") && line.contains("Your files stay"),
-            "{line}"
+        assert_eq!(
+            line,
+            "Another device removed your account from this workspace. Sync stopped."
         );
         assert_eq!(folder.files()["Plan.md"], b"# Plan\n", "files stay");
     }
@@ -818,4 +818,47 @@ async fn a_rotation_refused_on_the_channel_rotates_the_domain() {
         .await
         .expect("the frame");
     assert_eq!(ana.remote().epoch(), before + 1);
+}
+
+/// A viewer can't delete a file for everyone. One that goes just as sync
+/// writes it stays in the journal, and costs no walk each round.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_a_viewer_deleted_costs_no_walk_each_round() {
+    let server = Server::start().await;
+    let mut ana = owner(&server).await;
+    let mut ben = first_desktop(&server, "ben@example.com").await;
+    let (mut ben_sync, ben_folder) = ana.invite(&mut ben, Role::Viewer).await;
+    ben_sync.follow_changes();
+    ben_sync.set_walk_every(std::time::Duration::from_secs(u64::MAX >> 8));
+    ben_sync.set_second_look(std::time::Duration::ZERO);
+    // Notes that stay, so the missing one is fewer than half and waits only
+    // for the second look.
+    for n in 0..5 {
+        ana.folder.write(&format!("Stay/N{n}.md"), b"# Stays\n");
+    }
+    ana.sync
+        .round(&mut ana.desktop.service, 0)
+        .await
+        .expect("a round");
+    ben_sync.round(&mut ben.service, 0).await.expect("a round");
+    ana.folder.write("Plan.md", b"# Plan, edited\n");
+    ana.sync
+        .round(&mut ana.desktop.service, 0)
+        .await
+        .expect("a round");
+    let plan = ben_folder.path("Plan.md");
+    WorkspaceSync::after_next_write(move || std::fs::remove_file(plan).expect("a delete"));
+    for _ in 0..3 {
+        // The first one ends early.
+        let _ = ben_sync.round(&mut ben.service, 0).await;
+    }
+    assert!(!ben_folder.files().contains_key("Plan.md"));
+    let skipped = ben_sync.status().skipped;
+    let cant = |s: &app_core::sync::workspace::Skipped| s.why == SkipWhy::CantWrite;
+    assert!(skipped.iter().any(cant), "{skipped:?}");
+    let walks = ben_sync.walks();
+    for _ in 0..3 {
+        ben_sync.round(&mut ben.service, 0).await.expect("a round");
+    }
+    assert_eq!(ben_sync.walks(), walks);
 }

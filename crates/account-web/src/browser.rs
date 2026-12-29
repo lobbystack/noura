@@ -117,7 +117,7 @@ async fn run(form: HtmlFormElement, ceremony: Ceremony) {
                 let _ = window.location().set_href(path);
             }
         }
-        Ok(Outcome::Say(text)) => say(&form, text),
+        Ok(Outcome::Say(text)) => say(&form, &text),
         Err(text) => say(&form, &text),
     }
 }
@@ -168,7 +168,10 @@ async fn steps(form: &HtmlFormElement, ceremony: Ceremony) -> Result<Outcome, St
         &json!({ "ceremony": started["ceremony"], "credential": credential }),
     )
     .await?;
-    Ok(outcome(finished["status"].as_str().unwrap_or_default()))
+    Ok(outcome(
+        finished["status"].as_str().unwrap_or_default(),
+        finished["message"].as_str(),
+    ))
 }
 
 /// Posts JSON to the server's own origin and returns the JSON answer, or

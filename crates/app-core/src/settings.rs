@@ -57,8 +57,8 @@ pub mod settings_section {
     /// and the recovery kit.
     pub const SYNC_ACCOUNT: &str = "sync-account";
     /// The AI providers on this device, their keys, the web search switch,
-    /// the Skills list and Stop all Orbs, which the AI plugin's page in
-    /// Plugins shows. Opening it opens that page. A plugin's settings live
+    /// the Skills list and Stop all Orbs, which the page of Orbs or
+    /// Chat in Plugins shows. Opening it opens that page. A plugin's settings live
     /// on its page there, never in a section of their own.
     pub const AI: &str = "ai-providers";
     /// The version, license, links and Copy diagnostics.
@@ -82,19 +82,27 @@ pub const DICTATION_PLUGIN: &str = "dictation";
 pub(crate) fn section_showing(id: &str) -> &str {
     match id {
         settings_section::AI => settings_section::PLUGINS,
-        id if id.starts_with(crate::plugins::SETTINGS_PREFIX) => settings_section::PLUGINS,
+        id if id.starts_with(crate::plugins::SETTINGS_PREFIX) || id.starts_with(AI_OF) => {
+            settings_section::PLUGINS
+        }
         id => id,
     }
 }
 
+/// Before a plugin's ID, opens the AI settings on that plugin's page.
+pub(crate) const AI_OF: &str = "ai-providers:";
+
 /// Whether `id` opens the AI settings inside Plugins.
 pub(crate) fn shows_ai_settings(id: &str) -> bool {
-    id == settings_section::AI
+    id == settings_section::AI || id.starts_with(AI_OF)
 }
+
+/// Before a plugin's ID, opens the Speech settings on that plugin's page.
+pub(crate) const SPEECH_OF: &str = "speech:";
 
 /// Whether `id` opens the Speech settings inside Plugins.
 pub(crate) fn shows_speech_settings(id: &str) -> bool {
-    id == settings_section::SPEECH
+    id == settings_section::SPEECH || id.starts_with(SPEECH_OF)
 }
 
 /// The plugin ID behind a `plugin-settings:<id>` section ID, if `id` is one.
@@ -107,7 +115,7 @@ pub(crate) fn ai_search_entry() -> &'static SettingsSection {
     static ENTRY: std::sync::LazyLock<SettingsSection> =
         std::sync::LazyLock::new(|| SettingsSection {
             id: settings_section::AI.to_owned(),
-            title: "AI".to_owned(),
+            title: "AI providers".to_owned(),
             group: SettingsGroup::Workspace,
             keywords: section_keywords(settings_section::AI).to_owned(),
         });
@@ -119,7 +127,7 @@ pub(crate) fn speech_search_entry() -> &'static SettingsSection {
     static ENTRY: std::sync::LazyLock<SettingsSection> =
         std::sync::LazyLock::new(|| SettingsSection {
             id: settings_section::SPEECH.to_owned(),
-            title: "Speech".to_owned(),
+            title: "Speech models".to_owned(),
             group: SettingsGroup::Workspace,
             keywords: section_keywords(settings_section::SPEECH).to_owned(),
         });
@@ -138,12 +146,16 @@ pub struct SettingsSection {
 
 impl SettingsSection {
     /// Whether Search settings shows this section for `query`: its title
-    /// or keywords hold the query, ignoring case and outer spaces.
+    /// in any language, or its keywords, hold the query, ignoring case and
+    /// outer spaces.
     pub fn matches(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
-        format!("{} {}", self.title, self.keywords)
-            .to_lowercase()
-            .contains(&query)
+        let titles = crate::i18n::Lang::ALL.map(|lang| section_title_in(&self.id, lang));
+        [Some(self.title.as_str()), Some(self.keywords.as_str())]
+            .into_iter()
+            .chain(titles)
+            .flatten()
+            .any(|text| text.to_lowercase().contains(&query))
     }
 }
 
@@ -202,10 +214,10 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::PLUGINS => lang.pick("Plugins", "Extensions", "Complementos"),
         settings_section::SYNC => lang.pick("Sync", "Synchronisation", "Sincronización"),
         settings_section::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
-        settings_section::AI => "AI",
-        settings_section::SPEECH => lang.pick("Speech", "Voix", "Voz"),
+        settings_section::AI => lang.pick("AI providers", "Fournisseurs IA", "Proveedores de IA"),
+        settings_section::SPEECH => lang.pick("Speech models", "Modèles vocaux", "Modelos de voz"),
         settings_section::AI_TOOLS => {
-            lang.pick("External tools", "Outils externes", "Herramientas externas")
+            lang.pick("Other AI apps", "Autres apps IA", "Otras apps de IA")
         }
         _ => return None,
     })
@@ -220,11 +232,6 @@ pub fn about_link_title_in(title: &str, lang: crate::i18n::Lang) -> &str {
             "Report a problem",
             "Signaler un problème",
             "Informar de un problema",
-        ),
-        "Report by email" => lang.pick(
-            "Report by email",
-            "Signaler par courriel",
-            "Informar por correo",
         ),
         "Privacy policy" => lang.pick(
             "Privacy policy",
@@ -260,18 +267,24 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         }
         settings_section::SHORTCUTS => "keys",
         settings_section::SPEECH => {
-            "dictation transcription microphone models parakeet whisper language paste"
+            "dictation transcription microphone models parakeet whisper language voice dictée voix \
+             microphone langue dictado transcripción voz micrófono idioma"
         }
         settings_section::SYNC_ACCOUNT => "sign in log out disconnect server",
         settings_section::WORKSPACE => {
             "location rename folder path new notes default folder ignore gitignore exclude hidden files"
         }
-        settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
+        settings_section::PLUGINS => {
+            "install tasks calendar projects graph links dictation transcription"
+        }
         settings_section::AI => {
             "ai providers models api keys openai anthropic gemini chatgpt plan web search internet \
              orbs skills agents stop"
         }
-        settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
+        settings_section::AI_TOOLS => {
+            "mcp claude cursor assistant model context protocol external tools outils externes \
+             herramientas externas"
+        }
         settings_section::SYNC => {
             "encryption recovery conflicts join devices invitations roles sharing access members people \
              delete synced copy server remove"
@@ -348,6 +361,8 @@ pub struct Settings {
     pub query: String,
     /// The plugin whose details Plugins shows in place of its list.
     pub plugin_details: Option<String>,
+    /// You asked for the speech models, so the page scrolls to them once.
+    pub to_speech_models: bool,
 }
 
 /// Noura's version, as this build reports it.
@@ -372,7 +387,7 @@ impl AboutLink {
 }
 
 /// The About section's links, in the order it lists them.
-pub const ABOUT_LINKS: [AboutLink; 7] = [
+pub const ABOUT_LINKS: [AboutLink; 6] = [
     AboutLink {
         title: "Website",
         url: "https://noura.app/",
@@ -381,14 +396,10 @@ pub const ABOUT_LINKS: [AboutLink; 7] = [
         title: "Source code",
         url: "https://github.com/lobbystack/noura",
     },
-    AboutLink {
-        title: "Report a problem",
-        url: "https://github.com/lobbystack/noura/issues",
-    },
     // The message starts with a subject alone. Anything about you, your
     // computer or your files is yours to type.
     AboutLink {
-        title: "Report by email",
+        title: "Report a problem",
         url: "mailto:hello@noura.app?subject=Problem%20with%20Noura",
     },
     AboutLink {

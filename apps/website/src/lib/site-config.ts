@@ -66,7 +66,7 @@ export interface SiteConfig {
 		format: DownloadFormat;
 		detail: string;
 		url: string;
-		alternate?: { label: string; format: DownloadFormat; url: string };
+		alternates?: Array<{ label: string; format: DownloadFormat; url: string }>;
 		/** One short line about a first-launch warning the platform shows. */
 		installNote?: string;
 	}>;
@@ -109,7 +109,7 @@ export const siteConfig: SiteConfig = {
 		syncRegionEs: 'Vint Hill, Virginia',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
-		effectiveDate: '2026-12-21',
+		effectiveDate: '2026-12-26',
 	},
 	downloads: [
 		{
@@ -131,11 +131,10 @@ export const siteConfig: SiteConfig = {
 			format: 'appimage',
 			detail: 'AppImage for x86_64',
 			url: `${latest}/Noura-Linux.AppImage`,
-			alternate: {
-				label: '.deb',
-				format: 'deb',
-				url: `${latest}/Noura-Linux.deb`,
-			},
+			alternates: [
+				{ label: '.deb', format: 'deb', url: `${latest}/Noura-Linux.deb` },
+				{ label: '.rpm', format: 'rpm', url: `${latest}/Noura-Linux.rpm` },
+			],
 		},
 	],
 };

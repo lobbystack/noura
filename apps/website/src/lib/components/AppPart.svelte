@@ -81,12 +81,12 @@
 			'ai-chat':
 				'Un clavardage IA dans Noura transformant des questions d’une note en tâches planifiées',
 			plugins:
-				'Paramètres des extensions dans Noura\u00a0: IA, Calendrier, Projets et Tâches activés, Dictée et Transcription désactivés',
+				'Réglages des extensions dans Noura\u00a0: IA, Calendrier, Projets et Tâches activés, Dictée et Transcription désactivés',
 			'task-rows':
 				'Trois tâches à venir avec leurs dates d’échéance et une tâche terminée',
 			'file-tree':
 				'La liste des dossiers et notes dans la barre latérale de Noura',
-			mcp: 'La configuration MCP dans les paramètres de Noura, avec un bouton Copier et un avertissement',
+			mcp: 'La configuration MCP dans les réglages de Noura, avec un bouton Copier et un avertissement',
 			palette:
 				'La palette de recherche de Noura affichant les fichiers, tâches et notes correspondants',
 			'calendar-day':

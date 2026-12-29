@@ -224,11 +224,11 @@ Python shows the reason of a refused tunnel; curl shows only its status. Ticket 
 
 ### Connection limits
 
-Each run holds at most 256 open connections, tunnels and plain requests together. A connection that carries no bytes for 5 minutes closes. A client gets 30 seconds to send its request head, which may hold 16 KiB, and the proxy keeps at most 512 connections waiting for one across every pass.
+Each run holds at most 256 open connections, tunnels and plain requests together. A connection that carries no bytes for 5 minutes closes. The one exception is a request to Noura's own bridge, which `noura-mcp` uses: its answer can wait for your approval as long as the command runs. These requests have a limit of their own, 64 for each run, so they take none of the 256 connections and those take none of theirs. Only Noura sets where that route leads, and a command can't tunnel through it. When the program that asked goes, the proxy closes its connection to the bridge. A client gets 30 seconds to send its request head, which may hold 16 KiB, and the proxy keeps at most 512 connections waiting for one across every pass.
 
 ### Credentials on the host
 
-`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet: tunnels hide their headers, and connectors bring the first use in phase 3.
+`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet, since tunnels hide their headers. MCP servers don't need it, because Noura calls them itself.
 
 ### Known limits of the proxy
 

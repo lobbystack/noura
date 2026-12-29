@@ -135,7 +135,21 @@ fn field(node: &str, value: InputValue) -> Field {
 /// Change the popover's control `node` to `value`, as a pick or leaving
 /// a text does.
 fn change(app: &mut App, node: &str, value: InputValue) {
-    send(app, PluginEvent::Changed(field(node, value)));
+    let node = control(app, node);
+    send(app, PluginEvent::Changed(field(&node, value)));
+}
+
+/// The ID of the popover's control `node`. The ID of one you type in ends
+/// with what its event goes by.
+fn control(app: &App, node: &str) -> String {
+    fn typed(at: &app_core::ViewNode, node: &str) -> Option<String> {
+        let rest = at.id.strip_prefix(node);
+        if rest.is_some_and(|rest| rest.starts_with(':')) {
+            return Some(at.id.clone());
+        }
+        at.children.iter().find_map(|child| typed(child, node))
+    }
+    typed(page(app).root(), node).unwrap_or_else(|| node.to_owned())
 }
 
 fn choice(value: &str) -> InputValue {
@@ -178,13 +192,8 @@ fn the_sidebar_lists_your_calendars_then_the_built_in_ones_and_entries_take_thei
                 Some(true),
                 PluginColor::Green
             ),
-        ]
-    );
-    // Events belong to your calendars, so Other lists only the types
-    // whose objects have dates.
-    assert_eq!(
-        listed(&app, "other-calendars"),
-        [
+            // Events belong to your calendars, so the built-in ones are
+            // only the types whose objects have dates.
             item(
                 "type:transcription",
                 "Meetings",
@@ -222,7 +231,7 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
         &mut app,
         check("calendars", &format!("calendar:{WORK}"), false),
     );
-    send_sidebar(&mut app, check("other-calendars", "type:task", false));
+    send_sidebar(&mut app, check("calendars", "type:task", false));
 
     let settings = text(&app, SETTINGS, &fixture).expect("the settings file is written");
     assert!(
@@ -231,7 +240,7 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
     );
     assert!(settings.contains("hidden_types:\n- task\n"), "{settings}");
     assert_eq!(listed(&app, "calendars")[1].2, Some(false));
-    assert_eq!(listed(&app, "other-calendars")[1].2, Some(false));
+    assert_eq!(listed(&app, "calendars")[3].2, Some(false));
     for mode in ["month", "week", "day"] {
         show(&mut app, mode);
         let shown = titles(&app);
@@ -272,7 +281,7 @@ fn an_edit_to_the_settings_in_another_app_shows_without_a_click() {
     assert!(!titles(&app).contains(&"Standup".to_owned()));
 
     // Your own change keeps what the other app wrote.
-    send_sidebar(&mut app, check("other-calendars", "type:task", false));
+    send_sidebar(&mut app, check("calendars", "type:task", false));
     let settings = text(&app, SETTINGS, &fixture).unwrap();
     assert_eq!(
         settings,
@@ -358,7 +367,10 @@ fn you_create_rename_recolor_and_delete_a_calendar() {
     );
 
     send_sidebar(&mut app, PluginEvent::Chosen(format!("rename:{id}")));
-    send_sidebar(&mut app, named("rename-calendar", "Allotment"));
+    send_sidebar(
+        &mut app,
+        named(&format!("rename-calendar:{id}"), "Allotment"),
+    );
     assert!(!fixture.exists("Calendars/Garden club.md"));
     let allotment = text(&app, "Calendars/Allotment.md", &fixture).unwrap();
     assert_eq!(support::object_id(allotment.as_bytes()), id);
@@ -377,25 +389,45 @@ fn you_create_rename_recolor_and_delete_a_calendar() {
     send_sidebar(&mut app, PluginEvent::Chosen(format!("delete:{WORK}")));
     assert_eq!(
         texts_under(&app, "delete-calendar"),
-        Some(vec![
-            "Delete \u{201c}Work\u{201d}?".to_owned(),
-            "Its event moves to the trash too.".to_owned(),
-        ])
+        Some(vec!["Its event moves to the trash too.".to_owned()])
     );
+    let question = calendar::sidebar(&app);
+    assert!(matches!(
+        &find(question.root(), "delete-calendar").unwrap().kind,
+        ViewKind::Popover { label, anchor }
+            if label == "Delete \u{201c}Work\u{201d}?" && *anchor == format!("calendar:{WORK}")
+    ));
     assert!(fixture.exists("Calendars/Work.md"));
-    press(&mut app, "confirm-delete");
+    // Escape, a click outside or leaving the page closes it.
+    send_sidebar(
+        &mut app,
+        PluginEvent::Cancelled("delete-calendar".to_owned()),
+    );
+    assert_eq!(texts_under(&app, "delete-calendar"), None);
+    assert!(fixture.exists("Calendars/Work.md"));
+    send_sidebar(&mut app, PluginEvent::Chosen(format!("delete:{WORK}")));
+    send_sidebar(&mut app, PluginEvent::Pressed("confirm-delete".to_owned()));
     assert!(!fixture.exists("Calendars/Work.md"));
     assert!(!fixture.exists("Events/Standup.md"));
     assert!(system.in_bin("Standup.md").exists());
     assert_eq!(texts_under(&app, "delete-calendar"), None);
     assert_eq!(
         listed(&app, "calendars"),
-        [item(
-            &format!("calendar:{HOME}"),
-            "Home",
-            Some(true),
-            PluginColor::Blue
-        )]
+        [
+            item(
+                &format!("calendar:{HOME}"),
+                "Home",
+                Some(true),
+                PluginColor::Blue
+            ),
+            item(
+                "type:transcription",
+                "Meetings",
+                Some(true),
+                PluginColor::Purple
+            ),
+            item("type:task", "Tasks", Some(true), PluginColor::Orange),
+        ]
     );
     // An event whose calendar was deleted outside Noura stays, in the
     // first calendar.
@@ -418,16 +450,8 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
         }),
     );
     press(&mut app, "new-event");
-    // New event makes the event at once, from 9:00 to 10:00 today, and
-    // opens its popover beside it.
-    let made = text(&app, "Events/New event.md", &fixture).expect("the event is a file");
-    assert!(
-        made.contains(&format!(
-            "type: event\ncalendar: {WORK}\nstart: 2026-10-21T09:00:00-04:00\n\
-             end: 2026-10-21T10:00:00-04:00\n"
-        )),
-        "{made}"
-    );
+    // New event shows from 9:00 to 10:00 today with its popover beside it,
+    // its title ready to type over, and has no file until you change it.
     let view = page(&app);
     let popover = find(view.root(), "details").expect("the popover shows");
     assert!(
@@ -436,9 +460,32 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
         "{:?}",
         popover.kind
     );
+    assert!(matches!(
+        &find(view.root(), &control(&app, "event-title"))
+            .unwrap()
+            .kind,
+        ViewKind::Editable { focus: true, .. }
+    ));
     assert_eq!(chosen(&app, "event-calendar").as_deref(), Some(WORK));
     assert_eq!(chosen(&app, "event-start").as_deref(), Some("09:00"));
     assert_eq!(chosen(&app, "event-end").as_deref(), Some("60"));
+    assert!(!fixture.exists("Events/New event.md"));
+
+    // The first change makes the file.
+    change(
+        &mut app,
+        "event-notes",
+        InputValue::Multiline("Ask.".into()),
+    );
+    let made = text(&app, "Events/New event.md", &fixture).expect("the event is a file");
+    assert!(
+        made.contains(&format!(
+            "type: event\ncalendar: {WORK}\nstart: 2026-10-21T09:00:00-04:00\n\
+             end: 2026-10-21T10:00:00-04:00\n"
+        )),
+        "{made}"
+    );
+    assert!(find(page(&app).root(), "details").is_some());
 
     // Each change writes the file at once.
     change(
@@ -499,8 +546,10 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
     // event takes the next free name.
     send(&mut app, PluginEvent::Cancelled("details".to_owned()));
     assert!(find(page(&app).root(), "details").is_none());
-    press(&mut app, "new-event");
-    press(&mut app, "new-event");
+    for _ in 0..2 {
+        press(&mut app, "new-event");
+        change(&mut app, "event-start", choice("10:00"));
+    }
     assert!(fixture.exists("Events/New event.md"));
     assert!(fixture.exists("Events/New event 1.md"));
 
@@ -508,6 +557,82 @@ fn a_new_event_goes_to_the_selected_calendar_and_its_popover_edits_it_in_place()
     press(&mut app, "delete-event");
     assert!(!fixture.exists("Events/New event 1.md"));
     assert!(find(page(&app).root(), "details").is_none());
+}
+
+/// A new event you leave before you change anything was never there: it
+/// has no file, and the trash holds nothing.
+#[test]
+fn a_new_event_you_leave_unchanged_leaves_nothing_behind() {
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-10-21T15:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let before = fixture.snapshot();
+
+    for leave in ["cancel", "next", "delete", "the same title"] {
+        press(&mut app, "new-event");
+        assert_eq!(titles(&app), ["New event"], "{leave}");
+        match leave {
+            "cancel" => send(&mut app, PluginEvent::Cancelled("details".to_owned())),
+            "next" => {
+                press(&mut app, "next");
+                press(&mut app, "today");
+            }
+            "delete" => press(&mut app, "delete-event"),
+            _ => {
+                let same = InputValue::Text("New event".to_owned());
+                change(&mut app, "event-title", same);
+                send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+            }
+        }
+        assert_eq!(titles(&app), Vec::<String>::new(), "{leave}");
+        assert!(find(page(&app).root(), "details").is_none(), "{leave}");
+        assert_eq!(fixture.snapshot(), before, "{leave}");
+    }
+
+    // With no calendar yet, naming the event makes the first one too.
+    press(&mut app, "new-event");
+    change(
+        &mut app,
+        "event-title",
+        InputValue::Text("Lunch".to_owned()),
+    );
+    assert!(fixture.exists("Events/Lunch.md"));
+    assert!(fixture.exists("Calendars/Calendar.md"));
+    assert!(!fixture.exists("Events/New event.md"));
+}
+
+/// A task you're done with draws gray, so it doesn't look like one that's
+/// left, and new calendars leave the Tasks calendar's orange for last.
+#[test]
+fn closed_tasks_draw_gray() {
+    let fixture = workspace();
+    for (name, status) in [("Mow", "done"), ("Rake", "cancelled")] {
+        let id = name.to_lowercase().replace(['o', 'l', 'i', 'u'], "x");
+        let file = format!(
+            "---\nid: task_01jbcdefghjkmnpqrstvwx{id:0>4}\ntype: task\nstatus: {status}\n\
+             due: 2026-10-22\n---\n"
+        );
+        write(&fixture.root, &format!("Tasks/{name}.md"), file.as_bytes());
+    }
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let shown = colored(&app);
+    for (title, color) in [
+        ("Water", PluginColor::Orange),
+        ("Mow", PluginColor::Gray),
+        ("Rake", PluginColor::Gray),
+    ] {
+        assert!(
+            shown.contains(&(title.to_owned(), Some(color))),
+            "{title} in {shown:?}"
+        );
+    }
 }
 
 #[test]
@@ -586,6 +711,13 @@ fn copied_and_broken_calendar_files_leave_one_calendar_each_and_the_view_draws()
                 Some(true),
                 PluginColor::Yellow
             ),
+            item(
+                "type:transcription",
+                "Meetings",
+                Some(true),
+                PluginColor::Purple
+            ),
+            item("type:task", "Tasks", Some(true), PluginColor::Orange),
         ]
     );
     assert!(colored(&app).contains(&("Standup".to_owned(), Some(PluginColor::Yellow))));
@@ -620,4 +752,94 @@ fn a_rebuilt_index_shows_the_same_calendars_from_the_files() {
             .is_some_and(|_| !listed(app, "calendars").is_empty())
     });
     assert_eq!((listed(&app, "calendars"), colored(&app)), before);
+}
+
+/// Whatever Calendar hears first, what you typed goes to the event you
+/// typed it in: here the popover shows another event, or none, by the time
+/// the text arrives.
+#[test]
+fn text_that_arrives_after_another_event_shows_goes_to_the_one_you_typed_it_in() {
+    let fixture = workspace();
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let entry = |name: &str| {
+        let suffix = if name == "Standup" { "1a" } else { "1b" };
+        PluginEvent::Selected(Target {
+            node: "calendar".to_owned(),
+            item: format!("event_01jbcdefghjkmnpqrstvwxyz{suffix}:start"),
+        })
+    };
+    for (own, other) in [("Standup", "Dinner"), ("Dinner", "Standup")] {
+        let path = |name: &str| format!("Events/{name}.md");
+        let before = fixture.read(&path(other));
+
+        send(&mut app, entry(own));
+        let notes = control(&app, "event-notes");
+        send(&mut app, entry(other));
+        let typed = InputValue::Multiline("Typed.".to_owned());
+        send(&mut app, PluginEvent::Changed(field(&notes, typed)));
+        let file = String::from_utf8(fixture.read(&path(own))).unwrap();
+        assert!(file.trim_end().ends_with("Typed."), "{file}");
+        assert_eq!(fixture.read(&path(other)), before);
+
+        send(&mut app, entry(own));
+        let title = control(&app, "event-title");
+        send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+        let typed = InputValue::Text("Renamed".to_owned());
+        send(&mut app, PluginEvent::Changed(field(&title, typed)));
+        assert!(fixture.exists("Events/Renamed.md"));
+        assert!(!fixture.exists(&path(own)));
+        assert_eq!(fixture.read(&path(other)), before);
+        std::fs::rename(
+            fixture.root.join("Events/Renamed.md"),
+            fixture.root.join(path(own)),
+        )
+        .unwrap();
+        wait_until(&mut app, "the event has its name again", |app| {
+            titles(app).contains(&own.to_owned())
+        });
+    }
+}
+
+/// A new event keeps its fields once your first change makes its file, and
+/// what you typed for it never goes to the next new event.
+#[test]
+fn text_for_a_new_event_goes_to_its_own_file() {
+    let fixture = workspace();
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    let typed = |text: &str| InputValue::Multiline(text.to_owned());
+    press(&mut app, "new-event");
+    let notes = control(&app, "event-notes");
+    change(
+        &mut app,
+        "event-title",
+        InputValue::Text("Lunch".to_owned()),
+    );
+    assert_eq!(control(&app, "event-notes"), notes);
+
+    send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+    press(&mut app, "new-event");
+    assert_ne!(control(&app, "event-notes"), notes);
+    send(
+        &mut app,
+        PluginEvent::Changed(field(&notes, typed("Late."))),
+    );
+    let lunch = text(&app, "Events/Lunch.md", &fixture).unwrap();
+    assert!(lunch.trim_end().ends_with("Late."), "{lunch}");
+    assert!(!fixture.exists("Events/New event.md"));
+
+    // One that closed before it had a file takes nothing.
+    let notes = control(&app, "event-notes");
+    send(&mut app, PluginEvent::Cancelled("details".to_owned()));
+    let before = fixture.snapshot();
+    send(
+        &mut app,
+        PluginEvent::Changed(field(&notes, typed("Gone."))),
+    );
+    assert_eq!(fixture.snapshot(), before);
 }

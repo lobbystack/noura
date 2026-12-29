@@ -11,7 +11,7 @@ use std::{
 };
 
 use app_core::{
-    AgentWorkspace, App, PluginAction, PluginRow, approvals::ApprovalScope, i18n::Lang,
+    AgentWorkspace, App, OpenAs, PluginAction, PluginRow, approvals::ApprovalScope, i18n::Lang,
 };
 use local_core::Person;
 use serde_json::{Value, json};
@@ -394,7 +394,11 @@ fn a_revoked_shortcut_stays_revoked_with_other_keys() {
 /// Stop, and another workspace, end an install that is under way.
 #[test]
 fn a_stopped_run_or_another_workspace_ends_the_install() {
-    let moments = ["install_plugin", "install_plugin: checked"];
+    let moments = [
+        "install_plugin",
+        "install_plugin: trying",
+        "install_plugin: checked",
+    ];
     for (place, stops) in moments
         .into_iter()
         .flat_map(|place| [(place, true), (place, false)])
@@ -427,6 +431,29 @@ fn a_stopped_run_or_another_workspace_ends_the_install() {
             assert!(!list(root).unwrap_or_default().contains("beds"));
         }
     }
+}
+
+/// Another device takes the run right before its build goes in.
+#[test]
+fn a_run_that_moved_installs_nothing() {
+    use crate::leases::{LeaseServer, keys, site};
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES]).is_none() {
+        return;
+    }
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    let server = std::sync::Arc::new(LeaseServer::default());
+    app.set_lease_site(Some(site(&server, keys(7))));
+    let gate = Gate::at(&mut app, "install_plugin: checked");
+    app.send_to_orb(ORB, "Build it.").unwrap();
+    gate.wait();
+    let run = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    app.hand_over_run(&run, keys(9).device()).unwrap();
+    gate.open();
+    plugins::wait_until(&mut app, "the run leaves this device", |app| {
+        crate::support::orbs::orb(app, ORB).state != app_core::AiOrbState::Working
+    });
+    assert_eq!(row(&app, "beds"), None);
 }
 
 /// The Orb's file can't give itself Full access while an install runs.
@@ -720,8 +747,6 @@ fn what_you_revoke_while_it_asks_stops_the_install() {
 /// reads everything and writes could copy text from it for the others.
 #[test]
 fn reading_and_writing_beside_a_private_folder_asks() {
-    const WHY: &str = "Some folders here are private to a few members, and it could copy their \
-                       text into files that others can read.";
     let own = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
     let member = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
     let person = |account: &str| Person {
@@ -759,10 +784,9 @@ fn reading_and_writing_beside_a_private_folder_asks() {
                     asked.title,
                     "\u{201c}beds\u{201d} wants to read and write files in this workspace"
                 );
-                // The Orb's own file has no known author here, which adds
-                // a line of its own.
-                assert_eq!(asked.details[0], WHY);
-                assert!(asked.details.len() <= 3, "{asked:?}");
+                // The title says it all. The Orb's own file has no known
+                // author here, which adds a line of its own.
+                assert!(asked.details.len() <= 2, "{asked:?}");
             }
         }
     }
@@ -1325,6 +1349,9 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
         "Taches",
         "Calendrier",
         "Dict\u{e9}e",
+        "Graph",
+        "Graphe",
+        "Grafo",
         "Transcripci\u{f3}n",
         "Settings",
         "R\u{e9}glages",
@@ -1335,7 +1362,7 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
         "Buscar",
         "Search",
         "Extensions",
-        "External tools",
+        "Other AI apps",
         "Sync",
     ] {
         declare(&folder, "beds", "0.1.0", &[PAGES]);
@@ -1348,6 +1375,72 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
             told(&provider)
         );
     }
+}
+
+/// A dot in a graph opens a file of the workspace and nothing else. A web
+/// address opens no browser, without the question a plugin's link raises,
+/// and a path that leaves the workspace opens and creates nothing.
+#[test]
+fn a_dot_of_an_ai_built_graph_opens_nothing_outside_the_workspace() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("out.md"), "Outside\n").unwrap();
+    let away = outside.path().join("out.md");
+    std::fs::write(fixture.root.join("Plan.md"), "Plan\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), fixture.root.join("away")).unwrap();
+    let paths = [
+        "https://a.example",
+        "www.a.co",
+        "file:///etc/hosts",
+        "../out.md",
+        "/etc/hosts",
+        "C:/out.md",
+        "away/out.md",
+    ];
+    shape(&folder, "@dots@", &paths.join(" "));
+    let (mut app, system) = launch(&fixture, installing("beds"));
+    assert!(send(&mut app, None).is_empty(), "a page asks nothing");
+    let picture = match app.plugin_frame().page("plugin:beds:main") {
+        Some(Ok(view)) => view.graph().expect("the page ends with a graph").clone(),
+        other => panic!("{other:?}"),
+    };
+    let mut dots: Vec<String> = picture
+        .dots
+        .iter()
+        .filter_map(|dot| dot.path.clone())
+        .collect();
+    assert_eq!(dots, paths);
+    // Too long for the test plugin, as a temporary folder's path is.
+    dots.push(away.to_str().unwrap().to_owned());
+    dots.push(format!("{}#a", away.display()));
+    let files = |app: &App| -> Vec<String> {
+        app.tabs()
+            .iter()
+            .filter_map(|tab| Some(tab.file()?.relative_path.clone()))
+            .collect()
+    };
+    let (open, calls) = (files(&app), system.calls().len());
+    for path in dots {
+        for from in [None, Some("Plan.md"), Some("../out.md")] {
+            app.open_graph_dot(&path, from, OpenAs::Preview);
+            assert_eq!(files(&app), open, "{path} opened a file");
+            assert_eq!(system.calls().len(), calls, "{path} left Noura");
+            if let Some(note) = app.notice().and_then(|notice| notice.create_note.clone()) {
+                let place = &note.relative_path;
+                assert!(
+                    !place.starts_with('/') && !place.contains("..") && !place.contains(':'),
+                    "{path} would create {place}"
+                );
+            }
+            app.dismiss_notice();
+        }
+    }
+    app.open_graph_dot("Plan.md", None, OpenAs::Preview);
+    assert!(files(&app).contains(&"Plan.md".to_owned()));
 }
 
 /// A name that reads as a sentence stands in quotation marks, those of your

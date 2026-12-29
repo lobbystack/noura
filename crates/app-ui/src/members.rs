@@ -6,7 +6,9 @@
 
 use app_core::App;
 use app_core::i18n::Lang;
-use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
+use app_core::members::{
+    FolderEntry, Id, Level, MembersAction, MembersScreen, PERSON_NAME_MAX_CHARS, Role, role_name,
+};
 use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
@@ -54,8 +56,12 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 pub(crate) struct MembersView {
     /// Whether the section asked for the list since it opened.
     pub(crate) refreshed: bool,
-    /// Your name, as invitees see it.
+    /// Your name, as members and invitees see it.
     your_name: String,
+    /// The name the field last took from the workspace.
+    known_name: Option<String>,
+    /// The name you last gave.
+    sent_name: String,
     /// The folder you're about to restrict.
     new_folder: String,
     /// The change waiting for you to confirm.
@@ -131,6 +137,83 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
     }
 }
 
+/// Draws the files and folders that wait before more people can read them,
+/// at the top of the Sync page.
+pub(crate) fn waiting(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
+    let screen = app.members();
+    if screen.unavailable.is_some() || (screen.moves.is_empty() && screen.held.is_empty()) {
+        return;
+    }
+    let idle = !screen.busy;
+    let mut actions = Vec::new();
+    let title = lang.pick(
+        "Files waiting for you",
+        "Fichiers en attente",
+        "Archivos pendientes",
+    );
+    crate::settings::card_group(ui, title, |ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_8;
+        draw_waiting(ui, &screen, &mut actions, idle, lang);
+    });
+    for action in actions {
+        app.members_action(action);
+    }
+}
+
+fn draw_waiting(
+    ui: &mut Ui,
+    screen: &MembersScreen,
+    actions: &mut Vec<MembersAction>,
+    idle: bool,
+    lang: Lang,
+) {
+    for entry in &screen.moves {
+        let label = move_line(lang, &entry.path, entry.people);
+        group(ui, &label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(&label).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmMove {
+                            rid: entry.rid,
+                            shown: entry.shown.clone(),
+                        });
+                    }
+                });
+            });
+        });
+    }
+    for entry in &screen.held {
+        let label = lang.message(&entry.label);
+        group(ui, &label, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
+                    .variant(Variant::Default)
+                    .size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                crate::common::row_text(ui, text_width, |ui| {
+                    ui.add(egui::Label::new(label.as_ref()).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.enabled(idle).show(ui).clicked() {
+                        actions.push(MembersAction::ConfirmHeld {
+                            folder: entry.folder.clone(),
+                            people: entry.people.clone(),
+                        });
+                    }
+                });
+            });
+        });
+    }
+}
+
 /// Draw the section.
 fn draw(
     ui: &mut Ui,
@@ -162,6 +245,29 @@ fn draw(
         };
         ui.label(line);
     }
+    if let Some(name) = &screen.your_name {
+        if view.known_name.as_ref() != Some(name) {
+            view.known_name = Some(name.clone());
+            view.your_name.clone_from(name);
+            view.sent_name.clone_from(name);
+        }
+        let label = lang.pick("Your name", "Votre nom", "Tu nombre");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            ui.label(label);
+            let field = ui
+                .add(
+                    TextEdit::singleline(&mut view.your_name)
+                        .desired_width(200.0)
+                        .char_limit(PERSON_NAME_MAX_CHARS),
+                )
+                .accessible_name(label);
+            if field.lost_focus() && view.your_name.trim() != view.sent_name {
+                view.sent_name = view.your_name.trim().to_owned();
+                actions.push(MembersAction::SetName(view.your_name.clone()));
+            }
+        });
+    }
     if let Some(confirm) = view.confirm.clone() {
         let confirm_open_id = egui::Id::unique("members-confirm-open");
         let was_open = ui.data(|data| data.get_temp::<bool>(confirm_open_id).unwrap_or(false));
@@ -169,15 +275,9 @@ fn draw(
             Confirm::Remove(account, who) => (
                 lang.pick("Remove member?", "Retirer le membre ?", "¿Quitar miembro?"),
                 match lang {
-                    Lang::En => format!(
-                        "Remove {who}? They stop syncing and Noura changes the key. They keep files they already have."
-                    ),
-                    Lang::Fr => format!(
-                        "Retirer {who} ? La synchronisation s'arrêtera et Noura renouvellera la clé. Les fichiers déjà présents restent sur son appareil."
-                    ),
-                    Lang::Es => format!(
-                        "¿Quitar a {who}? Dejará de sincronizarse y Noura cambiará la clave. Conservará los archivos que ya tiene."
-                    ),
+                    Lang::En => format!("{who} stops syncing."),
+                    Lang::Fr => format!("La synchronisation s'arrête pour {who}."),
+                    Lang::Es => format!("{who} dejará de sincronizar."),
                 },
                 lang.pick("Remove", "Retirer", "Quitar"),
                 Variant::Destructive,
@@ -209,9 +309,9 @@ fn draw(
                     "¿Salir del espacio de trabajo?",
                 ),
                 lang.pick(
-                    "Your devices stop syncing this workspace. Its files stay on this computer.",
-                    "Vos appareils arrêtent de synchroniser cet espace. Ses fichiers restent sur cet ordinateur.",
-                    "Tus dispositivos dejarán de sincronizar este espacio. Sus archivos se quedan en este equipo.",
+                    "Your devices stop syncing this workspace.",
+                    "Vos appareils arrêtent de synchroniser cet espace de travail.",
+                    "Tus dispositivos dejan de sincronizar este espacio de trabajo.",
                 )
                 .to_owned(),
                 lang.pick("Leave", "Quitter", "Salir"),
@@ -225,15 +325,9 @@ fn draw(
                     "¿Quitar acceso a la carpeta?",
                 ),
                 match lang {
-                    Lang::En => format!(
-                        "Remove {who} from this folder? Noura changes its key, so they can\u{2019}t read new changes. They keep copies they have."
-                    ),
-                    Lang::Fr => format!(
-                        "Retirer {who} de ce dossier ? Noura renouvelle sa clé pour bloquer l'accès aux nouvelles modifications. Les copies existantes restent."
-                    ),
-                    Lang::Es => format!(
-                        "¿Quitar a {who} de esta carpeta? Noura cambia su clave para que no pueda leer cambios nuevos. Conserva las copias que ya tiene."
-                    ),
+                    Lang::En => format!("{who} can\u{2019}t read new changes."),
+                    Lang::Fr => format!("{who} ne pourra plus lire les nouvelles modifications."),
+                    Lang::Es => format!("{who} no podrá leer los cambios nuevos."),
                 },
                 lang.pick("Remove access", "Retirer l'accès", "Quitar acceso"),
                 Variant::Destructive,
@@ -249,15 +343,9 @@ fn draw(
                     "¿Transferir carpeta?",
                 ),
                 match lang {
-                    Lang::En => format!(
-                        "Transfer this folder to {who}? They manage it and you lose access. You keep copies you have."
-                    ),
-                    Lang::Fr => format!(
-                        "Transférer ce dossier à {who} ? Cette personne le gérera et vous perdrez l'accès. Vous gardez vos copies."
-                    ),
-                    Lang::Es => format!(
-                        "¿Transferir esta carpeta a {who}? La administrará y perderás el acceso. Conservas las copias que ya tienes."
-                    ),
+                    Lang::En => format!("{who} manages it and you lose access."),
+                    Lang::Fr => format!("{who} le gérera et vous perdrez l'accès."),
+                    Lang::Es => format!("{who} la administrará y perderás el acceso."),
                 },
                 lang.pick("Transfer", "Transférer", "Transferir"),
                 Variant::Destructive,
@@ -410,22 +498,11 @@ fn draw(
         description(
             ui,
             lang.pick(
-                "Links expire in 7 days. Send them over a channel you trust.",
-                "Les liens expirent dans 7 jours. Envoyez-les par un canal sûr.",
-                "Los enlaces caducan en 7 días. Envíalos por un canal seguro.",
+                "Links expire in 7 days.",
+                "Les liens expirent dans 7 jours.",
+                "Los enlaces caducan en 7 días.",
             ),
         );
-        let your_name_label = lang.pick("Your name", "Votre nom", "Tu nombre");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            ui.label(your_name_label);
-            ui.add(
-                TextEdit::singleline(&mut view.your_name)
-                    .desired_width(200.0)
-                    .hint_text(your_name_label),
-            )
-            .accessible_name(your_name_label);
-        });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             for role in &screen.invite_roles {
@@ -539,14 +616,6 @@ fn approvals(
         RichText::new(lang.pick("New members", "Nouveaux membres", "Nuevos miembros")).strong(),
     );
     let Some(approval) = &screen.approval else {
-        description(
-            ui,
-            lang.pick(
-                "Check with the person you invited before you approve.",
-                "Vérifiez auprès de la personne invitée avant d'approuver.",
-                "Confirma con la persona que invitaste antes de aprobar.",
-            ),
-        );
         for (index, request) in screen.requests.iter().enumerate() {
             if index > 0 {
                 hairline(ui);
@@ -596,9 +665,9 @@ fn approvals(
                 }
                 Some(code) => {
                     ui.label(lang.pick(
-                        "Compare this code with theirs over a channel you trust:",
-                        "Comparez ce code avec le sien par un canal sûr :",
-                        "Compara este código con el suyo por un canal seguro:",
+                        "Compare this code with theirs:",
+                        "Comparez ce code avec le sien :",
+                        "Compara este código con el suyo:",
                     ));
                     ui.add(
                         egui::Label::new(RichText::new(code).size(24.0).monospace().strong())
@@ -638,12 +707,7 @@ fn restricted(
     idle: bool,
     lang: Lang,
 ) {
-    if !screen.may_restrict
-        && screen.folders.is_empty()
-        && screen.moves.is_empty()
-        && screen.held.is_empty()
-        && screen.moved_in.is_none()
-    {
+    if !screen.may_restrict && screen.folders.is_empty() && screen.moved_in.is_none() {
         return;
     }
     ui.add_space(SPACE_8);
@@ -665,42 +729,6 @@ fn restricted(
         ) {
             actions.push(MembersAction::DismissMovedIn);
         }
-    }
-    for entry in &screen.moves {
-        group(ui, &entry.label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmMove(entry.rid));
-                    }
-                });
-            });
-        });
-    }
-    for entry in &screen.held {
-        group(ui, &entry.label, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
-                    .variant(Variant::Default)
-                    .size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                crate::common::row_text(ui, text_width, |ui| {
-                    ui.add(egui::Label::new(&entry.label).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.enabled(idle).show(ui).clicked() {
-                        actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
-                    }
-                });
-            });
-        });
     }
     for (index, folder) in screen.folders.iter().enumerate() {
         if index > 0 {
@@ -836,4 +864,37 @@ fn folder_row(
             ));
         }
     });
+}
+
+/// What the row of a file says that waits before it reaches more people.
+fn move_line(lang: Lang, path: &str, people: usize) -> String {
+    match (lang, people) {
+        (Lang::En, 0) => format!(
+            "{path} seems to come from a restricted folder. Moving it may show it to more people."
+        ),
+        (Lang::Fr, 0) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, plus de personnes pourraient le voir."
+        ),
+        (Lang::Es, 0) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, es posible que lo vean más personas."
+        ),
+        (Lang::En, 1) => format!(
+            "{path} seems to come from a restricted folder. Moving it shows it to 1 more person."
+        ),
+        (Lang::En, n) => format!(
+            "{path} seems to come from a restricted folder. Moving it shows it to {n} more people."
+        ),
+        (Lang::Fr, 1) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, 1 personne de plus le verra."
+        ),
+        (Lang::Fr, n) => format!(
+            "{path} semble venir d\u{2019}un dossier restreint. Si vous le déplacez, {n} personnes de plus le verront."
+        ),
+        (Lang::Es, 1) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, lo verá 1 persona más."
+        ),
+        (Lang::Es, n) => format!(
+            "{path} parece venir de una carpeta restringida. Si lo mueves, lo verán {n} personas más."
+        ),
+    }
 }

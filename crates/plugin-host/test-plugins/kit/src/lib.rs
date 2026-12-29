@@ -35,6 +35,14 @@
 //!   Bean from Vegetables, then Vegetables, with Bean, Carrot and Pea, then
 //!   Herbs, with Basil and Dill, then Seeds, with Seed 1 to Seed 600. It
 //!   shows the crop each pick chose, Bean at first.
+//! - `details`, titled Details: the list Plots, with Alpha and Beta, and the
+//!   fields Title, Place and Body of the one selected. The fields have the
+//!   same node IDs for both, so what you type goes to the plot selected when
+//!   the plugin hears of it. Beta has no Body while Alpha's Place is `Alone`.
+//!   A text for each says what it holds, such as `Alpha: "Alpha" "" "Same."`.
+//!   Its sidebar section lists the plots too. The field Remark is one
+//!   object's, by its node ID.
+//!   The text `Hang.` in a field never returns, and `Crash.` panics.
 //! - `host`, titled Host: the button Mine, then Waiting for you and the
 //!   default Orb's Ask before changes, which Noura draws and answers
 //!   itself, so the plugin hears only of Mine.
@@ -43,8 +51,8 @@ use std::sync::Mutex;
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
-    CalendarMode, Color, Column, Event, Field, GroupedPickerOption, Item, Move, Node, Page,
-    PickerSection, Plugin, SortOrder, Value, View, VirtualRow,
+    CalendarMode, Color, Column, EditableStyle, Event, Field, GroupedPickerOption, Item, Move,
+    Node, Page, PickerSection, Plugin, SortOrder, Value, View, VirtualRow,
 };
 
 /// The rows the Seeds list holds.
@@ -137,6 +145,11 @@ struct State {
     day: Date,
     /// The crop the grouped picker shows chosen.
     crop: Option<String>,
+    /// The plots of the Details page, each as its title, place and body, and
+    /// which one is selected.
+    plots: [[String; 3]; 2],
+    plot: usize,
+    remark: String,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -205,9 +218,17 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
         mode: CalendarMode::Week,
         day: TODAY,
         crop: Some("bean".to_owned()),
+        plots: PLOTS.map(|name| [name.to_owned(), String::new(), "Same.".to_owned()]),
+        plot: 0,
+        remark: String::new(),
     });
     f(state)
 }
+
+/// The plots of the Details page, and the node IDs of their fields.
+const PLOTS: [&str; 2] = ["Alpha", "Beta"];
+const PLOT_FIELDS: [&str; 3] = ["plot-title", "plot-place", "plot-body"];
+const REMARK: &str = "remark:plot_01jbcdefghjkmnpqrstvwxyz0a";
 
 /// The default Orb's ID, whose switch the Host page places.
 const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
@@ -229,6 +250,7 @@ impl Plugin for Kit {
             ("calendar", "Calendar"),
             ("pickers", "Pickers"),
             ("host", "Host"),
+            ("details", "Details"),
         ]
         .into_iter()
         .map(|(id, title)| Page {
@@ -236,6 +258,17 @@ impl Plugin for Kit {
             title: title.to_owned(),
         })
         .collect()
+    }
+
+    fn sidebar(page: String) -> Vec<Node> {
+        let mut view = View::panel("root", None);
+        if page == "details" {
+            let list = view.list(View::ROOT, "plots", "Sidebar plots");
+            for name in PLOTS {
+                view.item(list, name, &format!("{name} in the sidebar"), None);
+            }
+        }
+        view.into_nodes()
     }
 
     fn render(page: String) -> Vec<Node> {
@@ -249,6 +282,7 @@ impl Plugin for Kit {
                 "calendar" => "Calendar",
                 "pickers" => "Pickers",
                 "host" => "Host",
+                "details" => "Details",
                 _ => "Seeds",
             };
             let mut view = View::panel("root", Some(title));
@@ -260,6 +294,7 @@ impl Plugin for Kit {
                 "board" => board(&mut view, state),
                 "calendar" => calendar(&mut view, state),
                 "pickers" => pickers(&mut view, state),
+                "details" => details(&mut view, state),
                 // Parts Noura draws itself, beside a button of the
                 // plugin's own, so a press there is the only event.
                 "host" => {
@@ -364,6 +399,33 @@ impl Plugin for Kit {
                         };
                     state.sort = (press.column, order);
                 }
+                Event::Selected(target) if target.node == "plots" => {
+                    state.plot = PLOTS
+                        .iter()
+                        .position(|name| *name == target.item)
+                        .unwrap_or_default();
+                }
+                Event::Changed(Field {
+                    node,
+                    value: Value::Text(text) | Value::Multiline(text),
+                }) if node.starts_with("plot-") => {
+                    if let Some(index) = PLOT_FIELDS.iter().position(|field| *field == node) {
+                        state.plots[state.plot][index] = text;
+                    }
+                }
+                Event::Changed(Field {
+                    node,
+                    value: Value::Text(text),
+                }) if node == REMARK => {
+                    match text.as_str() {
+                        "Hang." => loop {
+                            std::hint::spin_loop();
+                        },
+                        "Crash." => panic!("the kit plugin panics on purpose"),
+                        _ => {}
+                    }
+                    state.remark = text;
+                }
                 Event::Changed(field) => keep(state, field),
                 Event::Moved(placed) => place(state, &placed),
                 Event::Chosen(node) => {
@@ -396,6 +458,40 @@ impl Plugin for Kit {
             }
         });
     }
+}
+
+/// The Details page: the plots, and the fields of the one selected.
+fn details(view: &mut View, state: &State) {
+    let list = view.list(View::ROOT, "plots", "Plots");
+    for (name, [title, place, body]) in PLOTS.iter().zip(&state.plots) {
+        view.item(list, name, name, None);
+        let holds = format!("{name}: {title:?} {place:?} {body:?}");
+        view.text(View::ROOT, &format!("{name}-holds"), &holds);
+    }
+    let fields = [
+        ("Title", EditableStyle::Title),
+        ("Place", EditableStyle::Line),
+        ("Body", EditableStyle::Body),
+    ];
+    for (((label, style), id), value) in fields
+        .into_iter()
+        .zip(PLOT_FIELDS)
+        .zip(&state.plots[state.plot])
+    {
+        if id == "plot-body" && state.plot == 1 && state.plots[0][1] == "Alone" {
+            continue;
+        }
+        view.editable(View::ROOT, id, label, value, style, false);
+    }
+    let remark = &state.remark;
+    view.editable(
+        View::ROOT,
+        REMARK,
+        "Remark",
+        remark,
+        EditableStyle::Line,
+        false,
+    );
 }
 
 /// The Pickers page: the grouped picker Crop.

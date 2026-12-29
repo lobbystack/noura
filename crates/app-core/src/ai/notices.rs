@@ -7,13 +7,13 @@
 
 use jiff::Timestamp;
 use local_core::ChatMessageKind;
-use workspace_format::orb::{Limit, RunStatus, StartedBy};
+use workspace_format::orb::{RunStatus, StartedBy};
 
 use crate::{approvals::PLUGIN_TARGET, i18n::Lang};
 
 use super::{
     Ai, lock, orbs,
-    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind},
+    waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope},
 };
 
 /// A notification about an Orb.
@@ -98,26 +98,6 @@ fn lowered(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What ran out, as a notification says it: `Stopped after 30 minutes`.
-fn stopped(limit: Limit, line: &str) -> String {
-    match limit {
-        Limit::Time => format!(
-            "Stopped after {}",
-            line.strip_prefix("Ran for ").unwrap_or(line)
-        ),
-        Limit::Rounds => format!(
-            "Stopped after {}",
-            line.strip_prefix("Took ").unwrap_or(line)
-        ),
-        Limit::Money => format!(
-            "Stopped after spending {}",
-            line.strip_prefix("Spent ").unwrap_or(line)
-        ),
-        Limit::Tokens => "Stopped. It used its tokens.".to_owned(),
-        Limit::Denials | Limit::Question => format!("Stopped. {line}."),
-    }
-}
-
 /// The notification for `item`, new in Waiting for you.
 pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
@@ -135,13 +115,14 @@ pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
             )
         }
         WaitingKind::Question { text, .. } => first_sentence(text),
-        WaitingKind::Review { reason } => crate::format_in!(
+        WaitingKind::Review { reason, .. } => crate::format_in!(
             lang,
             "Paused. {reason}",
             "En pause. {reason}",
             "En pausa. {reason}"
         ),
-        WaitingKind::Limit { limit, line } => lang.message(&stopped(*limit, line)).into_owned(),
+        // Where it stopped. What Continue gives it is on its card.
+        WaitingKind::Limit { line, .. } => first_sentence(line),
         WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => item.line_in(lang),
     };
     OrbNotice {
@@ -195,6 +176,98 @@ pub fn finished_notice(finished: &FinishedRun, lang: Lang) -> Option<OrbNotice> 
     })
 }
 
+/// Chats and custom Orbs that finished a turn while not open in a focused
+/// window, kept in memory only so old history never shows unread dots or
+/// stale unread dividers.
+#[derive(Debug, Default)]
+pub(crate) struct UnreadFinished {
+    chats: std::collections::BTreeSet<String>,
+    orbs: std::collections::BTreeSet<String>,
+    /// Target ID (chat or Orb) -> first unread message ID recorded while the
+    /// conversation was not on screen. Preserves the earliest unread boundary
+    /// across multiple consecutive background runs.
+    unread_from: std::collections::HashMap<String, String>,
+    /// Target ID currently open on screen, showing its `——— Unread ———`
+    /// divider until the user replies or switches away.
+    viewing_unread: std::collections::HashMap<String, String>,
+}
+
+impl UnreadFinished {
+    pub(crate) fn mark(&mut self, page_id: &str, id: String, first_unread: Option<String>) -> bool {
+        let mut changed = match page_id {
+            crate::rail::CHAT_PAGE => self.chats.insert(id.clone()),
+            crate::rail::ORBS_PAGE => self.orbs.insert(id.clone()),
+            _ => false,
+        };
+        if let Some(message_id) = first_unread
+            && !self.unread_from.contains_key(&id)
+        {
+            self.unread_from.insert(id, message_id);
+            changed = true;
+        }
+        changed
+    }
+
+    /// Reconcile with the currently visible conversation targets: clear blue
+    /// sidebar dots for open targets, promote their `unread_from` boundary to
+    /// `viewing_unread` so the thread divider stays visible while reading, and
+    /// drop `viewing_unread` for conversations the user navigated away from.
+    pub(crate) fn sync_visible(&mut self, visible: &[&str]) -> bool {
+        let mut changed = false;
+        self.viewing_unread.retain(|id, _| {
+            let keep = visible.contains(&id.as_str());
+            if !keep {
+                changed = true;
+            }
+            keep
+        });
+        for &id in visible {
+            changed |= self.chats.remove(id);
+            changed |= self.orbs.remove(id);
+            if let Some(boundary) = self.unread_from.remove(id) {
+                self.viewing_unread.insert(id.to_owned(), boundary);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Clear both the blue badge and any unread divider for `id` (e.g. when
+    /// the user sends a reply in `id`).
+    pub(crate) fn clear_all(&mut self, id: &str) -> bool {
+        let chat = self.chats.remove(id);
+        let orb = self.orbs.remove(id);
+        let pending = self.unread_from.remove(id).is_some();
+        let viewing = self.viewing_unread.remove(id).is_some();
+        chat || orb || pending || viewing
+    }
+
+    /// The first unread message ID for `id` to place the `——— Unread ———`
+    /// divider above, if any.
+    pub(crate) fn divider(&self, id: &str) -> Option<String> {
+        self.viewing_unread
+            .get(id)
+            .or_else(|| self.unread_from.get(id))
+            .cloned()
+    }
+
+    pub(crate) fn contains(&self, page_id: &str, id: &str) -> bool {
+        match page_id {
+            crate::rail::CHAT_PAGE => self.chats.contains(id),
+            crate::rail::ORBS_PAGE => self.orbs.contains(id),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn any_on(&self, page_id: &str) -> bool {
+        match page_id {
+            crate::rail::CHAT_PAGE => !self.chats.is_empty(),
+            crate::rail::ORBS_PAGE => !self.orbs.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 /// What notifications already went out, so each thing notifies once.
 #[derive(Debug, Default)]
 pub(crate) struct Sent {
@@ -208,10 +281,10 @@ pub(crate) struct Sent {
 }
 
 /// What a window you work in shows now, which needs no notification.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnScreen {
-    /// Waiting for you shows.
-    pub waiting: bool,
+    /// Where Waiting for you shows, and so which items do.
+    pub waiting: Vec<WaitingScope>,
     /// The Orbs page shows, where an Orb run's end shows in its thread.
     pub runs: bool,
     /// The Chat page shows, where a plain chat run's end shows in its thread.
@@ -239,11 +312,12 @@ impl Ai {
             .difference(&ids)
             .map(|id| format!("orbs/{id}"))
             .collect();
-        if !first && !on_screen.waiting {
+        if !first {
             due.extend(
                 waiting
                     .iter()
                     .filter(|item| !sent.waiting.contains(&item.id))
+                    .filter(|item| !on_screen.waiting.iter().any(|shown| shown.lists(item)))
                     .map(|item| waiting_notice(item, self.lang())),
             );
         }
@@ -380,10 +454,9 @@ impl Ai {
         (!chosen.is_empty()).then(|| chosen.remove(0))
     }
 
-    /// Whether a window you work in shows Waiting for you now.
-    pub(crate) fn waiting_shown(&self) -> bool {
-        self.waiting_on_screen
-            .load(std::sync::atomic::Ordering::SeqCst)
+    /// Where a window you work in shows Waiting for you now.
+    pub(crate) fn waiting_shown(&self) -> Vec<WaitingScope> {
+        lock(&self.waiting_on_screen).clone()
     }
 
     /// Take away the notification `key`, as once you answered its item.
@@ -412,26 +485,6 @@ mod tests {
         assert_eq!(
             first_sentence(&"word ".repeat(100)).chars().count(),
             BODY_CHARS
-        );
-    }
-
-    #[test]
-    fn a_limit_says_what_stopped_the_run() {
-        assert_eq!(
-            stopped(Limit::Time, "Ran for 30 minutes"),
-            "Stopped after 30 minutes"
-        );
-        assert_eq!(
-            stopped(Limit::Rounds, "Took 50 steps"),
-            "Stopped after 50 steps"
-        );
-        assert_eq!(
-            stopped(Limit::Money, "Spent $5"),
-            "Stopped after spending $5"
-        );
-        assert_eq!(
-            stopped(Limit::Denials, "You denied 3 times"),
-            "Stopped. You denied 3 times."
         );
     }
 }

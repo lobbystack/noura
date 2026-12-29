@@ -84,10 +84,16 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
         return;
     };
     let palette = Palette::of(ui.ctx());
+    let lang = kit.app.lang();
+    if *state == ActivityState::Done
+        && let Some(routine_title) = kit.app.routine_milestone(&node.id)
+    {
+        routine_milestone(ui, &routine_title, lang, &palette);
+        return;
+    }
     let id = kit.id(&node.id);
     let opens = !node.children.is_empty();
     let mut open: bool = opens && ui.data(|data| data.get_temp(id)).unwrap_or(false);
-    let lang = kit.app.lang();
     let said = said(*state, lang);
     // Its words lead to the plugin it installed.
     let page = (*state == ActivityState::Done)
@@ -237,6 +243,63 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
     ui.data_mut(|data| data.insert_temp(id, open));
     let moves = fold(ui, id, open, OPEN, |ui| details(ui, node, id, kit));
     kit.motion.moves |= moves;
+}
+
+/// Quiet centered milestone line rendered when an Orb creates a routine:
+/// `Created routine  [clock]  <title>`.
+fn routine_milestone(
+    ui: &mut Ui,
+    routine_title: &str,
+    lang: app_core::i18n::Lang,
+    palette: &Palette,
+) {
+    let prefix = lang.pick("Created routine", "Routine créée", "Rutina creada");
+    let text_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+    let prefix_galley = ui.painter().layout_no_wrap(
+        prefix.to_owned(),
+        text_font.clone(),
+        palette.muted_foreground,
+    );
+    let title_galley = ui.painter().layout_no_wrap(
+        routine_title.to_owned(),
+        text_font,
+        palette.muted_foreground,
+    );
+    const CLOCK_SIZE: f32 = 13.0;
+    let total_width =
+        prefix_galley.size().x + SPACE_8 + CLOCK_SIZE + SPACE_4 + title_galley.size().x;
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    response.widget_info(|| {
+        WidgetInfo::labeled(Role::Label, true, format!("{prefix} {routine_title}"))
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter().with_clip_rect(rect);
+        let mut x = (rect.center().x - total_width / 2.0).max(rect.left());
+        let cy = rect.center().y;
+        let prefix_w = prefix_galley.size().x;
+        painter.galley(
+            pos2(x, cy - prefix_galley.size().y / 2.0),
+            prefix_galley,
+            palette.muted_foreground,
+        );
+        x += prefix_w + SPACE_8;
+        let clock_rect =
+            Rect::from_center_size(pos2(x + CLOCK_SIZE / 2.0, cy), vec2(CLOCK_SIZE, CLOCK_SIZE));
+        icons::paint(
+            &painter,
+            icons::CLOCK,
+            clock_rect,
+            palette.muted_foreground,
+            false,
+        );
+        x += CLOCK_SIZE + SPACE_4;
+        painter.galley(
+            pos2(x, cy - title_galley.size().y / 2.0),
+            title_galley,
+            palette.muted_foreground,
+        );
+    }
 }
 
 /// What a step holds, set in from its line.

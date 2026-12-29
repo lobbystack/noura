@@ -5,6 +5,7 @@
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -20,7 +21,78 @@ use super::{SyncClient, SyncError, network};
 /// How many times a transfer starts again after a dropped connection.
 const RETRIES: u32 = 5;
 
-const SEGMENT: u64 = SEGMENT_LEN as u64;
+pub(super) const SEGMENT: u64 = SEGMENT_LEN as u64;
+
+/// The piece a slow connection downloads at a time, so a turn ends soon.
+const SMALL_PIECE: u64 = SEGMENT / 4;
+/// A piece that took longer makes the next ones small.
+const SLOW_PIECE: Duration = Duration::from_millis(500);
+
+/// A blob on its way down, which goes on where it stopped.
+pub(super) struct Download {
+    blob_ref: BlobRef,
+    ciphertext: PathBuf,
+    plaintext: PathBuf,
+    received: u64,
+    /// The hashes of the segments that are here whole, and the hash of the
+    /// one under way.
+    hashes: Vec<Digest>,
+    segment: blake3::Hasher,
+    slow: bool,
+}
+
+impl Download {
+    /// `blob_ref`'s download into `dir`, not started yet.
+    pub(super) fn new(blob_ref: BlobRef, dir: &Path) -> Self {
+        let name = sync_protocol::types::to_hex(&blob_ref.blob.0);
+        Self {
+            blob_ref,
+            ciphertext: dir.join(format!("{name}.cipher")),
+            plaintext: dir.join(format!("{name}.plain")),
+            received: 0,
+            hashes: Vec::new(),
+            segment: blake3::Hasher::new(),
+            slow: false,
+        }
+    }
+
+    pub(super) fn blob(&self) -> Id {
+        self.blob_ref.blob
+    }
+
+    /// The file that holds what came down so far.
+    pub(super) fn file(&self) -> &Path {
+        &self.ciphertext
+    }
+}
+
+fn disk(error: std::io::Error) -> SyncError {
+    super::local_failure("Noura can't keep a file it downloaded.", error)
+}
+
+/// Checks a blob that's all here and decrypts it.
+fn finish(download: &Download, revision: Option<&Digest>) -> Result<(), SyncError> {
+    if digest_of_segment_hashes(&download.hashes) != download.blob_ref.ciphertext_digest {
+        return Err(corrupt("doesn't match its digest"));
+    }
+    let file = std::fs::File::open(&download.ciphertext).map_err(disk)?;
+    let mut out = std::io::BufWriter::with_capacity(
+        1 << 16,
+        std::fs::File::create(&download.plaintext).map_err(disk)?,
+    );
+    let file_hash = decrypt_blob_to(
+        std::io::BufReader::with_capacity(1 << 16, file),
+        &download.blob_ref,
+        &mut out,
+    )
+    .map_err(|e| corrupt(&e.to_string()))?;
+    if revision.is_some_and(|revision| file_hash != *revision) {
+        return Err(corrupt(
+            &sync_protocol::blob::BlobError::Revision.to_string(),
+        ));
+    }
+    out.flush().map_err(disk)
+}
 
 fn corrupt(what: &str) -> SyncError {
     super::local_failure("A file the server sent didn't check out.", what)
@@ -59,12 +131,15 @@ impl SyncClient {
             .header("Tus-Resumable", "1.0.0");
         let mut retries = 0;
         loop {
-            let attempt = request.try_clone();
-            let response = attempt
-                .ok_or_else(|| SyncError::Invalid("a tus request has a stream body".into()))?
-                .send()
-                .await
-                .map_err(network)?;
+            let attempt = request
+                .try_clone()
+                .ok_or_else(|| SyncError::Invalid("a tus request has a stream body".into()))?;
+            let sent = attempt
+                .try_clone()
+                .and_then(|request| request.build().ok())
+                .and_then(|request| request.body()?.as_bytes().map(<[u8]>::len))
+                .unwrap_or(0);
+            let mut response = self.answer(attempt, sent, 0).await?;
             if response.status().is_success() {
                 return Ok(response);
             }
@@ -78,7 +153,7 @@ impl SyncClient {
                 continue;
             }
             let status = response.status().as_u16();
-            let bytes = response.bytes().await.map_err(network)?;
+            let bytes = self.body(&mut response).await?;
             // A `HEAD` has no body here either.
             if bytes.is_empty() && status == reqwest::StatusCode::NOT_FOUND.as_u16() {
                 return Err(SyncError::Refused {
@@ -127,6 +202,22 @@ impl SyncClient {
         blob_ref: &super::workspace::state::BlobMeta,
         file: &Path,
     ) -> Result<(), SyncError> {
+        self.upload_blob_until(workspace, domain, blob_ref, file, None)
+            .await
+            .map(|_| ())
+    }
+
+    /// [`Self::upload_blob`], which stops between two segments once `until`
+    /// passed, after at least one. The next call resumes from the server's
+    /// offset. Returns whether the upload completed.
+    pub async fn upload_blob_until(
+        &mut self,
+        workspace: Id,
+        domain: Id,
+        blob_ref: &super::workspace::state::BlobMeta,
+        file: &Path,
+        until: Option<std::time::Instant>,
+    ) -> Result<bool, SyncError> {
         let metadata = format!(
             "blob {},digest {},domain {}",
             STANDARD.encode(blob_ref.blob.0),
@@ -147,10 +238,14 @@ impl SyncClient {
         let mut source = std::fs::File::open(file)
             .map_err(|e| super::local_failure("Noura can't read a file it was uploading.", e))?;
         let mut failures = 0;
+        let mut sent = false;
         loop {
             let offset = self.blob_offset(&workspace, &blob_ref.blob).await?;
             if offset >= blob_ref.ciphertext_length {
-                return Ok(());
+                return Ok(true);
+            }
+            if sent && until.is_some_and(|until| std::time::Instant::now() >= until) {
+                return Ok(false);
             }
             let len = SEGMENT.min(blob_ref.ciphertext_length - offset);
             let mut segment = vec![0; len as usize];
@@ -172,7 +267,7 @@ impl SyncClient {
                 .header("Content-Type", "application/offset+octet-stream")
                 .body(segment);
             match self.tus(request).await {
-                Ok(_) => {}
+                Ok(_) => sent = true,
                 // Another attempt moved the offset; read it again.
                 Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {}
                 Err(SyncError::Network(message)) => {
@@ -201,90 +296,131 @@ impl SyncClient {
         revision: Option<&Digest>,
         dir: &Path,
     ) -> Result<PathBuf, SyncError> {
-        let name = sync_protocol::types::to_hex(&blob_ref.blob.0);
-        let ciphertext = dir.join(format!("{name}.cipher"));
-        let plaintext = dir.join(format!("{name}.plain"));
+        let mut download = Download::new(blob_ref.clone(), dir);
         let result = self
-            .download_into(workspace, blob_ref, revision, &ciphertext, &plaintext)
+            .download_until(workspace, &mut download, revision, None)
             .await;
-        let _ = std::fs::remove_file(&ciphertext);
         if result.is_err() {
-            let _ = std::fs::remove_file(&plaintext);
+            let _ = std::fs::remove_file(&download.ciphertext);
         }
-        result.map(|()| plaintext)
+        result?.ok_or_else(|| corrupt("stopped before its end"))
     }
 
-    async fn download_into(
+    /// Goes on with `download`, and stops between two pieces once `until`
+    /// passed, after at least one. Returns the decrypted file once every
+    /// check of [`Self::download_blob`] passed. A dropped connection leaves
+    /// what came down for the next call; any other failure removes it.
+    pub(super) async fn download_until(
         &mut self,
         workspace: Id,
-        blob_ref: &BlobRef,
+        download: &mut Download,
         revision: Option<&Digest>,
-        ciphertext: &Path,
-        plaintext: &Path,
-    ) -> Result<(), SyncError> {
-        let disk =
-            |e: std::io::Error| super::local_failure("Noura can't keep a file it downloaded.", e);
-        if let Some(parent) = ciphertext.parent() {
+        until: Option<Instant>,
+    ) -> Result<Option<PathBuf>, SyncError> {
+        let result = match self.download_pieces(workspace, download, until).await {
+            Ok(true) => finish(download, revision),
+            Ok(false) => return Ok(None),
+            Err(error) => Err(error),
+        };
+        if !matches!(result, Err(SyncError::Network(_))) {
+            let _ = std::fs::remove_file(&download.ciphertext);
+        }
+        if result.is_err() {
+            let _ = std::fs::remove_file(&download.plaintext);
+        }
+        result.map(|()| Some(download.plaintext.clone()))
+    }
+
+    /// Downloads pieces of `download` until it's all here or `until`
+    /// passed. Returns whether it's all here.
+    async fn download_pieces(
+        &mut self,
+        workspace: Id,
+        download: &mut Download,
+        until: Option<Instant>,
+    ) -> Result<bool, SyncError> {
+        if let Some(parent) = download.ciphertext.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
         }
-        let length = blob_ref.ciphertext_length;
+        let length = download.blob_ref.ciphertext_length;
         let mut file = std::fs::OpenOptions::new()
-            .read(true)
             .write(true)
             .create(true)
-            .truncate(true)
-            .open(ciphertext)
+            .truncate(false)
+            .open(&download.ciphertext)
             .map_err(disk)?;
-        let mut received = 0u64;
-        let mut hashes = Vec::new();
+        // Something else may have cleared the folder.
+        if file.metadata().map_err(disk)?.len() < download.received {
+            download.received = 0;
+            download.hashes.clear();
+            download.segment.reset();
+        }
+        let url = format!(
+            "{}{}",
+            self.base,
+            Self::blob_path(&workspace, &download.blob_ref.blob)
+        );
         let mut failures = 0;
-        while received < length {
-            let start = received;
-            let end = (start + SEGMENT).min(length) - 1;
-            let url = format!(
-                "{}{}",
-                self.base,
-                Self::blob_path(&workspace, &blob_ref.blob)
-            );
+        let mut sent = false;
+        while download.received < length {
+            if sent && until.is_some_and(|until| Instant::now() >= until) {
+                return Ok(false);
+            }
+            sent = true;
+            let start = download.received;
+            let piece = if until.is_some() && download.slow {
+                SMALL_PIECE
+            } else {
+                SEGMENT
+            };
+            // A piece never crosses into the next segment, whose hash is
+            // its own.
+            let end = (start + piece)
+                .min((start / SEGMENT + 1) * SEGMENT)
+                .min(length)
+                - 1;
+            let want = end + 1 - start;
+            file.set_len(start).map_err(disk)?;
+            file.seek(SeekFrom::Start(start)).map_err(disk)?;
+            let asked = Instant::now();
             let request = self
                 .http
-                .get(url)
+                .get(&url)
                 .header("Range", format!("bytes={start}-{end}"));
-            let want = end + 1 - start;
-            // The segment streams to disk as it arrives and is hashed on
-            // the way, so it never sits whole in memory.
-            let segment = match self.tus(request).await {
-                Ok(mut response) => {
-                    let mut hasher = blake3::Hasher::new();
-                    let mut got = 0u64;
-                    let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
-                            got += chunk.len() as u64;
-                            if got > want {
-                                return Err(corrupt("came back in the wrong length"));
-                            }
-                            hasher.update(&chunk);
-                            file.write_all(&chunk).map_err(disk)?;
-                        }
-                        Ok(())
-                    }
-                    .await;
-                    streamed.map(|()| (got, Digest(*hasher.finalize().as_bytes())))
-                }
-                Err(error) => Err(error),
-            };
-            match segment {
-                Ok((got, segment_hash)) => {
-                    if got != want {
+            let mut hasher = download.segment.clone();
+            // The piece streams to disk as it arrives and is hashed on the
+            // way, so it never sits whole in memory.
+            let streamed = async {
+                let mut response = self.tus(request).await?;
+                let mut got = 0u64;
+                while let Some(chunk) = super::next_piece(&mut response).await? {
+                    got += chunk.len() as u64;
+                    if got > want {
                         return Err(corrupt("came back in the wrong length"));
                     }
-                    hashes.push(segment_hash);
-                    received += got;
+                    hasher.update(&chunk);
+                    file.write_all(&chunk).map_err(disk)?;
                 }
+                if got == want {
+                    Ok(())
+                } else {
+                    Err(corrupt("came back in the wrong length"))
+                }
+            }
+            .await;
+            match streamed {
+                Ok(()) => {
+                    download.received += want;
+                    download.segment = hasher;
+                    download.slow = asked.elapsed() > SLOW_PIECE;
+                    if download.received.is_multiple_of(SEGMENT) || download.received == length {
+                        let hash = download.segment.finalize();
+                        download.hashes.push(Digest(*hash.as_bytes()));
+                        download.segment.reset();
+                    }
+                }
+                // The piece starts again where it began.
                 Err(SyncError::Network(message)) => {
-                    // Start the segment again where it began.
-                    file.set_len(start).map_err(disk)?;
-                    file.seek(SeekFrom::Start(start)).map_err(disk)?;
                     failures += 1;
                     if failures > RETRIES {
                         return Err(SyncError::Network(message));
@@ -293,28 +429,9 @@ impl SyncClient {
                 Err(error) => return Err(error),
             }
         }
-        if digest_of_segment_hashes(&hashes) != blob_ref.ciphertext_digest {
-            return Err(corrupt("doesn't match its digest"));
-        }
-        file.seek(SeekFrom::Start(0)).map_err(disk)?;
-        let mut out = std::io::BufWriter::with_capacity(
-            1 << 16,
-            std::fs::File::create(plaintext).map_err(disk)?,
-        );
-        let file_hash = decrypt_blob_to(
-            std::io::BufReader::with_capacity(1 << 16, file),
-            blob_ref,
-            &mut out,
-        )
-        .map_err(|e| corrupt(&e.to_string()))?;
-        if revision.is_some_and(|revision| file_hash != *revision) {
-            return Err(corrupt(
-                &sync_protocol::blob::BlobError::Revision.to_string(),
-            ));
-        }
-        out.flush().map_err(disk)?;
-        Ok(())
+        Ok(true)
     }
+
     fn run_blob_path(workspace: &Id, lease: &Id, blob: &Id) -> String {
         format!(
             "/v2/workspaces/{}/leases/{}/blobs/{}",
@@ -479,7 +596,7 @@ impl SyncClient {
                     let mut hasher = blake3::Hasher::new();
                     let mut got = 0u64;
                     let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                        while let Some(chunk) = super::next_piece(&mut response).await? {
                             got += chunk.len() as u64;
                             if got > want {
                                 return Err(corrupt("came back in the wrong length"));
@@ -593,7 +710,7 @@ impl SyncClient {
                     let mut hasher = blake3::Hasher::new();
                     let mut got = 0u64;
                     let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                        while let Some(chunk) = super::next_piece(&mut response).await? {
                             got += chunk.len() as u64;
                             if got > want {
                                 return Err(corrupt("came back in the wrong length"));

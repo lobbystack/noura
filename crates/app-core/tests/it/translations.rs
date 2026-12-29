@@ -300,6 +300,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/ai/complete.rs",
     "crates/app-core/src/ai/files.rs",
     "crates/app-core/src/ai/notes.rs",
+    "crates/app-core/src/ai/orbs/suggest.rs",
     "crates/app-core/src/ai/orbs/triggers.rs",
     "crates/app-core/src/ai/plugin_builds.rs",
     "crates/app-core/src/ai/prompt.rs",
@@ -312,6 +313,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-ui/src/browser_pane.rs",
     "crates/app-ui/src/image_decoders.rs",
     "crates/app-ui/src/keys.rs",
+    "crates/app-ui/src/onboarding/backdrop.rs",
     "crates/app-ui/src/plugin_view/menu.rs",
     "crates/plugins/projects/src/commands.rs",
     "crates/plugins/projects/src/tools.rs",
@@ -323,6 +325,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/editor-egui/src/fonts.rs",
     "apps/desktop/src/licenses.rs",
     "apps/desktop/src/main.rs",
+    "apps/desktop/src/plugin_files.rs",
     // Its refusals answer the AI's `install_plugin` call.
     "crates/app-core/src/plugins/built.rs",
 ];
@@ -330,18 +333,24 @@ const NOT_FOR_PEOPLE: &[&str] = &[
 /// How the other text that needs no translation starts: names, file names,
 /// prompts, and what the smoke test prints.
 const SAME_EVERYWHERE: &[&str] = &[
+    // What the microphone that only tests use says.
+    "Test microphone",
+    "The microphone went away.",
+    // Only a build from source reads plugins from a folder, and Settings
+    // words the failure itself.
+    "The folder has no such file.",
     "[Files the person mentioned in this message",
     "[Images the person attached to this message",
     "[Noura left out an older image here",
     "\nFiles in the workspace:\n",
     "## Summary",
-    "**Run now**",
+    "Run now",
     "- Check tasks due today",
     "Another language model started to solve",
     "Bad Gateway",
     "Bad Request",
     "Calendars/Calendar settings.md",
-    "Call one tool on an allowed MCP server",
+    "Call one tool of a plugin or an allowed MCP server",
     "Claude {family}",
     "C-unwind",
     "Frontmatter has no closing",
@@ -357,7 +366,7 @@ const SAME_EVERYWHERE: &[&str] = &[
     "Pre-compaction memory flush",
     "Prepare a short weekday morning briefing",
     "Read a web page at an https address",
-    "Search allowed MCP servers",
+    "Search the tools of plugins and allowed MCP servers",
     "Search the web. Returns",
     "Suggest up to five things",
     "The manifest declares no event",
@@ -369,6 +378,8 @@ const SAME_EVERYWHERE: &[&str] = &[
     "%Y-%m-%d",
     "HEAD returned no Upload-Offset",
     "HTTP/1.1 {status}",
+    // A line in apt's own file, which says whether the system updates Noura.
+    "URIs: https://noura.app/linux/",
     "{kept}\n\n[Noura cut the rest.]",
 ];
 
@@ -466,6 +477,8 @@ fn text_people_see_has_french_and_spanish() {
         "crates/app-core/src",
         "crates/app-ui/src",
         "apps/desktop/src",
+        // Its errors reach Settings and plugins as they are.
+        "crates/speech/src",
     ] {
         report += &missing(folder, is_translated);
     }
@@ -474,6 +487,7 @@ fn text_people_see_has_french_and_spanish() {
         "calendar",
         "chat",
         "dictation",
+        "graph",
         "orbs",
         "projects",
         "tasks",
@@ -511,6 +525,37 @@ fn text_people_see_has_french_and_spanish() {
         "This text has no French and Spanish. A screen writes its own with `lang.pick(…)` or \
          `format_in!(…)`; a message from `app-core` gets a row in `i18n/messages.rs`.\n\n{report}"
     );
+}
+
+#[test]
+fn a_model_that_doesnt_fit_says_so_in_french_and_spanish() {
+    use app_core::i18n::Lang;
+    let megabytes = "Free up 442 MB to download this model.";
+    let gigabytes = "Free up 1.4 GB to download this model.";
+    for (lang, message, shown) in [
+        (
+            Lang::Fr,
+            megabytes,
+            "Libérez 442 Mo pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Fr,
+            gigabytes,
+            "Libérez 1.4 Go pour télécharger ce modèle.",
+        ),
+        (
+            Lang::Es,
+            megabytes,
+            "Libera 442 MB para descargar este modelo.",
+        ),
+        (
+            Lang::Es,
+            gigabytes,
+            "Libera 1.4 GB para descargar este modelo.",
+        ),
+    ] {
+        assert_eq!(lang.message(message), shown);
+    }
 }
 
 #[test]

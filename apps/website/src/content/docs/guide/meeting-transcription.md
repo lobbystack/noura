@@ -12,7 +12,7 @@ The **Transcription** plugin captures your microphone and system audio locally t
 
 ## Enable Transcription and select a model
 
-New workspaces turn on **Transcription** by default. Open **Settings > Plugins > Transcription** to make sure it’s on and pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
+Open **Settings > Plugins** and click **Add** beside **Transcription**. Then open its page to pick a model from the shared 64-model catalog (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`, plus `silero-vad-v6.2` for voice activity detection on non-streaming models).
 
 1. Under **Models**, choose your language in the top right dropdown to view accuracy grades (A through F) for that language.
 2. Filter with **Search models**, **Live preview**, or **Translates** if you need streaming text or translation.
@@ -24,9 +24,9 @@ Models downloaded here are shared with **Dictation**, so you download each file 
 
 When another application turns on your microphone, Noura can show a notification offering to start recording, though it never starts recording automatically.
 
-1. Start a session from the menu bar (**Start Transcription**), the command palette (**New Transcription**), or the global shortcut <kbd>Ctrl+Alt+T</kbd>.
+1. Start a session from the menu bar (**Start Transcription**), the command palette (**New Transcription**), or the global shortcut <kbd>Ctrl+Alt+T</kbd>. In a meeting note you already have, click **Start** at the top. If you see **Download speech model** there instead, click it and download a model first.
 2. Speak normally during your call or lecture. Noura captures both your microphone and system audio locally.
-3. Stop recording from the menu bar (**Stop Transcription**) or press <kbd>Ctrl+Alt+T</kbd> again.
+3. Click **Stop** at the top of the note, choose **Stop Transcription** in the menu bar, or press <kbd>Ctrl+Alt+T</kbd> again.
 
 When the session stops, Noura writes the meeting note and transcript Markdown files into `Meetings/<title>/` by default, or inside the linked project’s folder when you choose the project folder rule.
 
@@ -36,13 +36,13 @@ Workspace-specific options live under **Settings > Plugins > Transcription** and
 
 | Setting | Options and behavior |
 | --- | --- |
-| **Folder rule** | Save meetings inside the linked project’s folder or always under `Meetings/`. |
-| **Audio retention** | Drop the recording after transcription (default), keep a WAV file in the meeting folder (syncs with the workspace), or keep it in local app data for a set number of days (default 30 days). |
-| **Summary provider** | Choose which configured AI provider generates the meeting summary and extracts action items. |
-| **Summary language** | Override the language used for generated summaries. |
+| **Folder** | Save meetings inside the linked project’s folder or always under `Meetings/`. |
+| **Keep audio** | Drop the recording after transcription (default), keep a WAV file in the meeting folder (syncs with the workspace), or keep it in local app data for a set number of days (default 30 days). |
+| **Provider** | Choose which configured AI provider generates the meeting summary and extracts action items. |
+| **Language** | Override the language used for generated summaries. |
 | **Summary prompt** | Supply custom instructions to guide summary structure and detail. |
 
-To generate automatic summaries, enable the **AI** plugin and connect a provider under **Settings > Plugins > AI**. Speech models themselves stay in your local app data folder and never sync inside workspaces.
+To generate automatic summaries, connect a provider under **Settings > Plugins > Transcription**. Speech models themselves stay in your local app data folder and never sync inside workspaces.
 
 ## Trigger post-meeting Orbs
 
@@ -59,7 +59,7 @@ See [Orbs](/docs/guide/orbs/) to review signed grants, budgets, and approval rul
 
 Recording microphone and system audio requires OS access:
 
-- **macOS**: Grant **Microphone** access when prompted on first capture.
+- **macOS**: Grant **Microphone** access when prompted on first capture. Recording system audio needs macOS 14.4 or later.
 - **Linux X11 and Wayland**: Under Wayland, Noura registers global shortcuts through the desktop’s GlobalShortcuts portal. On desktops without that portal, bind `noura --shortcut transcription/transcription` inside your desktop shortcut settings.
 - **Linux system audio**: System audio recording reads from your sound server’s default monitor source.
 

@@ -19,6 +19,8 @@
 //! also counts the runs before it in the chat, and only `install_plugin`
 //! goes by that one.
 
+use std::sync::Arc;
+
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
 use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
@@ -29,7 +31,10 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, files, history, lock, notes, orbs, plugin_builds, prompt::Prompt},
+    ai::{
+        Ai, InsideAsk, Target, caller::Caller, files, history, lock, notes, orbs, plugin_builds,
+        plugin_tools, prompt::Prompt, restricted,
+    },
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
         Touch, workspace_text_sources,
@@ -69,6 +74,8 @@ pub(crate) struct Policy {
     /// The completed results of the run's own calls, web results included:
     /// an address here opens verbatim unless it carries workspace text.
     heard: String,
+    /// The restricted folders whose text the run may hold.
+    pub(crate) sources: Vec<local_core::Source>,
     /// The line naming what tainted the run, such as "After reading
     /// Notes/Inbox.md, last edited by Account a1b2c3d4."
     taint_line: Option<String>,
@@ -100,6 +107,10 @@ pub(crate) struct Ask {
     pub(crate) notes: Vec<String>,
     /// The private and trusted text the sheet marks details against.
     pub(crate) text: Option<AskText>,
+    /// The call to an MCP server's tool that asks, which the sheet shows in
+    /// place of the command or the call that makes it: the arguments and
+    /// the tool's schema.
+    pub(crate) server_call: Option<(String, String)>,
     /// The outgoing text of a browser upload when it differs from its
     /// arguments, so the sheet shows and marks it.
     pub(crate) outgoing: Option<String>,
@@ -367,6 +378,8 @@ fn taint_sentence(
             |url| format!("After reading {url}."),
         ),
         "plugin" => {
+            let through = arguments.and_then(|arguments| plugin_tools::called(tool, arguments));
+            let tool = through.as_ref().map_or(tool, |(name, _)| name);
             let name = plugin_of(tool)
                 .map(|(plugin, _)| plugin_label(plugin))
                 .unwrap_or_else(|| "a plugin".to_owned());
@@ -532,14 +545,12 @@ impl Policy {
                 text = Some(self.ask_text(true));
             }
             Reason::ShareText {
-                path,
-                source,
-                readers,
+                source, readers, ..
             } => {
                 let who = readers.join(" and ");
                 lines(
                     &mut notes,
-                    format!("Sends text from {source} to {path}, which {who} can now read."),
+                    format!("After reading {source}, which {who} can't read."),
                 );
                 text = Some(self.ask_text(true));
             }
@@ -563,6 +574,23 @@ impl Policy {
             Reason::Remember => {
                 text = Some(self.ask_text(true));
             }
+            Reason::Server(call) => {
+                if call.carries
+                    && let Some((source, _)) = self.match_text(arguments, true)
+                {
+                    lines(
+                        &mut notes,
+                        format!("Sends text from {source} to {}.", call.name),
+                    );
+                }
+                if !call.accepted {
+                    lines(
+                        &mut notes,
+                        format!("{} added or changed this tool.", call.name),
+                    );
+                }
+                text = Some(self.ask_text(true));
+            }
             Reason::Plugin(build) => {
                 for line in &build.notes {
                     lines(&mut notes, line.clone());
@@ -570,18 +598,21 @@ impl Policy {
             }
             _ => {}
         }
+        let sends = matches!(reason, Reason::Server(call) if call.carries);
         if let Some(taint) = &self.taint_line
-            && matches!(
-                reason,
-                Reason::Search { .. }
-                    | Reason::SendsText { .. }
-                    | Reason::TaintedHost { .. }
-                    | Reason::ShareText { .. }
-                    | Reason::CarriesText(..)
-                    | Reason::UnseenUrl(_)
-                    | Reason::Remember
-                    | Reason::Plugin(_)
-            )
+            && (sends
+                || matches!(
+                    reason,
+                    Reason::Search { .. }
+                        | Reason::SendsText { .. }
+                        | Reason::TaintedHost { .. }
+                        | Reason::ShareText { .. }
+                        | Reason::CarriesText(..)
+                        | Reason::UnseenUrl(_)
+                        | Reason::Remember
+                        | Reason::Plugin(_)
+                        | Reason::Routine { .. }
+                ))
         {
             lines(&mut notes, taint.clone());
         }
@@ -765,6 +796,7 @@ impl Ai {
             private,
             untrusted_text,
             heard,
+            sources: self.run_sources(engine, id),
             taint_line,
             orb_title,
             run_title,
@@ -936,10 +968,22 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Facts {
+        let call = &*plugin_tools::inner(target, call);
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
             let mut touches = Vec::new();
+            // Noura can't tell where a plugin's tool writes, so it counts as
+            // writing where everyone reads.
+            if !target.read_only
+                && let Some((source, readers)) = restricted::shares(engine, &policy.sources, "")
+            {
+                touches.push(Touch::ShareText {
+                    path: String::new(),
+                    source,
+                    readers,
+                });
+            }
             if policy.context.tainted
                 && !target.network_hosts.is_empty()
                 && policy.match_text(&call.arguments, true).is_some()
@@ -997,52 +1041,17 @@ impl Ai {
                     {
                         touches.push(Touch::WriteOutside(path.clone()));
                     }
-                    if policy.context.tainted
-                        && let Some(workspace) = self.workspace()
+                    // What it read counts, whatever its words are now.
+                    if !own_memory
+                        && let Some((source, readers)) =
+                            restricted::shares(engine, &policy.sources, &path)
                     {
-                        let texts: Vec<String> = if target.tool == "write" {
-                            text("content")
-                                .map(|t| vec![t.to_owned()])
-                                .unwrap_or_default()
-                        } else {
-                            arguments
-                                .get("edits")
-                                .and_then(Value::as_array)
-                                .into_iter()
-                                .flatten()
-                                .filter_map(|edit| {
-                                    edit.get("newText")
-                                        .and_then(Value::as_str)
-                                        .map(str::to_owned)
-                                })
-                                .collect()
+                        let shares = Touch::ShareText {
+                            path,
+                            source,
+                            readers,
                         };
-                        'share: for new_text in texts {
-                            for (source, source_text) in &policy.private {
-                                if source == &path || !engine.root().join(source).exists() {
-                                    continue;
-                                }
-                                let (spans, _) = workspace_text_sources(
-                                    &new_text,
-                                    &[(source.clone(), source_text.clone())],
-                                    &policy.trusted,
-                                    &policy.untrusted_text,
-                                );
-                                if spans.is_empty() {
-                                    continue;
-                                }
-                                if let Some(readers) = workspace.readers_gained(source, &path)
-                                    && !readers.is_empty()
-                                {
-                                    touches.push(Touch::ShareText {
-                                        path: path.clone(),
-                                        source: source.clone(),
-                                        readers,
-                                    });
-                                    break 'share;
-                                }
-                            }
-                        }
+                        touches.insert(0, shares);
                     }
                 }
             }
@@ -1068,13 +1077,19 @@ impl Ai {
                     touches.extend(address_touch(policy, url));
                 }
             }
-            "bash" => touches.push(Touch::Command(
-                arguments
+            "bash" => {
+                let command = arguments
                     .get("command")
                     .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-            )),
+                    .unwrap_or_default();
+                if plugin_tools::asks_for_itself(command) {
+                    return Facts {
+                        effect: Some(approvals::Effect::Read),
+                        touches,
+                    };
+                }
+                touches.push(Touch::Command(command.to_owned()));
+            }
             _ => {}
         }
         Facts {
@@ -1114,11 +1129,19 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Option<Ask> {
+        let call = &*plugin_tools::inner(target, call);
         // It asks from inside the call, once Noura read what the plugin wants.
-        if target.plugin == KERNEL_PLUGIN_ID && target.tool == plugin_builds::INSTALL_PLUGIN {
+        // A call to an MCP server's tool does too, once Noura knows how the
+        // server defines the tool.
+        if target.plugin == KERNEL_PLUGIN_ID
+            && matches!(
+                target.tool.as_str(),
+                plugin_builds::INSTALL_PLUGIN | crate::ai::mcp::CALL_TOOL
+            )
+        {
             return None;
         }
-        let facts = self.facts(engine, policy, run, target, call);
+        let mut facts = self.facts(engine, policy, run, target, call);
         let mut context = policy.context;
         if facts
             .touches
@@ -1127,35 +1150,58 @@ impl Ai {
         {
             context.sandbox = self.commands_sandboxed();
         }
-        let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
-            return None;
+        let now = self.system.now();
+        let (reason, asked) = loop {
+            let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
+                return None;
+            };
+            let asked = Asked {
+                orb: policy.orb_id.clone(),
+                run: run.to_owned(),
+                call: call.id.clone(),
+                tool: approvals::record_tool(&reason, &call.name),
+                target: approvals::target(&reason),
+                arguments: approvals::arguments_hash(&call.arguments),
+            };
+            let records = policy
+                .approvals
+                .get_or_insert_with(|| self.grants.call_approvals(engine));
+            let approved: Vec<&Record> = records
+                .iter()
+                .filter(|record| approvals::approves(record, &asked, now))
+                .collect();
+            if approved.is_empty() {
+                break (reason, asked);
+            }
+            // That others may read what it writes says nothing about where
+            // it writes, unless you allowed this very call.
+            if !matches!(reason, Reason::ShareText { .. })
+                || approved
+                    .iter()
+                    .any(|record| record.scope == workspace_format::grants::Scope::Once)
+            {
+                self.note_approved(run, &reason);
+                return None;
+            }
+            facts
+                .touches
+                .retain(|touch| !matches!(touch, Touch::ShareText { .. }));
         };
         let outgoing: Option<String> = None;
         let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
-        let asked = Asked {
-            orb: policy.orb_id.clone(),
-            run: run.to_owned(),
-            call: call.id.clone(),
-            tool: approvals::record_tool(&reason, &call.name),
-            target: approvals::target(&reason),
-            arguments: approvals::arguments_hash(&call.arguments),
-        };
-        let now = self.system.now();
-        let records = policy
-            .approvals
-            .get_or_insert_with(|| self.grants.call_approvals(engine));
-        if records
-            .iter()
-            .any(|record| approvals::approves(record, &asked, now))
-        {
-            self.note_approved(run, &reason);
-            return None;
-        }
         let path = (target.plugin == KERNEL_PLUGIN_ID
             && matches!(target.tool.as_str(), "write" | "edit"))
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
+        // No answer of yours lets the file tools write an Orb's own file,
+        // so the call runs into that refusal without asking you first.
+        if path
+            .as_deref()
+            .is_some_and(|path| engine.check_agent_write(path).is_err())
+        {
+            return None;
+        }
         let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "bash")
             .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
             .flatten()
@@ -1204,6 +1250,7 @@ impl Ai {
             inside: None,
             notes,
             text,
+            server_call: None,
             outgoing,
         })
     }
@@ -1220,23 +1267,43 @@ impl Ai {
         call: &AiToolCall,
         reason: Reason,
     ) -> bool {
+        self.ask_how(engine, run, call, reason, None, None)
+            .is_some()
+    }
+
+    /// [`Self::ask_inside`], for a call whose sheet shows `server_call`,
+    /// the arguments and the schema of the MCP server's tool it calls, and
+    /// that a program may wait for as its `caller`.
+    pub(in crate::ai) fn ask_inside_for(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &AiToolCall,
+        reason: Reason,
+        server_call: Option<(String, String)>,
+        caller: Option<&Arc<Caller>>,
+    ) -> bool {
+        self.ask_how(engine, run, call, reason, server_call, caller)
+            .is_some()
+    }
+
+    /// [`Self::ask_inside_for`], and whether you allowed just this, once.
+    /// None when you didn't allow it, and false for an approval that covers
+    /// more or that no record tells.
+    pub(in crate::ai) fn ask_how(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &AiToolCall,
+        reason: Reason,
+        server_call: Option<(String, String)>,
+        caller: Option<&Arc<Caller>>,
+    ) -> Option<bool> {
         let mut policy = self.policy(run, engine);
-        if matches!(reason, Reason::Plugin(_)) {
+        if matches!(reason, Reason::Plugin(_) | Reason::Routine { .. }) {
             policy.taint_line = self.chat_took_in(run, engine);
         }
-        let number = {
-            let mut state = lock(&self.state);
-            let Some(found) = state.runs.get_mut(run) else {
-                return false;
-            };
-            if found.stopping {
-                return false;
-            }
-            found.asked_inside += 1;
-            found.asked_inside
-        };
-        let prefix: String = call.id.chars().take(100).collect();
-        let id = format!("{prefix}-ask-{number}");
+        let id = self.next_inside(run, &call.id)?;
         let asked = Asked {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
@@ -1253,7 +1320,7 @@ impl Ai {
             .any(|record| approvals::approves(record, &asked, started))
         {
             self.note_approved(run, &reason);
-            return true;
+            return Some(false);
         }
         let (notes, text) = policy.extras(&call.arguments, &reason, None);
         let words = ToolWords {
@@ -1282,19 +1349,70 @@ impl Ai {
             inside: Some(call.id.clone()),
             notes,
             text,
+            server_call,
             outgoing: None,
         };
+        self.wait_inside(engine, run, &id, &ask, None, caller)
+            .then(|| {
+                let now = self.system.now();
+                self.grants.call_approvals(engine).iter().any(|record| {
+                    record.scope == workspace_format::grants::Scope::Once
+                        && approvals::approves(record, &ask.asked, now)
+                })
+            })
+    }
+
+    /// A new ID for something that the running call `call` of the run `run`
+    /// asks or calls from inside, or none once the run stops.
+    pub(in crate::ai) fn next_inside(&self, run: &str, call: &str) -> Option<String> {
+        let mut state = lock(&self.state);
+        let found = state
+            .runs
+            .get_mut(run)
+            .filter(|found| !found.stopping && !found.let_go)?;
+        found.asked_inside += 1;
+        let prefix: String = call.chars().take(100).collect();
+        Some(format!("{prefix}-ask-{}", found.asked_inside))
+    }
+
+    /// Show you `ask` under `id`, from inside a running call of the run
+    /// `run`, and wait for your answer: whether you allowed it. `target` is
+    /// the tool it asks about, when that isn't the running call's. The
+    /// question goes once the program that asked, its `caller`, does, or
+    /// once another device takes the run.
+    pub(in crate::ai) fn wait_inside(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        id: &str,
+        ask: &Ask,
+        target: Option<&Target>,
+        caller: Option<&Arc<Caller>>,
+    ) -> bool {
+        let still_waits = || caller.is_none_or(|caller| caller.waits());
+        if !still_waits() {
+            return false;
+        }
+        let id = id.to_owned();
         let (sender, answers) = std::sync::mpsc::channel();
-        self.persist_pending_ask(engine, run, &id, &ask);
+        self.persist_pending_ask(engine, run, &id, ask);
         let registered = {
             let mut state = lock(&self.state);
             if let Some(found) = state.runs.get_mut(run) {
-                found.asks.insert(id.clone(), ask.clone());
-                found.inside_asks.insert(id.clone(), sender);
-                found.asking = Some(id.clone());
-                found.status = plugin_host::AiRunStatus::WaitingForApproval;
-                state.approvals.push_back(run.to_owned());
-                true
+                if found.stopping || found.let_go {
+                    false
+                } else {
+                    let inside = InsideAsk {
+                        ask: ask.clone(),
+                        target: target.cloned(),
+                        answer: sender,
+                        caller: caller.cloned(),
+                    };
+                    found.inside_asks.insert(id.clone(), inside);
+                    found.ask(&id);
+                    state.wait_for_you(run);
+                    true
+                }
             } else {
                 false
             }
@@ -1314,8 +1432,13 @@ impl Ai {
             let waiting = lock(&self.state)
                 .runs
                 .get(run)
-                .is_some_and(|found| found.asking.as_deref() == Some(id.as_str()));
+                .is_some_and(|found| found.inside_asks.contains_key(&id));
             if !waiting {
+                // Your answer may have come since the look above.
+                break answers.try_recv().unwrap_or(false);
+            }
+            if !still_waits() {
+                self.answered(run, &id);
                 break false;
             }
             if self.stop_requested_on_disk(run, engine) {
@@ -1323,7 +1446,7 @@ impl Ai {
                 let _ = self.stop(run);
                 break false;
             }
-            match self.decision_elsewhere(engine, &ask) {
+            match self.decision_elsewhere(engine, ask) {
                 Some(true) => {
                     self.answered(run, &id);
                     self.note_approved(run, &ask.reason);
@@ -1337,19 +1460,27 @@ impl Ai {
             }
         };
         self.clear_pending_ask(engine, run, &id);
-        let waited = self.system.now().duration_since(started);
-        {
-            let mut state = lock(&self.state);
-            if let Some(found) = state.runs.get_mut(run) {
-                found.inside_asks.remove(&id);
-                found.paused_millis = found
-                    .paused_millis
-                    .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
-            }
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.inside_asks.remove(&id);
+        }
+        // The run may work on while a command's program waits, so the call
+        // that follows the command counts that time.
+        if caller.is_none() {
+            self.pause_clock(run, self.system.now().duration_since(ask.since));
         }
         self.changed();
         self.redraw_run(run);
         allowed
+    }
+
+    /// Leave `waited` out of the time budget of the run `run`, which waited
+    /// for your answer.
+    pub(in crate::ai) fn pause_clock(&self, run: &str, waited: jiff::SignedDuration) {
+        if let Some(found) = lock(&self.state).runs.get_mut(run) {
+            found.paused_millis = found
+                .paused_millis
+                .saturating_add(u64::try_from(waited.as_millis()).unwrap_or(0));
+        }
     }
 
     /// Persist sanitized pending ask metadata so remote devices can discover
@@ -1460,7 +1591,7 @@ impl Ai {
             Reason::ReadOutside(path) => {
                 run.outside_reads.insert(path.clone());
             }
-            Reason::WriteOutside(path) => {
+            Reason::WriteOutside(path) | Reason::ShareText { path, .. } => {
                 run.outside_writes.insert(path.clone());
             }
             _ => {}

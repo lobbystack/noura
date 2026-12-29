@@ -181,6 +181,21 @@ impl App {
         self.session.ai.check_orbs();
     }
 
+    /// Call [`Self::check_orbs`] as each Orb's run starts, right after its
+    /// record is on disk.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_orbs_as_runs_start(&mut self) {
+        self.session.ai.check_as_runs_start();
+    }
+
+    /// Leave the runs a quit left, and missed schedules, to
+    /// [`Self::check_orbs`]: a slow computer takes longer to draw a window
+    /// than Noura waits before it looks at them by itself.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_orb_checks(&mut self) {
+        self.session.ai.hold_orb_checks();
+    }
+
     /// Take the open workspace's run leases at `site`, or take none, as the
     /// workspace's sync would say (sync-v2.md §34).
     #[cfg(feature = "test-hooks")]
@@ -226,6 +241,20 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn lease_epoch(&self, run: &str) -> Option<u64> {
         self.session.ai.lease_epoch(run)
+    }
+
+    /// Wait `by` times less for your other devices in a chat.
+    #[cfg(feature = "test-hooks")]
+    pub fn hasten_chat_turns(&mut self, by: u32) {
+        self.session.ai.hasten_turns(by);
+    }
+
+    /// Say whether you paused the open workspace's sync.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_sync_paused(&mut self, paused: bool) {
+        self.session
+            .ai
+            .set_sync_paused(std::sync::Arc::new(move || paused));
     }
 
     /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors
@@ -469,12 +498,25 @@ impl App {
         created
     }
 
+    /// Whether Noura offers to run Orbs away from your computers: Keep Orbs
+    /// running, Runners and Noura Cloud.
+    pub fn runs_orbs_on_servers(&self) -> bool {
+        self.session.ai.runs_orbs_on_servers()
+    }
+
+    /// Offer to run Orbs away from your computers, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_runs_orbs_on_servers(&mut self, on: bool) {
+        self.session.ai.set_test_runs_on_servers(on);
+        self.ai_changed();
+    }
+
     /// The self-hosted runners paired with this account, by name.
     pub fn orbs_runners(&self) -> Vec<String> {
         self.session.ai.runners()
     }
 
-    /// Set the runners the AI plugin's page lists, for tests.
+    /// Set the runners the Orbs page lists, for tests.
     #[cfg(feature = "test-hooks")]
     pub fn set_orbs_runners(&mut self, runners: Vec<String>) {
         self.session.ai.set_test_runners(runners);

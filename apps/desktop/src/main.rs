@@ -4,7 +4,8 @@
 //! itself once that window's first frame is on screen, and quits. CI runs
 //! it from each installed package. A copy that lacks a plugin it should
 //! ship, or can't start one or the collaboration sandbox, says which and
-//! fails without opening a window.
+//! fails without opening a window. The run gets a workspace and app data of
+//! its own, in the temporary folder.
 //!
 //! `mcp --workspace <folder>` serves that workspace to an AI tool over
 //! stdio instead, with `noura-mcp`. It opens no window and doesn't count as
@@ -16,6 +17,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod badge;
+mod dialogs;
 mod dock;
 mod file_drag;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -33,9 +35,16 @@ mod mcp;
 mod menu;
 mod motion;
 mod notifier;
+mod plugin_files;
+mod recording_window;
+mod smoke;
 mod speech_shell;
 mod spelling;
 mod system;
+// Only Linux needs the XDG Settings portal for Match system appearance;
+// macOS and Windows report system_theme through winit.
+#[cfg(target_os = "linux")]
+mod system_theme;
 mod title_bar;
 mod updates;
 mod window_buttons;
@@ -55,32 +64,20 @@ use std::{
 };
 
 use app_core::{App, PendingWrites};
-use app_ui::FolderPicker;
 use eframe::egui;
 
 use crate::{
+    dialogs::SystemFolderPicker,
     instance::{Claim, Instance},
     windows::{QuitRequest, Windows},
 };
 
-/// The system folder dialog.
-struct SystemFolderPicker;
-
-impl FolderPicker for SystemFolderPicker {
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_title(title).pick_folder()
-    }
-
-    fn pick_files(&mut self, title: &str) -> Vec<PathBuf> {
-        let picked = rfd::FileDialog::new().set_title(title).pick_files();
-        picked.unwrap_or_default()
-    }
-}
-
 /// What the log keeps unless `RUST_LOG` says otherwise: messages from info
 /// up, and only warnings from the window and graphics crates.
+/// rmcp logs addresses and what MCP servers answer, which may hold keys,
+/// so none of it goes in the log.
 const LOG_FILTER: &str =
-    "info,eframe=warn,egui_wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,winit=warn";
+    "info,rmcp=off,eframe=warn,egui_wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,winit=warn";
 
 /// How long Noura waits, once its windows have closed, for writes still
 /// running to reach disk before it quits anyway.
@@ -93,9 +90,10 @@ const LOG_FILE_BYTES: u64 = 1_000_000;
 const LOG_FILES_KEPT: u64 = 3;
 
 /// Log to the local diagnostic log in `app_data`, which Copy diagnostics
-/// reads, and to the terminal in debug builds. When the log can't open,
-/// messages go to the terminal instead.
-fn start_logging(app_data: &Path) {
+/// reads, and to the terminal in debug builds and smoke runs, whose app
+/// data doesn't last. When the log can't open, messages go to the terminal
+/// instead.
+fn start_logging(app_data: &Path, smoke: bool) {
     use tracing_subscriber::{
         EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt,
     };
@@ -118,7 +116,7 @@ fn start_logging(app_data: &Path) {
             .with_writer(Mutex::new(file))
             .boxed()
     });
-    let terminal = (cfg!(debug_assertions) || failure.is_some())
+    let terminal = (cfg!(debug_assertions) || smoke || failure.is_some())
         .then(|| fmt::layer().with_writer(std::io::stderr).boxed());
     tracing_subscriber::registry()
         .with(filter)
@@ -208,7 +206,7 @@ fn main() -> ExitCode {
     let smoke = std::env::args_os()
         .skip(1)
         .any(|argument| argument == "--smoke");
-    let smoke = match smoke.then(smoke_checks).transpose() {
+    let smoke = match smoke.then(SmokeRun::prepare).transpose() {
         Ok(checks) => checks,
         Err(failed) => {
             println!("{failed}");
@@ -244,12 +242,56 @@ fn end_process(code: u8) {
 #[cfg(not(windows))]
 fn end_process(_code: u8) {}
 
+/// A smoke run whose checks passed: their lines of its report, and the
+/// profile its window opens with.
+struct SmokeRun {
+    checks: String,
+    profile: smoke::Profile,
+}
+
+impl SmokeRun {
+    fn prepare() -> Result<Self, String> {
+        let checks = smoke_checks()?;
+        let profile = smoke::Profile::new()
+            .map_err(|error| format!("{checks}\nTemporary workspace: failed ({error})"))?;
+        Ok(Self { checks, profile })
+    }
+}
+
+/// Where this run keeps its app data: a smoke run in its own profile, and
+/// every other run in this account's.
+fn app_data(smoke: Option<&smoke::Profile>) -> Option<PathBuf> {
+    match smoke {
+        Some(profile) => Some(profile.app_data()),
+        None => app_core::default_app_data_dir(),
+    }
+}
+
 /// The smoke run's lines about the code this copy runs in Wasmtime: the
-/// plugins it ships, each started once, and the collaboration sandbox. A
+/// plugins it ships, each started once, the plugins it downloads, and the
+/// collaboration sandbox. `--plugin-files <folder>` also starts each file
+/// in that folder, once it matches the hash this build names. A
 /// macOS signature that doesn't let Wasmtime's code run ends the process
-/// here.
+/// here. A copy built for tests fails too: it draws the smoke run's window,
+/// and would stop at every other launch.
 fn smoke_checks() -> Result<String, String> {
+    let code = code_checks();
+    if app_core::app_data_is_refused() {
+        let (Ok(code) | Err(code)) = code;
+        return Err(format!("{BUILT_FOR_TESTS}\n{code}"));
+    }
+    code
+}
+
+const BUILT_FOR_TESTS: &str = "Build: failed (the test-hooks feature is on, so Noura refuses this account's app data folder and can't start)";
+
+fn code_checks() -> Result<String, String> {
     let plugins = licenses::shipped_plugins_line()?;
+    let mut arguments = std::env::args_os().skip_while(|argument| argument != "--plugin-files");
+    let files = arguments.nth(1).map(PathBuf::from);
+    let downloads = plugin_files::downloads_line(files.as_deref())
+        .map_err(|error| format!("{plugins}\n{error}"))?;
+    let plugins = format!("{plugins}\n{downloads}");
     app_core::check_collab_sandbox()
         .map_err(|error| format!("{plugins}\nCollaboration sandbox: failed ({error})"))?;
     Ok(format!("{plugins}\nCollaboration sandbox: runs"))
@@ -291,14 +333,14 @@ fn shortcut_argument() -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Run the app. `smoke` is the plugin and sandbox lines of a smoke run's
-/// report, and `shortcut` a shortcut to run, as `--toggle-dictation` asks.
-fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
+/// Run the app. `shortcut` is a shortcut to run, as `--toggle-dictation`
+/// asks.
+fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result {
     let launched = Instant::now();
-    let app_data = app_core::default_app_data_dir();
+    let app_data = app_data(smoke.as_ref().map(|smoke| &smoke.profile));
     let has_app_data = app_data.is_some();
     let app_data = app_data.unwrap_or_else(|| std::env::temp_dir().join("Noura"));
-    start_logging(&app_data);
+    start_logging(&app_data, smoke.is_some());
     if !has_app_data {
         tracing::warn!("the system has no app data folder; using the temporary folder");
     }
@@ -333,6 +375,7 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
         event_loop_builder: Some(Box::new(configure_event_loop)),
         ..Default::default()
     };
+    let checks = smoke.as_ref().map(|smoke| smoke.checks.clone());
     let writes = Arc::new(OnceLock::<PendingWrites>::new());
     let install_at_exit = updates::InstallAtExit::default();
     let closed = eframe::run_native(
@@ -372,7 +415,15 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
                     app.set_third_party_licenses(list);
                 }
                 if let Some(plugins) = licenses::bundled_plugins() {
-                    app.set_shipped_plugins(plugins);
+                    if cfg!(debug_assertions) {
+                        app.develop_shipped_plugins(plugins);
+                    } else {
+                        app.set_shipped_plugins(plugins);
+                    }
+                }
+                match plugin_files::downloads() {
+                    Ok(downloads) => app.set_plugin_downloads(downloads),
+                    Err(error) => tracing::warn!(%error, "this copy can't download plugins"),
                 }
                 mcp::offer(&mut app);
                 let quit = QuitRequest::default();
@@ -393,11 +444,16 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
                 let controls = Some(window_controls::watch(creation.egui_ctx.clone()));
                 #[cfg(not(target_os = "linux"))]
                 let controls = None;
+                #[cfg(target_os = "linux")]
+                let system_theme = Some(system_theme::watch(creation.egui_ctx.clone()));
+                #[cfg(not(target_os = "linux"))]
+                let system_theme = None;
                 let mut windows = Windows::new(app, instance, || Box::new(SystemFolderPicker))
                     .quitting_on(quit)
                     .checking_spelling_with(spelling::system_spell_checker())
-                    .with_window_controls(controls);
-                if let Some(checks) = &smoke {
+                    .with_window_controls(controls)
+                    .with_system_theme(system_theme);
+                if let Some(checks) = &checks {
                     windows = windows.smoke_test(smoke_report(checks, &updates));
                 }
                 windows.install_menu_bar(creation);
@@ -437,6 +493,7 @@ fn set_up_updates(
         &executable,
         appimage.as_deref(),
         app_core::package_family_name().is_some(),
+        updates::has_linux_repository(std::path::Path::new("/")),
     );
     if let Err(reason) = available {
         app.disable_updates(version, reason);

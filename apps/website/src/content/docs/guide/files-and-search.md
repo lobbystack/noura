@@ -12,7 +12,7 @@ One dialog searches file names, file contents, and commands. The workspace windo
 
 ## Search files, contents, and commands
 
-Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+K</kbd> on Windows and Linux (outside a note’s text) to open Search. As you type, results group under **Files**, **Contents**, and **Commands**.
+Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+K</kbd> on Windows and Linux to open Search. As you type, results group under **Files**, **Contents**, and **Commands**.
 
 - Jump directly to file names with <kbd>⌘O</kbd> or <kbd>Ctrl+O</kbd> (**Names** filter chip).
 - Jump directly to full-text search with <kbd>⇧⌘F</kbd> or <kbd>Ctrl+Shift+F</kbd> (**Contents** filter chip).
@@ -27,7 +27,7 @@ Full-text search treats your input as plain text rather than query syntax. Every
 
 While the **Contents** filter chip is active, three filters appear under the search box to narrow down large workspaces.
 
-- **Type**: pick **Any type** or any managed object type currently in the index (for example, `Note`, `Task`, or `Project`).
+- **Type**: pick **All** or any managed object type currently in the index (for example, `Note`, `Task`, or `Project`).
 - **Folder**: enter a workspace folder path (such as `Notes/Ideas`) to match files inside that folder and its subfolders.
 - **Tag**: enter a tag name to match files whose `tags` frontmatter property holds it, ignoring case and a leading `#`.
 
@@ -47,7 +47,7 @@ Drag files and folders to move them inside the workspace, or type letters while 
 
 ## Work with tabs, pages, and the side panel
 
-Open the docked right **side panel** with <kbd>⌥⌘\</kbd> or <kbd>Ctrl+Alt+\</kbd> to keep a reference note, PDF, or plugin view open beside your main tab.
+Open the docked right **side panel** with <kbd>⌥⌘\\</kbd> or <kbd>Ctrl+Alt+\\</kbd> to keep a reference note, PDF, or plugin view open beside your main tab.
 
 - Reorder pages on the left rail by dragging them, or by pressing <kbd>⌥↑</kbd>/<kbd>⌥↓</kbd> (<kbd>Alt+Up</kbd>/<kbd>Alt+Down</kbd>) while a rail page has focus.
 - Turn on **Files in plugin sidebars** in `Settings > General` if you want the file tree to stay visible beneath a plugin’s own sidebar section.

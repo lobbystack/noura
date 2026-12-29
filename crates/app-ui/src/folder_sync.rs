@@ -1,16 +1,16 @@
 //! The Sync section of Settings (docs/workspace-format/sync-v2.md §15,
 //! §16): whether the open workspace syncs, whether sync runs or you paused
-//! it, the changes waiting to upload, the conflicts waiting for you, the
-//! last error and the last successful sync, with Pause and Resume. It draws
-//! what `app-core`'s folder sync screen holds and hands each choice to it.
+//! it, where it stands in one line and the conflicts waiting for you, with
+//! Pause and Resume. It draws what `app-core`'s folder sync screen holds and hands each choice to it.
 
 use app_core::App;
-use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
+use app_core::account::AccountPhase;
+use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice, Standing};
 use app_core::i18n::Lang;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button, section_card};
-use crate::theme::{SPACE_8, SPACE_16, SPACE_24, margin};
+use crate::theme::{Palette, SPACE_8, SPACE_16, SPACE_24, margin};
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -36,39 +36,38 @@ fn alert(ui: &mut Ui, text: &str) {
     crate::settings::alert_box(ui, text);
 }
 
-/// How many changes wait, in words.
-#[cfg(test)]
-pub(crate) fn pending_text(pending: usize) -> String {
-    pending_text_in(pending, Lang::En)
-}
-
-fn pending_text_in(pending: usize, lang: Lang) -> String {
-    match (pending, lang) {
-        (0, _) => lang.pick("Up to date", "À jour", "Al día").to_owned(),
-        (1, Lang::En) => "1 change to upload".to_owned(),
-        (1, Lang::Fr) => "1 modification à envoyer".to_owned(),
-        (1, Lang::Es) => "1 cambio por subir".to_owned(),
-        (n, Lang::En) => format!("{n} changes to upload"),
-        (n, Lang::Fr) => format!("{n} modifications à envoyer"),
-        (n, Lang::Es) => format!("{n} cambios por subir"),
-    }
-}
-
-/// How many changes wait for space, in words.
-#[cfg(test)]
-pub(crate) fn waiting_text(waiting: usize) -> String {
-    waiting_text_in(waiting, Lang::En)
-}
-
-fn waiting_text_in(waiting: usize, lang: Lang) -> String {
-    match (waiting, lang) {
-        (1, Lang::En) => "1 change waits for space".to_owned(),
-        (1, Lang::Fr) => "1 modification attend de l'espace".to_owned(),
-        (1, Lang::Es) => "1 cambio espera espacio".to_owned(),
-        (n, Lang::En) => format!("{n} changes wait for space"),
-        (n, Lang::Fr) => format!("{n} modifications attendent de l'espace"),
-        (n, Lang::Es) => format!("{n} cambios esperan espacio"),
-    }
+/// One version of a conflicted file: whose it is over what only it says,
+/// and the button that chooses it at the row's end. Returns whether you
+/// pressed it.
+fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
+    let name = lang.message(&branch.name);
+    let label = lang.message(&branch.label);
+    let text = if branch.deletes {
+        lang.pick("Delete", "Supprimer", "Eliminar")
+    } else {
+        lang.pick("Keep", "Garder", "Conservar")
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_8;
+        let button = Btn::new(text).named(&label).size(Size::Sm);
+        let width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+        crate::common::row_text(ui, width, |ui| {
+            ui.add(egui::Label::new(name.as_ref()).truncate());
+            let deleted = lang.pick("Deleted", "Supprimé", "Eliminado");
+            let deleted = branch.deletes.then_some(deleted);
+            for line in deleted
+                .into_iter()
+                .chain(branch.only.iter().map(String::as_str))
+            {
+                ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            button.show(ui).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// How many people, in words.
@@ -83,38 +82,88 @@ fn people_text(people: usize, lang: Lang) -> String {
     }
 }
 
-/// The button that asks to set a workspace up again, for an owner of a
-/// running workspace: a member's device may be the only one that found a
-/// loss, so the owner's own device can start over without a stop of its
-/// own (§14). Returns whether you pressed it.
-fn set_up_again(ui: &mut Ui, busy: bool, lang: Lang) -> bool {
-    let mut asked = false;
-    group(
-        ui,
-        lang.pick(
-            "Start this workspace over",
-            "Repartir de zéro pour cet espace",
-            "Empezar este espacio de nuevo",
-        ),
-        |ui| {
-            ui.label(lang.pick(
-                "If the server lost part of this workspace, start it over from this folder. You invite members again, and restricted folders, share links and history reset.",
-                "Si le serveur a perdu une partie de cet espace, repartez de ce dossier. Vous devrez réinviter les membres, et les dossiers restreints, liens de partage et l'historique seront réinitialisés.",
-                "Si el servidor perdió parte de este espacio, empieza de nuevo desde esta carpeta. Volverás a invitar a los miembros y se restablecerán las carpetas restringidas, los enlaces compartidos y el historial.",
-            ));
-            asked = primary_button(
+/// What starting over keeps and resets, in one place.
+fn start_over_facts(lang: Lang) -> &'static str {
+    lang.pick(
+        "Starting over keeps your files and creates a new workspace. You invite members again, and share links, history and restricted folder choices reset.",
+        "Repartir de zéro garde vos fichiers et crée un nouvel espace de travail. Vous réinvitez les membres, et les liens de partage, l'historique et les choix de dossiers restreints sont réinitialisés.",
+        "Empezar de nuevo conserva tus archivos y crea un espacio de trabajo nuevo. Vuelves a invitar a los miembros y se restablecen los enlaces compartidos, el historial y las opciones de carpetas restringidas.",
+    )
+}
+
+/// The confirmation for starting a workspace over, shared by Sync and
+/// Account. `open` closes on Cancel, Escape or the background. Returns
+/// whether Start over was pressed.
+pub(crate) fn start_over_dialog(
+    ui: &mut Ui,
+    lang: Lang,
+    id: egui::Id,
+    was_open: bool,
+    open: &mut bool,
+    busy: bool,
+) -> bool {
+    let mut confirmed = false;
+    let modal = crate::common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"));
+        ui.bounded_scope(builder, |ui| {
+            ui.set_width(380.0);
+            crate::common::dialog_title(
+                ui,
+                lang.pick("Start over?", "Repartir de zéro ?", "¿Empezar de nuevo?"),
+            );
+            description(ui, start_over_facts(lang));
+            ui.add_space(SPACE_8);
+            description(
                 ui,
                 lang.pick(
-                    "Set up sync again",
-                    "Reconfigurer la synchronisation",
-                    "Configurar la sincronización de nuevo",
+                    "Closing the old workspace on the server can't be undone.",
+                    "Fermer l'ancien espace de travail sur le serveur est irréversible.",
+                    "Cerrar el espacio de trabajo anterior en el servidor no se puede deshacer.",
                 ),
-                !busy,
-            )
-            .clicked();
-        },
-    );
-    asked
+            );
+            let pressed = crate::common::dialog_footer(
+                ui,
+                vec![
+                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                        .variant(Variant::Destructive)
+                        .enabled(!busy),
+                ],
+            );
+            if !was_open {
+                pressed[0].request_focus();
+            }
+            if pressed[1].clicked() {
+                confirmed = true;
+                *open = false;
+            }
+            if pressed[0].clicked() {
+                *open = false;
+            }
+        });
+    });
+    // Escape closes this question, not the Settings under it.
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
+    if modal.should_close() {
+        *open = false;
+    }
+    confirmed
+}
+
+/// A card that holds one button, whose label says what a heading would.
+/// Whether it was clicked.
+fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    let clicked = section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            primary_button(ui, label, enabled).clicked()
+        })
+        .inner;
+    ui.add_space(SPACE_24);
+    clicked
 }
 
 /// Draws the Sync section.
@@ -125,12 +174,19 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
     let mut confirm = was_confirming;
-    let delete_confirm_id = ui.make_persistent_id("folder-sync-delete-synced-copy");
-    let mut delete_confirm =
-        ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
-    let mut focus_delete_cancel = false;
+    let turn_off_id = ui.make_persistent_id("folder-sync-turn-off");
+    let was_turn_off = ui.data(|data| data.get_temp::<bool>(turn_off_id).unwrap_or(false));
+    let mut turn_off = was_turn_off;
     let mut sign_in = false;
-    if let Some(error) = &screen.last_error {
+    let storage_in_account = screen.can_set_up_again
+        && matches!(app.account().phase, AccountPhase::SignedIn(view) if view.plan.is_some());
+    let last_synced = app.last_synced(&screen);
+    // While sync runs or is paused, its status line says what went wrong.
+    let has_status = matches!(screen.phase, FolderSyncPhase::On | FolderSyncPhase::Paused)
+        && screen.ended.is_none();
+    if let Some(error) = &screen.last_error
+        && !has_status
+    {
         alert(ui, error);
     }
     if screen.busy {
@@ -199,16 +255,11 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 actions.push(FolderSyncAction::ResetDevices);
             }
             if notice.set_up_again
-                && primary_button(
-                    ui,
-                    lang.pick(
-                        "Set up sync again",
-                        "Reconfigurer la synchronisation",
-                        "Configurar la sincronización de nuevo",
-                    ),
-                    !screen.busy,
-                )
-                .clicked()
+                && Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                    .variant(Variant::Destructive)
+                    .enabled(!screen.busy)
+                    .show(ui)
+                    .clicked()
             {
                 confirm = true;
             }
@@ -232,9 +283,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(lang.pick(
-                        "Sync is end-to-end encrypted. Sign in to turn it on.",
-                        "La synchronisation est chiffrée de bout en bout. Connectez-vous pour l'activer.",
-                        "La sincronización está cifrada de extremo a extremo. Inicia sesión para activarla.",
+                        "Sign in to turn on sync.",
+                        "Connectez-vous pour activer la synchronisation.",
+                        "Inicia sesión para activar la sincronización.",
                     ));
                     ui.add_space(SPACE_8);
                     sign_in = sign_in_button(ui, Variant::Default, lang);
@@ -277,57 +328,34 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                if screen.deleted {
+            let turn_on = if screen.deleted || !screen.on_account.is_empty() {
+                lang.pick(
+                    "Start a new workspace",
+                    "Créer un nouvel espace",
+                    "Crear un espacio nuevo",
+                )
+            } else {
+                lang.pick(
+                    "Turn on sync",
+                    "Activer la synchronisation",
+                    "Activar sincronización",
+                )
+            };
+            let mut turned_on = false;
+            if screen.deleted {
+                group(ui, lang.pick("Status", "État", "Estado"), |ui| {
                     ui.label(lang.pick(
                         "Synced copy deleted.",
                         "Copie synchronisée supprimée.",
                         "Copia sincronizada eliminada.",
                     ));
-                } else {
-                    ui.label(lang.pick(
-                        "This workspace doesn\u{2019}t sync.",
-                        "Cet espace n'est pas synchronisé.",
-                        "Este espacio no se sincroniza.",
-                    ));
-                }
-                let turn_on = if screen.deleted || !screen.on_account.is_empty() {
-                    lang.pick(
-                        "Start a new workspace",
-                        "Créer un nouvel espace",
-                        "Crear un espacio nuevo",
-                    )
-                } else {
-                    lang.pick(
-                        "Turn on sync",
-                        "Activer la synchronisation",
-                        "Activar sincronización",
-                    )
-                };
-                if primary_button(ui, turn_on, !screen.busy).clicked() {
-                    actions.push(FolderSyncAction::TurnOn);
-                }
-            });
-            if screen.can_delete_remote && !screen.deleted {
-                group(
-                    ui,
-                    lang.pick("Synced copy", "Copie synchronisée", "Copia sincronizada"),
-                    |ui| {
-                        if btn(
-                            ui,
-                            lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ),
-                            Variant::Destructive,
-                            !screen.busy,
-                        ) {
-                            delete_confirm = true;
-                            focus_delete_cancel = true;
-                        }
-                    },
-                );
+                    turned_on = primary_button(ui, turn_on, !screen.busy).clicked();
+                });
+            } else {
+                turned_on = lone_button(ui, turn_on, !screen.busy);
+            }
+            if turned_on {
+                actions.push(FolderSyncAction::TurnOn);
             }
         }
         FolderSyncPhase::On | FolderSyncPhase::Paused if screen.ended.is_some() => {
@@ -355,105 +383,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                 );
             }
-            let syncing = !paused
-                && screen.last_error.is_none()
-                && (screen.last_success.is_none()
-                    || (screen.pending > 0
-                        && screen.waiting_for_space == 0
-                        && screen.over_plan.is_none()));
-            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
-                ui.label(if paused {
-                    lang.pick(
-                        "Sync is paused",
-                        "Synchronisation en pause",
-                        "Sincronización en pausa",
-                    )
-                } else {
-                    lang.pick(
-                        "Sync is on",
-                        "Synchronisation active",
-                        "Sincronización activada",
-                    )
-                });
-                if syncing {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        description(
-                            ui,
-                            lang.pick("Syncing…", "Synchronisation…", "Sincronizando…"),
-                        );
-                    });
-                } else if let Some(when) = &screen.last_success {
-                    let line = match lang {
-                        Lang::En => format!("Last synced {when}"),
-                        Lang::Fr => format!("Dernière synchronisation : {when}"),
-                        Lang::Es => format!("Última sincronización: {when}"),
-                    };
-                    ui.label(line);
-                } else {
-                    description(
-                        ui,
-                        lang.pick(
-                            "Not synced yet",
-                            "Pas encore synchronisé",
-                            "Aún sin sincronizar",
-                        ),
-                    );
-                }
-                if screen.pending > 0 && screen.waiting_for_space == 0 {
-                    ui.label(pending_text_in(screen.pending, lang));
-                }
-                if screen.waiting_for_space > 0 {
-                    ui.label(waiting_text_in(screen.waiting_for_space, lang));
-                }
-                if screen.last_success.is_some()
-                    && screen.pending == 0
-                    && screen.waiting_for_space == 0
-                {
-                    ui.label(pending_text_in(0, lang));
-                }
-                if let Some(usage) = &screen.usage {
-                    ui.label(usage);
-                }
-                if screen.over_quota {
-                    ui.label(lang.pick(
-                        "Workspace full. New changes wait until you delete files.",
-                        "Espace plein. Les nouveaux changements attendent que vous supprimiez des fichiers.",
-                        "Espacio lleno. Los cambios nuevos esperan hasta que elimines archivos.",
-                    ));
-                }
-                if let Some(line) = &screen.over_plan {
-                    crate::common::message_label(ui, line);
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if paused {
-                        if btn(
-                            ui,
-                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
-                            Variant::Default,
-                            true,
-                        ) {
-                            actions.push(FolderSyncAction::Resume);
-                        }
-                    } else if btn(
-                        ui,
-                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
-                        Variant::Outline,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::Pause);
-                    }
-                    if btn(
-                        ui,
-                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
-                        Variant::Destructive,
-                        true,
-                    ) {
-                        actions.push(FolderSyncAction::TurnOff);
-                    }
-                });
-            });
+            // What waits for you comes first, so it never sits below the fold.
             if !screen.conflicts.is_empty() {
                 let title = match (screen.conflicts.len(), lang) {
                     (1, Lang::En) => "1 conflict".to_owned(),
@@ -469,24 +399,22 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.separator();
                         }
                         let line = match lang {
-                            Lang::En => format!("{} has two versions. Keep:", conflict.path),
-                            Lang::Fr => format!("{} a deux versions. Garder :", conflict.path),
+                            Lang::En => format!("{} has two versions.", conflict.path),
+                            Lang::Fr => format!("{} a deux versions.", conflict.path),
                             Lang::Es => {
-                                format!("{} tiene dos versiones. Conservar:", conflict.path)
+                                format!("{} tiene dos versiones.", conflict.path)
                             }
                         };
                         ui.label(line);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            for branch in &conflict.branches {
-                                if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
-                                    actions.push(FolderSyncAction::Choose {
-                                        rid: conflict.rid,
-                                        key: branch.key,
-                                    });
-                                }
+                        for branch in &conflict.branches {
+                            ui.separator();
+                            if version_row(ui, branch, lang) {
+                                actions.push(FolderSyncAction::Choose {
+                                    rid: conflict.rid,
+                                    key: branch.key,
+                                });
                             }
-                        });
+                        }
                     }
                 });
             }
@@ -550,21 +478,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            if !screen.text_reviews.is_empty() {
-                group(
-                    ui,
-                    lang.pick(
-                        "Edits left out of notes",
-                        "Modifications exclues des notes",
-                        "Ediciones excluidas de las notas",
-                    ),
-                    |ui| {
-                        for line in &screen.text_reviews {
-                            crate::common::message_label(ui, line);
-                        }
-                    },
-                );
-            }
             if !screen.held.is_empty() {
                 group(
                     ui,
@@ -579,6 +492,18 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 ui.separator();
                             }
                             let line = match lang {
+                                Lang::En if held.copy => format!(
+                                    "{} may contain something from a restricted folder. If it syncs, people outside that folder can read it.",
+                                    held.path
+                                ),
+                                Lang::Fr if held.copy => format!(
+                                    "{} contient peut-être des éléments d\u{2019}un dossier restreint. Si vous synchronisez ce fichier, des personnes sans accès à ce dossier pourront le lire.",
+                                    held.path
+                                ),
+                                Lang::Es if held.copy => format!(
+                                    "{} puede tener contenido de una carpeta restringida. Si lo sincronizas, podrán leerlo personas sin acceso a esa carpeta.",
+                                    held.path
+                                ),
                                 Lang::En => {
                                     format!("{} differs from the synced version:", held.path)
                                 }
@@ -592,7 +517,25 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.label(line);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                                for (label, choice) in [
+                                let copy = [
+                                    (
+                                        lang.pick(
+                                            "Move to Trash",
+                                            "Mettre à la corbeille",
+                                            "Mover a la papelera",
+                                        ),
+                                        HeldChoice::KeepLive,
+                                    ),
+                                    (
+                                        lang.pick(
+                                            "Sync anyway",
+                                            "Synchroniser quand même",
+                                            "Sincronizar de todos modos",
+                                        ),
+                                        HeldChoice::KeepMine,
+                                    ),
+                                ];
+                                let version = [
                                     (
                                         lang.pick(
                                             "Keep synced",
@@ -613,11 +556,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                         ),
                                         HeldChoice::KeepBoth,
                                     ),
-                                ] {
+                                ];
+                                let choices: &[_] = if held.copy { &copy } else { &version };
+                                for &(label, choice) in choices {
                                     if btn(ui, label, Variant::Outline, true) {
                                         actions.push(FolderSyncAction::KeepHeld {
                                             rid: held.rid,
                                             choice,
+                                            shown: held.shown.clone(),
                                         });
                                     }
                                 }
@@ -695,11 +641,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             if !screen.archived.is_empty() {
                 group(
                     ui,
-                    lang.pick(
-                        "Versions from an earlier sync",
-                        "Versions d'une synchronisation précédente",
-                        "Versiones de una sincronización anterior",
-                    ),
+                    lang.pick("Other versions", "Autres versions", "Otras versiones"),
                     |ui| {
                         for (index, archived) in screen.archived.iter().enumerate() {
                             if index > 0 {
@@ -771,6 +713,112 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
+            // Account shows your plan's storage. Someone without a plan there,
+            // as a member or on your own server, sees the workspace's here.
+            let usage = screen.usage.filter(|_| !storage_in_account);
+            group(ui, lang.pick("Status", "État", "Estado"), |ui| {
+                let line = screen.standing_in(lang);
+                match screen.standing() {
+                    Standing::Problem => {
+                        ui.label(
+                            egui::RichText::new(&line).color(Palette::of(ui.ctx()).destructive),
+                        );
+                    }
+                    Standing::Syncing => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(line);
+                        });
+                    }
+                    Standing::Paused | Standing::Waiting | Standing::UpToDate => {
+                        ui.label(line);
+                    }
+                }
+                if let Some(last) = &last_synced {
+                    description(ui, last);
+                }
+                if let Some(usage) = usage {
+                    ui.label(usage.line_in(lang));
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if paused {
+                        if btn(
+                            ui,
+                            lang.pick("Resume sync", "Reprendre", "Reanudar"),
+                            Variant::Default,
+                            true,
+                        ) {
+                            actions.push(FolderSyncAction::Resume);
+                        }
+                    } else if btn(
+                        ui,
+                        lang.pick("Pause sync", "Mettre en pause", "Pausar"),
+                        Variant::Outline,
+                        true,
+                    ) {
+                        actions.push(FolderSyncAction::Pause);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Turn off sync", "Désactiver", "Desactivar"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        turn_off = true;
+                    }
+                });
+            });
+            if !screen.text_reviews.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Edits left out of notes",
+                        "Modifications exclues des notes",
+                        "Ediciones excluidas de las notas",
+                    ),
+                    |ui| {
+                        for line in &screen.text_reviews {
+                            crate::common::message_label(ui, line);
+                        }
+                    },
+                );
+            }
+            if !screen.chats_here.is_empty() {
+                group(
+                    ui,
+                    lang.pick(
+                        "Only on this computer",
+                        "Seulement sur cet ordinateur",
+                        "Solo en este equipo",
+                    ),
+                    |ui| {
+                        ui.label(lang.pick(
+                            "These chats may quote a restricted folder. If one syncs, people outside that folder can read it.",
+                            "Ces conversations citent peut-être un dossier restreint. Si vous en synchronisez une, des personnes sans accès à ce dossier pourront la lire.",
+                            "Estos chats pueden citar una carpeta restringida. Si sincronizas uno, podrán leerlo personas sin acceso a esa carpeta.",
+                        ));
+                        for (folder, title) in &screen.chats_here {
+                            ui.separator();
+                            ui.push_id(folder, |ui| {
+                                ui.label(title);
+                                if btn(
+                                    ui,
+                                    lang.pick(
+                                        "Sync anyway",
+                                        "Synchroniser quand même",
+                                        "Sincronizar de todos modos",
+                                    ),
+                                    Variant::Outline,
+                                    true,
+                                ) {
+                                    actions.push(FolderSyncAction::SyncChat(folder.clone()));
+                                }
+                            });
+                        }
+                    },
+                );
+            }
             if !screen.unreadable.is_empty() {
                 group(
                     ui,
@@ -801,182 +849,129 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
-            if screen.can_delete_remote && !screen.deleted {
-                group(
-                    ui,
-                    lang.pick("Synced copy", "Copie synchronisée", "Copia sincronizada"),
-                    |ui| {
-                        if btn(
-                            ui,
-                            lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ),
-                            Variant::Destructive,
-                            !screen.busy,
-                        ) {
-                            delete_confirm = true;
-                            focus_delete_cancel = true;
-                        }
-                    },
-                );
-            }
-            if screen.can_set_up_again && set_up_again(ui, screen.busy, lang) {
-                confirm = true;
-            }
         }
         // The restore notice above offers the way back.
         FolderSyncPhase::AccountLost => {}
         FolderSyncPhase::NotConnected => {
-            group(
-                ui,
-                lang.pick(
-                    "Connect this folder",
-                    "Connecter ce dossier",
-                    "Conectar esta carpeta",
-                ),
-                |ui| {
-                    ui.label(lang.pick(
-                        "This folder copies a synced folder. Noura checks each file before it uploads anything.",
-                        "Ce dossier est une copie d'un dossier synchronisé. Noura vérifie chaque fichier avant d'envoyer quoi que ce soit.",
-                        "Esta carpeta copia una carpeta sincronizada. Noura revisa cada archivo antes de subir nada.",
-                    ));
-                    if primary_button(
-                        ui,
-                        lang.pick(
-                            "Connect this folder",
-                            "Connecter ce dossier",
-                            "Conectar esta carpeta",
-                        ),
-                        !screen.busy,
-                    )
-                    .clicked()
-                    {
-                        actions.push(FolderSyncAction::Connect);
-                    }
-                },
+            let connect = lang.pick(
+                "Connect this folder",
+                "Connecter ce dossier",
+                "Conectar esta carpeta",
             );
+            if lone_button(ui, connect, !screen.busy) {
+                actions.push(FolderSyncAction::Connect);
+            }
         }
     }
-    if confirm {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-set-up-again")).show(
-            ui.ctx(),
-            |ui| {
-                let builder = UiBuilder::new()
-                    .accessibility_role(Role::Dialog)
-                    .accessibility_label(lang.pick(
-                        "Set up sync again",
-                        "Reconfigurer la synchronisation",
-                        "Configurar la sincronización de nuevo",
-                    ));
-                ui.bounded_scope(builder, |ui| {
-                    ui.set_width(380.0);
-                    crate::common::dialog_title(
-                        ui,
-                        lang.pick(
-                            "Set up sync again?",
-                            "Reconfigurer la synchronisation ?",
-                            "¿Configurar la sincronización de nuevo?",
-                        ),
-                    );
-                    description(
-                        ui,
-                        lang.pick(
-                            "Closes sync on the server for all members. Their local files stay.",
-                            "Ferme la synchronisation sur le serveur pour tous les membres. Leurs fichiers locaux restent.",
-                            "Cierra la sincronización en el servidor para todos los miembros. Sus archivos locales se conservan.",
-                        ),
-                    );
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![
-                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(lang.pick(
-                                "Reset sync",
-                                "Réinitialiser la synchronisation",
-                                "Restablecer sincronización",
-                            ))
-                            .variant(Variant::Destructive)
-                            .enabled(!screen.busy),
-                        ],
-                    );
-                    if !was_confirming {
-                        pressed[0].request_focus();
-                    }
-                    if pressed[1].clicked() {
-                        actions.push(FolderSyncAction::SetUpAgain);
-                        confirm = false;
-                    }
-                    if pressed[0].clicked() {
-                        confirm = false;
-                    }
-                });
-            },
-        );
-        // Escape closes this question, not the Settings under it.
-        crate::escape::keep(ui.ctx(), modal.response.layer_id);
-        if modal.should_close() {
-            confirm = false;
-        }
+    if confirm
+        && start_over_dialog(
+            ui,
+            lang,
+            egui::Id::unique("sync-set-up-again"),
+            was_confirming,
+            &mut confirm,
+            screen.busy,
+        )
+    {
+        actions.push(FolderSyncAction::SetUpAgain);
     }
-    if delete_confirm {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-delete-synced-copy"))
+    if turn_off {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-turn-off"))
             .show(ui.ctx(), |ui| {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
                     .accessibility_label(lang.pick(
-                        "Delete synced copy",
-                        "Supprimer la copie synchronisée",
-                        "Eliminar copia sincronizada",
+                        "Turn off sync",
+                        "Désactiver la synchronisation",
+                        "Desactivar la sincronización",
                     ));
                 ui.bounded_scope(builder, |ui| {
-                    ui.set_width(380.0);
+                    let delete = screen.can_delete_remote && !screen.deleted;
+                    ui.set_width(if delete { 520.0 } else { 380.0 });
                     crate::common::dialog_title(
                         ui,
                         lang.pick(
-                            "Delete synced copy?",
-                            "Supprimer la copie synchronisée ?",
-                            "¿Eliminar la copia sincronizada?",
+                            "Turn off sync?",
+                            "Désactiver la synchronisation ?",
+                            "¿Desactivar la sincronización?",
                         ),
                     );
-                    description(
-                        ui,
-                        lang.pick(
-                            "This removes the workspace from Noura\u{2019}s servers and stops syncing it on every device. Files on your devices stay.",
-                            "Cela supprime l'espace des serveurs de Noura et arrête sa synchronisation sur tous les appareils. Les fichiers sur vos appareils restent.",
-                            "Esto elimina el espacio de los servidores de Noura y detiene su sincronización en todos los dispositivos. Los archivos en tus dispositivos se conservan.",
-                        ),
+                    ui.add_space(SPACE_16);
+                    let this_computer = lang.pick(
+                        "This computer only",
+                        "Cet ordinateur uniquement",
+                        "Solo este equipo",
                     );
+                    let this_computer_help = lang.pick(
+                        "Stops syncing here. The server copy stays.",
+                        "Arrête la synchronisation ici. La copie sur le serveur reste.",
+                        "Detiene la sincronización aquí. La copia del servidor se queda.",
+                    );
+                    let delete_label = lang.pick(
+                        "Delete synced copy",
+                        "Supprimer la copie synchronisée",
+                        "Eliminar copia sincronizada",
+                    );
+                    let delete_help = lang.pick(
+                        "Stops syncing on every device. Your files stay. This can't be undone.",
+                        "Arrête la synchronisation sur tous les appareils. Vos fichiers restent. Cette action est irréversible.",
+                        "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan. No se puede deshacer.",
+                    );
+                    let option = |ui: &mut Ui, label: &str, help: &str, variant: Variant| -> bool {
+                        let width = ui.available_width();
+                        let clicked = Btn::new(label)
+                            .variant(variant)
+                            .width(width)
+                            .centered()
+                            .enabled(!screen.busy)
+                            .show(ui)
+                            .clicked();
+                        description(ui, help);
+                        clicked
+                    };
+                    let mut chosen = None;
+                    if delete {
+                        ui.columns(2, |columns| {
+                            if option(
+                                &mut columns[0],
+                                this_computer,
+                                this_computer_help,
+                                Variant::Outline,
+                            ) {
+                                chosen = Some(FolderSyncAction::TurnOff);
+                            }
+                            if option(
+                                &mut columns[1],
+                                delete_label,
+                                delete_help,
+                                Variant::Destructive,
+                            ) {
+                                chosen = Some(FolderSyncAction::DeleteSyncedCopy);
+                            }
+                        });
+                    } else if option(ui, this_computer, this_computer_help, Variant::Outline) {
+                        chosen = Some(FolderSyncAction::TurnOff);
+                    }
                     let pressed = crate::common::dialog_footer(
                         ui,
-                        vec![
-                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(lang.pick(
-                                "Delete synced copy",
-                                "Supprimer la copie synchronisée",
-                                "Eliminar copia sincronizada",
-                            ))
-                            .variant(Variant::Destructive)
-                            .enabled(!screen.busy),
-                        ],
+                        vec![Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))],
                     );
-                    if focus_delete_cancel {
+                    if !was_turn_off {
                         pressed[0].request_focus();
                     }
-                    if pressed[1].clicked() {
-                        actions.push(FolderSyncAction::DeleteSyncedCopy);
-                        delete_confirm = false;
-                    }
                     if pressed[0].clicked() {
-                        delete_confirm = false;
+                        turn_off = false;
+                    }
+                    if let Some(action) = chosen {
+                        actions.push(action);
+                        turn_off = false;
                     }
                 });
             });
         // Escape closes this question, not the Settings under it.
         crate::escape::keep(ui.ctx(), modal.response.layer_id);
         if modal.should_close() {
-            delete_confirm = false;
+            turn_off = false;
         }
     }
     if confirm {
@@ -984,28 +979,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     } else {
         ui.data_mut(|data| data.remove::<bool>(confirm_id));
     }
-    if delete_confirm {
-        ui.data_mut(|data| data.insert_temp(delete_confirm_id, true));
+    if turn_off {
+        ui.data_mut(|data| data.insert_temp(turn_off_id, true));
     } else {
-        ui.data_mut(|data| data.remove::<bool>(delete_confirm_id));
+        ui.data_mut(|data| data.remove::<bool>(turn_off_id));
     }
     for action in actions {
         app.folder_sync_action(action);
     }
     if sign_in {
-        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_pending_count_reads_as_words() {
-        assert_eq!(pending_text(0), "Up to date");
-        assert_eq!(pending_text(1), "1 change to upload");
-        assert_eq!(pending_text(3), "3 changes to upload");
-        assert_eq!(waiting_text(1), "1 change waits for space");
+        crate::account::start_sign_in(app);
     }
 }

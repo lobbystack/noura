@@ -140,6 +140,7 @@ pub enum Event {
         url: String,
         wikilink: bool,
         new_tab: bool,
+        from: Option<String>,
     },
     /// Open the link at the caret, or the first one the selection touches,
     /// as a click on it does.

@@ -157,7 +157,7 @@ pub fn double_click(ctx: &Context, viewport: ViewportId) {
         return;
     }
     #[cfg(target_os = "macos")]
-    mac::double_click();
+    mac::double_click(ctx, viewport);
     // Windows and Linux maximize the window, or restore it.
     #[cfg(not(target_os = "macos"))]
     {
@@ -171,9 +171,11 @@ mod mac {
     use std::{
         ffi::CString,
         sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
+        time::Duration,
     };
 
-    use eframe::egui::ThemePreference;
+    use dispatch2::DispatchQueue;
+    use eframe::egui::{Context, ThemePreference, ViewportId};
     use objc2::{
         ClassType, MainThreadMarker,
         encode::Encode,
@@ -347,28 +349,65 @@ mod mac {
         }
     }
 
-    pub fn double_click() {
-        let Some(main_thread) = MainThreadMarker::new() else {
-            return;
-        };
-        // The double-click's first click made its window the key window.
-        let Some(window) = NSApplication::sharedApplication(main_thread).keyWindow() else {
-            return;
-        };
-        if !crate::window_buttons::is_noura_window(&window) {
-            return;
-        }
-        let defaults = NSUserDefaults::standardUserDefaults();
-        let setting = defaults
-            .stringForKey(ns_string!("AppleActionOnDoubleClick"))
-            .map(|setting| setting.to_string());
-        let minimize = defaults.boolForKey(ns_string!("AppleMiniaturizeOnDoubleClick"));
-        match action(setting.as_deref(), minimize) {
-            Action::Zoom => window.performZoom(None),
-            Action::Fill => fill(&window),
-            Action::Minimize => window.performMiniaturize(None),
-            Action::Nothing => {}
-        }
+    /// Follow-up repaint delay after macOS animated zoom/fill completes so
+    /// the final settled window frame always gets a crisp redraw.
+    const ZOOM_SETTLE_REPAINT: Duration = Duration::from_millis(250);
+
+    fn request_zoom_repaints(ctx: &Context, viewport: ViewportId) {
+        ctx.request_repaint_of(viewport);
+        // Schedule a delayed follow-up off the current frame rather than
+        // calling `request_repaint_after_for` in the same turn (which egui
+        // coalesces into the immediate `0ns` repaint above), and without
+        // `DispatchQueue::after` so the binary does not import
+        // `_dispatch_after_f`.
+        let ctx = ctx.clone();
+        let _ = std::thread::Builder::new()
+            .name("noura-zoom-repaint".into())
+            .spawn(move || {
+                std::thread::sleep(ZOOM_SETTLE_REPAINT);
+                ctx.request_repaint_of(viewport);
+            });
+    }
+
+    pub fn double_click(ctx: &Context, viewport: ViewportId) {
+        let ctx = ctx.clone();
+        // AppKit's zoom, fill and minimize calls resize the window
+        // synchronously and fire `frameDidChange:` + `drawRect:`. Invoking
+        // them synchronously inside `eframe::App::ui` (while winit's
+        // `RedrawRequested` holds `event_handler.in_use()`) makes winit drop
+        // the redraw and defer `Resized` behind the in-progress frame,
+        // leaving `CAMetalLayer` stretching the old swapchain until a later
+        // event triggers a repaint. Deferring to the next turn of the main
+        // queue runs outside winit's event handler lock.
+        DispatchQueue::main().exec_async(move || {
+            let Some(main_thread) = MainThreadMarker::new() else {
+                return;
+            };
+            // The double-click's first click made its window the key window.
+            let Some(window) = NSApplication::sharedApplication(main_thread).keyWindow() else {
+                return;
+            };
+            if !crate::window_buttons::is_noura_window(&window) {
+                return;
+            }
+            let defaults = NSUserDefaults::standardUserDefaults();
+            let setting = defaults
+                .stringForKey(ns_string!("AppleActionOnDoubleClick"))
+                .map(|setting| setting.to_string());
+            let minimize = defaults.boolForKey(ns_string!("AppleMiniaturizeOnDoubleClick"));
+            match action(setting.as_deref(), minimize) {
+                Action::Zoom => {
+                    window.performZoom(None);
+                    request_zoom_repaints(&ctx, viewport);
+                }
+                Action::Fill => {
+                    fill(&window);
+                    request_zoom_repaints(&ctx, viewport);
+                }
+                Action::Minimize => window.performMiniaturize(None),
+                Action::Nothing => {}
+            }
+        });
     }
 
     /// Fill the screen between the menu bar and the Dock, as AppKit's own
@@ -390,7 +429,14 @@ mod mac {
 
     #[cfg(test)]
     mod tests {
-        use super::{Action, action};
+        use std::{
+            sync::{Arc, Mutex},
+            time::Duration,
+        };
+
+        use eframe::egui::{Context, ViewportId};
+
+        use super::{Action, action, request_zoom_repaints};
 
         #[test]
         fn a_double_click_does_what_system_settings_says() {
@@ -405,6 +451,27 @@ mod mac {
             assert_eq!(action(None, false), Action::Zoom);
             // A value macOS adds later does nothing.
             assert_eq!(action(Some("Tile"), false), Action::Nothing);
+        }
+
+        #[test]
+        fn zoom_repaints_target_the_double_clicked_viewport() {
+            let ctx = Context::default();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = requests.clone();
+            ctx.set_request_repaint_callback(move |info| {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push((info.viewport_id, info.delay));
+            });
+            let viewport = ViewportId::from_hash_of("secondary-window");
+            request_zoom_repaints(&ctx, viewport);
+            let seen = requests.lock().unwrap();
+            assert!(
+                seen.iter()
+                    .any(|(id, delay)| *id == viewport && *delay == Duration::ZERO),
+                "expected immediate repaint for target viewport: {seen:?}"
+            );
         }
     }
 }

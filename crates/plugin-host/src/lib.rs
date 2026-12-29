@@ -18,20 +18,27 @@ mod archive;
 mod error;
 #[cfg(feature = "test-hooks")]
 pub mod fake_github;
+mod graph;
 mod host;
 mod instance;
 mod manifest;
 mod memory;
 mod object_types;
+mod pinned;
+mod reads;
 mod release;
 mod running;
 mod runtime;
 mod services;
+mod slow_work;
 mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
-pub use host::{Candidate, CodeSource, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost};
+pub use graph::{LinkGraph, LinkedFile, MAX_DOTS, MAX_KINDS, MAX_LINES};
+pub use host::{
+    Candidate, CodeSource, FolderStamp, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost, Staged,
+};
 pub use instance::{
     Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
     AiEffort, AiEffortLevel, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep,
@@ -41,19 +48,20 @@ pub use instance::{
     AiRunRow, AiRunStatus, AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState,
     AiSuggestion, AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult,
     Avatar, ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column,
-    ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection,
-    Input, Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField,
-    Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement,
-    PluginError, Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder,
-    Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
+    ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, EntryChange,
+    Event, Field, Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon,
+    InboxSection, Input, Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor,
+    Move, NameField, Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection,
+    Pill, Placement, PluginError, Popover, Registration, Section, Services, SettingsSection,
+    SidePanel, SortOrder, Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value,
+    VirtualList, VirtualRow,
 };
 pub use instance::{
-    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
-    MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
-    PasteMethod, Recording, RecordingOptions, RecordingState, RunOpening, ShortcutEvent,
-    ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
-    SpeechSource,
+    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, Dot, DotKind, KernelEvent,
+    MenuBarEntry, MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction,
+    NotificationChoice, PasteMethod, Picture, Recording, RecordingOptions, RecordingOutcome,
+    RecordingSignals, RecordingState, RunOpening, ShortcutEvent, ShortcutState, SignalPosition,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
 };
 pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
@@ -64,6 +72,8 @@ pub use manifest::{
 };
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};
+pub use pinned::PinnedArchive;
+pub use reads::{ChangedFile, Reads};
 pub use release::{MAX_ARCHIVE_BYTES, Release, ReleaseUrl, Releases};
 pub use running::{
     CalledListener, FAILURE_WINDOW, Health, MAX_FAILURES, Router, RunningPlugin, Surface,
@@ -72,9 +82,13 @@ pub use runtime::{Backend, Limits, StoreLimiter, wasmtime_config};
 pub use services::{
     AiChats, ClockReading, DeviceClock, DeviceLocale, Entry, EntryKind, FileRead, Listed,
     MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
-    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError,
-    ShortcutService, SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem,
+    RecordingSignalsService, ServiceError, ShortcutService, SpeechService, WorkspaceObjects,
+    WorkspacePath, WorkspaceReads,
 };
+pub use slow_work::NoSlowWork;
+#[cfg(feature = "test-hooks")]
+pub use slow_work::slow_work_on_this_thread;
 pub use view::{
     Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
     check_rows,

@@ -83,6 +83,10 @@ test('the objects the plugin writes show in the mock workspace', async () => {
 	).toContainEqual(['probe-note', 'Probe-notes/Probe.md']);
 });
 
+test('a plugin that returns no nodes for a panel shows none', async () => {
+	expect((await host.panel('any')).children).toEqual([]);
+});
+
 test('the mock host keeps from plugins the object types the real host keeps', async (context) => {
 	const real = await RealHost.start();
 	if (!real) return context.skip();
@@ -99,6 +103,30 @@ test('the mock host keeps from plugins the object types the real host keeps', as
 test('a press that opens a page shows in the openings', async () => {
 	await host.press('probe', 'open-page');
 	expect(host.openings).toEqual([{ kind: 'page', page: 'probe' }]);
+});
+
+test('recording signals preview only from the page in Settings', async () => {
+	const signalling = await mkdtemp(join(tmpdir(), 'noura-kit-'));
+	try {
+		const plugin = await buildTestPlugin('probe', signalling, [
+			'name = "views"',
+			'name = "settings"',
+			'name = "speech"',
+		]);
+		const signals = await createMockHost({ folder: plugin });
+		try {
+			await signals.press('probe', 'preview-signals');
+			expect(signals.signalPreviews).toEqual([]);
+			await signals.sendSettings({ tag: 'pressed', val: 'preview-signals' });
+			expect(signals.signalPreviews).toEqual([
+				{ indicator: 'bottom', sounds: true },
+			]);
+		} finally {
+			await signals.close();
+		}
+	} finally {
+		await rm(signalling, { recursive: true, force: true });
+	}
 });
 
 test('a view the manifest doesn’t declare names the capability', async () => {

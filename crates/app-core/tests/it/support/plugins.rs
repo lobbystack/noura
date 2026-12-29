@@ -117,7 +117,7 @@ impl PluginFolder {
 /// it appears in `[[capabilities]]`, such as `name = "views"`.
 pub fn manifest(id: &str, entry: &str, capabilities: &[&str]) -> String {
     let mut text = format!(
-        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.1\"\n\
+        "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.2\"\n\
          entry = \"{entry}\"\nplatforms = [\"desktop\"]\n"
     );
     for capability in capabilities {
@@ -153,10 +153,12 @@ pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
 /// Install the plugin in `folder`, approving every capability it declares.
 pub fn install(app: &mut App, folder: &Path) {
     app.review_plugin(PluginSource::Folder(folder.to_owned()));
+    super::settle(app);
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None, "the folder is refused");
     assert!(app.approve_plugin_install(), "the plugin installs");
     super::settle(app);
+    assert!(app.plugin_install().is_none(), "the dialog closes");
 }
 
 /// The text of each text node in a plugin page's view, top to bottom, or
@@ -215,4 +217,41 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         assert!(Instant::now() < deadline, "timed out waiting until {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The release archives of the plugins Noura downloads, each with its ID,
+/// or `None` when one isn't built.
+pub fn first_party_archives() -> Option<Vec<(&'static str, Vec<u8>)>> {
+    use app_core::fake_github::{Entry, archive};
+    [
+        ("chat", include_str!("../../../../plugins/chat/plugin.toml")),
+        (
+            "dictation",
+            include_str!("../../../../plugins/dictation/plugin.toml"),
+        ),
+        (
+            "graph",
+            include_str!("../../../../plugins/graph/plugin.toml"),
+        ),
+        ("orbs", include_str!("../../../../plugins/orbs/plugin.toml")),
+        (
+            "projects",
+            include_str!("../../../../plugins/projects/plugin.toml"),
+        ),
+        (
+            "transcription",
+            include_str!("../../../../plugins/transcription/plugin.toml"),
+        ),
+    ]
+    .into_iter()
+    .map(|(id, manifest)| {
+        let library = format!("{id}_plugin");
+        let component = built(&library)?;
+        let bytes = archive(&[
+            Entry::File("plugin.toml", manifest.as_bytes()),
+            Entry::File(&format!("{library}.wasm"), &component),
+        ]);
+        Some((id, bytes))
+    })
+    .collect()
 }

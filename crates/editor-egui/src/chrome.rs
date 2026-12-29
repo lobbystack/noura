@@ -484,7 +484,7 @@ fn named_with_shortcut(name: &str, command: Command, apple: bool) -> String {
 
 impl Editor {
     /// Whether the note takes formatting: an editable Markdown note.
-    fn formattable(&self) -> bool {
+    pub(crate) fn formattable(&self) -> bool {
         let renderer = &self.edit.renderer;
         self.chrome.toolbars && !renderer.readonly && !renderer.plaintext
     }
@@ -623,7 +623,15 @@ impl Editor {
     /// its shortcut in the tooltip.
     fn tool_button(&self, ui: &mut Ui, tool: &Tool, toggles: bool, enabled: bool) -> bool {
         let apple = self.edit.renderer.mac_keys();
-        let tooltip = named_with_shortcut(word(ui.ctx(), tool.name), tool.command, apple);
+        let name = word(ui.ctx(), tool.name);
+        // Mod-K links only a selection.
+        let keyless = tool.command == Command::Format(Format::Link)
+            && self.edit.renderer.buffer.current.selection.is_empty();
+        let tooltip = if keyless {
+            name.to_owned()
+        } else {
+            named_with_shortcut(name, tool.command, apple)
+        };
         let pressed = toggles.then(|| self.pressed(tool.command));
         glyph_button(ui, self.edit.renderer.theme, &tool.glyph, pressed, enabled)
             .on_hover_text(tooltip)
@@ -647,12 +655,17 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.spacing_mut().interact_size.y = TOOLBAR_HEIGHT;
+                // The style's menu gives up its spare room before the row
+                // wraps.
+                let tools = inline_tools().len() + block_tools().len() + 3;
+                let rest = tools as f32 * (TOOLBAR_HEIGHT + 2.0) + 3.0 * 8.0;
+                let combo_width = (ui.available_width() - rest).clamp(0.0, 110.0);
                 let style = self.edit.renderer.doc.paragraph_style();
                 let combo_spacing = ui.spacing().clone();
                 ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let combo = egui::ComboBox::from_id_salt(self.id().with("paragraph-style"))
                     .selected_text(word(ui.ctx(), Format::Heading(style).label()))
-                    .width(110.0)
+                    .width(combo_width)
                     .height(TOOLBAR_HEIGHT)
                     .show_ui(ui, |ui| {
                         for level in 0..=3 {
@@ -691,7 +704,13 @@ impl Editor {
                         run = Some(tool.command);
                     }
                 }
-                ui.separator();
+                // Undo, Redo and Find stay together: they go on a row of
+                // their own when this one has no room for all three.
+                if ui.available_size_before_wrap().x < 3.0 * (TOOLBAR_HEIGHT + 2.0) + 8.0 {
+                    ui.end_row();
+                } else {
+                    ui.separator();
+                }
                 let doc = &self.edit.renderer;
                 let (can_undo, can_redo) = (doc.can_undo(), doc.can_redo());
                 for (tool, enabled) in [

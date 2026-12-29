@@ -112,6 +112,11 @@ impl Allowlist {
         self.everyone || self.emails.contains(email)
     }
 
+    /// Whether anyone may sign up.
+    pub fn admits_everyone(&self) -> bool {
+        self.everyone
+    }
+
     /// How many addresses the list holds.
     pub fn len(&self) -> usize {
         self.emails.len()

@@ -31,6 +31,12 @@ ignore = [
   # The desktop crate uses `drag` on macOS and Windows only, so no build
   # compiles them, but cargo deny reads every target's dependencies.
   "RUSTSEC-2024-0370",
+  # A malformed message from another program of the same user can make zbus 5
+  # stop reading, which cuts Noura off from the screen reader or keyring on
+  # Linux until it restarts. The fix is only in zbus 6.9; accesskit_unix,
+  # atspi, opener, secret-service and ashpd 0.11 still need zbus 5. Drop this
+  # once they accept zbus 6.
+  "RUSTSEC-2026-0724",
   "RUSTSEC-2026-0192", # ttf-parser, through glyphon's cosmic-text and fontdb
   # yrs 0.26.0 enables `small-client` for Yjs interoperability and currently
   # depends on unmaintained smallstr 0.3.1. This is a maintenance advisory,

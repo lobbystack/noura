@@ -319,7 +319,7 @@ fn selecting_an_entry_shows_its_popover_and_open_shows_its_task_in_the_note_edit
         texts_under(&app, "details"),
         Some(vec![
             "Task".to_owned(),
-            "Oct 21, 09:00 to 09:30".to_owned(),
+            "Oct 21, 9:00 AM to 9:30 AM".to_owned(),
             "To do".to_owned(),
         ])
     );

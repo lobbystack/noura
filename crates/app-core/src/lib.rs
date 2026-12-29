@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod graph;
 pub mod i18n;
 mod ignored;
 mod image_density;
@@ -50,6 +51,7 @@ pub mod members;
 mod menus;
 mod notes;
 mod objects;
+mod onboarding;
 mod operations;
 mod page_kind;
 #[cfg(feature = "test-hooks")]
@@ -86,6 +88,7 @@ mod workspace;
 mod writes;
 
 pub use agent::AgentWorkspace;
+pub use ai::AnsweredChoice;
 pub use ai::attachments::{ChatAttachment, MAX_ATTACHMENTS};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
@@ -98,24 +101,30 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
-pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
+pub use ai::mcp::{
+    McpProblem, McpServerConfig, McpServerTool, McpState, McpToolSummary, McpTransport,
+    saving::{McpSave, McpSaving, McpServerRow},
+    setup::{AUTHORIZATION, McpDraft, McpDraftKey},
+};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
-    ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+    ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, OrbConnector,
+    OrbRoutine, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
 pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
-pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
+pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind, WaitingScope};
 pub use ai::{
-    AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput,
-    AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView,
-    DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange, MODEL_LIST_URL, MoveFacts,
-    MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable, PlanItemView, PlanState,
-    RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep, RunStepState,
-    RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
+    AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiKeyTry, AiKeyTryState, AiProviderChoice,
+    AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt,
+    ChangeKindView, DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange,
+    MODEL_LIST_URL, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable,
+    PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource,
+    RunStep, RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
+    ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
     executor_presence_rid,
@@ -130,16 +139,16 @@ pub use ai::{
 pub use app::{
     App, Change, CreateAction, CreateIcon, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles,
     LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
-    PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
+    PluginPlace, RailBadge, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
     TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
-    UnsavedPrompt, WaitingAction, tray_open_label, tray_running_label, tray_stop_all_label,
-    tray_waiting_label,
+    UnsavedPrompt, WaitingAction, names_object, tray_open_label, tray_running_label,
+    tray_stop_all_label, tray_waiting_label,
 };
 pub use app::{
-    SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
+    FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
+    SpeechModelSection, SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
-pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
+pub use calendar_grid::{EntryMove, GridDay, GridEntry, Segment, Shift, Span, grid_days, lay_out};
 pub use commands::{
     Area, Command, CommandSource, Overlay, ShortcutEntry, ShortcutGroup, command_id,
 };
@@ -168,11 +177,10 @@ pub use link_report::{
 pub use links::{
     CHAT_MENTION_LIMIT, ChatMention, EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion,
     LINK_SUGGESTION_LIMIT, LinkSuggestion, MAX_IMAGE_BYTES, MessageFile, NoteEmbed, NoteEmbedState,
-    NoteImage, NoteLinks, body_links, is_external_link, is_image, is_remote_image,
+    NoteImage, NoteLinks, NoteSections, body_links, is_external_link, is_image, is_remote_image,
 };
+pub use local_core::AiKeyState;
 pub use local_core::LinkPlace;
-#[cfg(feature = "test-hooks")]
-pub use local_core::WatchFault;
 pub use local_core::chatgpt::ChatGptEndpoints;
 /// A stand-in for OpenAI's sign-in and Responses API, for
 /// [`App::set_chatgpt_endpoints`].
@@ -181,12 +189,16 @@ pub use local_core::chatgpt_fake;
 pub use local_core::{
     AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
     MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
-    default_app_data_dir, package_family_name,
+    app_data_is_refused, default_app_data_dir, package_family_name,
 };
+#[cfg(feature = "test-hooks")]
+pub use local_core::{WatchFault, limit_watch_start_wait};
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
     SystemNotification,
 };
+/// The Orb plain chats belong to, by which a chat you're starting goes.
+pub use workspace_format::orb::DEFAULT_ORB_ID;
 pub use workspace_format::orb::Limit as AiRunLimit;
 
 /// What a client passes to [`App::set_ai_client`] talks to providers in
@@ -195,7 +207,7 @@ pub use workspace_format::orb::Limit as AiRunLimit;
 #[cfg(feature = "test-hooks")]
 pub mod ai_client {
     pub use local_core::{
-        AiContentPart, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
+        AiContentPart, AiKeyCheck, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
         AiStopReason, AiStreamer, AiToolCall, AiTransportMessage, AiUsage, CoreError,
         ErrorCategory, ResolvedAiStreamRequest, Result,
     };
@@ -257,7 +269,9 @@ pub mod note_save {
 }
 pub use ai::ExecutorRole;
 pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
+pub use local_core::DEFAULT_PLUGINS;
 pub use objects::ObjectRef;
+pub use onboarding::{FolderKind, NewPlace, Onboarding, OnboardingStep};
 pub use operations::Imported;
 pub use page_kind::PageKind;
 #[cfg(feature = "test-hooks")]
@@ -272,6 +286,7 @@ pub use pdf::{
 pub use pdf::{PdfDrawFailure, PdfRenderHold, PdfTileHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
 pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep};
+pub use plugin_host::PinnedArchive;
 /// A stand-in for GitHub's release servers, for
 /// [`App::set_plugin_release_transport`].
 #[cfg(feature = "test-hooks")]
@@ -287,9 +302,13 @@ pub use plugin_host::{
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{
-    CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
-    PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
+    CapabilityLine, DOWNLOADED_PLUGINS, DownloadProblem, PluginAction, PluginDownload,
+    PluginDownloads, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool, PluginView,
+    SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_downloaded_plugins, check_shipped_plugins,
+    noura_plugins, typed_over,
 };
+#[cfg(feature = "test-hooks")]
+pub use plugins::{HeldPlugins, PluginWork};
 pub use preferences::{
     ACTUAL_SIZE, Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize,
     ZOOM_LEVELS,
@@ -305,7 +324,9 @@ pub use settings::{
     THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
-pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};
+pub use system::{
+    ClipboardImage, NoSystem, Platform, System, move_to_system_trash, user_documents, user_home,
+};
 pub use tabs::{OpenAs, Tab, TabContent, TabId, TabPlace, ViewPlace};
 pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,

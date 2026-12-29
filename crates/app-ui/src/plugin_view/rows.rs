@@ -18,7 +18,7 @@
 //! its place, as for a rename. A list follows the item the plugin shows
 //! selected whenever the plugin draws another one.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use app_core::{
     Column, ColumnPress, ItemStatus, PluginAvatar, PluginCheck, PluginColor, PluginEvent,
@@ -234,7 +234,22 @@ impl<'a> Source<'a> {
         match self {
             Self::Nodes(nodes) => Ok(nodes[range]
                 .iter()
-                .map(|node| Some(Row::of(node)))
+                .map(|node| {
+                    let mut row = Row::of(node);
+                    if let super::Place::Sidebar(page) = kit.place
+                        && let Some(mark) = crate::waiting::sidebar_mark(kit.app, page, &row.id)
+                    {
+                        let orange_overrides = mark.color == app_core::PluginColor::Orange
+                            && !matches!(
+                                row.status.as_ref(),
+                                Some(status) if status.color == app_core::PluginColor::Orange
+                            );
+                        if row.status.is_none() || orange_overrides {
+                            row.status = Some(mark);
+                        }
+                    }
+                    Some(row)
+                })
                 .collect()),
             Self::Fetched { .. } => {
                 let range = to_u32(range.start)..to_u32(range.end);
@@ -311,6 +326,50 @@ struct State {
     /// The item the plugin showed selected when it drew the list last,
     /// once it drew the list.
     shown: Option<Option<String>>,
+    /// The frame you selected the row, while the plugin hasn't answered.
+    asked: Option<u64>,
+    /// The checkboxes you clicked that the plugin hasn't answered, by item.
+    ticks: HashMap<String, Tick>,
+}
+
+/// A checkbox you clicked. It shows what you chose until the plugin
+/// answers, and then what the plugin draws.
+#[derive(Clone, Copy)]
+struct Tick {
+    checked: bool,
+    /// The frame you did, whose end sends the click to the plugin.
+    frame: u64,
+}
+
+/// The list of a sidebar section you selected a row in last, in egui's
+/// memory while the plugin hasn't answered.
+#[derive(Clone)]
+struct Chosen {
+    list: String,
+    /// The frame you did, whose end sends the click to the plugin.
+    frame: u64,
+}
+
+fn chosen_id(kit: &Kit) -> Id {
+    Id::unique(("chosen-list", kit.window, kit.place))
+}
+
+/// Whether you just selected a row in another list of the sidebar section,
+/// so the row `list` shows selected goes quiet until the plugin says which
+/// row is.
+fn chosen_elsewhere(ui: &Ui, kit: &Kit, list: &str) -> bool {
+    if !kit.in_sidebar() {
+        return false;
+    }
+    let id = chosen_id(kit);
+    let Some(chosen) = ui.data(|data| data.get_temp::<Chosen>(id)) else {
+        return false;
+    };
+    if ui.ctx().cumulative_frame_nr() > chosen.frame && !kit.app.plugin_frame().is_working() {
+        ui.data_mut(|data| data.remove::<Chosen>(id));
+        return false;
+    }
+    chosen.list != list
 }
 
 #[derive(Clone)]
@@ -397,20 +456,44 @@ pub(super) fn list(ui: &mut Ui, node: &ViewNode, options: &ListOptions, kit: &mu
 }
 
 /// Move the list's selection to the item the plugin shows selected, when
-/// it shows another one than it showed before: none clears it.
+/// it shows another one than it showed before: none clears it. A row you
+/// selected shows at once, and gives way when the plugin answers and still
+/// shows another.
 fn follow_selection(ui: &Ui, kit: &Kit, list: &ViewNode, selected: Option<&str>) {
     let list_id = kit.id(&list.id);
     let mut state: State = ui.data(|data| data.get_temp(list_id)).unwrap_or_default();
-    let shown = selected.map(str::to_owned);
-    if state.shown.as_ref() == Some(&shown) {
-        return;
+    let place = |id: &str| list.children.iter().position(|item| item.id == id);
+    // The end of the frame sends the click, so no answer came before.
+    let waits =
+        state.asked == Some(ui.ctx().cumulative_frame_nr()) || kit.app.plugin_frame().is_working();
+    if state.follow(selected, waits, place) {
+        ui.data_mut(|data| data.insert_temp(list_id, state));
     }
-    state.selected = shown.as_ref().and_then(|id| {
-        let index = list.children.iter().position(|item| item.id == *id)?;
-        Some((id.clone(), index))
-    });
-    state.shown = Some(shown);
-    ui.data_mut(|data| data.insert_temp(list_id, state));
+}
+
+impl State {
+    /// Take the item the plugin shows `selected`, whose index `place`
+    /// finds. `waits` says the plugin hasn't answered everything yet.
+    /// Returns whether anything changed.
+    fn follow(
+        &mut self,
+        selected: Option<&str>,
+        waits: bool,
+        place: impl Fn(&str) -> Option<usize>,
+    ) -> bool {
+        let answered = self.asked.is_some() && !waits;
+        let same = self.shown.as_ref().map(Option::as_deref) == Some(selected);
+        if same && !answered {
+            return false;
+        }
+        self.asked = None;
+        // A plugin that shows no selection leaves it to the list.
+        if !same || selected.is_some() {
+            self.selected = selected.and_then(|id| Some((id.to_owned(), place(id)?)));
+        }
+        self.shown = Some(selected.map(str::to_owned));
+        true
+    }
 }
 
 pub(super) fn virtual_list(ui: &mut Ui, node: &ViewNode, label: &str, count: u32, kit: &mut Kit) {
@@ -678,6 +761,16 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             rows_by_index.push((index, row));
         }
     }
+    let frame = ui.ctx().cumulative_frame_nr();
+    if !state.ticks.is_empty() {
+        let working = kit.app.plugin_frame().is_working();
+        state.ticks.retain(|_, tick| working || tick.frame == frame);
+        for (_, row) in &mut rows_by_index {
+            if let (Some(checked), Some(tick)) = (&mut row.checked, state.ticks.get(&row.id)) {
+                *checked = tick.checked;
+            }
+        }
+    }
     // The plugin hasn't returned the row the keyboard moved to: show where
     // it will be, and move there once it arrives.
     if let Some(index) = keyboard.filter(|_| moved)
@@ -714,8 +807,13 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     }
 
     let palette = Palette::of(ui.ctx());
-    let sidebar = matches!(kit.place, super::Place::Sidebar(_));
-    let selected_id = state.selected.as_ref().map(|(id, _)| id.clone());
+    let sidebar = kit.in_sidebar();
+    let quiet = chosen_elsewhere(ui, kit, &list.id);
+    let selected_id = state
+        .selected
+        .as_ref()
+        .filter(|_| !quiet)
+        .map(|(id, _)| id.clone());
     let drag_id = list_drag_id(list_id);
     let mut active_drag = if reorder {
         if let Source::Nodes(nodes) = source {
@@ -742,8 +840,10 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             pos2(area.left(), area.top() + index as f32 * ROW_HEIGHT),
             vec2(area.width(), ROW_HEIGHT),
         );
-        let is_selected = Some(index) == selected_index;
-        let mut sense = if Some(index) == tab_stop {
+        let is_selected = Some(index) == selected_index && !quiet;
+        // A row the keyboard moved to keeps it, also when the plugin goes on
+        // showing another one selected.
+        let mut sense = if Some(index) == tab_stop || Some(index) == keyboard {
             Sense::click()
         } else {
             Sense::CLICK
@@ -933,6 +1033,11 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             if let Some(checked) = row.checked {
                 let flip = Some(index) == toggle;
                 if checkbox(ui, paint_rect, id, row, checked, &palette) || (interactive && flip) {
+                    let tick = Tick {
+                        checked: !checked,
+                        frame,
+                    };
+                    state.ticks.insert(row.id.clone(), tick);
                     kit.events.push(PluginEvent::Checked(PluginCheck {
                         node: list.id.clone(),
                         item: row.id.clone(),
@@ -1119,6 +1224,15 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
                 item: id.clone(),
             }));
             state.selected = Some((id, index));
+            let frame = ui.ctx().cumulative_frame_nr();
+            state.asked = Some(frame);
+            if sidebar {
+                let chosen = Chosen {
+                    list: list.id.clone(),
+                    frame,
+                };
+                ui.data_mut(|data| data.insert_temp(chosen_id(kit), chosen));
+            }
         }
     }
     // A click opens an item of a list that opens on one click, once a
@@ -1327,7 +1441,8 @@ fn checkbox(
     response.clicked()
 }
 
-/// Paint a 16 px checkbox square with 6 px corners, filled with `color`
+/// Paint a 16 px checkbox square with 4 px corners, so that it doesn't pass
+/// for a round radio button while empty, filled with `color`
 /// or `palette.brand` when checked and crisp hover / pointer-down states.
 pub(super) fn paint_checkbox_box(
     ui: &Ui,
@@ -1338,7 +1453,7 @@ pub(super) fn paint_checkbox_box(
     palette: &Palette,
 ) {
     let painter = ui.painter();
-    let corner = control_sm_radius();
+    let corner = egui::CornerRadius::same(4);
     let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered();
     if response.has_focus() {
@@ -1692,10 +1807,51 @@ fn paint_row_with(
 mod tests {
     use egui::{Rect, pos2};
 
-    use super::{DETAIL_GAP, KEPT_DETAIL, ROW_HEIGHT, label_and_detail, row_label, visible_rows};
+    use super::{
+        DETAIL_GAP, KEPT_DETAIL, ROW_HEIGHT, State, label_and_detail, row_label, visible_rows,
+    };
 
     fn band(top: f32, bottom: f32) -> Rect {
         Rect::from_min_max(pos2(0.0, top), pos2(400.0, bottom))
+    }
+
+    fn click(state: &mut State, id: &str, index: usize) {
+        state.selected = Some((id.to_owned(), index));
+        state.asked = Some(1);
+    }
+
+    fn selected(state: &State) -> Option<&str> {
+        state.selected.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// The row you clicked shows until the plugin answers. A plugin that
+    /// keeps its own row selected then gets it back.
+    #[test]
+    fn a_clicked_row_shows_until_the_plugin_answers_with_another() {
+        let place = |id: &str| ["today", "all"].iter().position(|item| *item == id);
+        let mut state = State::default();
+        state.follow(Some("today"), false, place);
+        assert_eq!(selected(&state), Some("today"));
+
+        click(&mut state, "all", 1);
+        assert!(!state.follow(Some("today"), true, place));
+        assert_eq!(selected(&state), Some("all"));
+        // It says no.
+        assert!(state.follow(Some("today"), false, place));
+        assert_eq!(selected(&state), Some("today"));
+
+        // It says yes.
+        click(&mut state, "all", 1);
+        state.follow(Some("all"), true, place);
+        assert_eq!(selected(&state), Some("all"));
+        assert!(!state.follow(Some("all"), false, place));
+
+        // A plugin that shows no selection leaves it to the list.
+        let mut state = State::default();
+        state.follow(None, false, place);
+        click(&mut state, "all", 1);
+        state.follow(None, false, place);
+        assert_eq!(selected(&state), Some("all"));
     }
 
     #[test]

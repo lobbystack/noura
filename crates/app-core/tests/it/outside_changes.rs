@@ -1166,3 +1166,333 @@ fn operations_that_reach_names_noura_cannot_represent_keep_them_as_they_are() {
         rows(app).contains(&"Album".to_owned()) && unsupported_problems(app).is_empty()
     });
 }
+
+/// Tasks keeps what it read while Noura says nothing changed, so a file
+/// the watcher missed shows there once the rescan finds it, as in the tree.
+#[test]
+fn a_task_the_watcher_missed_shows_on_the_tasks_page_after_the_rescan() {
+    use crate::support::{plugins, tasks};
+
+    let mut live = Live::open_with(
+        &[("A.md", "# A\n")],
+        Rescans {
+            periodic: Duration::from_secs(1),
+            ..NO_RESCANS
+        },
+    );
+    let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+        return;
+    };
+    tasks::choose(&mut live.app, "views", "view:all");
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let rake = tasks::task_file(tasks::A, "status: todo\n", "2026-10-01T10:00:00Z");
+    write(
+        &live.folder,
+        "Tasks/Rake.md",
+        std::str::from_utf8(&rake).unwrap(),
+    );
+    plugins::wait_until(&mut live.app, "the page shows the task", |app| {
+        tasks::labels(app).contains(&"Rake".to_owned())
+    });
+}
+
+/// You edit a file in another app and come back. The system lost the
+/// events, so only the check on coming back finds the edit.
+#[test]
+fn coming_back_to_the_window_finds_what_the_watcher_missed() {
+    let mut live = Live::open_with(&[("A.md", "# A\n")], NO_RESCANS);
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let before = live.app.work_counts_for_testing();
+    write(&live.folder, "Notes/B.md", "# B\n");
+    live.app.window_came_forward();
+    live.wait_until("the tree shows the note", |app| {
+        rows(app).iter().any(|row| row.contains("Notes"))
+    });
+
+    // Coming back again and again right after checks once more at most.
+    for _ in 0..20 {
+        live.app.window_came_forward();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let checks = live.app.work_counts_for_testing().since(before).checks;
+    assert!((1..=2).contains(&checks), "{checks} checks");
+}
+
+/// Another app renames a task's file. Whichever name the system reports
+/// first, the next report the app takes shows the rename in the tree and in
+/// Tasks. The task keeps its ID, and at no moment is it missing.
+#[test]
+fn a_rename_reported_one_name_at_a_time_never_loses_the_task() {
+    use crate::support::{plugins, tasks};
+
+    for reports in [
+        &["Tasks/Weed.md"] as &[&str],
+        &["Tasks/Rake.md"],
+        &["Tasks/Weed.md", "Tasks/Rake.md"],
+        &["Tasks/Rake.md", "Tasks/Weed.md"],
+    ] {
+        let mut live = Live::open_with(&[("Tasks/Weed.md", "")], NO_RESCANS);
+        live.workspace().force_watch_fault(WatchFault::Silent);
+        write(
+            &live.folder,
+            "Tasks/Weed.md",
+            std::str::from_utf8(&tasks::task_file(
+                tasks::A,
+                "status: todo\n",
+                "2026-10-01T10:00:00Z",
+            ))
+            .unwrap(),
+        );
+        live.workspace().inject_watch_event(&["Tasks/Weed.md"]);
+        let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+            return;
+        };
+        expand(&mut live.app, "Tasks");
+        tasks::choose(&mut live.app, "views", "view:all");
+        plugins::wait_until(&mut live.app, "the page shows the task", |app| {
+            tasks::labels(app) == ["Weed"]
+        });
+
+        std::fs::rename(live.path("Tasks/Weed.md"), live.path("Tasks/Rake.md")).unwrap();
+        for name in reports {
+            live.workspace().inject_watch_event(&[name]);
+        }
+        plugins::wait_until(&mut live.app, "the page follows the rename", |app| {
+            let shown = tasks::labels(app);
+            assert_eq!(shown.len(), 1, "{reports:?}: {shown:?}");
+            shown == ["Rake"]
+        });
+        live.wait_until("the tree follows the rename", |app| {
+            rows(app) == ["Tasks", "Tasks/Rake.md"]
+        });
+        assert_eq!(
+            objects(&live.app),
+            [(format!("task_{}", tasks::A), "Tasks/Rake.md".to_owned())]
+        );
+    }
+}
+
+/// A changed file redraws only the plugins that read something it changes.
+/// The Graph reads every link, so it draws after each change and shows that
+/// the change arrived.
+#[test]
+fn a_changed_file_redraws_only_the_plugins_it_concerns() {
+    use crate::support::{ai, plugins, projects, tasks};
+    const GRAPH: &str = "plugin:graph:graph";
+
+    let note = |text: &str| format!("---\nid: note_{}\ntype: note\n---\n{text}\n", tasks::B);
+    let task = |status: &str| {
+        let properties = format!("status: {status}\n");
+        String::from_utf8(tasks::task_file(
+            tasks::A,
+            &properties,
+            "2026-10-01T10:00:00Z",
+        ))
+        .unwrap()
+    };
+    let mut live = Live::open_with(
+        &[
+            ("Notes/Plan.md", &note("One")),
+            ("Tasks/Weed.md", &task("todo")),
+            (
+                "Projects/Garden/Garden.md",
+                std::str::from_utf8(&tasks::project_file(tasks::C)).unwrap(),
+            ),
+        ],
+        NO_RESCANS,
+    );
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let provider = ai::FakeProvider::new();
+    let (Some(_tasks), Some(_projects), Some(_ai), Some(graph)) = (
+        tasks::with_tasks(&mut live.app),
+        projects::with_projects(&mut live.app),
+        ai::with_ai(&mut live.app, &provider),
+        plugins::built("graph_plugin"),
+    ) else {
+        return;
+    };
+    let graph = plugins::PluginFolder::new(
+        include_str!("../../../plugins/graph/plugin.toml"),
+        "graph_plugin.wasm",
+        &graph,
+    );
+    plugins::install_and_enable(&mut live.app, graph.path(), "graph");
+    plugins::wait_until(&mut live.app, "the Graph page shows", |app| {
+        app.plugin_frame().page(GRAPH).cloned().is_some()
+    });
+    crate::support::settle(&mut live.app);
+
+    let pages = [tasks::PAGE, projects::PAGE, ai::PAGE, ai::ORBS_PAGE, GRAPH];
+    let mut change = |what: &str, paths: &[&str], apply: &dyn Fn(&Path)| -> Vec<&str> {
+        let drawn = |app: &App| pages.map(|page| app.plugin_work_for_testing(page).redraws);
+        let before = drawn(&live.app);
+        apply(&live.folder);
+        live.workspace().inject_watch_event(paths);
+        plugins::wait_until(&mut live.app, what, |app| {
+            drawn(app)[4] > before[4] && !app.is_plugin_work_pending()
+        });
+        let after = drawn(&live.app);
+        (0..4)
+            .filter(|&at| after[at] > before[at])
+            .map(|at| pages[at].rsplit(':').next().unwrap())
+            .collect()
+    };
+    let put = |path: &'static str, text: String| {
+        move |root: &Path| std::fs::write(root.join(path), &text).unwrap()
+    };
+
+    // The first change after a plugin starts has nothing to compare with.
+    change(
+        "the first edit",
+        &["Notes/Plan.md"],
+        &put("Notes/Plan.md", note("Two")),
+    );
+    for (what, path, text, concerned) in [
+        (
+            "a note's text",
+            "Notes/Plan.md",
+            note("Three"),
+            &[] as &[&str],
+        ),
+        (
+            "a task's text",
+            "Tasks/Weed.md",
+            task("done"),
+            &["tasks", "projects"],
+        ),
+        (
+            "a new note",
+            "Notes/New.md",
+            "New\n".to_owned(),
+            &["tasks", "projects", "chat", "orbs"],
+        ),
+        (
+            "a plain note's text",
+            "Notes/New.md",
+            "Newer\n".to_owned(),
+            &[],
+        ),
+    ] {
+        assert_eq!(change(what, &[path], &put(path, text)), concerned, "{what}");
+    }
+    let renamed = change("a rename", &["Notes/Plan.md", "Notes/Idea.md"], &|root| {
+        std::fs::rename(root.join("Notes/Plan.md"), root.join("Notes/Idea.md")).unwrap();
+    });
+    assert!(renamed.contains(&"tasks"), "{renamed:?}");
+}
+
+/// A page nobody looks at waits its turn after something you did elsewhere
+/// in the plugin. A file that changes meanwhile doesn't cost it that turn,
+/// whether or not the change concerns the plugin.
+#[test]
+fn a_hidden_page_keeps_its_turn_when_a_file_changes_meanwhile() {
+    use crate::support::{settle, tasks};
+
+    let task = tasks::task_file(tasks::A, "status: todo\n", "2026-10-01T10:00:00Z");
+    let task = String::from_utf8(task).unwrap();
+    let mut live = Live::open_with(
+        &[
+            ("Tasks/Weed.md", &task),
+            ("Plan.md", &note(PLAN_ID, "One.")),
+        ],
+        NO_RESCANS,
+    );
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+        return;
+    };
+    let mut change = |path: &str, text: &str| {
+        live.app.pause_plugin_for_testing(tasks::PAGE, true);
+        let before = live.app.plugin_work_for_testing(tasks::PAGE).draws;
+        live.app.send_plugin_event(
+            &app_core::PluginPlace::Inbox {
+                plugin: "tasks".to_owned(),
+                section: tasks::SECTION.to_owned(),
+            },
+            &app_core::PluginEvent::Pressed("nothing".to_owned()),
+        );
+        live.seen.clear();
+        write(&live.folder, path, text);
+        live.workspace().inject_watch_event(&[path]);
+        live.wait_until("the change arrives", |_| true);
+        while !live.seen.contains(&Change::Files(Origin::Outside)) {
+            live.wait_for(Change::Files(Origin::Outside));
+            live.app.poll();
+        }
+        live.app.poll();
+        live.app.pause_plugin_for_testing(tasks::PAGE, false);
+        settle(&mut live.app);
+        live.app.plugin_work_for_testing(tasks::PAGE).draws - before
+    };
+    // The first change has nothing to compare with, so it always concerns.
+    change("Plan.md", &note(PLAN_ID, "Two."));
+    assert_eq!(change("Plan.md", &note(PLAN_ID, "Three.")), 1);
+    assert_eq!(change("Tasks/Weed.md", &task.replace("todo", "done")), 1);
+}
+
+/// A plugin that was just added, or that you just allowed something, draws
+/// what the files hold by then, and again when they change after that. A
+/// file may change while the plugin still loads.
+#[test]
+fn a_plugin_you_just_added_or_allowed_shows_each_change_from_then_on() {
+    use crate::support::{plugins, settle, tasks};
+    use app_core::{Grant, PluginAction};
+
+    let task = |suffix| {
+        String::from_utf8(tasks::task_file(
+            suffix,
+            "status: todo\n",
+            "2026-10-01T10:00:00Z",
+        ))
+        .unwrap()
+    };
+    let mut live = Live::open_with(&[("Tasks/Weed.md", &task(tasks::A))], NO_RESCANS);
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let Some(component) = plugins::built("tasks_plugin") else {
+        return;
+    };
+    let folder = plugins::PluginFolder::new(tasks::MANIFEST, "tasks_plugin.wasm", &component);
+    let add = |live: &Live, path: &str, suffix| {
+        write(&live.folder, path, &task(suffix));
+        live.workspace().inject_watch_event(&[path]);
+    };
+    let shows = |live: &mut Live, names: &[&str]| {
+        plugins::wait_until(&mut live.app, &format!("{names:?} show"), |app| {
+            let mut shown = if app.plugin_frame().page(tasks::PAGE).is_some() {
+                tasks::labels(app)
+            } else {
+                Vec::new()
+            };
+            shown.sort();
+            shown == names
+        });
+    };
+
+    plugins::install(&mut live.app, folder.path());
+    let held = live.app.hold_prepared_plugins_for_testing();
+    assert!(
+        live.app
+            .act_on_plugin("tasks", PluginAction::SetEnabled(true))
+    );
+    add(&live, "Tasks/Rake.md", tasks::B);
+    live.app.poll();
+    drop(held);
+    settle(&mut live.app);
+    tasks::choose(&mut live.app, "views", "view:all");
+    shows(&mut live, &["Rake", "Weed"]);
+    add(&live, "Tasks/Prune.md", tasks::C);
+    shows(&mut live, &["Prune", "Rake", "Weed"]);
+
+    let types = Grant::Capability("object-types".into());
+    assert!(
+        live.app
+            .act_on_plugin("tasks", PluginAction::Revoke(types.clone()))
+    );
+    shows(&mut live, &[]);
+    std::fs::remove_file(live.folder.join("Tasks/Rake.md")).unwrap();
+    live.workspace().inject_watch_event(&["Tasks/Rake.md"]);
+    assert!(live.app.act_on_plugin("tasks", PluginAction::Allow(types)));
+    shows(&mut live, &["Prune", "Weed"]);
+    add(&live, "Tasks/Rake.md", tasks::B);
+    shows(&mut live, &["Prune", "Rake", "Weed"]);
+}

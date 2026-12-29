@@ -15,9 +15,26 @@ pub enum ResolvedLink {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkState {
     Normal,
-    Warning { message: String },
-    Broken { message: String },
+    Warning {
+        message: String,
+    },
+    /// Leads to a note nobody has written yet, which following the link
+    /// can create.
+    NotWritten,
+    Broken {
+        message: String,
+    },
 }
+
+impl LinkState {
+    /// Whether the link leads to something that exists.
+    pub fn leads_somewhere(&self) -> bool {
+        !matches!(self, Self::NotWritten | Self::Broken { .. })
+    }
+}
+
+/// Whether a link target such as `#Beds` names a part of one text.
+pub type Sections = Box<dyn Fn(&str) -> bool + Send>;
 
 /// Answers the editor's link lookups. It is `Send` so a document can move
 /// with the window that shows it.
@@ -40,6 +57,22 @@ pub trait LinkResolver: Send {
     /// names no note. Answering reads the note and writes nothing.
     fn embed(&self, _target: &str) -> Option<EmbeddedNote> {
         None
+    }
+
+    /// The lookups for the links in the text of the embedded note at
+    /// `path`, an [`EmbeddedNote::path`]: they lead from that note. `None`
+    /// when they aren't known, and its links then draw as if they lead
+    /// somewhere.
+    fn embedded_links(&self, _path: &str) -> Option<Box<dyn LinkResolver>> {
+        None
+    }
+
+    /// Which links with only a `#heading` or `#^id` part lead somewhere in
+    /// `text`, the text of the note that holds them. The editor asks once
+    /// per version of the text, and draws the others as
+    /// [`Self::link_state`] and [`Self::wikilink_state`] say.
+    fn sections(&self, _text: &str) -> Sections {
+        Box::new(|_| false)
     }
 
     /// What to offer when `[[typed` is being typed, best first: files, or
@@ -76,6 +109,9 @@ pub struct LinkSuggestion {
 /// What an embedded note shows: its title and the start of its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddedNote {
+    /// Where the note is, as the embedding app names it. A link opened in
+    /// its text carries it as [`OpenedLink::from`].
+    pub path: String,
     pub title: String,
     pub text: String,
 }
@@ -121,4 +157,7 @@ pub struct OpenedLink {
     /// Whether to open it in a new tab and keep the current one, as
     /// Cmd-click, Ctrl-click and a middle-click ask.
     pub new_tab: bool,
+    /// The [`path`](EmbeddedNote::path) of the embedded note whose text
+    /// holds the link, or `None` for a link of the note itself.
+    pub from: Option<String>,
 }

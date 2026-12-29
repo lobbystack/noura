@@ -194,6 +194,10 @@ pub enum SaveEvent<'a> {
     StartWrite,
     /// The write the last [`SaveEffect::Write`] handed out finished.
     Written(Written),
+    /// The write the last [`SaveEffect::Write`] handed out met a
+    /// collaborator's words while the note's document is on its way. The
+    /// document merges both, so the save waits for it.
+    Postponed,
     /// The files changed on disk.
     FilesChanged,
     /// Take the file's text when it changed since Noura read it and the
@@ -298,6 +302,16 @@ impl NoteSession {
             }
             SaveEvent::StartWrite => self.start_write(),
             SaveEvent::Written(written) => self.finish_write(written, now),
+            SaveEvent::Postponed => {
+                self.save.writing = None;
+                self.save.first_unsaved = Some(now);
+                self.save.last_edit = Some(now);
+                if self.save.look_again {
+                    vec![SaveEffect::LookAgain]
+                } else {
+                    Vec::new()
+                }
+            }
             SaveEvent::FilesChanged => self.files_changed(),
             SaveEvent::Reread if self.is_unsaved() => Vec::new(),
             SaveEvent::Reread => vec![SaveEffect::Read(ReadFor::Reread)],
@@ -324,8 +338,14 @@ impl NoteSession {
                 Vec::new()
             }
             SaveEvent::DocumentArrived(rid) => {
-                if !self.may_enter_text_mode() {
+                if !self.takes_document() {
                     return vec![SaveEffect::CloseDocument(rid)];
+                }
+                // The document merges both versions, so nothing is left to
+                // choose.
+                if self.save.take_conflict().is_some() {
+                    self.save.problem = None;
+                    self.save.next = NextSave::OnSchedule;
                 }
                 self.enter_text_mode(rid);
                 Vec::new()
@@ -394,11 +414,22 @@ impl NoteSession {
     /// Whether a change in the editor could put this note in text mode: a
     /// Markdown file whose text the editor holds as the file does.
     pub(crate) fn may_enter_text_mode(&self) -> bool {
-        self.text_mode.is_none()
-            && !self.text_file
-            && !self.has_bom
-            && !self.uses_crlf
-            && matches!(self.save.phase, SavePhase::Ready)
+        self.fits_text_mode() && matches!(self.save.phase, SavePhase::Ready)
+    }
+
+    fn fits_text_mode(&self) -> bool {
+        self.text_mode.is_none() && !self.text_file && !self.has_bom && !self.uses_crlf
+    }
+
+    /// Whether the note takes its document when it arrives, also in place
+    /// of a question about two versions that you haven't answered.
+    fn takes_document(&self) -> bool {
+        self.fits_text_mode()
+            && match &self.save.phase {
+                SavePhase::Ready => true,
+                SavePhase::Conflict(_) => !self.is_comparing(),
+                SavePhase::Gone(_) => false,
+            }
     }
 
     /// When typing makes the next save due, for a client to wake up then.
@@ -478,12 +509,13 @@ impl NoteSession {
             self.save.first_unsaved = None;
             self.save.last_edit = None;
             self.save.next = self.save.next.started();
-            return vec![SaveEffect::Write(Write::Text(RawSaveInput {
+            let input = RawSaveInput {
                 relative_path: self.relative_path.clone(),
                 base_revision: self.revision.clone(),
                 base_body: self.base.clone(),
                 local_body: local,
-            }))];
+            };
+            return vec![SaveEffect::Write(Write::Text(input, self.typed_in.clone()))];
         }
         Vec::new()
     }
@@ -590,6 +622,7 @@ impl NoteSession {
             revision,
             shown,
             reviewing: earlier.is_none_or(|conflict| conflict.reviewing),
+            compared: earlier.is_some_and(|conflict| conflict.compared),
             confirming: earlier.and_then(|conflict| conflict.confirming),
             problem: None,
         };
@@ -767,8 +800,30 @@ impl NoteSession {
             return false;
         };
         conflict.reviewing = reviewing;
+        conflict.compared = reviewing;
         conflict.confirming = None;
         true
+    }
+
+    /// The window shows you the review, if it's open.
+    pub(crate) fn note_compared(&mut self) {
+        if let Some(conflict) = self.save.conflict_mut() {
+            conflict.compared |= conflict.reviewing;
+        }
+    }
+
+    /// Whether you're comparing two versions, or picking one.
+    pub(crate) fn is_comparing(&self) -> bool {
+        self.save.conflict().is_some_and(|conflict| {
+            conflict.confirming.is_some() || (conflict.reviewing && conflict.compared)
+        })
+    }
+
+    /// Both versions of an open question, yours and the file's, as whole
+    /// files.
+    pub(crate) fn versions(&self) -> Option<(String, String)> {
+        let conflict = self.save.conflict()?;
+        Some((self.mine_over(&conflict.file), conflict.file.clone()))
     }
 
     /// Keep the version you confirmed. Both choices first save the version
@@ -885,6 +940,7 @@ impl NoteSession {
     /// The note's text lives in the document of `rid` from now on.
     fn enter_text_mode(&mut self, rid: sync_protocol::types::Id) {
         self.text_mode = Some(rid);
+        self.looked = None;
         self.save.first_unsaved = None;
         self.save.last_edit = None;
     }

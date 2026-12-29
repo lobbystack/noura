@@ -1062,3 +1062,168 @@ async fn live_package_indexes() {
     assert!(ran.success, "{ran:?}");
     println!("npm reached: {:?}", pass.network_use().attempts);
 }
+
+/// A stand-in for the bridge: it takes requests, holds each until `answer`
+/// fires, and says on the channel it returns how each client's side ended.
+async fn slow_bridge(
+    answer: Arc<tokio::sync::Notify>,
+) -> (
+    SocketAddr,
+    tokio::sync::mpsc::UnboundedReceiver<&'static str>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (said, says) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (answer, said) = (answer.clone(), said.clone());
+            tokio::spawn(async move {
+                read_request(&mut stream).await.unwrap();
+                let _ = said.send("asked");
+                let mut more = [0; 16];
+                tokio::select! {
+                    () = answer.notified() => {
+                        let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone";
+                        let _ = stream.write_all(reply).await;
+                    }
+                    read = stream.read(&mut more) => {
+                        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+                        let _ = said.send("left");
+                    }
+                }
+            });
+        }
+    });
+    (address, says)
+}
+
+/// Sends `request` through `pass`, and gives the open connection.
+async fn sent(pass: &ProxyPass, request: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(pass.address()).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    stream
+}
+
+async fn whole_answer(mut stream: TcpStream) -> String {
+    let mut answer = String::new();
+    tokio::time::timeout(Duration::from_secs(30), stream.read_to_string(&mut answer))
+        .await
+        .expect("an answer or a closed connection")
+        .unwrap();
+    answer
+}
+
+/// A call through the bridge waits past the idle limit, as while it asks
+/// you, and the bridge hears when its caller goes. Connections to anywhere
+/// else keep the limit, also to a server that a command starts itself, and
+/// with the bridge's name in a tunnel or on another port.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_bridge_answers_past_the_idle_limit() {
+    let idle = Duration::from_millis(500);
+    let h = harness(ProxyLimits {
+        idle_timeout: idle,
+        ..ProxyLimits::default()
+    })
+    .await;
+    let answer = Arc::new(tokio::sync::Notify::new());
+    let (bridge, mut says) = slow_bridge(answer.clone()).await;
+    let (outside, mut outside_says) = slow_bridge(Arc::default()).await;
+    h.net.name("slow.example", &[PUBLIC]);
+    h.net.route(PUBLIC, outside);
+    let run = open_run(&h.proxy, &["slow.example"], &Asks::default());
+    let pass = run.open_command().unwrap();
+    assert!(pass.set_local_route("bridge.local", bridge));
+
+    let waiting = sent(&pass, "GET http://bridge.local/call HTTP/1.1\r\n\r\n").await;
+    assert_eq!(says.recv().await, Some("asked"));
+    let slow = sent(&pass, "GET http://slow.example/ HTTP/1.1\r\n\r\n").await;
+    assert_eq!(outside_says.recv().await, Some("asked"));
+    // The one to the internet closes at the limit, and the other stays.
+    assert_eq!(whole_answer(slow).await, "");
+    tokio::time::sleep(idle * 3).await;
+    answer.notify_waiters();
+    assert!(whole_answer(waiting).await.ends_with("done"));
+
+    // The bridge's name opens nothing but the bridge.
+    for request in [
+        "CONNECT bridge.local:80 HTTP/1.1\r\n\r\n".to_owned(),
+        "GET http://bridge.local:81/ HTTP/1.1\r\n\r\n".to_owned(),
+        format!("GET http://{outside}/ HTTP/1.1\r\nHost: bridge.local\r\n\r\n"),
+        format!("GET http://{bridge}/ HTTP/1.1\r\nHost: bridge.local\r\n\r\n"),
+    ] {
+        let refused = whole_answer(sent(&pass, &request).await).await;
+        assert!(!refused.contains("done"), "{request}: {refused}");
+        assert!(!refused.starts_with("HTTP/1.1 200"), "{request}: {refused}");
+    }
+    assert!(outside_says.try_recv().is_ok_and(|said| said == "left"));
+    assert!(says.try_recv().is_err(), "a request reached the bridge");
+
+    // Its caller goes: the bridge hears at once.
+    let left = sent(&pass, "GET http://bridge.local/call HTTP/1.1\r\n\r\n").await;
+    assert_eq!(says.recv().await, Some("asked"));
+    drop(left);
+    let heard = tokio::time::timeout(Duration::from_secs(30), says.recv()).await;
+    assert_eq!(heard.expect("the bridge hears"), Some("left"));
+
+    // So does it when the command's pass closes.
+    let _open = sent(&pass, "GET http://bridge.local/call HTTP/1.1\r\n\r\n").await;
+    assert_eq!(says.recv().await, Some("asked"));
+    drop(pass);
+    let heard = tokio::time::timeout(Duration::from_secs(30), says.recv()).await;
+    assert_eq!(heard.expect("the bridge hears"), Some("left"));
+}
+
+/// A request to the bridge can wait for hours, so those have a limit of
+/// their own: they take no connection to the internet away, and those take
+/// none of the bridge's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_to_the_bridge_have_a_limit_of_their_own() {
+    let h = harness(ProxyLimits {
+        max_tunnels_per_run: 2,
+        max_bridge_requests_per_run: 3,
+        ..ProxyLimits::default()
+    })
+    .await;
+    let (bridge, mut says) = slow_bridge(Arc::default()).await;
+    let (outside, mut outside_says) = slow_bridge(Arc::default()).await;
+    h.net.name("slow.example", &[PUBLIC]);
+    h.net.route(PUBLIC, outside);
+    let run = open_run(&h.proxy, &["slow.example"], &Asks::default());
+    // The limit counts every command of the run.
+    let passes = [run.open_command().unwrap(), run.open_command().unwrap()];
+    for pass in &passes {
+        assert!(pass.set_local_route("bridge.local", bridge));
+    }
+    let call = "GET http://bridge.local/call HTTP/1.1\r\n\r\n";
+    let away = "GET http://slow.example/ HTTP/1.1\r\n\r\n";
+
+    let mut calls = Vec::new();
+    for pass in [&passes[0], &passes[1], &passes[0]] {
+        calls.push(sent(pass, call).await);
+        assert_eq!(says.recv().await, Some("asked"));
+    }
+    let refused = whole_answer(sent(&passes[1], call).await).await;
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+
+    // The internet is still there, up to its own limit.
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        open.push(sent(&passes[0], away).await);
+        assert_eq!(outside_says.recv().await, Some("asked"));
+    }
+    let refused = whole_answer(sent(&passes[0], away).await).await;
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+
+    // A call that ends makes room for the next, whatever the internet holds.
+    drop(calls.pop());
+    assert_eq!(says.recv().await, Some("left"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _next = sent(&passes[1], call).await;
+        let heard = tokio::time::timeout(Duration::from_millis(500), says.recv()).await;
+        if heard == Ok(Some("asked")) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no room for the next call");
+    }
+}

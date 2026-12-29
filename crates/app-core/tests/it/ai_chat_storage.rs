@@ -649,11 +649,10 @@ fn a_chat_moved_elsewhere_keeps_its_messages_and_takes_new_ones_there() {
     });
 
     std::fs::create_dir_all(fixture.root.join("Archive")).unwrap();
-    std::fs::rename(
-        fixture.root.join("chats/garden--wxyz0a"),
-        fixture.root.join("Archive/garden"),
-    )
-    .unwrap();
+    support::rename_with_retry(
+        &fixture.root.join("chats/garden--wxyz0a"),
+        &fixture.root.join("Archive/garden"),
+    );
     ai::open_chat(&mut app, &format!("chat_{A}"));
     ai::wait_until(&mut app, "the moved chat shows", |app| {
         ai::chat_titles(app) == ["Garden plans"]

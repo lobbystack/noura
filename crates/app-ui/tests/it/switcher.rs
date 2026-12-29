@@ -27,11 +27,7 @@ fn the_switcher_lists_recent_workspaces_and_opens_another() {
             .is_disabled()
     );
     harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MenuItem, "New workspace…")
-            .is_none()
-    );
+    harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
     assert!(
         harness
             .query_by_role_and_label(Role::MenuItem, app_core::Platform::current().reveal_label())
@@ -185,6 +181,65 @@ fn open_folder_from_the_switcher_creates_a_workspace_from_a_plain_folder() {
         .get_by_role_and_label(Role::MenuItem, "Open folder…")
         .click();
     settle(&mut harness);
+    assert!(!fresh.join(".noura").exists());
+    harness
+        .get_by_role_and_label(Role::Button, "Open folder")
+        .click();
+    settle(&mut harness);
 
     harness.get_by_role_and_label(Role::Button, "Workspace: Fresh start");
+}
+
+#[test]
+fn new_workspace_from_the_switcher_shows_over_the_open_one_and_escape_leaves_it() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let current = parent.path().join("Current");
+    create_workspace(app_data.path(), &current);
+    std::fs::write(current.join("Plan.md"), b"x").unwrap();
+    let picker = FakePicker::default();
+    picker.answer(Some(parent.path()));
+    let mut harness = harness(app_data.path(), picker);
+    settle(&mut harness);
+    let start = |harness: &mut egui_kittest::Harness<'static, app_ui::NouraUi>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Workspace: Current")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MenuItem, "New workspace…")
+            .click();
+        settle(harness);
+    };
+    start(&mut harness);
+    harness.get_by_role_and_label(Role::Dialog, "New workspace");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    harness.get_by_role_and_label(Role::TreeItem, "Plan");
+
+    start(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Change…")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Continue")
+        .click();
+    settle(&mut harness);
+    // Over a card, Escape closes the card alone.
+    harness
+        .get_by_role_and_label(Role::Button, "About Tasks")
+        .click();
+    harness.step();
+    harness.step();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Choose your plugins");
+    harness
+        .get_by_role_and_label(Role::Button, "Create workspace")
+        .click();
+    settle(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Workspace: My workspace");
+    assert!(current.join("Plan.md").is_file());
 }

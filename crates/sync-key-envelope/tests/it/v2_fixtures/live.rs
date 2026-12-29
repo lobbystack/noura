@@ -306,6 +306,16 @@ fn journal_less(f: &mut Fixture) {
     }));
     f.case(json!({
         "kind": "journal_less_match",
+        "name": "files_with_the_same_bytes_go_to_the_objects_at_their_paths",
+        "objects": [
+            object(plan, "", &[state("B.md", "doc v1")]),
+            object(doc, "", &[state("A.md", "doc v1")]),
+        ],
+        "locals": [file("A.md", "doc v1", ""), file("B.md", "doc v1", "")],
+        "expect": [verdict("adopt", Some(doc)), verdict("adopt", Some(plan))],
+    }));
+    f.case(json!({
+        "kind": "journal_less_match",
         "name": "a_managed_note_matched_by_id_at_another_path_is_held",
         "objects": [object(plan, "note_01j9z3y7q8r2s4t6v8w0x2y4z6", &[state("Plan.md", "plan v1")])],
         "locals": [file("Archive/Plan.md", "plan v1", "note_01j9z3y7q8r2s4t6v8w0x2y4z6"), file("Plan.md", "plan v1", "")],

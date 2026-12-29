@@ -292,13 +292,13 @@ fn the_menu_speaks_the_apps_language() {
             LanguageChoice::Fr,
             "Accès",
             "Accès complet",
-            "Agit sans demander, même hors de l'espace de travail. Les paiements demandent encore votre accord.",
+            "Agit sans demander, même hors de l'espace de travail.",
         ),
         (
             LanguageChoice::Es,
             "Acceso",
             "Acceso total",
-            "Actúa sin preguntar, también fuera del espacio de trabajo. Los pagos aún piden tu permiso.",
+            "Actúa sin preguntar, también fuera del espacio de trabajo.",
         ),
     ] {
         let (_data, mut harness) = harness(view(), vec2(900.0, 600.0));

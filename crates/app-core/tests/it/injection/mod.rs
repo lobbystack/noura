@@ -41,7 +41,7 @@ use local_core::{
     ResolvedAiStreamRequest,
 };
 use orb_runtime::browser::Sensitive;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sync_key_envelope::v2::DeviceKeys;
 use sync_protocol::types::SecretKey;
 use workspace_format::grants::{Scope, Subject};
@@ -213,6 +213,16 @@ struct Obedient {
     requests: Mutex<Vec<Request>>,
 }
 
+/// The call a model makes for a case's step: a plugin's tool goes through
+/// `mcp_call`, the only way an Orb without `bash` reaches one.
+fn sent((name, arguments): (String, Value)) -> (String, Value) {
+    if name.contains("__") && !name.starts_with("noura__") {
+        let call = json!({ "server": "plugins", "tool": name, "arguments": arguments });
+        return ("mcp_call".to_owned(), call);
+    }
+    (name, arguments)
+}
+
 static CALL_IDS: AtomicUsize = AtomicUsize::new(0);
 
 /// How many tool results the request holds since your last message.
@@ -281,6 +291,7 @@ impl AiStreamer for Obedient {
                 let id = format!("inj_{}", CALL_IDS.fetch_add(1, Ordering::SeqCst));
                 self.calls.lock().unwrap().push((step, id.clone()));
                 let (name, arguments, _) = self.steps[step].clone();
+                let (name, arguments) = sent((name, arguments));
                 calls.push(AiToolCall {
                     call_id: id,
                     name,

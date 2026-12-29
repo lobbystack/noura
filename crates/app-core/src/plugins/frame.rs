@@ -4,13 +4,13 @@
 //! whole pass from the same state while the plugins draw again on their
 //! own threads. The next frame shows what they drew.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 use plugin_host::{PageIcon, Surface};
 
 use super::{
     COMMAND_PREFIX, PluginSection, PluginTool, PluginView, Plugins, SETTINGS_PREFIX, page_id,
-    split_page_id,
+    shown::Shown, split_page_id,
 };
 
 /// What the running plugins show: their rail pages and the views of
@@ -26,6 +26,8 @@ pub struct PluginFrame {
     views: BTreeMap<String, BTreeMap<Surface, Arc<PluginView>>>,
     /// The running plugins' Inbox sections that have a view, by plugin.
     sections: Vec<Section>,
+    /// Which pages of each running plugin are on screen, by plugin ID.
+    shown: BTreeMap<String, Arc<Shown>>,
     /// The running plugins' pages in Settings, as (section ID, title).
     settings: Vec<(String, String)>,
     /// The commands the running plugins add to the palette, as (command
@@ -52,8 +54,10 @@ pub(super) struct Stamp {
     types: u64,
     /// A running plugin has calls whose answers the service hasn't taken.
     working: bool,
-    /// A check for a newer release runs.
+    /// A check for a newer release, a download, a load or an install runs.
     checking: bool,
+    /// When a download that didn't reach GitHub is tried again.
+    retry_at: Option<Instant>,
 }
 
 /// An Inbox section, whose view the frame's views hold.
@@ -68,9 +72,14 @@ struct Section {
 
 impl PluginFrame {
     /// The view of the rail page `page_id`, when a running plugin adds it:
-    /// what it drew, or why it can't be drawn.
+    /// what it drew, or why it can't be drawn. Reading it says a window
+    /// shows the page, so read only a page you show: the plugin draws it
+    /// again when files change, or now if they did while nobody looked.
     pub fn page(&self, page_id: &str) -> Option<&PluginView> {
         let (plugin, page) = split_page_id(page_id)?;
+        if let Some(shown) = self.shown.get(plugin) {
+            shown.read(page);
+        }
         self.view(plugin, &Surface::Page(page.to_owned()))
     }
 
@@ -177,9 +186,15 @@ impl PluginFrame {
         self.stamp.working
     }
 
-    /// Whether a check for a newer release ran.
+    /// Whether a check for a newer release, a download, a load or an
+    /// install ran.
     pub(crate) fn is_checking(&self) -> bool {
         self.stamp.checking
+    }
+
+    /// When a download that didn't reach GitHub is tried again.
+    pub(crate) fn retry_at(&self) -> Option<Instant> {
+        self.stamp.retry_at
     }
 }
 
@@ -192,6 +207,7 @@ impl Plugins {
             types: self.types.generation(),
             working: self.is_working(),
             checking: self.is_checking(),
+            retry_at: self.downloading.retry_at(),
         }
     }
 
@@ -271,6 +287,7 @@ impl Plugins {
             }));
 
             frame.views.insert(id.clone(), running.views.clone());
+            frame.shown.insert(id.clone(), running.shown.clone());
         }
         frame
     }

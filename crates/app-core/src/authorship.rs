@@ -3,6 +3,7 @@
 //! networked command's download.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::ErrorKind;
 
 use local_core::{AuthorRecord, ChatMessageKind, ChatMessageStatus};
 use workspace_format::{
@@ -200,6 +201,56 @@ impl Workspace {
             return self.engine().domain_readers(None);
         };
         self.engine().domain_readers(Some(&domain))
+    }
+
+    /// The restricted folder `path` is in, or is. A file that left one stays
+    /// in it until you confirm the move, as sync keeps the file for the
+    /// folder's readers until then.
+    pub(crate) fn restricted_folder(&self, path: &str) -> std::io::Result<Option<String>> {
+        let marked = self.marked_folder(path)?;
+        let still = self.engine().still_in(path);
+        let folder = match still.as_slice() {
+            [] => return Ok(marked),
+            [one] => one.folder.as_ref(),
+            _ => None,
+        };
+        match folder {
+            Some(folder)
+                if path.starts_with(&format!("{folder}/"))
+                    || self.marked_folder(folder)?.as_ref() == Some(folder) =>
+            {
+                Ok(Some(folder.clone()))
+            }
+            _ => Err(std::io::Error::other(
+                "the file's restricted folder is gone",
+            )),
+        }
+    }
+
+    /// The nearest folder above `path`, or `path` itself, that holds a
+    /// `.noura-domain` marker. A marker nobody can parse, or one iCloud
+    /// hasn't downloaded, still restricts its folder.
+    fn marked_folder(&self, path: &str) -> std::io::Result<Option<String>> {
+        let mut folder = path;
+        loop {
+            for marker in workspace_format::DOMAIN_MARKERS {
+                match std::fs::symlink_metadata(self.engine().root().join(folder).join(marker)) {
+                    Ok(_) => return Ok(Some(folder.to_owned())),
+                    // `path` itself may be a file, or not exist yet.
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            ErrorKind::NotFound | ErrorKind::NotADirectory
+                        ) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            match folder.rsplit_once('/') {
+                Some((parent, _)) => folder = parent,
+                // The top of the workspace can't be restricted.
+                None => return Ok(None),
+            }
+        }
     }
 
     /// The restricted domain `path` sits in, by the nearest `.noura-domain`

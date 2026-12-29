@@ -8,6 +8,7 @@ members = [
     "crates/collab-sandbox",
     "crates/editor-core",
     "crates/editor-egui",
+    "crates/graph-layout",
     "crates/kit-host",
     "crates/live-tests",
     "crates/local-core",
@@ -17,6 +18,7 @@ members = [
     "crates/plugin-host/test-plugins/kit",
     "crates/plugin-host/test-plugins/misbehave",
     "crates/plugin-host/test-plugins/probe",
+    "crates/plugin-host/test-plugins/reading-list",
     "crates/plugin-host/test-plugins/recipes",
     "crates/plugin-host/test-plugins/shape",
     "crates/plugin-host/test-plugins/ticker",
@@ -25,6 +27,7 @@ members = [
     "crates/plugins/calendar",
     "crates/plugins/chat",
     "crates/plugins/dictation",
+    "crates/plugins/graph",
     "crates/plugins/hello",
     "crates/plugins/language-names",
     "crates/plugins/orbs",
@@ -47,7 +50,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.8.2"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"
@@ -104,6 +107,9 @@ sha2 = "=0.10.9"
 # microphone through handy-recorder, model files through hf-hub.
 transcribe-cpp = "=0.4.2"
 handy-recorder = "=0.1.1"
+# Plays Noura's recording sounds. handy-recorder records through the same
+# crate and version.
+cpal = { package = "handy-cpal", version = "=0.18.2" }
 hf-hub = { version = "=1.0.0", default-features = false, features = ["rustls-tls"] }
 rubato = "=5.0.0"
 hound = "3.5.1"
@@ -214,6 +220,9 @@ notify = "8"
 nucleo-matcher = "0.3.1"
 block2 = "0.6.2"
 objc2 = "0.6.4"
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-graphics = { version = "0.3.2", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
 objc2-app-kit = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-user-notifications = { version = "0.3.2", default-features = false }

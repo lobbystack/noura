@@ -47,7 +47,9 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     if shown.can_stop {
         view.button(View::ROOT, STOP, lang.pick("Stop", "Arrêter", "Detener"));
     }
-    if shown.can_continue {
+    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
+    // Without a provider, the message box offers to connect one instead.
+    if shown.can_continue && !unconnected {
         view.button(
             View::ROOT,
             CONTINUE,
@@ -113,7 +115,6 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let name = page::box_of(state);
     let box_id = page::composer_id(COMPOSER, &name);
     page::attach(state, &box_id);
-    let unconnected = ai::providers().is_ok_and(|providers| providers.is_empty());
     let composer = view.composer(
         talk,
         &box_id,
@@ -170,6 +171,10 @@ fn follow(state: &mut State, run: &str) -> String {
 }
 
 fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
+    let show_files = !shown.files.is_empty() || shown.can_undo || shown.undone;
+    if !shown.has_browser && shown.plan.is_empty() && !show_files && shown.sources.is_empty() {
+        return;
+    }
     let lang = locale::lang();
     let panel = view.side_panel(PANEL, lang.pick("Run", "Exécution", "Ejecución"), 400);
     if shown.has_browser {
@@ -195,7 +200,6 @@ fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
             view.checkbox_item(list, &format!("plan-{index}"), &item.text, None, checked);
         }
     }
-    let show_files = !shown.files.is_empty() || shown.can_undo || shown.undone;
     if show_files {
         let files_label = lang.pick("Files", "Fichiers", "Archivos");
         view.section_heading(panel, "run-files-heading", files_label, None);

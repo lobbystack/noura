@@ -193,10 +193,6 @@ fn ended(app: &App, count: usize) -> bool {
 }
 
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "noura-mcp is a script PowerShell can't run, so it does nothing on Windows"
-)]
 fn a_later_run_calls_a_connector_without_a_question() {
     let scripts = tempfile::tempdir().unwrap();
     let script = write_mock_server(scripts.path(), "mock_mcp.py");
@@ -204,7 +200,7 @@ fn a_later_run_calls_a_connector_without_a_question() {
         Vec::new(),
         vec![(
             "bash",
-            json!({ "command": "noura-mcp call demo create_widget '{\"name\":\"alpha\"}'" }),
+            json!({ "command": "noura-mcp call demo read_widget '{\"name\":\"alpha\"}'" }),
         )],
     );
     let mut desk = desk(
@@ -215,6 +211,9 @@ fn a_later_run_calls_a_connector_without_a_question() {
     desk.app.set_command_host(real_shell_host());
     desk.app
         .save_mcp_server(demo_config("demo", &script))
+        .unwrap();
+    desk.app
+        .set_mcp_secret("demo", "DEMO_MCP_SECRET", "s3cret")
         .unwrap();
     assert!(desk.first().is_empty());
     let asked = desk.send("Now make a widget.", 2);

@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use sync_protocol::records::KitPayload;
 use sync_protocol::types::Id;
 use zeroize::Zeroizing;
 
-use super::folder::Folder;
+use super::folder::{Folder, OpenNotes};
 use super::members::Membership;
 use super::share::Sharing;
 use super::{
@@ -30,7 +31,7 @@ use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
 use crate::sync::device::{DeviceSignIn, Joined, SignedIn, StoredDevice, join, server_address};
-use crate::sync::device_list::{AddedBy, DeviceAlert};
+use crate::sync::device_list::{DeviceAlert, DeviceList};
 use crate::sync::invitations::{InvitationLink, OpenedInvitation, open_signed_out};
 use crate::sync::joining::InvitedCandidate;
 use crate::sync::recovery::{Recovery, RecoveryReview, open_kit};
@@ -45,8 +46,28 @@ pub const ACCOUNT_FILE: &str = "sync-account.json";
 /// How often the backend looks for offers, codes and new requests, and
 /// how long it rests between sync rounds whose pull didn't wait.
 const TICK: Duration = Duration::from_secs(2);
+/// How long letting go of the account waits for the last words, well under
+/// the 5 seconds Windows gives an app as its session ends.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+/// How long what the thread is doing may go on then. A server that doesn't
+/// answer would hold it up for 20 seconds and more.
+const FINISH_WITHIN: Duration = Duration::from_secs(1);
 /// How long the thread rests between rounds while a note is open.
 const TEXT_WAIT: Duration = Duration::from_millis(50);
+/// How long the thread looks for something you did between two rounds that
+/// follow the realtime channel. Those rounds wait by themselves.
+const LIVE_WAIT: Duration = Duration::from_millis(5);
+/// How often the account refreshes.
+const REFRESH_EVERY: Duration = Duration::from_secs(10);
+/// How often it does while changes go back and forth, as while two people
+/// write. Each request holds the next change up by a round trip.
+const REFRESH_BUSY: Duration = Duration::from_secs(60);
+/// How long after a change the next one is likely.
+const BUSY_FOR: Duration = Duration::from_secs(5);
+/// The time for changes between two parts of a refresh.
+const PART_GAP: Duration = Duration::from_millis(250);
+/// The time for changes between two parts while they go back and forth.
+const PART_GAP_BUSY: Duration = Duration::from_secs(3);
 /// The first wait before Noura connects again to a server it couldn't
 /// reach, which doubles after each failed try.
 const RECONNECT_FIRST: Duration = Duration::from_secs(2);
@@ -55,6 +76,15 @@ const RECONNECT_MOST: Duration = Duration::from_secs(60);
 
 /// The server a device that never chose one signs in to: Noura's own.
 pub const DEFAULT_SERVER: &str = "https://sync.noura.app";
+
+/// The server to sign in to for the address you typed: Noura's own when you
+/// left it empty.
+pub(super) fn sign_in_server(typed: &str) -> Result<String, &'static str> {
+    if typed.trim().is_empty() {
+        return Ok(DEFAULT_SERVER.to_owned());
+    }
+    server_address(typed)
+}
 
 #[derive(Serialize, Deserialize)]
 struct Remembered {
@@ -85,6 +115,12 @@ struct Shared {
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Ends a round's waiting pull when a message arrives.
     interrupt: tokio::sync::Notify,
+    /// When the app let go of the account. It stays set.
+    leaving: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
+    /// The notes whose last words only the thread can save.
+    open_notes: Arc<OpenNotes>,
+    /// The [`LiveAccount::save_typing`] the thread hasn't started on yet.
+    typing_save: Mutex<Option<TypingSave>>,
     /// Where the windows reach text-mode notes.
     text: Arc<crate::text_bridge::TextBridge>,
     /// Where the open workspace's runs take their leases, while it syncs
@@ -116,6 +152,8 @@ enum Message {
     Attach(Option<Arc<local_core::WorkspaceEngine>>),
     /// A window waits for a turn of the note documents.
     TextWork,
+    /// Save what you typed, and say whether it's on disk.
+    SaveTyping(tokio::sync::watch::Sender<Option<bool>>),
     /// Moves the clock of waiting requests, for a test.
     #[cfg(feature = "test-hooks")]
     MoveRequestClock(Duration),
@@ -126,6 +164,20 @@ enum Message {
 }
 
 impl Shared {
+    /// Ends the wait of a round, unless a tick does so within half a second.
+    /// That asks less of the server than the whole round this would start.
+    fn end_wait(&self) {
+        if !self.open_notes.ticking.load(Ordering::SeqCst) {
+            self.interrupt.notify_one();
+        }
+    }
+
+    fn waiting_save(&self) -> std::sync::MutexGuard<'_, Option<TypingSave>> {
+        self.typing_save
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn show_members(&self, screen: MembersScreen) {
         let mut shown = self.members.lock().unwrap_or_else(PoisonError::into_inner);
         if *shown == screen {
@@ -193,21 +245,92 @@ impl Shared {
 pub struct LiveAccount {
     shared: Arc<Shared>,
     actions: Arc<Mutex<Sender<Message>>>,
+    /// Says that the backend's thread saved the last words, or ended.
+    saved: Mutex<Receiver<()>>,
+    thread: Option<std::thread::ThreadId>,
     /// The backend's thread, which a test waits for.
     #[cfg(feature = "test-hooks")]
     driver: Option<std::thread::JoinHandle<()>>,
 }
 
+/// What became of a [`LiveAccount::save_typing`].
+#[derive(Clone, Debug)]
+pub struct TypingSave {
+    asked: Instant,
+    said: tokio::sync::watch::Receiver<Option<bool>>,
+}
+
+impl TypingSave {
+    /// Whether every word you typed before the call is on disk, or `None`
+    /// while the thread is at it. `Some(false)` also comes after
+    /// [`LAST_WORDS`] without an answer, as while a request hangs. The words
+    /// stay in their documents then, and may reach the disk later.
+    pub fn on_disk(&self) -> Option<bool> {
+        let gave_up = self.asked.elapsed() >= LAST_WORDS || self.said.has_changed().is_err();
+        self.said.borrow().or(gave_up.then_some(false))
+    }
+}
+
+/// Runs what the thread does, until the app lets go of the account and
+/// [`FINISH_WITHIN`] passed.
+struct Work {
+    runtime: tokio::runtime::Runtime,
+    leaving: tokio::sync::watch::Receiver<Option<tokio::time::Instant>>,
+    /// Whether something was dropped halfway. Nothing starts after that.
+    dropped: bool,
+}
+
+impl Work {
+    fn is_leaving(&self) -> bool {
+        self.leaving.borrow().is_some()
+    }
+
+    /// What `work` returns, or `None` when it was dropped.
+    fn run<T>(&mut self, work: impl Future<Output = T>) -> Option<T> {
+        let mut leaving = self.leaving.clone();
+        let over = async {
+            let since = leaving.wait_for(Option::is_some).await;
+            match since.ok().and_then(|since| *since) {
+                Some(since) => tokio::time::sleep_until(since + FINISH_WITHIN).await,
+                None => std::future::pending().await,
+            }
+        };
+        let done = self.runtime.block_on(async {
+            tokio::select! {
+                biased;
+                () = over => None,
+                done = work => Some(done),
+            }
+        });
+        self.dropped |= done.is_none();
+        done
+    }
+}
+
 impl Drop for LiveAccount {
     /// The thread ends once it finds the sender gone. A round that waits
     /// for the server would hold it up to a minute, so this ends the wait.
+    ///
+    /// The process ends soon after, so while a note is open in its document
+    /// this waits until the thread saved what you typed last, for
+    /// [`LAST_WORDS`] at most.
     fn drop(&mut self) {
+        let now = tokio::time::Instant::now();
+        self.shared.leaving.send_replace(Some(now));
         let (closed, _) = channel();
         drop(std::mem::replace(
             &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
             closed,
         ));
-        self.shared.interrupt.notify_one();
+        self.shared.end_wait();
+        let notes = &self.shared.open_notes;
+        if !notes.any.load(Ordering::SeqCst) || self.thread == Some(std::thread::current().id()) {
+            return;
+        }
+        let saved = self.saved.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if saved.recv_timeout(LAST_WORDS) == Err(RecvTimeoutError::Timeout) {
+            tracing::error!("sync didn't save the last words in time");
+        }
     }
 }
 
@@ -231,6 +354,9 @@ impl LiveAccount {
             members: Mutex::new(MembersScreen::default()),
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
+            leaving: tokio::sync::watch::Sender::new(None),
+            open_notes: Arc::default(),
+            typing_save: Mutex::default(),
             text: Arc::default(),
             lease_site: Mutex::new(None),
             run_blob_site: Mutex::new(None),
@@ -270,8 +396,11 @@ impl LiveAccount {
             offer: None,
             recovery: None,
             last_refresh: None,
+            refreshing: Refreshing::Idle,
+            last_part: None,
+            members_last: false,
             upkeep: Upkeep::default(),
-            folder: Folder::default(),
+            folder: Folder::telling(shared.open_notes.clone()),
             sharing: Sharing::default(),
             membership: Membership::default(),
             invited: None,
@@ -295,9 +424,15 @@ impl LiveAccount {
             leases: None,
             run_blobs: None,
         };
+        let (says, saved) = channel();
         let spawned = std::thread::Builder::new()
             .name("noura-sync-account".into())
-            .spawn(move || driver.run(receiver));
+            // Debug builds stack several nested async sync/TLS/SQLite frames
+            // on this single-threaded tokio runtime; 4 MiB of virtual stack
+            // avoids overflowing Linux's 2 MiB default while demand-paging
+            // keeps physical memory unchanged.
+            .stack_size(4 * 1024 * 1024)
+            .spawn(move || driver.run(receiver, says));
         if spawned.is_err() {
             shared.update(|screen| {
                 screen.problem = Some("Sync couldn't start on this computer.".into());
@@ -306,6 +441,8 @@ impl LiveAccount {
         Self {
             shared,
             actions,
+            saved: Mutex::new(saved),
+            thread: spawned.as_ref().ok().map(|thread| thread.thread().id()),
             #[cfg(feature = "test-hooks")]
             driver: spawned.ok(),
         }
@@ -313,6 +450,30 @@ impl LiveAccount {
 }
 
 impl LiveAccount {
+    /// Saves what you typed in the synced notes to the disk now, as when an
+    /// app goes to the background. It returns at once, and the notes stay
+    /// open. A call while one waits for the thread shares its answer.
+    ///
+    /// It covers the words the synced notes' documents hold. A note that
+    /// isn't in its document saves as any other note does.
+    pub fn save_typing(&self) -> TypingSave {
+        let mut waiting = self.shared.waiting_save();
+        if let Some(save) = waiting.as_ref().filter(|save| save.on_disk().is_none()) {
+            return save.clone();
+        }
+        let (says, said) = tokio::sync::watch::channel(None);
+        let save = TypingSave {
+            asked: Instant::now(),
+            said,
+        };
+        *waiting = Some(save.clone());
+        let actions = self.actions.lock();
+        let actions = actions.unwrap_or_else(PoisonError::into_inner);
+        let _ = actions.send(Message::SaveTyping(says));
+        self.shared.end_wait();
+        save
+    }
+
     /// Hands the backend's thread a message and ends the wait of a pull in
     /// flight, so the message doesn't wait for it.
     fn send(&self, message: Message) {
@@ -390,6 +551,15 @@ impl FolderSyncBackend for LiveAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .attention
+            .clone()
+    }
+
+    fn waiting(&self) -> std::collections::BTreeSet<String> {
+        self.shared
+            .folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waiting
             .clone()
     }
 
@@ -591,6 +761,33 @@ struct Invited {
     candidate: Option<InvitedCandidate>,
 }
 
+/// Where a refresh of the account stands. Its many requests run in parts of
+/// a few, so what you write goes out between two of them.
+#[derive(Default)]
+enum Refreshing {
+    #[default]
+    Idle,
+    /// The devices are listed.
+    Listed(DeviceList),
+    /// The workspaces and the devices that wait are too.
+    Opened(DeviceList, Vec<AccountWorkspace>),
+    /// The account shows. The key upkeep of the workspace at `index` is
+    /// next, and `tasks` wait in the ones before.
+    Upkeep {
+        index: usize,
+        step: UpkeepStep,
+        tasks: Vec<(crate::sync::upkeep::Task, std::ops::Range<Duration>)>,
+    },
+}
+
+/// What the key upkeep of one workspace does next.
+#[derive(Clone, Copy)]
+enum UpkeepStep {
+    Policy,
+    Keys,
+    Tasks,
+}
+
 struct Driver {
     shared: Arc<Shared>,
     app_data: PathBuf,
@@ -606,6 +803,13 @@ struct Driver {
     offer: Option<OutstandingOffer>,
     recovery: Option<Recovery>,
     last_refresh: Option<Instant>,
+    refreshing: Refreshing,
+    /// When the last part of a refresh, or of the Members section's, ended.
+    last_part: Option<Instant>,
+    /// Whether the last part was the Members section's. It and the account
+    /// take turns, so a refresh on a slow connection never keeps the
+    /// section waiting.
+    members_last: bool,
     upkeep: Upkeep,
     /// The open workspace's sync.
     folder: Folder,
@@ -811,7 +1015,10 @@ pub(crate) fn added_member_lines(added: &[(Id, Id)]) -> Vec<String> {
 }
 
 impl Driver {
-    fn run(mut self, actions: Receiver<Message>) {
+    /// Handles messages and runs the rounds. Once the app lets go of the
+    /// account, the last words go to the disk before anything else that
+    /// waits, and `says` hears of it.
+    fn run(mut self, actions: Receiver<Message>, says: Sender<()>) {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -821,45 +1028,73 @@ impl Driver {
             });
             return;
         };
-        runtime.block_on(self.resume());
+        let mut work = Work {
+            runtime,
+            leaving: self.shared.leaving.subscribe(),
+            dropped: false,
+        };
+        let mut says = Some(says);
+        work.run(Box::pin(self.resume()));
         loop {
-            // While a note is open, its edits and cursors can't wait a tick.
-            let wait = if self.folder.text_active() || self.shared.text.has_work() {
+            if work.is_leaving() {
+                self.last_turn(&mut work, &mut says);
+            }
+            // What was dropped or failed halfway can't go on, and the process
+            // ends.
+            if work.dropped {
+                return;
+            }
+            // While a note is open, its edits and cursors can't wait a tick,
+            // and neither can what the realtime channel brings.
+            let wait = if self.folder.followed() {
+                LIVE_WAIT
+            } else if self.folder.text_active() || self.shared.text.has_work() {
                 TEXT_WAIT
+            } else if !matches!(self.refreshing, Refreshing::Idle) {
+                PART_GAP
             } else {
                 TICK
             };
             match actions.recv_timeout(wait) {
-                Ok(Message::Account(action)) => runtime.block_on(self.handle(action)),
-                Ok(Message::Folder(action)) => runtime.block_on(async {
-                    self.folder
-                        .act(action, self.service.as_mut(), &self.app_data)
+                Ok(Message::Account(action)) => {
+                    work.run(Box::pin(self.handle(action)));
+                }
+                Ok(Message::Folder(action)) => {
+                    work.run(Box::pin(async {
+                        Box::pin(
+                            self.folder
+                                .act(action, self.service.as_mut(), &self.app_data),
+                        )
                         .await;
-                    if self.folder.take_session_ended() {
-                        self.session_ended();
-                    }
-                    if self.folder.take_reset_wanted() {
-                        self.handle(AccountAction::StartReset).await;
-                    }
-                }),
+                        if self.folder.take_session_ended() {
+                            self.session_ended();
+                        }
+                        if self.folder.take_reset_wanted() {
+                            Box::pin(self.handle(AccountAction::StartReset)).await;
+                        }
+                        // What you answered goes out in the next round, rather
+                        // than at the minute's pull.
+                        self.shared.interrupt.notify_one();
+                    }));
+                }
                 Ok(Message::Share(number, action)) => {
                     self.sharing.reaching = self.reconnect.is_some();
-                    runtime.block_on(self.sharing.act(
+                    work.run(Box::pin(self.sharing.act(
                         action,
                         self.service.as_mut(),
                         &mut self.folder,
                         &self.app_data,
-                    ));
+                    )));
                     self.shared.show_share(number, self.sharing.screen.clone());
                 }
                 Ok(Message::Members(action)) => {
                     self.membership.reaching = self.reconnect.is_some();
-                    runtime.block_on(self.membership.act(
+                    work.run(Box::pin(self.membership.act(
                         action,
                         self.service.as_mut(),
                         &mut self.folder,
                         &self.app_data,
-                    ));
+                    )));
                     self.shared.show_members(self.membership.screen.clone());
                 }
                 #[cfg(feature = "test-hooks")]
@@ -867,7 +1102,13 @@ impl Driver {
                 #[cfg(feature = "test-hooks")]
                 Ok(Message::RefreshNow(done)) => {
                     self.last_refresh = None;
-                    runtime.block_on(self.tick());
+                    self.refreshing = Refreshing::Idle;
+                    self.last_part = None;
+                    work.run(Box::pin(self.tick()));
+                    while !matches!(self.refreshing, Refreshing::Idle) && !work.dropped {
+                        self.last_part = None;
+                        work.run(Box::pin(self.tick()));
+                    }
                     let _ = done.send(());
                 }
                 Ok(Message::Attach(engine)) => {
@@ -875,13 +1116,22 @@ impl Driver {
                         .attach(engine, self.service.as_ref(), &self.store, &self.app_data);
                     self.show_reset_waits();
                 }
+                Ok(Message::SaveTyping(says)) => {
+                    // Words typed from here on need a save of their own.
+                    self.shared.waiting_save().take();
+                    says.send_replace(Some(self.folder.sign_typing()));
+                }
+                // The last turn took it.
+                Err(RecvTimeoutError::Timeout) | Ok(Message::TextWork) if work.is_leaving() => {}
                 Err(RecvTimeoutError::Timeout) | Ok(Message::TextWork) => {
-                    runtime.block_on(self.tick());
-                    runtime.block_on(self.membership.tick(
-                        self.service.as_mut(),
-                        &mut self.folder,
-                        &self.app_data,
-                    ));
+                    // One part at a time, the account's or the section's.
+                    let asked = (self.membership.waits() || !self.members_last)
+                        && work.run(Box::pin(self.members_part())).unwrap_or_default();
+                    let part = self.last_part;
+                    work.run(Box::pin(self.tick()));
+                    if !asked && self.last_part == part {
+                        work.run(Box::pin(self.members_part()));
+                    }
                     self.shared.show_members(self.membership.screen.clone());
                     self.folder
                         .set_waiting_approvals(self.membership.requests(), self.requests.len());
@@ -896,19 +1146,23 @@ impl Driver {
                         && self.invited.is_none()
                         && self.download.is_none()
                         && !self.membership.waits();
-                    runtime.block_on(self.folder.round(
+                    let until = long.then(|| self.next_part());
+                    work.run(Box::pin(self.folder.round(
                         self.service.as_mut(),
                         &self.store,
                         &self.app_data,
-                        long.then(|| self.membership.next_listing()),
+                        until,
                         &self.shared.interrupt,
                         &self.shared.text,
-                    ));
+                    )));
                     if self.folder.take_session_ended() {
                         self.session_ended();
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.last_turn(&mut work, &mut says);
+                    return;
+                }
             }
             self.shared.show_folder(
                 self.folder
@@ -926,6 +1180,23 @@ impl Driver {
                 .run_blob_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = blob_site;
+        }
+    }
+
+    /// Saves what you typed last, once, and says so. Nothing may save sync's
+    /// state after a turn that failed.
+    fn last_turn(&mut self, work: &mut Work, says: &mut Option<Sender<()>>) {
+        if let Some(says) = says.take() {
+            let saved = if work.dropped {
+                self.folder.save_typing_of_dropped_round()
+            } else {
+                self.folder.save_typing()
+            };
+            if !saved {
+                tracing::error!("words you typed last may not be on disk");
+                work.dropped = true;
+            }
+            let _ = says.send(());
         }
     }
 
@@ -999,7 +1270,7 @@ impl Driver {
             AccountPhase::SignedIn(view) => view
                 .devices
                 .iter()
-                .map(|device| (device.device, device.keep_label()))
+                .map(|device| (device.device, device.title()))
                 .collect(),
             _ => BTreeMap::new(),
         }
@@ -1029,7 +1300,8 @@ impl Driver {
         self.drop_service();
         self.shared.update(|screen| {
             screen.busy = false;
-            screen.can_retry = true;
+            screen.can_retry = false;
+            screen.reconnecting = false;
             screen.problem = Some(super::SESSION_ENDED.to_owned());
             screen.phase = AccountPhase::SignedOut;
         });
@@ -1243,12 +1515,12 @@ impl Driver {
             let name = info
                 .profile
                 .and_then(|profile| check_profile(remote, &profile.0, None).ok())
-                .unwrap_or_else(|| format!("Workspace {}", short_id(&workspace)));
+                .unwrap_or_else(|| super::unnamed_workspace(&workspace));
             let folder = registry
                 .as_ref()
                 .and_then(|registry| registry.of_workspace(&server, &account, &workspace))
-                .map(|entry| entry.folder.clone())
-                .filter(|folder| folder.exists());
+                .filter(|entry| entry.folder.exists() && !entry.is_replaced())
+                .map(|entry| entry.folder.clone());
             rows.push(AccountWorkspace {
                 workspace,
                 name,
@@ -1383,27 +1655,137 @@ impl Driver {
 
     /// Reads the device list and the requests again and shows them.
     async fn refresh(&mut self) -> Result<(), SyncError> {
-        self.last_refresh = Some(Instant::now());
-        self.settle_workspaces().await;
-        let Some(service) = self.service.as_mut() else {
-            return Ok(());
-        };
-        let list = match service.device_list(&self.workspaces).await {
-            Ok(list) => list,
-            Err(SyncError::Refused { code, detail, .. }) if code == "device_removed" => {
-                return self.removed(detail).await;
+        self.refreshing = Refreshing::Idle;
+        loop {
+            self.refresh_part().await?;
+            if matches!(
+                self.refreshing,
+                Refreshing::Idle | Refreshing::Upkeep { .. }
+            ) {
+                self.refreshing = Refreshing::Idle;
+                return Ok(());
             }
-            Err(error) => return Err(error),
+        }
+    }
+
+    /// The next part of the Members section's work, if it's time for one.
+    /// The code of an approval you wait for never waits itself. Returns
+    /// whether it asked the server.
+    async fn members_part(&mut self) -> bool {
+        let waits = self.membership.waits();
+        if !waits && !self.part_due() {
+            return false;
+        }
+        let every = self.refresh_every();
+        let asked = self
+            .membership
+            .tick(
+                self.service.as_mut(),
+                &mut self.folder,
+                &self.app_data,
+                every,
+            )
+            .await;
+        if asked && !waits {
+            self.last_part = Some(Instant::now());
+            self.members_last = true;
+        }
+        asked
+    }
+
+    /// Whether the next part of a refresh may run: changes had their time
+    /// since the last one.
+    fn part_due(&self) -> bool {
+        self.last_part
+            .is_none_or(|at| at.elapsed() >= self.part_gap())
+    }
+
+    fn part_gap(&self) -> Duration {
+        if self.folder.busy(BUSY_FOR) {
+            PART_GAP_BUSY
+        } else {
+            PART_GAP
+        }
+    }
+
+    /// When this thread has a part of a refresh to run again.
+    fn next_part(&self) -> Instant {
+        let listing = self.membership.next_listing(self.refresh_every());
+        let refresh = if matches!(self.refreshing, Refreshing::Idle) {
+            self.last_refresh
+                .map_or_else(Instant::now, |at| at + self.refresh_every())
+        } else {
+            Instant::now()
         };
-        self.requests = service.pending_devices().await.unwrap_or_default();
-        let account_workspaces = self.list_workspaces().await;
-        self.folder.set_on_account(
-            account_workspaces
-                .iter()
-                .filter(|row| row.folder.is_none())
-                .map(|row| (row.workspace, row.name.clone()))
-                .collect(),
-        );
+        let gap = self
+            .last_part
+            .map_or_else(Instant::now, |at| at + self.part_gap());
+        listing.min(refresh).max(gap)
+    }
+
+    fn refresh_every(&self) -> Duration {
+        if self.folder.busy(BUSY_FOR) {
+            REFRESH_BUSY
+        } else {
+            REFRESH_EVERY
+        }
+    }
+
+    /// The next part of a refresh: a few requests.
+    async fn refresh_part(&mut self) -> Result<(), SyncError> {
+        match std::mem::take(&mut self.refreshing) {
+            Refreshing::Idle => {
+                self.last_refresh = Some(Instant::now());
+                self.settle_workspaces().await;
+                let Some(service) = self.service.as_mut() else {
+                    return Ok(());
+                };
+                let list = match service.device_list(&self.workspaces).await {
+                    Ok(list) => list,
+                    Err(SyncError::Refused { code, detail, .. }) if code == "device_removed" => {
+                        return self.removed(detail).await;
+                    }
+                    Err(error) => return Err(error),
+                };
+                self.refreshing = Refreshing::Listed(list);
+            }
+            Refreshing::Listed(list) => {
+                let Some(service) = self.service.as_mut() else {
+                    return Ok(());
+                };
+                self.requests = service.pending_devices().await.unwrap_or_default();
+                let account_workspaces = self.list_workspaces().await;
+                self.folder.set_on_account(
+                    account_workspaces
+                        .iter()
+                        .filter(|row| row.folder.is_none())
+                        .map(|row| (row.workspace, row.name.clone()))
+                        .collect(),
+                );
+                self.refreshing = Refreshing::Opened(list, account_workspaces);
+            }
+            Refreshing::Opened(list, account_workspaces) => {
+                self.show_account(list, account_workspaces).await?;
+                self.refreshing = Refreshing::Upkeep {
+                    index: 0,
+                    step: UpkeepStep::Policy,
+                    tasks: Vec::new(),
+                };
+            }
+            Refreshing::Upkeep { index, step, tasks } => {
+                self.keep_up(index, step, tasks).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Shows the account, once its devices are `list` and its workspaces
+    /// `account_workspaces`.
+    async fn show_account(
+        &mut self,
+        list: DeviceList,
+        account_workspaces: Vec<AccountWorkspace>,
+    ) -> Result<(), SyncError> {
         let Some(service) = self.service.as_mut() else {
             return Ok(());
         };
@@ -1447,39 +1829,15 @@ impl Driver {
         let two_chains = service.kept_heads().two_current_chains();
         let refused = service.kept_heads().refused_accounts();
         let this = service.credentials().keys.device();
-        let rows: Vec<_> = list.active.iter().chain(list.removed.iter()).collect();
-        let who = |id: &Id| -> String {
-            if *id == this {
-                "This computer".to_owned()
-            } else if rows
-                .iter()
-                .any(|row| row.card.device == *id && row.recovery)
-            {
-                "Recovery kit".to_owned()
-            } else {
-                "another device".to_owned()
-            }
-        };
         let short = |id: &Id| short_id(id);
         let mut devices = Vec::new();
-        for row in list.active.iter().chain(list.removed.iter()) {
-            let how = match row.added {
-                AddedBy::Genesis => "Started the account".to_owned(),
-                AddedBy::Approval(by) => format!("Added by {}", who(&by)),
-                AddedBy::Kit(by) => format!("Added with a recovery kit from {}", who(&by)),
-                AddedBy::Recovery(_) => "Recovered with a kit".to_owned(),
-            };
-            let how = match row.removed {
-                Some((_, by)) => format!("{how}. Removed by {}", who(&by)),
-                None => how,
-            };
+        for row in &list.active {
             devices.push(DeviceEntry {
                 device: row.card.device,
                 fingerprint: fingerprint(&row.fingerprint),
-                how,
                 this_device: row.card.device == this,
                 recovery: row.recovery,
-                removed: row.removed.is_some(),
+                removed: false,
             });
         }
         let changed: Vec<AlertEntry> = self
@@ -1604,7 +1962,7 @@ impl Driver {
     async fn handle(&mut self, action: AccountAction) {
         self.shared.update(|screen| screen.problem = None);
         self.settle_workspaces().await;
-        if let Err(error) = self.carry_out(action).await {
+        if let Err(error) = Box::pin(self.carry_out(action)).await {
             self.fail(&error);
         }
     }
@@ -1612,7 +1970,7 @@ impl Driver {
     async fn carry_out(&mut self, action: AccountAction) -> Result<(), SyncError> {
         match action {
             AccountAction::SetServer(text) => {
-                let problem = server_address(&text).err().map(str::to_owned);
+                let problem = sign_in_server(&text).err().map(str::to_owned);
                 self.shared.update(|screen| {
                     screen.server = text;
                     screen.server_problem = problem;
@@ -1625,7 +1983,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.server = server;
                 self.remember();
                 self.shared.update(|screen| screen.busy = true);
@@ -1874,7 +2232,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                let server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                let server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 let secret = Zeroizing::new(secret);
                 let kit = open_kit(&path, &secret)?;
                 self.server = server;
@@ -1978,7 +2336,7 @@ impl Driver {
                     .lock()
                     .map(|s| s.server.clone())
                     .unwrap_or_default();
-                self.server = server_address(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
+                self.server = sign_in_server(&typed).map_err(|e| SyncError::Invalid(e.into()))?;
                 self.shared.update(|screen| screen.busy = true);
                 self.start_sign_in(Purpose::Reset).await?;
             }
@@ -2187,7 +2545,12 @@ impl Driver {
             {
                 self.session_ended();
             }
-            Err(error) => self.fail(&error),
+            Err(error) => {
+                if matches!(error, SyncError::Network(_)) {
+                    self.folder.connection_lost();
+                }
+                self.fail(&error);
+            }
         }
     }
 
@@ -2307,12 +2670,15 @@ impl Driver {
                 }
             }
         }
-        let stale = self
-            .last_refresh
-            .is_none_or(|at| at.elapsed() > Duration::from_secs(10));
-        if self.service.is_some() && self.offer.is_none() && stale {
-            self.refresh().await?;
-            self.keep_up().await;
+        let due = !matches!(self.refreshing, Refreshing::Idle)
+            || self
+                .last_refresh
+                .is_none_or(|at| at.elapsed() >= self.refresh_every());
+        if self.service.is_some() && self.offer.is_none() && due && self.part_due() {
+            let part = self.refresh_part().await;
+            self.last_part = Some(Instant::now());
+            self.members_last = false;
+            part?;
         }
         Ok(())
     }
@@ -2595,23 +2961,46 @@ impl Driver {
     /// accounts, pending rotations and re-wrap requests in each workspace,
     /// each carried out once its random wait passes. A failure waits for
     /// the next round and goes to the diagnostic log.
-    async fn keep_up(&mut self) {
+    async fn keep_up(
+        &mut self,
+        index: usize,
+        step: UpkeepStep,
+        mut tasks: Vec<(crate::sync::upkeep::Task, std::ops::Range<Duration>)>,
+    ) {
         let Some(service) = self.service.as_mut() else {
             return;
         };
-        let mut waiting = Vec::new();
-        for remote in self.workspaces.iter_mut() {
-            if service.workspace_held(remote.workspace) {
-                continue;
-            }
-            match service.upkeep_waiting(remote).await {
-                Ok(tasks) => waiting.extend(tasks),
-                Err(error) => {
-                    tracing::warn!(kind = ?error.code(), "key upkeep couldn't read a workspace");
+        if let Some(remote) = self.workspaces.get_mut(index) {
+            let done = if service.workspace_held(remote.workspace) {
+                Ok(None)
+            } else {
+                match step {
+                    UpkeepStep::Policy => service
+                        .refresh_policy(remote)
+                        .await
+                        .map(|_| Some(UpkeepStep::Keys)),
+                    UpkeepStep::Keys => service
+                        .refresh_keys(remote)
+                        .await
+                        .map(|_| Some(UpkeepStep::Tasks)),
+                    UpkeepStep::Tasks => service.upkeep_known(remote).await.map(|waiting| {
+                        tasks.extend(waiting);
+                        None
+                    }),
                 }
-            }
+            };
+            let next = done.unwrap_or_else(|error| {
+                tracing::warn!(kind = ?error.code(), "key upkeep couldn't read a workspace");
+                None
+            });
+            self.refreshing = Refreshing::Upkeep {
+                index: if next.is_some() { index } else { index + 1 },
+                step: next.unwrap_or(UpkeepStep::Policy),
+                tasks,
+            };
+            return;
         }
-        for task in self.upkeep.plan(waiting, Instant::now()) {
+        for task in self.upkeep.plan(tasks, Instant::now()) {
             let Some(remote) = self
                 .workspaces
                 .iter_mut()

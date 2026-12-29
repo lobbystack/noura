@@ -319,7 +319,7 @@ export const post: Record<Locale, BlogPost> = {
 				],
 				bullets: [
 					'Calendrier affiche des grilles interactives mois, semaine et jour avec vos tâches datées directement depuis votre dossier Markdown.',
-					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Tout (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
+					'Tâches propose les vues Aujourd’hui (Today), 7 prochains jours (Next 7 days), Toutes (All) et Mes listes (My lists) avec échéances, priorités et liens directs vers vos notes.',
 					'Projets structure le travail en vues Tableau (Board), Liste (List) et Fichiers (Files) adossées aux mêmes fichiers ordinaires.',
 					'Dictée et Transcription de réunions captent le micro ou l’audio système hors ligne sur votre ordinateur et écrivent une transcription Markdown propre sur disque, sans envoi vers un nuage.',
 				],
@@ -555,7 +555,7 @@ export const post: Record<Locale, BlogPost> = {
 					'Tareas, Proyectos, Calendario, transcripción sin conexión y plugins WebAssembly aislados',
 				paragraphs: [
 					'UpNote incluye un filtro Todo sencillo sobre las casillas de tus notas, pero no va más allá de tomar notas. Cuadrículas de calendario, tableros de proyecto, dictado sin conexión, transcripción de reuniones, plugins y API pública quedan fuera de su alcance.',
-					'Noura reúne archivos, búsqueda de texto completo, editor Markdown visual y motor de voz local en un núcleo compacto en Rust, y entrega cada flujo adicional como un plugin WebAssembly opcional y reemplazable en Wasmtime bajo el mismo límite de permisos disponible para desarrolladores en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+					'Noura reúne archivos, búsqueda de texto completo, editor Markdown visual y motor de voz local en un núcleo compacto en Rust, y entrega cada flujo adicional como un plugin WebAssembly opcional y reemplazable en Wasmtime bajo el mismo límite de permisos disponible para desarrolladores en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Ajustes > Complementos:',
 				],
 				bullets: [
 					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tareas con fecha directo desde tu carpeta Markdown.',

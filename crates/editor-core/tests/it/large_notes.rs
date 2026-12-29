@@ -157,6 +157,24 @@ fn typing_in_the_1_mb_note_never_waits_for_a_full_parse() {
     assert_eq!(doc.parse_stats().full_parses, opened.full_parses);
 }
 
+/// Starting a list under a line of text, one key at a time, in a note
+/// large enough to reparse in place.
+#[test]
+fn a_list_started_under_a_line_reparses_in_place_as_a_full_parse_reads_it() {
+    let note: String = (0..40)
+        .map(|n| format!("## Day {n}\n\nNotes for day {n}.\n\n"))
+        .collect();
+    let mut doc = MdDoc::new(&note);
+    doc.set_large_note_bytes(0);
+    doc.hold_background_parses(true);
+    let day = after(&doc, "Notes for day 20.");
+    caret_at(&mut doc, day);
+    for typed in ["\n", "-", " ", "m", "i", "l", "k"] {
+        type_text(&mut doc, typed);
+        assert_matches_fresh_parse(&mut doc);
+    }
+}
+
 #[test]
 fn a_background_parse_of_text_that_changed_since_is_dropped() {
     let note: String = (0..400)

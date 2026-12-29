@@ -94,15 +94,30 @@ impl SpeechModelSection {
 /// Settings > Speech's model list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpeechModelsPage {
-    /// The grade columns, as ISO 639-1 codes: English, then the language
-    /// you speak when it isn't English.
+    /// The grade columns, as ISO 639-1 codes: English, then the others of
+    /// [`App::speech_languages`].
     pub languages: Vec<String>,
     /// The sections with their rows. While nothing narrows the list, On
     /// this computer shows even when empty; otherwise empty sections go.
     pub sections: Vec<(SpeechModelSection, Vec<SpeechModelRow>)>,
 }
 
-/// A plugin's shortcut as Settings > Speech lists it.
+/// The speech model to download first, while this computer has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstSpeechModel {
+    pub id: String,
+    pub name: String,
+    /// Bytes.
+    pub size: u64,
+    /// The languages it's recommended for, as ISO 639-1 codes.
+    pub languages: Vec<String>,
+    /// Bytes so far and in all, while it downloads.
+    pub downloading: Option<(u64, u64)>,
+    /// Why the last download failed.
+    pub problem: Option<String>,
+}
+
+/// A plugin's shortcut as its page in Settings lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeechShortcut {
     pub plugin: String,
@@ -124,9 +139,6 @@ pub enum ShortcutStatus {
     On,
     /// The system refused the keys, as when another app holds them.
     Refused,
-    /// Its plugin is installed here and off in the open workspace, so
-    /// the keys do nothing.
-    PluginOff,
 }
 
 /// The wait in seconds under which a model earns each bar, as Handy draws
@@ -228,33 +240,35 @@ impl App {
         self.speech_kernel().speech.state().language
     }
 
+    /// The languages models are recommended for, as ISO 639-1 codes: the
+    /// one you speak, or until you set it, Noura's and the computer's.
+    pub fn speech_languages(&self) -> Vec<String> {
+        self.speech_kernel().speech.languages(None)
+    }
+
     pub fn set_speech_language(&mut self, language: Option<&str>) -> Result<(), AppError> {
         let kernel = self.speech_kernel();
         kernel
             .speech
             .set_language(language.map(str::to_owned))
-            .map_err(speech_error)
+            .map_err(speech_error)?;
+        kernel.models_changed();
+        Ok(())
     }
 
     /// The models for Settings > Speech, narrowed by `filter`, in their
-    /// sections and graded for English and the language you speak.
+    /// sections and graded for English and [`Self::speech_languages`].
     pub fn speech_models(&self, filter: &SpeechModelFilter) -> SpeechModelsPage {
         let kernel = self.speech_kernel();
-        let language = kernel
-            .speech
-            .state()
-            .language
-            .unwrap_or_else(|| "en".to_owned());
+        let spoken = kernel.speech.languages(None);
         let mut languages = vec!["en".to_owned()];
-        if language != "en" {
-            languages.push(language.clone());
-        }
+        languages.extend(spoken.iter().filter(|code| *code != "en").cloned());
         let selected = kernel.speech.selected_model().map(|model| model.id.clone());
         let narrows = filter.narrows();
         let mut here = Vec::new();
         let mut yours = Vec::new();
         let mut others = Vec::new();
-        for row in kernel.speech.models(Some(&language)) {
+        for row in kernel.speech.models(None) {
             let model = row.model;
             if (filter.live_preview && !model.streaming)
                 || (filter.translates && !model.translation)
@@ -262,7 +276,7 @@ impl App {
             {
                 continue;
             }
-            let cost = model.cost(&language);
+            let cost: Option<f64> = spoken.iter().map(|code| model.cost(code)).sum();
             let shown = SpeechModelRow {
                 id: model.id.clone(),
                 name: model.name.clone(),
@@ -316,6 +330,32 @@ impl App {
         }
     }
 
+    /// The model to download before Dictation or Transcription can work:
+    /// the one downloading now, or else the one recommended for
+    /// [`Self::speech_languages`]. None once this computer has a model.
+    pub fn first_speech_model(&self) -> Option<FirstSpeechModel> {
+        let speech = &self.speech_kernel().speech;
+        let rows = speech.models(None);
+        if rows.iter().any(|row| row.downloaded) {
+            return None;
+        }
+        let row = rows
+            .iter()
+            .find(|row| row.downloading.is_some())
+            .or_else(|| rows.iter().find(|row| row.recommended))
+            .or_else(|| rows.first())?;
+        let mut languages = speech.languages(None);
+        languages.retain(|code| row.model.cost(code).is_some());
+        Some(FirstSpeechModel {
+            id: row.model.id.clone(),
+            name: row.model.name.clone(),
+            size: row.model.file.size,
+            languages,
+            downloading: row.downloading,
+            problem: row.problem.clone(),
+        })
+    }
+
     /// Use the downloaded model `id` for speech, in every plugin.
     pub fn select_speech_model(&mut self, id: &str) -> Result<(), AppError> {
         let kernel = self.speech_kernel();
@@ -344,34 +384,25 @@ impl App {
         self.session.plugins().shortcuts().running
     }
 
-    /// The shortcuts Settings > Speech lists: those of the running
-    /// plugins, with whether the system took their keys, then those of
-    /// the plugins installed here that are off in the open workspace.
+    /// The shortcuts the Speech settings list: those of the running
+    /// plugins, with whether the system took their keys. A plugin that's
+    /// off shows none.
     pub fn speech_shortcuts(&self) -> Vec<SpeechShortcut> {
         let kernel = self.speech_kernel();
         let shortcuts = self.session.plugins().shortcuts();
-        let row = |shortcut: GlobalShortcut, status: ShortcutStatus| SpeechShortcut {
+        let row = |shortcut: &GlobalShortcut| SpeechShortcut {
             plugin_name: shortcuts.name(&shortcut.plugin),
-            plugin: shortcut.plugin,
-            id: shortcut.id,
-            title: shortcut.title,
-            keys: shortcut.keys,
-            declared: shortcut.declared,
-            status,
-        };
-        let running = shortcuts.running.iter().cloned().map(|shortcut| {
-            let status = match kernel.registered(&shortcut.plugin, &shortcut.id) {
+            plugin: shortcut.plugin.clone(),
+            id: shortcut.id.clone(),
+            title: shortcut.title.clone(),
+            keys: shortcut.keys.clone(),
+            declared: shortcut.declared.clone(),
+            status: match kernel.registered(&shortcut.plugin, &shortcut.id) {
                 Some(false) => ShortcutStatus::Refused,
                 _ => ShortcutStatus::On,
-            };
-            row(shortcut, status)
-        });
-        let idle = shortcuts
-            .idle
-            .iter()
-            .cloned()
-            .map(|shortcut| row(shortcut, ShortcutStatus::PluginOff));
-        running.chain(idle).collect()
+            },
+        };
+        shortcuts.running.iter().map(row).collect()
     }
 
     /// Give `plugin`'s shortcut `id` the keys `keys`, such as `Ctrl+Alt+D`

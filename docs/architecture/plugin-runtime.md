@@ -23,11 +23,41 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. Noura makes eight plugins, which live in `crates/plugins/`. `calendar` and `tasks` ship inside the app. `chat`, `dictation`, `graph`, `orbs`, `projects` and `transcription` [download when you add them](#plugins-that-download). All eight are vouched for by the same signed app as the kernel, so Noura approves every capability they declare and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. Noura reads the two inside the app once, at launch, because `apt` and `dnf` replace those files while it runs. A debug build also watches them, so it reloads each one you build. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
+
+## Compile away from the windows
+
+Noura never compiles, loads or starts a plugin on a window's thread, or while it holds the plugin service's lock, which windows wait for. Debug builds panic when code breaks this rule. Every compile uses half the cores, so windows keep the rest.
+
+Turning a plugin on loads its compiled code on a thread of its own, or compiles it again when that code is missing. An install or an update compiles the new build and writes it whole to a work folder in the library. The next poll renames the folder into place and swaps the running plugin. The plugin's row shows a progress bar while its build installs, or once a load takes longer than 150 ms.
+
+A plugin has one load and one build on its way at most, and these rules decide what happens to a finished one:
+
+- Turning the plugin off or opening another workspace drops its load. Removing it drops its build too
+- A newer build of the plugin replaces one that is on its way. A second install from the dialog is refused until the first is in place
+- An update you approved installs only while that same build still waits in the plugin's row
+- A build or a load that fails leaves the version that runs as it is
+- A dropped build removes its work folder. If Noura quits first, the next launch removes it
+
+`crates/app-core/src/plugins/preparing.rs` holds this.
+
+## Plugins that download
+
+`crates/app-core/src/plugins/downloads.rs` fetches `<id>.noura-plugin.zip` from the GitHub release of the exact version that runs. The app carries each file's size and SHA-256, fixed when it was built, and checks both before it opens the archive. A file that matches gets the same approvals as a plugin inside the app. Any other file is refused, whoever published it. No server of Noura's takes part and no account is needed.
+
+The app downloads one of these plugins in three cases:
+
+- You add it in Settings > Plugins or choose it in the welcome dialog.
+- It's on in the open workspace, and this device lacks it. Noura Sync leaves `.noura/workspace.yaml` out, so this happens with a folder that came from another computer some other way, such as Git or a shared drive, and with a choice made offline. A plugin you removed from this device stays away until you add it again.
+- It's on in the open workspace, and this device has the build of another version of Noura.
+
+The MCP server never downloads one. A download that can't reach GitHub is tried again after 1, 5, 15 and 60 minutes. The workspace, the other plugins and an earlier build of the same plugin keep running meanwhile.
+
+The code lands in the plugin library in the app data, outside the app, so an update of Noura never takes it away. One download serves every workspace on the device, and works offline from then on. Before Noura restarts for an update, it fetches the files the new version expects. Removing a plugin deletes its code and approvals from the device and leaves `enabled_plugins` and every workspace file alone.
 
 ## Turn plugins on and off
 
-`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing.
+`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. A new one starts with `DEFAULT_PLUGINS` in `crates/local-core/src/engine.rs`, which are Calendar and Tasks, unless you chose others in the welcome dialog. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing, unless it's one of the six that Noura [downloads](#plugins-that-download).
 
 Turning a plugin on or off in Settings writes `enabled_plugins` through the engine's revision-checked `manifest_update`, then starts or stops the plugin. The engine adopts an outside edit of the manifest and emits `workspace:manifest-updated`. Running plugins change only when you open a workspace, turn a plugin on or off, or install or update one. A tool call checks the manifest again and refuses to run a plugin the workspace turned off.
 
@@ -74,7 +104,7 @@ A run is yours when you started it by sending a message in Chat or to an Orb on 
 | Not yours, and you wrote to it or answered its question | No |
 | Yours, and another plugin wrote to it or answered its question | Not from then on |
 | It answers messages that waited when the run before it ended | Yes, if you sent every one of them |
-| Resume, which answers your last message again | Yes, if you pressed it and the run that answered that message was yours |
+| `resume`, which answers your last message again | Yes, if Chat or Orbs called it and the run that answered that message was yours |
 
 The list keeps the last 500 runs and 500 messages.
 
@@ -102,7 +132,7 @@ The question's title names what's new, and the lines under it name the rest of w
 
 ### What the chat shows
 
-An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects gets no second line.
+An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects, or whose only reach is your AI providers, gets no second line.
 
 `install_plugin` puts the facts in the `can_do` field of its result, and `ai/can_do.rs` words them in the language of the page. The only text from the plugin is its name, its hosts and the IDs of plugins whose commands it runs. There's nothing to click on the second line. **Undo run** stays with the answer.
 
@@ -137,7 +167,7 @@ These hold in every run, yours included:
 
 Names compare by how they look (Unicode's confusable skeletons), and each is written in one script, so `Météo` and `天気のメモ` work and a Latin name with one Cyrillic letter doesn't. A title that a plugin changes later to a refused one shows the plugin's own name instead.
 
-A build's files must be regular files inside its folder. The manifest takes up to 64 KB and the component up to 16 MB. A plugin built with the TypeScript kit is about 2 MB. Builds compile one at a time on half the cores.
+A build's files must be regular files inside its folder. The manifest takes up to 64 KB and the component up to 16 MB. A plugin built with the TypeScript kit is about 2 MB. Builds that the AI makes compile one at a time.
 
 ### What the record says
 
@@ -160,8 +190,8 @@ The code and its record stay on the device that ran the run. `enabled_plugins` s
 A new feature starts as a plugin, and moves into the kernel only for what the sandbox can't give a plugin. Take the first lane that fits:
 
 1. **A plugin on today's interfaces**: the `noura:plugin` interfaces already offer what the feature needs. Tasks, Projects and Calendar sit here.
-2. **A plugin on a wider interface**: the kernel already holds the data or the service, but no interface reaches it. Add a call to the WIT under `crates/plugin-sdk/wit`, behind a capability, and keep the feature in a plugin. Noura added the `events` interface this way, so Transcription can start Orbs.
-3. **A kernel engine behind a capability**: the work needs something the sandbox can't give a plugin. Put that engine in the kernel and keep the feature in a plugin that calls it through a new capability. Speech set the pattern: `crates/speech` records audio and runs the models, while Dictation and Transcription decide what to do with the text.
+2. **A plugin on a wider interface**: the kernel already holds the data or the service, but no interface reaches it. Add a call to the WIT under `crates/plugin-sdk/wit`, behind a capability, and keep the feature in a plugin. Noura added the `events` interface this way, so Transcription can start Orbs, and the `links` interface, so Graph can list every link at once.
+3. **A kernel engine behind a capability**: the work needs something the sandbox can't give a plugin. Put that engine in the kernel and keep the feature in a plugin that calls it through a new capability. Speech set the pattern: `crates/speech` records audio and runs the models, while Dictation and Transcription decide what to do with the text. The `graph` interface works the same way: `crates/graph-layout` places the dots and `crates/app-ui` draws them, while Graph decides which files show and in what color.
 4. **A kernel feature**: only the parts the glossary lists under Kernel. Adding to that list takes a new architecture decision record.
 
 The sandbox can't give a plugin these six things:
@@ -179,7 +209,7 @@ An engine in lane 3 follows three rules:
 - Its capability suits any plugin, and third-party plugins get it under the same approval as Noura's own.
 - The plugin keeps the product decisions: what to record, what to write to the workspace and what to show.
 
-The plugins that ship with Noura run in the same sandbox and reach the kernel through the same capabilities. When a feature needs native code, that code goes into a kernel engine, so no plugin runs a sidecar process of its own.
+The plugins Noura makes run in the same sandbox and reach the kernel through the same capabilities. When a feature needs native code, that code goes into a kernel engine, so no plugin runs a sidecar process of its own.
 
 ## Storage contract
 
@@ -206,7 +236,9 @@ Noura 0.4 kept each plugin's settings as an object of the plugin's own type amon
 
 Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
 
-Windows read what plugins show from a frame. After each change, the plugin service in `app-core` makes a new frame holding the rail pages, the views of each page, sidebar section, Inbox section and Settings page, the palette commands and the tools. A frame stays the same after Noura makes it, so a window draws a whole pass from the frame it took while the plugins draw again on their threads, and the next frame shows what they drew. Each call into the service holds its lock for that one operation. A window draws from the frame it took without the lock, but at the start of each frame it polls the service, and the poll takes the same lock as an install, a review in the install dialog and the install of the plugins that ship with Noura. While one of those runs, for example while a review compiles a plugin from a folder, a window's next poll waits for it. Virtual list rows and properties panels ask the plugin for more as they show, so they don't come from the frame.
+Windows read what plugins show from a frame. After each change, the plugin service in `app-core` makes a new frame holding the rail pages, the views of each page, sidebar section, Inbox section and Settings page, the palette commands and the tools. A frame stays the same after Noura makes it, so a window draws a whole pass from the frame it took while the plugins draw again on their threads, and the next frame shows what they drew. When files change, only the plugins the change can concern draw again: the host notes which types, objects, paths and links each plugin has read, and compares them with the files that changed. A plugin that lists files draws again when one appears, goes away or is renamed, not when the text of a file it never read changes. Each call into the service holds its lock for that one operation. A window draws from the frame it took without the lock, but it polls the service under the lock at the start of each frame, so [nothing slow runs under it](#compile-away-from-the-windows). Virtual list rows and properties panels ask the plugin for more as they show, so they don't come from the frame.
+
+When files change, a running plugin draws its views again, except its pages that nobody looks at. A page is on screen when a window read it from a frame since the plugin last drew it, so a page in a background tab, a hidden side panel or a covered window doesn't count. A page that just left the screen may draw once more. The first window to show a page that missed a change shows its last drawing for a moment, and the plugin draws it right away. Sidebar sections, Inbox sections and Settings pages draw with every change, and so does everything after an event, a command, an AI run or speech. `crates/app-core/src/plugins/shown.rs` holds this.
 
 The `navigation` interface opens pages and objects only in answer to something you did.
 

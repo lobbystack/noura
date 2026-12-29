@@ -111,6 +111,9 @@ fn changes_in_words() {
     ] {
         assert_eq!(changed(&change, &none()), [expected]);
     }
+    // Asking again says so, instead of taking away "Stop asking".
+    let auto = with(&|c| c.approval = ApprovalMode::Auto);
+    assert_eq!(changed(&none(), &auto), ["+ Ask before changes"]);
     // `reads` widening to the whole workspace adds that line and drops the
     // folder it held.
     assert_eq!(
@@ -322,7 +325,7 @@ fn approval_on_another_device_clears_the_item() {
     );
     let items = app.waiting();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].line(), "Meetings is paused");
+    assert_eq!(items[0].line(), "Allow Meetings to run?");
     assert!(matches!(items[0].kind, WaitingKind::Review { .. }));
     assert_eq!(
         app.waiting_detail(&items[0]),

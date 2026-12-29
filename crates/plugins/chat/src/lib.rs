@@ -52,12 +52,10 @@ struct State {
     unsent: BTreeMap<String, String>,
     /// Why the last action in the thread failed.
     notice: Option<String>,
-    /// The chat being renamed in the sidebar and its revision.
-    renaming: Option<(String, String)>,
+    /// The chat being renamed in the sidebar, by stable ID.
+    renaming: Option<String>,
     /// Why the last sidebar action failed.
     sidebar_notice: Option<String>,
-    /// Choices of the pending question, by button node ID.
-    choices: BTreeMap<String, String>,
     /// The run opened in the run view, if any.
     run: Option<String>,
     /// The run whose page is open and which has a message of yours waiting,
@@ -76,7 +74,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     notice: None,
     renaming: None,
     sidebar_notice: None,
-    choices: BTreeMap::new(),
     run: None,
     follows: None,
 });
@@ -157,21 +154,12 @@ impl Plugin for ChatPlugin {
     fn render_panel(object: String) -> Vec<Node> {
         let lang = locale::lang();
         let mut view = View::panel("chat-panel", Some("Chat"));
-        match chat_of(&object) {
-            Some(_) => {
-                view.button(
-                    View::ROOT,
-                    "open-chat",
-                    lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
-                );
-            }
-            None => {
-                view.text(
-                    View::ROOT,
-                    "where",
-                    lang.pick("Chat not found", "Chat introuvable", "Chat no encontrado"),
-                );
-            }
+        if chat_of(&object).is_some() {
+            view.button(
+                View::ROOT,
+                "open-chat",
+                lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
+            );
         }
         view.into_nodes()
     }
@@ -218,13 +206,13 @@ fn chat_of(object: &str) -> Option<String> {
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
-            Lang::Fr => {
-                format!("L'extension Chat ne dispose pas de l'autorisation {capability}.")
-            }
-            Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Chat needs a permission that's off. Check Settings > Plugins > Chat.",
+                "Il manque une autorisation à Chat. Vérifiez Réglages > Extensions > Chat.",
+                "A Chat le falta un permiso. Revisa Ajustes > Complementos > Chat.",
+            )
+            .to_owned(),
         Error::NotFound(_) => lang
             .pick(
                 "Noura can't find it.",

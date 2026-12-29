@@ -263,6 +263,20 @@ fn a_taken_name_says_so_under_the_field() {
 
     assert!(folder.join("Docs/Plan.md").exists());
     harness.get_by_label("A file with that name already exists in this folder.");
+    for (language, problem) in [
+        (
+            app_core::LanguageChoice::Fr,
+            "Un fichier de ce nom existe déjà dans ce dossier.",
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            "Ya existe un archivo con ese nombre en esta carpeta.",
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        harness.run_steps(4);
+        harness.get_by_label(problem);
+    }
 }
 
 #[test]

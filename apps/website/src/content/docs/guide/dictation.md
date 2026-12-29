@@ -12,7 +12,7 @@ The **Dictation** plugin transcribes speech from your microphone through Noura�
 
 ## Download a local speech model
 
-Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Meeting Transcription**.
+Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Transcription**.
 
 1. Open **Settings > Plugins** and select **Dictation** (toggle it on if it’s off).
 2. Under **Models**, pick your language from the dropdown in the top right to display accuracy grades (A through F) for that language.
@@ -36,12 +36,12 @@ Each model row displays language grades, a four-bar CPU speed meter, and disk si
 
 ## Configure the global shortcut and activation mode
 
-Press the global dictation shortcut from any app to start speaking:
+Press the global dictation shortcut from any app to start speaking. The default shortcut depends on your system:
 
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows and Linux**: <kbd>Ctrl+Space</kbd>
 
-To change the shortcut, open **Settings > Plugins > Dictation > Shortcuts**, click the current key binding, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
+To change the shortcut, open **Settings > Plugins > Dictation**, click **Change keys**, and press your new combination. Press <kbd>Esc</kbd> to keep the old shortcut, or click **Reset** to restore the plugin default.
 
 Choose how the shortcut controls recording:
 
@@ -49,14 +49,11 @@ Choose how the shortcut controls recording:
 - **Hold**: Record only while the shortcut is held down.
 - **Toggle**: Press once to start and press again to stop.
 
-## Add custom words and pick a paste method
+Noura inserts the text through the clipboard, then restores what the clipboard held. If the clipboard isn’t available, Noura types the text instead.
+
+## Add custom words
 
 Add domain terms, acronyms, or proper names to your custom words list in **Settings > Plugins > Dictation** to improve spelling accuracy in recognized text.
-
-Choose between two paste methods:
-
-- **Clipboard** (default): Inserts text through the clipboard and restores its prior contents afterward. On Linux, Noura restores the clipboard after a 500 ms timer.
-- **Typing**: Simulates keystrokes directly for apps that block paste commands.
 
 The menu bar icon exposes **Copy Last Dictation** plus model and language submenus so you can re-copy recent text or switch models without opening Settings.
 
@@ -64,7 +61,7 @@ The menu bar icon exposes **Copy Last Dictation** plus model and language submen
 
 Native audio capture, global shortcuts, and pasting into other apps depend on operating system permissions.
 
-- **macOS**: Grant **Microphone** access for recording and **Accessibility** access so Noura can paste or type text into other apps. Noura prompts the first time each permission is needed.
+- **macOS**: Grant **Microphone** access for recording and **Accessibility** access so Noura can insert text into other apps. Noura prompts the first time each permission is needed.
 - **Linux X11 and Wayland**: Under Wayland, apps can’t monitor global keys directly. Noura registers shortcuts through the desktop’s GlobalShortcuts portal (which asks you once to confirm). On desktops without that portal, bind `noura --toggle-dictation` inside your desktop shortcut settings. Each invocation sends a press followed by a release.
 - **Linux Wayland pasting**: Install `wtype`, `dotool`, or `ydotool` so Noura can deliver paste keystrokes into other apps under Wayland.
 

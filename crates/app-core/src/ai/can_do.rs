@@ -7,7 +7,7 @@ use plugin_host::Capability;
 use serde::{Deserialize, Serialize};
 
 use super::copy::one_line;
-use crate::{format_in, i18n::Lang, plugins::SHIPPED_PLUGINS};
+use crate::{format_in, i18n::Lang, plugins::noura_plugins};
 
 /// The field of `install_plugin`'s result that holds it.
 pub(super) const FIELD: &str = "can_do";
@@ -22,13 +22,8 @@ const MOST_NAMED: usize = 8;
 pub(super) struct CanDo {
     #[serde(skip_serializing_if = "is_false")]
     reads: bool,
-    /// It could copy text from private folders to where others read it.
-    #[serde(skip_serializing_if = "is_false")]
-    shares: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     hosts: Vec<String>,
-    #[serde(skip_serializing_if = "is_false")]
-    ai: bool,
     #[serde(skip_serializing_if = "is_false")]
     records: bool,
     #[serde(skip_serializing_if = "is_false")]
@@ -50,19 +45,16 @@ fn is_zero(value: &usize) -> bool {
 }
 
 impl CanDo {
-    /// What `added` lets the plugin do, with `files` that it takes over,
-    /// and whether it `shares` text from private folders.
-    pub(super) fn of(added: &[Capability], files: usize, shares: bool) -> Self {
+    /// What `added` lets the plugin do, with `files` that it takes over.
+    pub(super) fn of(added: &[Capability], files: usize) -> Self {
         let mut can = Self {
             files,
-            shares,
             ..Self::default()
         };
         for capability in added {
             match capability {
                 Capability::WorkspaceRead => can.reads = true,
                 Capability::Network { hosts } => can.hosts.extend(hosts.iter().cloned()),
-                Capability::Ai => can.ai = true,
                 Capability::Speech => can.records = true,
                 Capability::Paste => can.pastes = true,
                 Capability::Commands { targets } => {
@@ -87,17 +79,9 @@ impl CanDo {
     /// it says that this is new.
     pub(super) fn line(&self, updated: bool, lang: Lang) -> Option<String> {
         let mut said: Vec<String> = Vec::new();
-        let mut say = |en, fr, es| said.push(lang.pick(en, fr, es).to_owned());
         if self.reads {
-            say("Reads your notes.", "Lit vos notes.", "Lee tus notas.");
-        }
-        if self.shares {
-            say(
-                "Could copy text from private folders into files others can read.",
-                "Pourrait copier du texte de dossiers privés dans des fichiers que d'autres \
-                 peuvent lire.",
-                "Podría copiar texto de carpetas privadas a archivos que otros pueden leer.",
-            );
+            let reads = lang.pick("Reads your notes.", "Lit vos notes.", "Lee tus notas.");
+            said.push(reads.to_owned());
         }
         if !self.hosts.is_empty() {
             let hosts = named(self.hosts.iter().map(|host| one_line(host)).collect(), lang);
@@ -109,13 +93,6 @@ impl CanDo {
             ));
         }
         let mut say = |en, fr, es| said.push(lang.pick(en, fr, es).to_owned());
-        if self.ai {
-            say(
-                "Sends content to your AI providers and runs your Orbs.",
-                "Envoie du contenu à vos fournisseurs d'IA et lance vos Orbs.",
-                "Envía contenido a tus proveedores de IA y ejecuta tus Orbs.",
-            );
-        }
         if self.records {
             say(
                 "Records your microphone and computer audio.",
@@ -179,9 +156,8 @@ impl CanDo {
 }
 
 fn plugin_name(id: &str, lang: Lang) -> String {
-    SHIPPED_PLUGINS
-        .iter()
-        .find(|(shipped, _)| *shipped == id)
+    noura_plugins()
+        .find(|(known, _)| *known == id)
         .map_or_else(|| one_line(id), |(_, name)| lang.message(name).into_owned())
 }
 
@@ -225,7 +201,6 @@ mod tests {
                 network(&["api.sunrise-sunset.org"]),
             ],
             0,
-            false,
         );
         for (lang, added, updated) in [
             (
@@ -253,7 +228,6 @@ mod tests {
     fn everything_it_can_do_gets_a_sentence() {
         let all = CanDo::of(
             &[
-                Capability::Ai,
                 Capability::Speech,
                 Capability::Paste,
                 Capability::Commands {
@@ -265,15 +239,12 @@ mod tests {
                 },
             ],
             2,
-            true,
         );
         assert_eq!(
             all.line(false, Lang::En).as_deref(),
             Some(
-                "Could copy text from private folders into files others can read. Sends content \
-                 to your AI providers and runs your Orbs. Records your microphone and computer \
-                 audio. Pastes into other apps. Uses Tasks and beds. Can change 2 files you \
-                 already have."
+                "Records your microphone and computer audio. Pastes into other apps. Uses Tasks \
+                 and beds. Can change 2 files you already have."
             )
         );
         assert!(
@@ -287,7 +258,10 @@ mod tests {
 
     #[test]
     fn a_plugin_that_keeps_to_itself_gets_no_line() {
-        let plain = CanDo::of(&[Capability::Views, Capability::ObjectTypes], 0, false);
+        let plain = CanDo::of(
+            &[Capability::Views, Capability::ObjectTypes, Capability::Ai],
+            0,
+        );
         assert!(plain.is_empty());
         assert_eq!(plain.line(false, Lang::En), None);
         assert_eq!(plain.line(true, Lang::Fr), None);
@@ -297,7 +271,7 @@ mod tests {
     fn a_long_list_of_hosts_is_counted() {
         let hosts: Vec<String> = (0..12).map(|number| format!("h{number}.example")).collect();
         let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
-        let line = CanDo::of(&[network(&hosts)], 0, false)
+        let line = CanDo::of(&[network(&hosts)], 0)
             .line(false, Lang::En)
             .unwrap();
         assert!(line.ends_with("h6.example and 5 more."), "{line}");

@@ -1263,6 +1263,10 @@ pub(crate) fn is_markdown(relative_path: &str) -> bool {
 /// A name folded for sorting: lowercase and without accents, so "Émile"
 /// sorts with "emile", as the legacy app's base-sensitivity collator does.
 pub(crate) fn sort_key(name: &str) -> String {
+    // Search folds every matching file's name at each keystroke.
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
     name.nfd()
         .filter(|character| !is_combining_mark(*character))
         .flat_map(char::to_lowercase)

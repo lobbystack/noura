@@ -28,6 +28,13 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 pub struct MemorySecrets(Mutex<HashMap<String, String>>);
 
+impl MemorySecrets {
+    /// Everything it holds, for a device that goes on in another process.
+    pub fn all(&self) -> HashMap<String, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 impl SyncCredentials for MemorySecrets {
     fn read(&self, reference: &str) -> local_core::Result<Zeroizing<String>> {
         self.read_optional(reference)?.ok_or_else(|| {
@@ -1738,27 +1745,25 @@ pub async fn approve_new<B: Backend>(
         .into_iter()
         .find(|p| p.fingerprint == fingerprint)
         .expect("the request");
-    let mut offer = approver
-        .service
-        .offer_approval(&pending, workspaces)
+    let mut offer = Box::pin(approver.service.offer_approval(&pending, workspaces))
         .await
         .expect("offered");
     let app_core::sync::approval::CandidateStep::Code(code) =
-        new.candidate.poll().await.expect("polled")
+        Box::pin(new.candidate.poll()).await.expect("polled")
     else {
         panic!("a code");
     };
     assert_eq!(
-        approver.service.approval_code(&mut offer).await.unwrap(),
+        Box::pin(approver.service.approval_code(&mut offer))
+            .await
+            .unwrap(),
         Some(code)
     );
     new.candidate.confirm();
-    approver
-        .service
-        .confirm_approval(offer, workspaces)
+    Box::pin(approver.service.confirm_approval(offer, workspaces))
         .await
         .expect("committed");
-    new.joined(&server.base).await
+    Box::pin(new.joined(&server.base)).await
 }
 
 impl NewDesktop {
@@ -1801,6 +1806,14 @@ impl Folder {
             local_core::WorkspaceEngine::create_with_app_data(dir.path(), app_data.path())
                 .expect("the workspace opens"),
         );
+        // `NOURA_TEST_FILE_IDS` runs the sync tests with file IDs as Windows
+        // reports them, or as a volume without lasting ones does.
+        engine.stand_in_file_ids(match std::env::var("NOURA_TEST_FILE_IDS").as_deref() {
+            Ok("on-request") => Some(local_core::StandIn::OnRequest),
+            Ok("never") => Some(local_core::StandIn::Never),
+            Ok("linux") => Some(local_core::StandIn::Linux),
+            _ => None,
+        });
         let registry =
             app_core::sync::registry::Registry::open(app_data.path()).expect("the registry");
         Self {
@@ -1812,6 +1825,10 @@ impl Folder {
     }
 
     pub fn path(&self, relative: &str) -> PathBuf {
+        // Outside the workspace. Windows would take `..` for a folder's name.
+        if let Some(outside) = relative.strip_prefix("../") {
+            return self.app_data.path().join("outside").join(outside);
+        }
         self.dir.path().join(self.engine.sync_local_path(relative))
     }
 
@@ -1895,15 +1912,15 @@ pub async fn downloaded_folder(
     name: &str,
 ) -> (Folder, app_core::sync::workspace::WorkspaceSync) {
     let mut folder = Folder::new(name);
-    let mut sync = app_core::sync::workspace::WorkspaceSync::download(
+    let mut sync = Box::pin(app_core::sync::workspace::WorkspaceSync::download(
         service,
         folder.engine.clone(),
         workspace,
         &mut folder.registry,
-    )
+    ))
     .await
     .expect("the download starts");
-    sync.round(service, 0).await.expect("a round");
+    Box::pin(sync.round(service, 0)).await.expect("a round");
     (folder, sync)
 }
 
@@ -2104,7 +2121,11 @@ pub async fn rounds<B: Backend>(pair: &mut Pair<B>) {
 }
 
 pub async fn pair_of_accounts_on<B: Backend>(server: Server<B>) -> Pair<B> {
-    pair_of_accounts_with(server, sync_protocol::records::Role::Admin).await
+    Box::pin(pair_of_accounts_with(
+        server,
+        sync_protocol::records::Role::Admin,
+    ))
+    .await
 }
 
 /// A [`Pair`] on `server` whose desktop belongs to another account, a
@@ -2114,30 +2135,39 @@ pub async fn pair_of_accounts_with<B: Backend>(
     role: sync_protocol::records::Role,
 ) -> Pair<B> {
     let proxy = Proxy::start(&server.base).await;
-    let mut laptop = first_desktop(&server, "ana@example.com").await;
+    let mut laptop = Box::pin(first_desktop(&server, "ana@example.com")).await;
     let mut service = laptop.connect_through(&proxy.base).await;
     let mut a = Folder::new("Field notes");
     a.write("Plan.md", b"# Plan\n");
-    let mut sync_a = app_core::sync::workspace::WorkspaceSync::turn_on(
+    let mut sync_a = Box::pin(app_core::sync::workspace::WorkspaceSync::turn_on(
         &mut service,
         a.engine.clone(),
         "Field notes",
         &mut a.registry,
-    )
+    ))
     .await
     .expect("sync turns on");
-    sync_a.round(&mut service, 0).await.expect("a round");
+    Box::pin(sync_a.round(&mut service, 0))
+        .await
+        .expect("a round");
     let mut book =
         app_core::sync::invitations::InvitationBook::open(laptop.state.path(), laptop.id())
             .expect("the book opens");
-    let mut desktop = first_desktop(&server, "ben@example.com").await;
-    let (mut sync_b, b) =
-        invite_and_join(&mut laptop, &mut sync_a, &mut book, &mut desktop, role).await;
-    sync_b
-        .round(&mut desktop.service, 0)
+    let mut desktop = Box::pin(first_desktop(&server, "ben@example.com")).await;
+    let (mut sync_b, b) = Box::pin(invite_and_join(
+        &mut laptop,
+        &mut sync_a,
+        &mut book,
+        &mut desktop,
+        role,
+    ))
+    .await;
+    Box::pin(sync_b.round(&mut desktop.service, 0))
         .await
         .expect("a round");
-    sync_a.round(&mut service, 0).await.expect("a round");
+    Box::pin(sync_a.round(&mut service, 0))
+        .await
+        .expect("a round");
     assert_eq!(b.files(), a.files());
     Pair {
         server,

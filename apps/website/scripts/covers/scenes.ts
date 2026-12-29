@@ -1243,7 +1243,7 @@ export function renderScene(scene: SceneId, assets: SceneAssets): string {
 						</div>
 						<div class="lx-pkg">
 							<span class="lx-pkg-icon">${ICONS.pkg}</span>
-							Flatpak
+							Arch
 						</div>
 						<div class="lx-pkg">
 							<span class="lx-pkg-icon">${ICONS.pkg}</span>

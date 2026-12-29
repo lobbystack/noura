@@ -1,7 +1,9 @@
 use crate::MdEdit;
 use crate::input::{Advance, Bound, Event, Increment, Region};
 use comrak::nodes::AstNode;
+use editor_core::commands::Format;
 use editor_core::keymap;
+use editor_core::offset_types::RangeExt as _;
 use egui::os::OperatingSystem;
 use egui::{self, Key, Modifiers};
 
@@ -113,6 +115,13 @@ impl<'ast> MdEdit {
         }
         // Opening a link changes nothing, so it works in a read-only note.
         if self.renderer.readonly && command != keymap::Command::OpenLink {
+            return None;
+        }
+        // Mod-K links only a selection: without one it opens the app's
+        // search.
+        if command == keymap::Command::Format(Format::Link)
+            && self.renderer.buffer.current.selection.is_empty()
+        {
             return None;
         }
         command.event()

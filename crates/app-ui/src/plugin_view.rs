@@ -12,10 +12,11 @@
 //! its own: every window draws with one egui context and shares its
 //! memory.
 
-mod access;
+pub(crate) mod access;
 mod avatar;
 mod board;
 mod calendar;
+mod calendar_moves;
 mod column;
 mod composer;
 mod conversation;
@@ -25,34 +26,42 @@ mod form;
 mod grouped_picker;
 mod heading;
 mod menu;
+mod panel;
 mod popover;
 mod rows;
 mod text_links;
 
 pub(crate) use form::checkbox;
+pub(crate) use grouped_picker::line;
+pub(crate) use panel::area as panel_area;
+pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
-pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
+pub(crate) use avatar::paint as paint_avatar;
 pub(crate) use column::header_with_icon as section_header_with_icon;
 
-/// The file picker a message box's attach button asks for.
-pub(crate) use composer::answer as answer_attach;
+/// The file dialog a message box's attach button asks for.
+pub(crate) use composer::{Attach, ask_attach, attach_picked};
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, ButtonIcon, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode,
-    VirtualRow,
+    App, ButtonIcon, InputValue, PluginEvent, PluginFrame, PluginPlace, TabId, View, ViewKind,
+    ViewNode, VirtualRow,
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, margin};
 use crate::{
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
+
+/// The width a graph keeps for its search field, beside what its page
+/// draws over it.
+const GRAPH_CONTROLS: f32 = 300.0;
 
 /// The narrowest a split draws its panes side by side: 320 points for a
 /// list and 300 for its details.
@@ -87,7 +96,8 @@ fn reveal_id() -> Id {
 /// they fill the rest of the page from edge to edge, the first
 /// `first_width` points wide with a line on its right, and each scrolls on
 /// its own. A pane's panel draws no box. In a narrow split the second pane
-/// goes under the first, or away while it holds nothing.
+/// goes under the first, or away while it holds nothing. Side by side it
+/// stays, so nothing moves once something shows there.
 fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     // The page keeps 24 points around its contents; the panes run past
@@ -279,9 +289,20 @@ struct Kit<'a> {
     /// The window's salt for IDs.
     window: Id,
     place: Place<'a>,
+    /// The type and ID of the object whose properties panel this is.
+    object: Option<(String, String)>,
     app: &'a mut App,
     /// What happened in the view this frame, oldest first.
     events: Vec<PluginEvent>,
+    /// What each field that sent text showed when you began to type, by its
+    /// node ID.
+    overs: Vec<(String, String)>,
+    /// The calendar entries you moved this frame, oldest first.
+    moves: Vec<app_core::EntryMove>,
+    /// How many times you did something besides typing in the window's
+    /// plugin views before this pass, and how often the plugin drew this one.
+    acts: u64,
+    redraws: u64,
     /// The web address of a link clicked this frame, when you should see it
     /// before it opens.
     link_to_confirm: Option<String>,
@@ -320,9 +341,25 @@ struct Kit<'a> {
     in_column: bool,
     /// How the conversation being drawn moves.
     motion: conversation::Motion,
+    /// Nothing shows under the node being drawn.
+    ends: bool,
+    /// Where a properties panel's room ends.
+    bottom: f32,
+    /// What a properties panel calls itself.
+    panel_name: String,
+    /// The node being drawn sits in a row of a properties panel.
+    in_row: bool,
+    /// The properties panel's first node.
+    leading: Option<String>,
 }
 
 impl Kit<'_> {
+    /// Whether the node being drawn sits in the sidebar itself. A popover
+    /// there floats over the page, and draws as it does on one.
+    fn in_sidebar(&self) -> bool {
+        matches!(self.place, Place::Sidebar(_)) && !self.in_popover
+    }
+
     /// Follow the link to `target` you clicked in the text of the node
     /// `node`: a web address, once you saw it when it should ask, or a file
     /// of the workspace.
@@ -335,9 +372,15 @@ impl Kit<'_> {
     }
 
     /// The ID of the widget that draws the node `node` of this view in
-    /// this window.
+    /// this window. A tab's panel names its object too: the next note in the
+    /// tab must not show what you typed in the panel of the one before.
     fn id(&self, node: &str) -> Id {
-        Id::unique(("plugin-node", self.window, self.place, node))
+        Id::unique(("plugin-node", self.window, self.place, &self.object, node))
+    }
+
+    /// Whether the field `node` is one object's only, by its ID or its panel.
+    fn is_one_object(&self, node: &str) -> bool {
+        self.object.is_some() || app_core::names_object(node)
     }
 
     /// Note that the node `node` drew at `rect`, for a popover that
@@ -393,7 +436,7 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
     let Some(view) = pass.frame.sidebar(page_id) else {
         return false;
     };
-    show_view(ui, app, pass.window, Place::Sidebar(page_id), view);
+    show_view(ui, app, pass.window, Place::Sidebar(page_id), view.as_ref());
     true
 }
 
@@ -478,7 +521,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Page(page_id), view);
+    show_view(ui, app, pass.window, Place::Page(page_id), view.as_ref());
     // eframe draws no frame for a hidden window, so the page waits there.
     if let Ok(view) = view
         && view.redraw_after().is_some()
@@ -488,11 +531,70 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
     }
 }
 
-/// The properties panel a plugin draws beside the body of an object of its
-/// own type, in the note screen's panel slot of the window whose ID salt
-/// is `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
-    show_view(ui, app, window, Place::Panel(tab), view);
+/// Whether the plugin page `page_id` ends with a graph.
+pub(crate) fn holds_graph(frame: &PluginFrame, page_id: &str) -> bool {
+    matches!(frame.page(page_id), Some(Ok(view)) if view.graph().is_some())
+}
+
+/// The plugin page `page_id`, which ends with a graph: what it draws
+/// before the graph, over the graph itself, which fills the tab.
+pub(crate) fn show_graph(
+    ui: &mut Ui,
+    app: &mut App,
+    graph: &mut crate::graph::GraphView,
+    pass: Pass,
+    page_id: &str,
+) {
+    let Some(Ok(view)) = pass.frame.page(page_id) else {
+        return;
+    };
+    let (Some(picture), Some((panel, before))) = (view.graph(), view.root().children.split_last())
+    else {
+        return;
+    };
+    let ViewKind::Panel { label } = &panel.kind else {
+        return;
+    };
+    graph.follow(picture, || {
+        let ctx = ui.ctx().clone();
+        app.start_graph(page_id, Box::new(move || ctx.request_repaint()))
+    });
+    let place = Place::Page(page_id);
+    let page = ui.available_rect_before_wrap();
+    let acts = ui
+        .push_id(("plugin-graph", pass.window, page_id), |ui| {
+            graph.show(ui, label.as_deref().unwrap_or_default())
+        })
+        .inner;
+    if !before.is_empty() {
+        let rest = View::from_parts(view.root(), before);
+        let over = UiBuilder::new().max_rect(page.shrink(SPACE_24));
+        ui.bounded_scope(over, |ui| {
+            ui.set_max_width((page.width() - GRAPH_CONTROLS).max(SPACE_24));
+            show_view(ui, app, pass.window, place, Ok(&rest));
+        });
+    }
+    if let Some((item, checked)) = acts.switched {
+        let check = app_core::PluginCheck {
+            node: panel.id.clone(),
+            item,
+            checked,
+        };
+        app.send_plugin_event(&place.plugin_place(), &PluginEvent::Checked(check));
+    }
+    if let Some((dot, how)) = acts.open
+        && let Some(path) = &dot.path
+    {
+        app.open_graph_dot(path, acts.from.as_deref(), how);
+    }
+}
+
+/// The properties panel a plugin draws at the top of the note of an object
+/// of its own type, in the window whose ID salt is `window`. It has the
+/// height of `ui`'s clip before it scrolls. Events go back to the plugin by
+/// node ID.
+pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &View) {
+    show_view(ui, app, window, Place::Panel(tab), Ok(view));
 }
 
 /// A plugin's page in Settings, by its section ID. Events go back to the
@@ -510,16 +612,54 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
         );
         return;
     };
-    show_view(ui, app, pass.window, Place::Settings(section_id), view);
+    show_view(
+        ui,
+        app,
+        pass.window,
+        Place::Settings(section_id),
+        view.as_ref(),
+    );
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
-/// oldest first, and show the address of a link clicked that needs your word.
-fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
-    let (events, link) = draw(ui, app, window, place, view);
+/// what you typed first, and show the address of a link clicked that needs
+/// your word.
+fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
+    let Happened {
+        events,
+        overs,
+        moves,
+        link,
+    } = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
-    for event in &events {
-        app.send_plugin_event(&shown, event);
+    // A click leaves the field you typed in before it does anything else, so
+    // text goes now and the rest in `end_pass`: the click may show another
+    // object in the field.
+    ui.data_mut(|data| {
+        data.get_temp_mut_or_default::<Acts>(Acts::id(window))
+            .drawn
+            .push(shown.clone());
+    });
+    for event in events {
+        if sends_text(&event) {
+            // A field you typed in knows what it showed when you began, which
+            // the plugin may have drawn over since.
+            let over = overs
+                .iter()
+                .find(|(node, _)| node == event_node(&event))
+                .map(|(_, over)| over.as_str())
+                .or_else(|| app_core::typed_over(view.ok()?.root(), &event));
+            app.send_plugin_text(&shown, &event, over);
+        } else {
+            ui.data_mut(|data| {
+                data.get_temp_mut_or_default::<Acts>(Acts::id(window))
+                    .waiting
+                    .push((shown.clone(), event));
+            });
+        }
+    }
+    for moved in moves {
+        app.move_plugin_entry(&shown, moved);
     }
     let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
@@ -533,6 +673,108 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &Plugin
         if opens {
             app.open_link(&url);
         }
+    }
+}
+
+/// The field the text in `event` comes from.
+fn event_node(event: &PluginEvent) -> &str {
+    match event {
+        PluginEvent::Named(naming) => &naming.node,
+        PluginEvent::Changed(field) => &field.node,
+        _ => "",
+    }
+}
+
+/// Whether `event` holds text you typed in a field.
+fn sends_text(event: &PluginEvent) -> bool {
+    match event {
+        PluginEvent::Named(_) => true,
+        PluginEvent::Changed(field) => {
+            matches!(field.value, InputValue::Text(_) | InputValue::Multiline(_))
+        }
+        _ => false,
+    }
+}
+
+/// What you did in the plugin views of a window besides typing, in egui's
+/// memory: how many passes it happened in, and what waits for the end of
+/// this one.
+#[derive(Clone, Default)]
+struct Acts {
+    count: u64,
+    waiting: Vec<(PluginPlace, PluginEvent)>,
+    /// The views this pass drew.
+    drawn: Vec<PluginPlace>,
+}
+
+impl Acts {
+    fn id(window: Id) -> Id {
+        window.with("plugin-acts")
+    }
+
+    fn count(ui: &Ui, window: Id) -> u64 {
+        ui.data(|data| data.get_temp::<Self>(Self::id(window)))
+            .map_or(0, |acts| acts.count)
+    }
+}
+
+/// End the pass of the window with the salt `window`: hand the plugins what
+/// you were typing in a field that isn't in this pass, since you left its page
+/// or another window selected another object there, and then what you did
+/// besides typing in the views it drew, oldest first. That comes after the
+/// text you typed in any of them: a click in the sidebar also leaves the field
+/// you typed in on the page, and may show another object there. Returns the
+/// views it drew.
+pub(crate) fn end_pass(ctx: &egui::Context, window: Id, app: &mut App) -> Vec<PluginPlace> {
+    let (waiting, drawn, count) = ctx.data_mut(|data| {
+        let acts = data.get_temp_mut_or_default::<Acts>(Acts::id(window));
+        let count = acts.count;
+        if !acts.waiting.is_empty() {
+            acts.count += 1;
+        }
+        let waiting = std::mem::take(&mut acts.waiting);
+        (waiting, std::mem::take(&mut acts.drawn), count)
+    });
+    if edit::typing_left(ctx, window, count) {
+        app.send_held_text();
+    }
+    app.send_names_left(|place| drawn.contains(place));
+    for (place, event) in waiting {
+        app.send_plugin_event(&place, &event);
+    }
+    drawn
+}
+
+/// How often a plugin drew the view at a place, as far as the window saw, in
+/// egui's memory.
+#[derive(Clone)]
+struct Redraws {
+    count: u64,
+    /// The view drawn last, by its address, which no other view takes while
+    /// `_frame` holds it.
+    view: usize,
+    _frame: Arc<PluginFrame>,
+}
+
+impl Redraws {
+    /// Count `view`, which shows at `place` now.
+    fn count(ui: &Ui, app: &App, window: Id, place: Place, view: &View) -> u64 {
+        let id = Id::unique(("plugin-redraws", window, place));
+        let view = std::ptr::from_ref(view).addr();
+        let held = ui.data(|data| data.get_temp::<Self>(id));
+        if let Some(held) = &held
+            && held.view == view
+        {
+            return held.count;
+        }
+        let count = held.map_or(0, |held| held.count + 1);
+        let redraws = Self {
+            count,
+            view,
+            _frame: app.plugin_frame(),
+        };
+        ui.data_mut(|data| data.insert_temp(id, redraws));
+        count
     }
 }
 
@@ -576,28 +818,46 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
     chosen
 }
 
-/// Draw `view` at `place`, or the reason it can't be drawn, and return
-/// what happened in it this frame, oldest first, and the address of a link
-/// clicked that you should see before it opens.
+/// What happened in a view this frame.
+#[derive(Default)]
+struct Happened {
+    /// What you did, oldest first.
+    events: Vec<PluginEvent>,
+    /// What each field that sent text showed when you began to type, by its
+    /// node ID.
+    overs: Vec<(String, String)>,
+    /// The calendar entries you moved, oldest first.
+    moves: Vec<app_core::EntryMove>,
+    /// The address of a link clicked that you should see before it opens.
+    link: Option<String>,
+}
+
+/// Draw `view` at `place`, or the reason it can't be drawn, and return what
+/// happened in it this frame.
 fn draw(
     ui: &mut Ui,
     app: &mut App,
     window: Id,
     place: Place,
-    view: &PluginView,
-) -> (Vec<PluginEvent>, Option<String>) {
+    view: Result<&View, &String>,
+) -> Happened {
     let view = match view {
         Err(reason) => {
             problem(ui, app, place, reason);
-            return (Vec::new(), None);
+            return Happened::default();
         }
         Ok(view) => view,
     };
     let mut kit = Kit {
         window,
         place,
+        object: app.plugin_object(&place.plugin_place()),
+        acts: Acts::count(ui, window),
+        redraws: Redraws::count(ui, app, window, place, view),
         app,
         events: Vec::new(),
+        overs: Vec::new(),
+        moves: Vec::new(),
         link_to_confirm: None,
         entered: false,
         depth: 0,
@@ -611,6 +871,14 @@ fn draw(
         in_popover: false,
         in_column: false,
         motion: conversation::Motion::default(),
+        ends: true,
+        bottom: ui.cursor().top() + ui.clip_rect().height(),
+        panel_name: match &view.root().kind {
+            ViewKind::Panel { label: Some(label) } => label.clone(),
+            _ => String::new(),
+        },
+        in_row: false,
+        leading: view.root().children.first().map(|node| node.id.clone()),
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);
@@ -628,7 +896,12 @@ fn draw(
             popover::popover(ui, popover, &mut kit);
         }
     });
-    (kit.events, kit.link_to_confirm)
+    Happened {
+        events: kit.events,
+        overs: kit.overs,
+        moves: kit.moves,
+        link: kit.link_to_confirm,
+    }
 }
 
 /// The reason a view can't be drawn, where the view would be. When the AI
@@ -744,15 +1017,30 @@ fn field(node: &ViewNode) -> bool {
 /// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
-    let sidebar = matches!(kit.place, Place::Sidebar(_));
+    let sidebar = kit.in_sidebar();
+    let panel = matches!(kit.place, Place::Panel(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
     } else if sidebar {
         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
+    let ends = kit.ends;
     let mut index = 0;
     while index < nodes.len() {
+        // A popover floats, so it takes no room under what it follows.
+        kit.ends = ends
+            && nodes[index + 1..]
+                .iter()
+                .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
         let run = if settings {
+            0
+        } else if panel {
+            let row = panel::row(&nodes[index..]);
+            if row > 0 {
+                panel::draw_row(ui, &nodes[index..index + row], kit);
+                index += row;
+                continue;
+            }
             0
         } else {
             nodes[index..]
@@ -833,6 +1121,11 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
                     self::node(ui, &nodes[index], kit);
+                }
+                // A popover floats, so it takes no room among the others.
+                ViewKind::Popover { .. } => {
+                    self::node(ui, &nodes[index], kit);
+                    ui.add_space(-ui.spacing().item_spacing.y);
                 }
                 _ if heading::is_section(&nodes[index], kit) => {
                     ui.add_space(heading::SECTION_GAP);
@@ -967,7 +1260,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             kit.depth -= 1;
         }
-        ViewKind::Text(text) if matches!(kit.place, Place::Sidebar(_)) => {
+        ViewKind::Text(text) if kit.in_sidebar() => {
             // Other text in the sidebar is a muted line, as the legacy
             // sidebar's "No chats yet."
             let palette = Palette::of(ui.ctx());
@@ -984,6 +1277,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ViewKind::Text(text) => {
             ui.label(text);
         }
+        ViewKind::Markdown(text) if matches!(kit.place, Place::Panel(_)) => {
+            panel::long_text(ui, node, text, kit);
+        }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
                 kit.follow_link(&node.id, &url);
@@ -991,7 +1287,14 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Button { label } => match back_to(kit.place, node) {
             Some(to) => back(ui, node, to, kit),
-            None => menu::button(ui, node, label, kit),
+            None => {
+                let place = kit.place;
+                if let (true, Place::Sidebar(page)) = (kit.in_popover, place) {
+                    kit.place = Place::Page(page);
+                }
+                menu::button(ui, node, label, kit);
+                kit.place = place;
+            }
         },
         ViewKind::Heading { .. } => heading::heading(ui, node, kit),
         ViewKind::Empty { .. } => heading::empty(ui, node, kit),
@@ -1090,9 +1393,19 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         // Noura draws these and answers them itself, so the plugin hears
         // nothing of what you do in them.
-        ViewKind::Host(app_core::HostKind::Waiting) => crate::waiting::list(ui, kit.app),
+        ViewKind::Host(app_core::HostKind::Waiting) => {
+            let scope = match kit.place {
+                Place::Page(page) => kit.app.waiting_scope(page),
+                _ => app_core::WaitingScope::All,
+            };
+            crate::waiting::list(ui, kit.app, &scope);
+        }
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
-            crate::orb_capabilities::controls(ui, kit.app, orb);
+            if node.id == "orb-routines" {
+                crate::orb_capabilities::routines(ui, kit.app, orb);
+            } else {
+                crate::orb_capabilities::controls(ui, kit.app, orb);
+            }
         }
         ViewKind::Host(app_core::HostKind::BrowserPane(run)) => {
             crate::browser_pane::part(ui, kit.app, run);
@@ -1122,15 +1435,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_narrow_split_stacks_its_panes() {
+    fn a_wide_split_keeps_room_for_its_second_pane_and_a_narrow_one_stacks_it() {
         // Wide enough for both, the list keeps its width, up to half.
         assert_eq!(
             first_pane(vec2(1000.0, 600.0), 440.0, None, false),
             (440.0, false)
         );
         assert_eq!(
-            first_pane(vec2(700.0, 600.0), 440.0, None, true),
+            first_pane(vec2(700.0, 600.0), 440.0, None, false),
             (350.0, false)
+        );
+        // It keeps that width with nothing beside it.
+        assert_eq!(
+            first_pane(vec2(1000.0, 600.0), 440.0, None, true),
+            (440.0, false)
         );
         // Narrower, the details go under the list, which takes half the
         // height at most and no more than it holds.

@@ -12,7 +12,6 @@ use local_core::{ChatMessage, WorkspaceEngine};
 use workspace_format::orb;
 
 use super::super::{Ai, copy, lock, models};
-use crate::i18n::Lang;
 
 /// What the footers know, by run and by model.
 #[derive(Default)]
@@ -106,13 +105,8 @@ impl Known {
 }
 
 impl Ai {
-    /// The details of the finished answer `answer`, worded for `lang`.
-    pub(super) fn answer_details(
-        &self,
-        engine: &WorkspaceEngine,
-        answer: &ChatMessage,
-        lang: Lang,
-    ) -> String {
+    /// The details of the finished answer `answer`.
+    pub(super) fn answer_details(&self, engine: &WorkspaceEngine, answer: &ChatMessage) -> String {
         let model = answer
             .model_id
             .as_deref()
@@ -126,7 +120,7 @@ impl Ai {
             worked.as_deref(),
             finished,
             (now, &self.system.time_zone()),
-            lang,
+            &self.locale(),
         )
     }
 

@@ -14,7 +14,7 @@ use jiff::{
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
     locale::{self, Lang},
-    objects::{self, Changes, NewObject},
+    objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value as Json, json};
 
@@ -38,8 +38,9 @@ pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
 
 /// What an event's details show besides its entry: its file's path and
-/// notes, your own calendars, and the ID of the one it's in.
-pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>);
+/// notes, your own calendars, the ID of the one it's in, and what its
+/// fields name it.
+pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>, &'a str);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -51,6 +52,100 @@ fn new_event_title() -> &'static str {
 
 fn first_calendar_title() -> &'static str {
     locale::lang().pick("Calendar", "Calendrier", "Calendario")
+}
+
+/// The key of the entry a new event draws before it has a file.
+pub(crate) const DRAFT: &str = "new-event:start";
+
+/// A new event you haven't changed yet: it shows on the grid with its
+/// popover, and gets its file with your first change. Closing the popover
+/// before that leaves nothing behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Draft {
+    pub(crate) day: Date,
+    /// The calendar it goes to, or none while you have none.
+    pub(crate) calendar: Option<String>,
+}
+
+impl Draft {
+    /// From 9:00 to 10:00 on its day.
+    fn span(&self, now: &Now) -> Span {
+        Span::AllDay {
+            first: self.day,
+            after: add_days(self.day, 1),
+        }
+        .all_day(now, false)
+    }
+
+    /// The entry the grid and the popover show.
+    pub(crate) fn entry(&self, now: &Now) -> Entry {
+        let (start, end) = self.span(now).written(now);
+        let mut properties = Map::new();
+        properties.insert("start".into(), json!(start));
+        properties.insert("end".into(), json!(end));
+        if let Some(calendar) = &self.calendar {
+            properties.insert("calendar".into(), json!(calendar));
+        }
+        Entry {
+            key: DRAFT.to_owned(),
+            source_id: String::new(),
+            shared_id: false,
+            source_type: EVENT.to_owned(),
+            title: new_event_title().to_owned(),
+            property: "start".to_owned(),
+            start,
+            end,
+            properties: properties.into(),
+        }
+    }
+
+    /// Create the event as `edit`, your first change, makes it, and return
+    /// its stable ID, or none when `edit` changes nothing. An event with no
+    /// calendar takes your first, which Noura makes when you have none.
+    pub(crate) fn create(
+        self,
+        now: &Now,
+        edit: Edit,
+        own: &[Own],
+    ) -> Result<Option<String>, String> {
+        let mut title = new_event_title().to_owned();
+        let mut body = String::new();
+        let mut calendar = self.calendar.clone();
+        let mut span = self.span(now);
+        match edit {
+            Edit::Title(typed) => {
+                let typed = names::file_name(&typed);
+                if typed.is_empty() || typed == title {
+                    return Ok(None);
+                }
+                title = typed;
+            }
+            Edit::Calendar(chosen) => calendar = Some(chosen),
+            Edit::Notes(notes) => body = notes,
+            edit => span = edit.moves(span, now).unwrap_or(span),
+        }
+        let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
+            Some(id) => id,
+            None => {
+                calendars::create(first_calendar_title(), own).map_err(|error| problem(&error))?
+            }
+        };
+        let (start, end) = span.written(now);
+        let mut properties = json!({ "calendar": calendar, "start": start });
+        if let Some(end) = end {
+            properties["end"] = json!(end);
+        }
+        // Noura numbers the name after one that's taken.
+        objects::create(&NewObject {
+            object_type: EVENT.to_owned(),
+            title,
+            path: None,
+            body,
+            properties: properties.to_string(),
+        })
+        .map(|object| Some(object.id))
+        .map_err(|error| problem(&error))
+    }
 }
 
 /// How far apart the times to pick from are, and how long an event
@@ -104,6 +199,29 @@ impl Span {
                 (after > add_days(first, 1)).then(|| after.to_string()),
             ),
             Self::Timed { start, end } => (now.stamp(start), Some(now.stamp(end))),
+        }
+    }
+
+    /// How long it lasts, in days or on the clock.
+    fn length(self) -> SignedDuration {
+        match self {
+            Self::AllDay { first, after } => {
+                SignedDuration::from_hours(24 * i64::from((after - first).get_days()))
+            }
+            Self::Timed { start, end } => start.duration_until(end),
+        }
+    }
+
+    /// The first and the last day it covers. An end at midnight ends the
+    /// day before.
+    fn days(self, now: &Now) -> (Date, Date) {
+        match self {
+            Self::AllDay { first, after } => (first, add_days(after, -1)),
+            Self::Timed { start, end } => {
+                let first = now.local(start).date();
+                let last = now.local(end - SignedDuration::from_nanos(1)).date();
+                (first, last.max(first))
+            }
         }
     }
 
@@ -203,9 +321,15 @@ fn at(now: &Now, day: Date, time: Time) -> Option<Timestamp> {
         .map(|at| at.timestamp())
 }
 
-/// `at` on the device's clock, as a picker reads it.
+/// `at` on the device's clock, as people there write a time.
 fn clock(now: &Now, at: Timestamp) -> String {
-    now.local(at).strftime("%H:%M").to_string()
+    let at = now.local(at);
+    locale::time(at.hour(), at.minute())
+}
+
+/// The ID a picker of start times gives `time`.
+fn start_id(time: Time) -> String {
+    time.strftime("%H:%M").to_string()
 }
 
 /// The times an event that starts at `start` can start at on its day, by
@@ -231,8 +355,8 @@ fn start_times(now: &Now, start: Timestamp) -> Vec<(String, String)> {
     times
         .into_iter()
         .map(|time| {
-            let id = time.strftime("%H:%M").to_string();
-            (id.clone(), id)
+            let label = locale::time(time.hour(), time.minute());
+            (start_id(time), label)
         })
         .collect()
 }
@@ -267,6 +391,14 @@ fn end_times(now: &Now, start: Timestamp, end: Timestamp) -> Vec<(String, String
         .collect()
 }
 
+/// The ID of the field `name` you type in for the event `owner` names, as
+/// [`crate::State::owner`] gives it. It names the event, so your text goes
+/// to the event you typed it in, whichever one shows by the time the text
+/// arrives.
+fn field(name: &str, owner: &str) -> String {
+    format!("{name}:{owner}")
+}
+
 /// Draw the popover of the entry `entry` beside it: the editable details
 /// of an event of yours, whose file holds `body`, with `own` as the
 /// calendars to choose from, or what any other entry is.
@@ -279,9 +411,7 @@ pub(crate) fn render(
 ) {
     let popover = view.popover(View::ROOT, POPOVER, &entry.title, &entry.key);
     match event {
-        Some((body, own, calendar)) => {
-            event_details(view, popover, now, entry, (body, own, calendar))
-        }
+        Some(parts) => event_details(view, popover, now, entry, parts),
         None => entry_details(view, popover, now, entry),
     }
     if let Some(notice) = notice {
@@ -294,16 +424,17 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    ((path, body), own, calendar): EventParts<'_>,
+    ((path, body), own, calendar, owner): EventParts<'_>,
 ) {
     let lang = locale::lang();
     view.editable(
         popover,
-        TITLE,
+        &field(TITLE, owner),
         lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
-        false,
+        // A new event is ready for its name.
+        entry.key == DRAFT,
     );
     let span = Span::of(&entry.properties);
     match span {
@@ -335,7 +466,7 @@ fn event_details(
                 START,
                 lang.pick("Starts", "Début", "Inicio"),
                 &starts,
-                Some(&clock(now, start)),
+                Some(&start_id(now.local(start).time())),
             );
             let ends = end_times(now, start, end);
             let ends: Vec<(&str, &str, Option<Color>)> = ends
@@ -384,13 +515,15 @@ fn event_details(
     }
     view.editable(
         popover,
-        NOTES,
+        &field(NOTES, owner),
         lang.pick("Notes", "Notes", "Notas"),
         body,
         EditableStyle::Body,
         false,
     );
-    let _ = plugin_sdk::navigation::links_from(NOTES, path);
+    if !path.is_empty() {
+        let _ = plugin_sdk::navigation::links_from(&field(NOTES, owner), path);
+    }
     view.button(
         popover,
         DELETE,
@@ -553,33 +686,49 @@ impl Edit {
             _ => None,
         }
     }
+
+    /// `span` as the change makes it, or none when it changes something
+    /// else.
+    fn moves(&self, span: Span, now: &Now) -> Option<Span> {
+        match self {
+            Self::Day(day) => Some(span.on_day(now, *day)),
+            Self::Last(last) => Some(span.ending(*last)),
+            Self::Start(time) => Some(span.starting_at(now, *time)),
+            Self::Length(minutes) => Some(span.lasting(*minutes)),
+            Self::AllDay(all_day) => Some(span.all_day(now, *all_day)),
+            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) => None,
+        }
+    }
 }
 
-/// Write `edit` to the file of the event `id`, which holds `properties`.
+/// Write `edit` to the file of the event `id`, which holds `properties`, and
+/// return the event as its file has it then. A title or notes go in only
+/// over the ones in `shown`, as the popover last drew them: another app may
+/// have written others since.
 pub(crate) fn apply(
     now: &Now,
     id: &str,
     properties: &Map<String, Json>,
+    shown: Option<&Read>,
     edit: Edit,
-) -> Result<(), String> {
+) -> Result<Read, String> {
     let latest = objects::get(id).map_err(|error| problem(&error))?;
-    let span = Span::of(properties);
-    let moved = match &edit {
-        Edit::Day(day) => span.map(|span| span.on_day(now, *day)),
-        Edit::Last(last) => span.map(|span| span.ending(*last)),
-        Edit::Start(time) => span.map(|span| span.starting_at(now, *time)),
-        Edit::Length(minutes) => span.map(|span| span.lasting(*minutes)),
-        Edit::AllDay(all_day) => span.map(|span| span.all_day(now, *all_day)),
-        Edit::Title(_) | Edit::Calendar(_) | Edit::Notes(_) => None,
-    };
+    if shown.is_some_and(|shown| match &edit {
+        Edit::Title(_) => shown.title != latest.title,
+        Edit::Notes(_) => shown.notes != latest.body,
+        _ => false,
+    }) {
+        return Err(problem(&Error::RevisionConflict(id.to_owned())));
+    }
+    let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
             let title = names::file_name(&title);
             if title.is_empty() || title == latest.title {
-                return Ok(());
+                return Ok(latest.into());
             }
             return objects::move_to(id, &latest.revision, &names::renamed(&latest.path, &title))
-                .map(|_| ())
+                .map(Read::from)
                 .map_err(|error| problem(&error));
         }
         Edit::Calendar(calendar) => Changes {
@@ -594,7 +743,7 @@ pub(crate) fn apply(
         },
         _ => {
             let Some(span) = moved else {
-                return Ok(());
+                return Ok(latest.into());
             };
             let (start, end) = span.written(now);
             let mut set = json!({ "start": start });
@@ -613,44 +762,130 @@ pub(crate) fn apply(
         }
     };
     objects::update(id, &latest.revision, &changes)
-        .map(|_| ())
+        .map(Read::from)
         .map_err(|error| problem(&error))
 }
 
-/// Create an event from 9:00 to 10:00 on `day` in `calendar`, or in your
-/// first calendar, which Noura makes when you have none, and return its
-/// stable ID.
-pub(crate) fn create(
-    now: &Now,
-    day: Date,
-    calendar: Option<String>,
-    own: &[Own],
-) -> Result<String, String> {
-    let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
-        Some(id) => id,
-        None => calendars::create(first_calendar_title(), own).map_err(|error| problem(&error))?,
-    };
-    let start = now.at(day, Time::constant(9, 0, 0, 0));
-    let end = now.at(day, Time::constant(10, 0, 0, 0));
-    let properties = json!({ "calendar": calendar, "start": start, "end": end });
-    // Noura numbers the name after one that's taken.
-    objects::create(&NewObject {
-        object_type: EVENT.to_owned(),
-        title: new_event_title().to_owned(),
-        path: None,
-        body: String::new(),
-        properties: properties.to_string(),
-    })
-    .map(|object| object.id)
-    .map_err(|error| problem(&error))
+/// The properties under which calendar apps keep the rule of an event that
+/// repeats. Calendar doesn't draw repeats, so a new time for the one it
+/// shows could move or break the others.
+const REPEATS: [&str; 6] = [
+    "recurrence",
+    "recurring",
+    "repeat",
+    "repeats",
+    "rrule",
+    "rdate",
+];
+
+/// Whether you can move `entry` on the grid: it's an event, one file holds
+/// its ID, and it doesn't repeat.
+pub(crate) fn movable(entry: &Entry) -> bool {
+    entry.source_type == EVENT
+        && entry.property == "start"
+        && entry.key != DRAFT
+        && !entry.shared_id
+        && !repeats(&entry.properties)
 }
 
-/// The file of the event `id`, by its path, and its notes, as the file's
-/// body holds them.
-pub(crate) fn notes(id: &str) -> (String, String) {
-    objects::get(id)
-        .map(|object| (object.path, object.body))
-        .unwrap_or_default()
+/// Whether an event that holds `properties` repeats. A rule left empty, or
+/// `false`, repeats nothing.
+fn repeats(properties: &Map<String, Json>) -> bool {
+    properties.iter().any(|(key, value)| {
+        REPEATS.iter().any(|name| key.eq_ignore_ascii_case(name))
+            && !matches!(value, Json::Null | Json::Bool(false))
+            && value.as_str() != Some("")
+    })
+}
+
+/// The change to the file of an event that holds `properties` and moves to
+/// `start` and `end`, as the grid says them, and its new span. A start that
+/// stays keeps its bytes, and an event without an end gets one only when
+/// it lasts longer or shorter than before. An end that isn't after the start
+/// goes, or it would count again once the start is before it. None when the
+/// grid's times don't read or change nothing.
+fn moved(
+    now: &Now,
+    properties: &Map<String, Json>,
+    start: &str,
+    end: &str,
+) -> Option<(Changes, Span)> {
+    let old = Span::of(properties)?;
+    let mut said = Map::new();
+    said.insert("start".into(), json!(start));
+    said.insert("end".into(), json!(end));
+    let new = Span::of(&said)?;
+    let (old_start, old_end) = old.written(now);
+    let (new_start, new_end) = new.written(now);
+    if new_start == old_start && new_end == old_end {
+        return None;
+    }
+    let mut set = Map::new();
+    let mut remove = Vec::new();
+    if new_start != old_start {
+        set.insert("start".into(), json!(new_start));
+    }
+    let has_end = properties.contains_key("end");
+    let other_end = (has_end && new_end != old_end) || new.length() != old.length();
+    match new_end {
+        Some(end) if other_end => {
+            set.insert("end".into(), json!(end));
+        }
+        None if has_end => remove.push("end".to_owned()),
+        _ => {}
+    }
+    let changes = Changes {
+        body: None,
+        properties: Json::Object(set).to_string(),
+        remove,
+    };
+    Some((changes, new))
+}
+
+/// Move the event of `entry`, as the grid last drew it, to `start` and
+/// `end`, unless its file has other properties by now: another app may have
+/// written them since. Returns the first and the last day it now covers.
+pub(crate) fn move_to(
+    now: &Now,
+    entry: &Entry,
+    start: &str,
+    end: &str,
+) -> Result<Option<(Date, Date)>, Error> {
+    let id = &entry.source_id;
+    let latest = objects::get(id)?;
+    let held: Map<String, Json> = serde_json::from_str(&latest.properties).unwrap_or_default();
+    if held != *entry.properties {
+        return Err(Error::RevisionConflict(id.clone()));
+    }
+    let Some((changes, span)) = moved(now, &held, start, end) else {
+        return Ok(None);
+    };
+    objects::update(id, &latest.revision, &changes)?;
+    Ok(Some(span.days(now)))
+}
+
+/// An event as its file has it: its path, its title and its notes, which the
+/// file's body holds.
+#[derive(Clone, Default)]
+pub(crate) struct Read {
+    pub(crate) path: String,
+    pub(crate) title: String,
+    pub(crate) notes: String,
+}
+
+impl From<Object> for Read {
+    fn from(object: Object) -> Self {
+        Self {
+            path: object.path,
+            title: object.title,
+            notes: object.body,
+        }
+    }
+}
+
+/// The event `id`, or none when Noura can't read its file.
+pub(crate) fn read(id: &str) -> Option<Read> {
+    objects::get(id).ok().map(Read::from)
 }
 
 /// Move the event `id` to the trash.
@@ -823,6 +1058,171 @@ mod tests {
         );
     }
 
+    /// What a move writes over a file that holds `properties`.
+    fn writes(properties: Json, start: &str, end: &str) -> Option<(Json, Vec<String>)> {
+        let Json::Object(properties) = properties else {
+            unreachable!()
+        };
+        let (changes, _) = moved(&toronto(), &properties, start, end)?;
+        let set = serde_json::from_str(&changes.properties).unwrap();
+        Some((set, changes.remove))
+    }
+
+    #[test]
+    fn a_move_writes_only_what_changed() {
+        let event = json!({
+            "start": "2026-11-21T14:00:00Z",
+            "end": "2026-11-21T15:00:00Z",
+        });
+        // The same time, as this device writes it.
+        assert_eq!(
+            writes(
+                event.clone(),
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T10:00:00-05:00"
+            ),
+            None
+        );
+        // A new end leaves the start's bytes.
+        assert_eq!(
+            writes(
+                event.clone(),
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T10:15:00-05:00"
+            ),
+            Some((json!({ "end": "2026-11-21T10:15:00-05:00" }), vec![]))
+        );
+        assert_eq!(
+            writes(
+                event,
+                "2026-11-22T09:00:00-05:00",
+                "2026-11-22T10:00:00-05:00"
+            ),
+            Some((
+                json!({
+                    "start": "2026-11-22T09:00:00-05:00",
+                    "end": "2026-11-22T10:00:00-05:00",
+                }),
+                vec![]
+            ))
+        );
+        // One with no end keeps none until it lasts longer.
+        let point = json!({ "start": "2026-11-21T09:00:00-05:00" });
+        assert_eq!(
+            writes(
+                point.clone(),
+                "2026-11-21T09:15:00-05:00",
+                "2026-11-21T09:45:00-05:00"
+            ),
+            Some((json!({ "start": "2026-11-21T09:15:00-05:00" }), vec![]))
+        );
+        assert_eq!(
+            writes(
+                point,
+                "2026-11-21T09:00:00-05:00",
+                "2026-11-21T09:45:00-05:00"
+            ),
+            Some((json!({ "end": "2026-11-21T09:45:00-05:00" }), vec![]))
+        );
+        // A one-day event holds no end.
+        let day = json!({ "start": "2026-11-21" });
+        assert_eq!(
+            writes(day, "2026-11-22", "2026-11-23"),
+            Some((json!({ "start": "2026-11-22" }), vec![]))
+        );
+        let days = json!({ "start": "2026-11-21", "end": "2026-11-23" });
+        assert_eq!(
+            writes(days, "2026-11-21", "2026-11-22"),
+            Some((json!({}), vec!["end".to_owned()]))
+        );
+    }
+
+    #[test]
+    fn an_end_that_isnt_after_the_start_never_counts_again() {
+        for end in ["2026-10-21", "2026-10-19", "2026-10-21T12:00:00Z"] {
+            let day = json!({ "start": "2026-10-21", "end": end });
+            for (start, after) in [("2026-10-16", "2026-10-17"), ("2026-10-26", "2026-10-27")] {
+                assert_eq!(
+                    writes(day.clone(), start, after),
+                    Some((json!({ "start": start }), vec!["end".to_owned()])),
+                    "{end}"
+                );
+            }
+            // It lasts a day longer.
+            assert_eq!(
+                writes(day.clone(), "2026-10-21", "2026-10-23"),
+                Some((json!({ "end": "2026-10-23" }), vec![]))
+            );
+            assert_eq!(writes(day, "2026-10-21", "2026-10-22"), None);
+        }
+        for end in ["2026-11-21T09:00:00-05:00", "2026-11-21T07:00:00-05:00"] {
+            let point = json!({ "start": "2026-11-21T09:00:00-05:00", "end": end });
+            for (start, until) in [
+                ("2026-11-21T06:00:00-05:00", "2026-11-21T06:30:00-05:00"),
+                ("2026-11-21T10:00:00-05:00", "2026-11-21T10:30:00-05:00"),
+            ] {
+                assert_eq!(
+                    writes(point.clone(), start, until),
+                    Some((json!({ "start": start, "end": until }), vec![]))
+                );
+            }
+            let until = "2026-11-21T09:45:00-05:00";
+            assert_eq!(
+                writes(point.clone(), "2026-11-21T09:00:00-05:00", until),
+                Some((json!({ "end": until }), vec![]))
+            );
+            assert_eq!(
+                writes(
+                    point,
+                    "2026-11-21T09:00:00-05:00",
+                    "2026-11-21T09:30:00-05:00"
+                ),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn an_event_moves_unless_it_repeats() {
+        let entry = |source_type: &str, properties: Json| {
+            let Json::Object(properties) = properties else {
+                unreachable!()
+            };
+            Entry {
+                key: "event_a:start".into(),
+                source_id: "event_a".into(),
+                shared_id: false,
+                source_type: source_type.into(),
+                title: "Rowing".into(),
+                property: "start".into(),
+                start: "2026-11-21".into(),
+                end: None,
+                properties: properties.into(),
+            }
+        };
+        let plain = json!({ "calendar": "calendar_a", "start": "2026-11-21", "end": null });
+        assert!(movable(&entry(EVENT, plain.clone())));
+        assert!(!movable(&entry("task", plain.clone())));
+        let shared = Entry {
+            shared_id: true,
+            ..entry(EVENT, plain)
+        };
+        assert!(!movable(&shared));
+        for moves in [
+            json!({ "start": "2026-11-21", "location": { "room": 4 }, "tags": ["work"] }),
+            json!({ "start": "2026-11-21", "repeat": null, "recurring": false, "rrule": "" }),
+        ] {
+            assert!(movable(&entry(EVENT, moves)));
+        }
+        for stays in [
+            json!({ "start": "2026-11-21", "repeat": "weekly" }),
+            json!({ "start": "2026-11-21", "RRULE": "FREQ=WEEKLY" }),
+            json!({ "start": "2026-11-21", "recurrence": ["RRULE:FREQ=DAILY"] }),
+        ] {
+            assert!(!movable(&entry(EVENT, stays)));
+        }
+    }
+
     #[test]
     fn times_step_by_fifteen_minutes_and_keep_the_events_own() {
         let now = toronto();
@@ -831,12 +1231,12 @@ mod tests {
         assert_eq!(starts.len(), 97);
         assert!(starts.iter().any(|(id, _)| id == "14:07"));
         let ends = end_times(&now, start, start + SignedDuration::from_mins(50));
-        assert_eq!(ends[0], ("15".into(), "14:22".into()));
+        assert_eq!(ends[0], ("15".into(), "2:22 PM".into()));
         assert!(ends.iter().any(|(id, _)| id == "50"));
         // An end past midnight names its day.
         assert!(
             ends.iter()
-                .any(|(id, label)| id == "600" && label == "Sun 00:07")
+                .any(|(id, label)| id == "600" && label == "Sun 12:07 AM")
         );
     }
 

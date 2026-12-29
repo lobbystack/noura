@@ -67,6 +67,43 @@ fn the_listing_carries_what_the_scanner_reports_and_names_what_it_skips() {
     assert!(skipped.contains(&(Some("link.png"), SkipReason::Symlink)));
 }
 
+#[test]
+fn a_workspace_holds_synced_files_once_sync_would_carry_one() {
+    let (workspace, _app_data, engine) = engine();
+    let root = workspace.path();
+    engine
+        .manifest_update(ManifestUpdateInput {
+            ignore: Some(vec!["*.log".into()]),
+            ..ManifestUpdateInput::default()
+        })
+        .unwrap();
+    std::fs::create_dir_all(root.join("Notes/Empty")).unwrap();
+    std::fs::write(root.join("build.log"), b"log").unwrap();
+    std::fs::write(root.join("Notes/.hidden.md"), b"hidden").unwrap();
+    let agrees = |holds: bool, what: &str| {
+        assert_eq!(engine.holds_synced_files().unwrap(), holds, "{what}");
+        let listing = engine.synced_listing().unwrap();
+        assert_eq!(!listing.files.is_empty(), holds, "{what}");
+    };
+    agrees(false, "ignored and hidden files");
+
+    std::fs::write(root.join("Notes/Empty/Plan.md"), b"# Plan\n").unwrap();
+    agrees(true, "a note");
+    std::fs::remove_file(root.join("Notes/Empty/Plan.md")).unwrap();
+    agrees(false, "no note");
+
+    let settings = root.join(".noura/settings");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("tasks.json"), b"{}").unwrap();
+    agrees(true, "a plugin's settings");
+    std::fs::remove_file(settings.join("tasks.json")).unwrap();
+
+    // A file that lives only in the cloud isn't one this device can sync,
+    // but the folder isn't empty.
+    std::fs::write(root.join("Notes/.Later.md.icloud"), b"").unwrap();
+    assert!(engine.holds_synced_files().unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_name_with_no_utf8_form_is_skipped_with_its_folder() {
@@ -404,6 +441,12 @@ fn a_move_checks_the_bytes_takes_the_file_along_and_leaves_no_empty_folder() {
     engine
         .move_synced("Old/Plan.md", "New/Plan.md", &revision(NOTE))
         .unwrap();
+    // Whoever shows the file at its old path learns where it went.
+    assert_eq!(
+        engine.synced_move("Old/Plan.md").as_deref(),
+        Some("New/Plan.md")
+    );
+    assert_eq!(engine.synced_move("New/Plan.md"), None);
     assert!(!workspace.path().join("Old").exists());
     assert_eq!(
         std::fs::read(workspace.path().join("New/Plan.md")).unwrap(),

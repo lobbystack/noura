@@ -8,8 +8,8 @@ use std::{sync::Arc, time::Duration};
 
 use local_core::{
     AiContentPart, AiFoundation, AiModelFacts, AiModelRef, AiProviderConfig, AiReasoning,
-    AiStopReason, AiStreamEvent, AiStreamInput, AiStreamOperation, AiToolCall, AiToolDefinition,
-    AiTransportMessage, AiUsage, MemoryCredentials,
+    AiStopReason, AiStreamEvent, AiStreamInput, AiStreamOperation, AiStreamer, AiToolCall,
+    AiToolDefinition, AiTransportMessage, AiUsage, GenAiStreamer, MemoryCredentials,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -102,9 +102,7 @@ pub(crate) async fn read_request(socket: &mut TcpStream) -> Heard {
     let length: usize = headers
         .iter()
         .find_map(|line| line.strip_prefix("content-length: "))
-        .expect("the request has a length")
-        .parse()
-        .unwrap();
+        .map_or(0, |length| length.parse().unwrap());
     let body_start = head_end + 4;
     while bytes.len() < body_start + length {
         let read = socket.read(&mut chunk).await.unwrap();
@@ -114,7 +112,11 @@ pub(crate) async fn read_request(socket: &mut TcpStream) -> Heard {
     Heard {
         request_line,
         headers,
-        body: serde_json::from_slice(&bytes[body_start..body_start + length]).unwrap(),
+        // A GET has none.
+        body: match length {
+            0 => Value::Null,
+            _ => serde_json::from_slice(&bytes[body_start..body_start + length]).unwrap(),
+        },
     }
 }
 
@@ -186,6 +188,7 @@ pub(crate) fn settings(kind: &str, endpoint: &str) -> Settings {
         context_window: None,
         shown_models: Vec::new(),
         hidden_models: Vec::new(),
+        key_state: None,
     })
     .unwrap();
     ai.set_credential("local", KEY).unwrap();
@@ -226,6 +229,7 @@ pub(crate) fn stream(ai: &AiFoundation, messages: Vec<AiTransportMessage>) -> Ai
         reasoning: None,
         facts: AiModelFacts::default(),
         cache_after: None,
+        conversation: None,
     })
     .unwrap()
 }
@@ -324,6 +328,143 @@ fn openai_answer() -> Vec<Value> {
         }),
         json!("data: [DONE]"),
     ]
+}
+
+/// Chats with an Ollama server whose address ends with `path`, and gives
+/// back the request line it heard.
+async fn asked_of_ollama(path: &str) -> String {
+    const ANSWER: &str = "{\"message\":{\"content\":\"Hello.\"}}\n\
+                          {\"done\":true,\"done_reason\":\"stop\"}\n";
+    let provider = LocalProvider::start(Answer::Status("200 OK", ANSWER)).await;
+    let server = provider.endpoint.strip_suffix("/v1/").unwrap();
+    let settings = settings("ollama", &format!("{server}{path}"));
+    let events = events(stream(&settings.ai, vec![text("user", "Hi")])).await;
+    assert_eq!(answer_text(&events), "Hello.", "{path}: {events:?}");
+    provider.heard().await.0.request_line
+}
+
+/// Settings fill in Ollama's address with the `/v1/` of its OpenAI-style
+/// interface, which its own API doesn't have.
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_s_own_api_leaves_out_the_address_s_v1() {
+    for path in ["/v1/", "/v1"] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_behind_a_proxy_keeps_the_rest_of_its_path() {
+    for path in ["/ollama/v1/", "/ollama/"] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /ollama/api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_s_address_works_without_v1() {
+    for path in ["/", ""] {
+        assert_eq!(
+            asked_of_ollama(path).await,
+            "POST /api/chat HTTP/1.1",
+            "{path}"
+        );
+    }
+}
+
+/// An Ollama server that answers each request with the first of `answers`
+/// left whose path it asks for. Gives back the window Noura found for the
+/// model `gemma4` and the paths it asked, in order.
+async fn window_of_ollama(answers: &[(&'static str, &'static str)]) -> (Option<u32>, Vec<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1/", listener.local_addr().unwrap());
+    let paths = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (asked, mut answers) = (paths.clone(), answers.to_vec());
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let heard = read_request(&mut socket).await;
+            let path = heard.request_line.split(' ').nth(1).unwrap().to_owned();
+            let next = answers.iter().position(|(at, _)| *at == path);
+            let answer = next.map_or(Answer::Status("404 Not Found", "{}"), |next| {
+                Answer::Status("200 OK", answers.remove(next).1)
+            });
+            asked.lock().unwrap().push(path);
+            answer_request(&mut socket, answer).await;
+        }
+    });
+    let provider = AiProviderConfig {
+        id: "local".into(),
+        kind: "ollama".into(),
+        display_name: "Local".into(),
+        model: "gemma4".into(),
+        endpoint: Some(endpoint),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    };
+    let window = GenAiStreamer.context_window(&provider).await;
+    server.abort();
+    let paths = paths.lock().unwrap().clone();
+    (window, paths)
+}
+
+/// The answers of `/api/ps`, with and without the model, and of
+/// `/api/show`, as <https://docs.ollama.com/api> has them. The model holds
+/// 131,072 tokens at most and Ollama runs it with 32,768.
+const RUNNING: &str = r#"{"models":[{"model":"other:latest","context_length":4096},
+    {"name":"gemma4:latest","model":"gemma4:latest","context_length":32768}]}"#;
+const IDLE: &str = r#"{"models":[]}"#;
+const SHOWN: &str = r#"{"model_info":{"gemma4.context_length":131072}}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_says_how_many_tokens_it_runs_a_model_with() {
+    let loaded = window_of_ollama(&[("/api/ps", RUNNING)]).await;
+    assert_eq!(loaded, (Some(32_768), vec!["/api/ps".to_owned()]));
+
+    // Ollama picks the size when it loads the model, never its maximum.
+    let (window, asked) = window_of_ollama(&[
+        ("/api/ps", IDLE),
+        ("/api/show", SHOWN),
+        ("/api/generate", r#"{"done":true,"done_reason":"load"}"#),
+        ("/api/ps", RUNNING),
+    ])
+    .await;
+    assert_eq!(window, Some(32_768));
+    assert_eq!(asked, ["/api/ps", "/api/show", "/api/generate", "/api/ps"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_in_ollama_s_cloud_runs_with_its_maximum_and_isn_t_loaded() {
+    let cloud = r#"{"remote_host":"https://ollama.com:443",
+        "model_info":{"gemma4.embedding_length":2560,"gemma4.context_length":262144}}"#;
+    let (window, asked) = window_of_ollama(&[("/api/ps", IDLE), ("/api/show", cloud)]).await;
+    assert_eq!(window, Some(262_144));
+    assert_eq!(asked, ["/api/ps", "/api/show"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ollama_that_doesn_t_say_the_size_reports_none() {
+    // An older Ollama leaves the size out.
+    let old = r#"{"models":[{"model":"gemma4:latest"}]}"#;
+    let load = r#"{"done":true}"#;
+    let answers = [
+        ("/api/ps", old),
+        ("/api/show", SHOWN),
+        ("/api/generate", load),
+        ("/api/ps", old),
+    ];
+    assert_eq!(window_of_ollama(&answers).await.0, None);
+    assert_eq!(window_of_ollama(&[]).await.0, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -536,6 +677,7 @@ async fn anthropic_gets_one_cache_mark_and_the_images_of_a_user_message() {
         reasoning: None,
         facts: AiModelFacts::default(),
         cache_after: Some(0),
+        conversation: None,
     };
     let events = events(settings.ai.start_stream(input.clone()).unwrap()).await;
     assert_eq!(answer_text(&events), "A garden.");
@@ -841,6 +983,7 @@ async fn sent(kind: &str, model: &str, reasoning: AiReasoning, facts: AiModelFac
             reasoning: Some(reasoning),
             facts,
             cache_after: None,
+            conversation: None,
         })
         .unwrap();
     events(operation).await;
@@ -909,6 +1052,7 @@ async fn a_model_whose_name_ends_like_a_level_keeps_its_name() {
                 reasoning: None,
                 facts: AiModelFacts::default(),
                 cache_after: None,
+                conversation: None,
             })
             .unwrap();
         events(operation).await;

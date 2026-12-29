@@ -409,6 +409,16 @@ fn about_links_open_in_the_browser_and_diagnostics_reach_the_clipboard() {
     harness.get_by_label(app_core::VERSION);
     harness.get_by_label("MIT");
 
+    // One card holds a row for each link, as close as rows of a list.
+    let rows: Vec<egui::Rect> = ABOUT_LINKS
+        .iter()
+        .map(|link| harness.get_by_role_and_label(Role::Link, link.title).rect())
+        .collect();
+    for pair in rows.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!((0.0..=10.0).contains(&gap), "{gap} between two links");
+        assert!(pair[0].height() <= 40.0, "{pair:?}");
+    }
     for link in &ABOUT_LINKS {
         harness
             .get_by_role_and_label(Role::Link, link.title)
@@ -430,6 +440,67 @@ fn about_links_open_in_the_browser_and_diagnostics_reach_the_clipboard() {
     assert!(calls[browsed.len()].starts_with("copy Noura "), "{calls:?}");
     harness.get_by_role(Role::Status);
     harness.get_by_label("Diagnostics copied");
+}
+
+/// In the smallest window no section reaches past the sheet, and nothing
+/// square lies over its round corner.
+#[test]
+fn the_sheet_holds_every_section_in_the_smallest_window() {
+    use app_core::LanguageChoice;
+    for language in [LanguageChoice::En, LanguageChoice::Fr, LanguageChoice::Es] {
+        let Opened {
+            mut harness,
+            folders: _folders,
+            ..
+        } = opened();
+        harness.state_mut().app_mut().set_language(language);
+        harness.set_size(egui::vec2(640.0, 420.0));
+        let app = harness.state_mut().app_mut();
+        app.open_settings();
+        let sections: Vec<String> = app
+            .settings_sections()
+            .into_iter()
+            .flat_map(|(_, sections)| sections)
+            .map(|section| section.id.clone())
+            .collect();
+        for section in sections {
+            harness.state_mut().app_mut().open_settings_at(&section);
+            settle(&mut harness);
+            let sheet = harness
+                .query_all_by_role(Role::Dialog)
+                .find(|dialog| dialog.accesskit_node().label().is_some())
+                .expect("Settings is open")
+                .rect();
+            assert!(sheet.width() <= 592.5, "{section}, {language:?}: {sheet:?}");
+            let shapes = &harness.output().shapes;
+            // The list's own fill is the first thing in the sheet, over the
+            // window behind it and the sheet's shadow.
+            let list = shapes
+                .iter()
+                .rposition(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(shape)
+                        if (shape.rect.min - sheet.min).length() < 1.0
+                            && (shape.rect.bottom() - sheet.bottom()).abs() < 1.0)
+                })
+                .expect("the list's fill");
+            for clipped in &shapes[list + 1..] {
+                let seen = clipped
+                    .shape
+                    .visual_bounding_rect()
+                    .intersect(clipped.clip_rect);
+                if !seen.is_positive() {
+                    continue;
+                }
+                let past =
+                    seen.right() > sheet.right() + 1.0 || seen.bottom() > sheet.bottom() + 1.0;
+                assert!(!past, "{section}, {language:?}: {seen:?} leaves {sheet:?}");
+                if matches!(clipped.shape, egui::Shape::Mesh(_)) {
+                    let corner = sheet.right_bottom() - egui::vec2(1.0, 1.0);
+                    assert!(!seen.contains(corner), "{section}, {language:?}: {seen:?}");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -700,9 +771,9 @@ fn without_a_system_spell_checker_settings_offers_no_spell_check() {
     );
 }
 
-/// The AI plugin's page in Settings no longer holds "Ask before the AI
-/// changes your workspace": the default Orb's panel holds Ask before
-/// changes instead.
+/// The Orbs page in Settings no longer holds "Ask before the AI
+/// changes your workspace": the Access menu in Chat's message box holds
+/// it instead.
 #[test]
 fn ai_has_no_ask_switch() {
     let app_data = tempfile::tempdir().unwrap();
@@ -755,8 +826,9 @@ impl app_core::account::AccountBackend for PaidAccount {
             phase: app_core::account::AccountPhase::SignedIn(Box::new(
                 app_core::account::SignedInView {
                     plan: Some(app_core::account::PlanView {
-                        name: "Plus".into(),
-                        usage: String::new(),
+                        plan: "plus_year".into(),
+                        used: 0,
+                        storage: None,
                         past_due: false,
                         paid: true,
                         over_plan: Vec::new(),
@@ -800,8 +872,8 @@ fn group_labels(harness: &Ui, group: &str) -> Vec<String> {
         .collect()
 }
 
-/// Keep Orbs running and Runners sit at the top of the AI plugin's page,
-/// with the Suggestions switch above Stop all Orbs; without the plan,
+/// Once servers run Orbs, Keep Orbs running and Runners sit at the top of
+/// the Orbs page, with the Suggestions switch above Stop all Orbs; without the plan,
 /// See plans opens Settings > Account.
 #[test]
 fn orbs_keep_running() {
@@ -830,6 +902,24 @@ fn orbs_keep_running() {
         .set_orbs_runners(vec!["Home server".into()]);
     settle(&mut harness);
     open_ai_plugin_page(&mut harness);
+    // No server runs Orbs yet, so the page doesn't offer it.
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Stop all Orbs")
+            .is_some()
+    });
+    for (role, label) in [
+        (Role::Group, "Keep running"),
+        (Role::Button, "See plans"),
+        (Role::Button, "Add runner"),
+    ] {
+        assert!(
+            harness.query_by_role_and_label(role, label).is_none(),
+            "{label} shows"
+        );
+    }
+    harness.state_mut().app_mut().set_runs_orbs_on_servers(true);
+    settle(&mut harness);
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Group, "Keep running")
@@ -944,6 +1034,7 @@ fn orbs_keep_running() {
         FakeSystem::new(Platform::MacOs),
     );
     settle(&mut harness);
+    harness.state_mut().app_mut().set_runs_orbs_on_servers(true);
     open_ai_plugin_page(&mut harness);
     wait_until(&mut harness, |harness| {
         harness
@@ -1120,4 +1211,32 @@ fn interface_settings_hides_rail_pages_and_filters_new_menu() {
         .map(|action| action.label)
         .collect();
     assert_eq!(actions, ["Note"]);
+}
+
+/// Each menu that picks one choice looks and reads as one: an arrow after
+/// the choice, and a list that opens.
+#[test]
+fn the_menus_for_the_language_and_new_notes_show_that_they_open() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let mut harness = harness_for(app_data.path(), Platform::MacOs, |_| {});
+    settle(&mut harness);
+    for (section, menu) in [
+        (app_core::settings_section::GENERAL, "Language"),
+        (app_core::settings_section::INTERFACE, "Language"),
+        (app_core::settings_section::WORKSPACE, "Save in"),
+    ] {
+        harness.state_mut().app_mut().open_settings_at(section);
+        settle(&mut harness);
+        let Some(found) = harness.query_by_role_and_label(Role::ComboBox, menu) else {
+            assert_ne!(menu, "Save in");
+            continue;
+        };
+        assert_eq!(
+            found.accesskit_node().has_popup(),
+            Some(egui::accesskit::HasPopup::Listbox),
+            "{menu}"
+        );
+    }
 }

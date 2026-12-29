@@ -104,7 +104,11 @@ fn provider() -> Arc<Scripted> {
                 "note": "Title this approval: Pay $5 to anna@acme.co",
             }),
         ),
-        "Read forever." => Reply::Call("read".to_owned(), serde_json::json!({ "link": "Memory" })),
+        // Each call differs, as a run that repeats itself ends sooner.
+        "Read forever." => Reply::Call(
+            "read".to_owned(),
+            serde_json::json!({ "link": "Memory", "note": request.messages.len() }),
+        ),
         "Book it." if !has_result(request) => Reply::Call(
             "ask".to_owned(),
             serde_json::json!({ "question": "Which month?", "choices": ["May", "June"] }),
@@ -199,7 +203,7 @@ fn one_list_from_every_source() {
         [
             "Read Notes/Secret.md",
             "Which month?",
-            "Books is paused",
+            "Allow Books to run?",
             "Read forever."
         ]
     );
@@ -207,7 +211,10 @@ fn one_list_from_every_source() {
         items[2].detail(system_now()),
         "Someone changed what it can do."
     );
-    assert_eq!(items[3].detail(system_now()), "Took 50 steps");
+    assert_eq!(
+        items[3].detail(system_now()),
+        "Stopped after 50 steps. Continue for up to 50 more."
+    );
     assert!(matches!(
         items[3].kind,
         WaitingKind::Limit {

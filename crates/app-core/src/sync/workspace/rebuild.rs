@@ -13,15 +13,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use local_core::{SyncedExpect, WorkspaceEngine};
+use local_core::{Source, SyncedExpect, WorkspaceEngine};
 use serde::{Deserialize, Serialize};
 use sync_protocol::crypto::hash;
-use sync_protocol::matching::{LiveObject, LiveState, LocalFile, Matched, match_files};
+use sync_protocol::matching::{LiveObject, LiveState, LocalFile, Matched, domain_of, match_files};
 use sync_protocol::types::{Digest, Id};
 
-use super::capture::{Found, object_id_of};
+use super::capture::{Found, object_id_of, text_id_of};
+use super::gains::Shown;
 use super::settle::{Bodies, Body, free_name};
 use super::state::{Held, Local, OpKey, State};
+use super::unread::Gone;
 use super::{SyncError, SyncService, WorkspaceSync, core, profile_of};
 use crate::sync::journal::{self, Journal, STATE_FILE};
 use crate::sync::registry::{Registry, SyncedFolder};
@@ -30,6 +32,8 @@ use sync_protocol::matching::HeldRoot;
 pub use sync_protocol::matching::MARKER;
 /// The listing of an archived review store.
 const ARCHIVE_INDEX: &str = "archive.json";
+/// Where an archive keeps versions you didn't choose and nothing else has.
+const ASIDE: &str = "aside";
 
 /// What you choose for a held local version (§15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +58,10 @@ pub struct Archived {
     pub file: String,
     /// The revision of the copy's bytes.
     pub revision: Digest,
+    /// The domain that the version belonged to, which nobody outside it
+    /// reads unasked once you restore it.
+    #[serde(default)]
+    pub domain: Option<Id>,
 }
 
 /// The local `.noura-domain` files under `root`, by the folder that holds
@@ -329,6 +337,7 @@ impl WorkspaceSync {
                             path: content.path.clone(),
                             file: format!("{}/{}/{file}", journal::ARCHIVE, replica.to_hex()),
                             revision: content.revision,
+                            domain: object.domain,
                         });
                     }
                 }
@@ -379,6 +388,10 @@ impl WorkspaceSync {
                     .as_deref()
                     .map(|bytes| object_id_of(&file.relative_path, bytes))
                     .unwrap_or_default(),
+                text_id: bytes
+                    .as_deref()
+                    .map(|bytes| text_id_of(&file.relative_path, bytes))
+                    .unwrap_or_default(),
                 file,
                 bytes: None,
             });
@@ -392,13 +405,45 @@ impl WorkspaceSync {
             .filter_map(|r| r.object.local.as_ref().map(|l| l.path.clone()))
             .collect();
         locals.retain(|l| !lagging.contains(&l.file.relative_path));
-        let rids: Vec<Id> = self
+        // A file that holds what a restricted folder's object holds, outside
+        // that folder, waits for you before it can match anything (§9).
+        let restricted = self.live_versions();
+        let mut matching = Vec::new();
+        for local in locals {
+            if !self.hold_lookalike(&local, &restricted, false)? {
+                matching.push(local);
+            }
+        }
+        let mut locals = matching;
+        let mut rids: Vec<Id> = self
             .state
             .objects
             .keys()
             .filter(|rid| !self.lagging.contains(rid))
             .copied()
             .collect();
+        // A file this device already follows, unchanged since the state it
+        // holds, only waits for a newer one.
+        let on_disk: BTreeSet<(&str, Digest)> = locals
+            .iter()
+            .map(|l| (l.file.relative_path.as_str(), l.revision))
+            .collect();
+        let followed: BTreeMap<Id, String> = rids
+            .iter()
+            .filter_map(|rid| {
+                let object = &self.state.objects[rid];
+                let file = object.local.as_ref()?;
+                let base = object.states.get(&object.base?)?.content.as_ref()?;
+                let same = on_disk.contains(&(file.path.as_str(), base.revision));
+                (!base.delete && same).then(|| (*rid, file.path.clone()))
+            })
+            .collect();
+        for rid in followed.keys() {
+            self.settle(*rid, &cache)?;
+        }
+        rids.retain(|rid| !followed.contains_key(rid));
+        let followed: BTreeSet<String> = followed.into_values().collect();
+        locals.retain(|l| !followed.contains(&l.file.relative_path));
         let objects: Vec<LiveObject> = rids
             .iter()
             .map(|rid| LiveObject {
@@ -424,10 +469,16 @@ impl WorkspaceSync {
             })
             .collect();
         let mut matched: BTreeMap<Id, Found> = BTreeMap::new();
+        let mut unmatched = Vec::new();
         for (verdict, local) in match_files(&objects, &files).into_iter().zip(locals) {
             if let Matched::Adopt(rid) | Matched::Held(rid) = verdict {
                 matched.insert(rid, local);
+            } else {
+                unmatched.push(local);
             }
+        }
+        for local in unmatched {
+            self.hold_lookalike(&local, &restricted, true)?;
         }
         for rid in rids {
             match matched.remove(&rid) {
@@ -439,7 +490,7 @@ impl WorkspaceSync {
     }
 
     /// The live states of `rid` that opened, with their positions.
-    fn live_contents(&self, rid: &Id) -> Vec<(OpKey, super::state::Content)> {
+    pub(super) fn live_contents(&self, rid: &Id) -> Vec<(OpKey, super::state::Content)> {
         let object = &self.state.objects[rid];
         self.live_states(rid)
             .into_iter()
@@ -481,6 +532,7 @@ impl WorkspaceSync {
     /// you hold, and the review store keeps a copy of it. A file that
     /// changed meanwhile keeps the hold.
     pub(super) fn hold_file(&mut self, rid: Id, local: Local) {
+        self.authors_dirty = true;
         let copy = held_copy(&rid, &local.revision);
         let source = self.engine.sync_local_join(&local.path);
         if let Err(error) = self.journal.keep_file(&copy, &source, &local.revision) {
@@ -491,6 +543,8 @@ impl WorkspaceSync {
             Held {
                 path: local.path,
                 revision: local.revision,
+                copy: false,
+                unread: false,
             },
         );
     }
@@ -500,6 +554,7 @@ impl WorkspaceSync {
     pub(super) fn end_hold(&mut self, rid: &Id) -> bool {
         match self.state.held.remove(rid) {
             Some(held) => {
+                self.authors_dirty = true;
                 self.journal.forget(&held_copy(rid, &held.revision));
                 true
             }
@@ -528,6 +583,25 @@ impl WorkspaceSync {
             .map_err(core)
     }
 
+    /// Resolves a held version as [`Self::resolve_held`] does, when the
+    /// question about it said `shown`. Text of a restricted folder that came
+    /// into the file since needs an answer of its own, and so does another
+    /// folder that the file is in by now.
+    pub fn resolve_shown(
+        &mut self,
+        rid: Id,
+        choice: HeldChoice,
+        shown: &Shown,
+    ) -> Result<(), SyncError> {
+        if choice == HeldChoice::KeepMine
+            && self.held_copy_of_moved(&rid)
+            && !self.held_as_shown(&rid, shown)
+        {
+            return Ok(());
+        }
+        self.resolve_held(rid, choice)
+    }
+
     /// Resolves a held local version (§15).
     pub fn resolve_held(&mut self, rid: Id, choice: HeldChoice) -> Result<(), SyncError> {
         let held = self
@@ -536,6 +610,9 @@ impl WorkspaceSync {
             .get(&rid)
             .cloned()
             .ok_or_else(|| SyncError::Invalid("no such held version".into()))?;
+        if held.copy {
+            return self.resolve_copy(rid, choice);
+        }
         let live = self.live_contents(&rid);
         // A delete that waits holds no file, so "both" keeps the live state.
         let deleted = held.revision == Digest::ZERO;
@@ -545,7 +622,9 @@ impl WorkspaceSync {
                 let covers = self.covers_of(&rid, &view);
                 self.state.held.remove(&rid);
                 let domain = self.object_domain(&rid);
-                self.in_domain(domain, |sync| sync.sign_delete(rid, covers))?;
+                self.in_domain(domain, |sync| {
+                    sync.sign_delete(rid, covers, Gone::by_your_answer())
+                })?;
             }
             HeldChoice::KeepBoth | HeldChoice::KeepLive if deleted => {
                 self.state.held.remove(&rid);
@@ -556,49 +635,64 @@ impl WorkspaceSync {
                 let covers = self.covers_of(&rid, &view);
                 self.restore_held(&rid, &held)?;
                 let found = self.found_on_disk(&held.path)?;
-                self.state.held.remove(&rid);
                 let domain = self.object_domain(&rid);
-                self.in_domain(domain, |sync| sync.sign_file(rid, &found, covers))?;
-                self.journal.forget(&held_copy(&rid, &held.revision));
+                // What the file holds now needs its own answer.
+                let Some(cleared) = self.clear(Some(rid), &found, domain)? else {
+                    return self.save();
+                };
+                self.state.held.remove(&rid);
+                let kept = found.revision == held.revision;
+                self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
+                if kept {
+                    self.journal.forget(&held_copy(&rid, &held.revision));
+                } else if let Err(error) = self.set_aside(&rid, &held) {
+                    tracing::warn!(%error, "a version you didn't choose stays in the store");
+                }
             }
             HeldChoice::KeepLive => {
                 self.state.held.remove(&rid);
-                self.adopt_live(rid, &live)?;
+                self.go_live(rid, &held.path)?;
                 self.journal.forget(&held_copy(&rid, &held.revision));
             }
             HeldChoice::KeepBoth => {
                 self.restore_held(&rid, &held)?;
                 let engine = &self.engine;
                 let taken = |candidate: &str| engine.sync_local_join(candidate).exists();
-                let copy = free_name(&held.path, &taken);
-                if copy.ends_with(".md") {
-                    let bytes = self
-                        .engine
-                        .read_synced(&held.path)
-                        .map_err(core)?
-                        .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
-                    let copied = new_identity(&copy, &bytes)?;
+                // A file that sits where more people read than its object's
+                // readers gets its second version beside the synced one (§9).
+                let object = self.state.objects.get(&rid).and_then(|o| o.domain);
+                let outside = self.reaches_more(object, domain_of(&held.path, &self.state.roots));
+                let synced = live.iter().find(|(_, content)| !content.delete);
+                let beside = match synced {
+                    Some((_, content)) if outside => &content.path,
+                    _ => &held.path,
+                };
+                let copy = free_name(beside, &taken);
+                // The copy gets an ID of its own, so what the file holds now
+                // is asked about before that.
+                let found = self.found_on_disk(&held.path)?;
+                let to = domain_of(&copy, &self.state.roots);
+                if self.clear(Some(rid), &found, to)?.is_none() {
+                    return self.save();
+                }
+                if let Some(bytes) = found.bytes.as_deref().filter(|_| copy.ends_with(".md")) {
+                    let copied = new_identity(&copy, bytes)?;
                     self.engine
                         .write_synced(&copy, &copied, &SyncedExpect::Absent)
                         .map_err(core)?;
                 } else {
                     // Any other file keeps its bytes, which stream across.
-                    let revision = self
-                        .engine
-                        .hash_synced(&held.path)
-                        .map_err(core)?
-                        .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
                     self.engine
                         .write_synced_from(
                             &copy,
                             &self.engine.sync_local_join(&held.path),
-                            &revision,
+                            &found.revision.to_hex(),
                             &SyncedExpect::Absent,
                         )
                         .map_err(core)?;
                 }
                 self.state.held.remove(&rid);
-                self.adopt_live(rid, &live)?;
+                self.go_live(rid, &held.path)?;
                 self.journal.forget(&held_copy(&rid, &held.revision));
             }
         }
@@ -607,7 +701,7 @@ impl WorkspaceSync {
 
     /// Writes the live state over a held file, which the device read as
     /// `rid`'s.
-    fn adopt_live(
+    pub(super) fn adopt_live(
         &mut self,
         rid: Id,
         live: &[(OpKey, super::state::Content)],
@@ -708,6 +802,42 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// Lists the copy of `rid`'s held version for you to save or discard:
+    /// the file holds other text by now, so nothing else has it.
+    fn set_aside(&mut self, rid: &Id, held: &Held) -> Result<(), SyncError> {
+        self.journal.ensure_here()?;
+        let copy = held_copy(rid, &held.revision);
+        let Some(journals) = self.journal.dir().parent() else {
+            return Ok(());
+        };
+        let from = self.journal.dir().join(&copy);
+        if !from.exists() {
+            return Ok(());
+        }
+        let folder = format!("{}/{}", journal::ARCHIVE, self.state.replica.to_hex());
+        let item = Archived {
+            path: held.path.clone(),
+            file: format!("{folder}/{ASIDE}/{}", held.revision.to_hex()),
+            revision: held.revision,
+            domain: self.object_domain(rid),
+        };
+        let index = journals.join(&folder).join(ARCHIVE_INDEX);
+        let mut listed: Vec<Archived> = std::fs::read(&index)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        listed.push(item.clone());
+        let bytes =
+            serde_json::to_vec_pretty(&listed).map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let failed = |e| crate::sync::local_failure("Noura can't keep your earlier version.", e);
+        std::fs::create_dir_all(journals.join(&folder).join(ASIDE)).map_err(failed)?;
+        journal::durable_write(&index, &bytes)?;
+        std::fs::rename(&from, journals.join(&item.file)).map_err(failed)?;
+        self.journal.forget(&copy);
+        self.state.archived.push(item);
+        Ok(())
+    }
+
     /// The versions an earlier journal's review store kept.
     pub fn archived(&self) -> &[Archived] {
         &self.state.archived
@@ -736,6 +866,18 @@ impl WorkspaceSync {
             };
             let copy = free_name(path, &taken);
             let copied = new_identity(&copy, &bytes)?;
+            // Its folder may be somewhere else by now, or for other people.
+            let to = domain_of(&copy, &self.state.roots);
+            let from = item.domain.filter(|_| self.reaches_more(item.domain, to));
+            let from = from.map(|domain| Source {
+                path: item.path.clone(),
+                domain: domain.to_hex(),
+                waits: None,
+            });
+            if let Some(from) = from {
+                let noted = self.engine.note_brought(&copy, &copied, &[from]);
+                noted.map_err(core)?;
+            }
             self.engine
                 .write_synced(&copy, &copied, &SyncedExpect::Absent)
                 .map_err(core)?;
@@ -752,6 +894,12 @@ impl WorkspaceSync {
             .map(|(rid, held)| (*rid, held.path.clone()))
             .collect()
     }
+
+    /// Whether the held version is a copy of a file that moved to another
+    /// domain (§9).
+    pub fn held_copy_of_moved(&self, rid: &Id) -> bool {
+        self.state.held.get(rid).is_some_and(|held| held.copy)
+    }
 }
 
 /// Where the review store keeps a copy of `rid`'s held version.
@@ -761,7 +909,7 @@ fn held_copy(rid: &Id, revision: &Digest) -> String {
 
 /// `bytes` with a new frontmatter ID when they hold a managed file, as a
 /// copy that becomes its own object.
-fn new_identity(path: &str, bytes: &[u8]) -> Result<Vec<u8>, SyncError> {
+pub(super) fn new_identity(path: &str, bytes: &[u8]) -> Result<Vec<u8>, SyncError> {
     if workspace_format::chat_files::chat_of_file(path).is_some() {
         return Ok(bytes.to_vec());
     }

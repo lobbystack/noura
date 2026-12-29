@@ -335,11 +335,7 @@ fn menu_opens_beside_the_rail() {
             "{platform:?}: {bottom} vs {switcher_rect:?}"
         );
         harness.get_by_role_and_label(Role::MenuItem, "Open folder\u{2026}");
-        assert!(
-            harness
-                .query_by_role_and_label(Role::MenuItem, "New workspace\u{2026}")
-                .is_none()
-        );
+        harness.get_by_role_and_label(Role::MenuItem, "New workspace\u{2026}");
     }
 }
 
@@ -489,7 +485,11 @@ fn empty_parts_move_the_window() {
 /// Escape closes it, and choosing Note creates a new note.
 #[test]
 fn new_button_menu_opens_closes_on_escape_and_creates_note() {
-    let Window { mut harness, .. } = window(Platform::MacOs);
+    // `..` would delete the folder the note goes in.
+    let Window {
+        mut harness,
+        _folders,
+    } = window(Platform::MacOs);
     let new_btn = rect_of(&harness, Role::Button, "New");
     harness.get_by_role_and_label(Role::Button, "New").click();
     settle(&mut harness);

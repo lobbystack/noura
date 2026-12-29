@@ -1,5 +1,5 @@
-//! The Dictation plugin's page in Settings through AccessKit: the
-//! shortcut's behavior and the paste method as radio buttons, and custom
+//! The Dictation plugin's page in Settings through AccessKit: where the
+//! indicator shows as radio buttons, whether sounds play, and custom
 //! words you add from a form and remove from each word's menu. Every
 //! change lands in this device's settings, `plugin-settings/dictation.yaml`
 //! in the app data folder, and none in the workspace.
@@ -27,10 +27,27 @@ struct Opened {
 /// A workspace with Dictation installed and on, with Settings open at its
 /// page. `None` when the plugin isn't built.
 fn opened() -> Option<Opened> {
+    opened_with(None)
+}
+
+/// [`opened`] on a device whose settings for Dictation are `stored`.
+fn opened_with(stored: Option<&str>) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
+    if let Some(stored) = stored {
+        std::fs::create_dir_all(app_data.path().join("plugin-settings")).unwrap();
+        std::fs::write(
+            app_data.path().join("plugin-settings/dictation.yaml"),
+            stored,
+        )
+        .unwrap();
+    }
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
+    // With a model here, the page doesn't start with its download.
+    let models = app_data.path().join("speech/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("whisper-small-Q8_0.gguf"), b"GGUF").unwrap();
     plugins::install_shipped(app_data.path(), parent.path(), &[plugins::DICTATION], true)?;
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
@@ -92,24 +109,25 @@ fn add_word(harness: &mut Ui, word: &str) {
 }
 
 #[test]
-fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
+fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
 
-    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut");
+    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
     let modes: Vec<String> = shortcut
         .query_all(By::new().role(Role::RadioButton))
         .filter_map(|button| button.accesskit_node().label())
         .collect();
     assert_eq!(modes, ["Hold or tap", "Hold", "Toggle"]);
-    let methods: Vec<String> = page(harness)
-        .get_by_role_and_label(Role::RadioGroup, "Paste with")
-        .query_all(By::new().role(Role::RadioButton))
-        .filter_map(|button| button.accesskit_node().label())
-        .collect();
-    assert_eq!(methods, ["Clipboard", "Typing"]);
+    // This headless desktop shows no indicator, so the page says so where
+    // its positions go.
+    page(harness).get_by_label("The indicator can't show on this desktop.");
+    assert!(
+        page(harness).query_by_label("Paste with").is_none(),
+        "the paste method is no longer a setting"
+    );
     assert!(
         page(harness)
             .query_by_role_and_label(Role::ListBox, "Custom words")
@@ -126,7 +144,7 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
         .click();
     settle(harness);
     page(harness)
-        .get_by_role_and_label(Role::RadioButton, "Typing")
+        .get_by_role_and_label(Role::CheckBox, "Sounds")
         .click();
     settle(harness);
     add_word(harness, "Noura");
@@ -134,7 +152,7 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
 
     let text = file(&opened);
     assert!(text.contains("activation: toggle"), "{text}");
-    assert!(text.contains("paste: typing"), "{text}");
+    assert!(text.contains("sounds: false"), "{text}");
     assert!(text.contains("- Noura"), "{text}");
     assert!(text.contains("- ChargeBee"), "{text}");
     assert!(!opened.workspace.join("Settings").exists());
@@ -155,6 +173,26 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
             .as_deref(),
         Some(""),
         "the field clears once the word is in"
+    );
+}
+
+/// A version before 0.8.2 may have saved how the text goes in. Noura says
+/// nothing about it and leaves it in the file; the shortcut mode is kept.
+#[test]
+fn an_old_paste_choice_stays_in_the_file_unused() {
+    let old = "activation: toggle\npaste: typing\nsounds: true\n";
+    let Some(mut opened) = opened_with(Some(old)) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    assert!(page(harness).query_by_role(Role::Alert).is_none());
+    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    assert!(shortcut.rect().height() > 0.0);
+    assert!(page(harness).query_by_label("Paste with").is_none());
+    add_word(harness, "Noura");
+    assert_eq!(
+        file(&opened),
+        "activation: toggle\nindicator: top\npaste: typing\nsounds: true\nwords:\n- Noura\n"
     );
 }
 
@@ -204,22 +242,106 @@ fn a_word_already_in_the_list_says_so_and_a_menu_removes_one() {
     );
 }
 
+/// The keys Dictation's page shows for its shortcut.
+fn keys(harness: &Ui) -> Vec<String> {
+    page(harness)
+        .get_by_role_and_label(Role::Group, "Shortcut")
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|label| label.accesskit_node().value())
+        .filter(|text| text != "Shortcut")
+        .collect()
+}
+
 #[test]
-fn change_keys_opens_speech_where_the_dictation_shortcut_records_its_keys() {
+fn change_keys_shows_the_keys_and_records_new_ones_where_you_press_it() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
+    let app = harness.state().app();
+    let declared = app.keys_label(&app.global_shortcuts()[0].keys);
+    assert_eq!(keys(harness), [declared]);
 
-    page(harness)
-        .get_by_role_and_label(Role::Button, "Change keys")
-        .click_accesskit();
+    let change = page(harness).get_by_role_and_label(Role::Button, "Change keys");
+    let mode = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    assert!(
+        change.rect().bottom() <= mode.rect().top(),
+        "the keys come first on the page"
+    );
+    // In view, so a press of the mouse reaches it.
+    change.click();
     settle(harness);
+    assert_eq!(keys(harness), ["Press keys"]);
+    page(harness).get_by_role_and_label(Role::Button, "Cancel");
 
-    let current = harness.state().app().settings().unwrap().clone();
-    assert_eq!(current.section, app_core::settings_section::PLUGINS);
-    assert_eq!(current.plugin_details.as_deref(), Some("dictation"));
-    settings(harness)
-        .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Dictation");
+    harness.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::D);
+    settle(harness);
+    let app = harness.state().app();
+    assert_eq!(app.global_shortcuts()[0].keys, "Alt+Shift+D");
+    assert_eq!(keys(harness), [app.keys_label("Alt+Shift+D")]);
+    page(harness).get_by_role_and_label(Role::Button, "Reset");
+    // The page has the shortcut in one place.
+    assert_eq!(
+        page(harness)
+            .query_all(By::new().role(Role::Button).label("Change keys"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn in_a_narrow_window_the_keys_keep_clear_of_the_shortcut_s_name() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::Fr);
+    harness.set_size(egui::vec2(640.0, 700.0));
+    settle(harness);
+    let app = harness.state().app();
+    let keys = app.keys_label(&app.global_shortcuts()[0].keys);
+    let row = harness.get_by_role_and_label(Role::Group, "Raccourci");
+    let labels: Vec<_> = row
+        .query_all(By::new().role(Role::Label))
+        .map(|label| (label.accesskit_node().value(), label.rect()))
+        .collect();
+    let of = |text: &str| {
+        let found = labels
+            .iter()
+            .find(|(value, _)| value.as_deref() == Some(text));
+        found.unwrap_or_else(|| panic!("{text}: {labels:?}")).1
+    };
+    assert!(of("Raccourci").right() <= of(&keys).left(), "{labels:?}");
+    let change = row.get_by_role_and_label(Role::Button, "Modifier les touches");
+    assert!(change.rect().right() <= row.rect().right() + 1.0);
+    assert!(change.rect().left() >= row.rect().left());
+}
+
+#[test]
+fn while_it_is_off_its_page_offers_no_model_and_no_shortcut() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let groups = |harness: &Ui| {
+        ["Models", "Shortcut"].map(|name| {
+            settings(harness)
+                .query_by_role_and_label(Role::Group, name)
+                .is_some()
+        })
+    };
+    assert_eq!(groups(harness), [true, true]);
+
+    let mut turn = |on: bool| {
+        let app = harness.state_mut().app_mut();
+        assert!(app.act_on_plugin("dictation", app_core::PluginAction::SetEnabled(on)));
+        settle(harness);
+        settle(harness);
+        groups(harness)
+    };
+    assert_eq!(turn(false), [false, false]);
+    assert_eq!(turn(true), [true, true]);
 }

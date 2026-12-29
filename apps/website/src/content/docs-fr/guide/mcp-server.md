@@ -29,7 +29,7 @@ Vérifiez le chemin binaire que vous donnez aux clients :
 
 ## Configurer un client MCP
 
-Ouvrez **Settings > External tools** dans Noura pour copier une configuration préremplie pour votre exécutable et lancer **Test connection**. Le test exécute la commande exactement comme un client MCP et affiche le nom ainsi que la version du serveur.
+Ouvrez **Réglages > Autres apps IA** dans Noura pour copier une configuration préremplie pour votre exécutable et lancer **Tester la connexion**. Le test exécute la commande exactement comme un client MCP et affiche le nom ainsi que la version du serveur.
 
 Pour les clients comme Claude Desktop ou Cursor qui lisent un objet JSON `mcpServers`, ajoutez une entrée similaire :
 

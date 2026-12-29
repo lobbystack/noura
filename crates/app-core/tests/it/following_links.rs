@@ -234,6 +234,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
     let tab = open_from_tree(&mut app, "Inbox.md");
     support::settle(&mut app);
     let before = fixture.snapshot();
+    let links = app.note_links(tab).unwrap();
 
     for (target, name, create) in [
         ("Plan B", "Plan B", Some("Plan B.md")),
@@ -245,6 +246,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
         ("Projects", "Projects", Some("Projects.md")),
         ("../Outside/Secret.md", "../Outside/Secret.md", None),
     ] {
+        assert_eq!(links.can_create(target), create.is_some(), "{target:?}");
         for how in [OpenAs::Preview, OpenAs::Kept] {
             app.dismiss_notice();
             app.follow_note_link(tab, target, how);
@@ -444,4 +446,120 @@ fn create_says_so_when_another_app_took_the_name_and_keeps_its_file() {
     );
     assert_eq!(fixture.read("Plan B.md"), b"Theirs\n");
     assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)]);
+}
+
+/// A note another note embeds keeps its links: each opens what it opens in
+/// the note itself, with the same checks.
+#[test]
+fn a_link_in_an_embedded_note_leads_from_that_note() {
+    const SOUP: &str = "Kitchen/Soup.md";
+    let files: &[(&str, &[u8])] = &[
+        ("Week.md", b"![[Soup]]\n"),
+        ("Bread.md", b"Rye\n"),
+        (SOUP, b"# Soup\n\n## Broth\nBoil.\n"),
+        ("Kitchen/Bread.md", b"Sourdough\n\n## Crust\nBrown.\n"),
+        ("Kitchen/menu.pdf", b"%PDF"),
+    ];
+    // What following it leads to: the active file, the part it shows, the
+    // notice, the note it offers to create and what the system was asked.
+    let follow = |embedded: bool, target: &str| {
+        let fixture = Fixture::new(files);
+        let system = FakeSystem::new();
+        let mut app = fixture.app_with(system.clone());
+        let before = fixture.snapshot();
+        if embedded {
+            open_from_tree(&mut app, "Week.md");
+            app.follow_embedded_link(SOUP, target, OpenAs::Kept);
+        } else {
+            app.open_file(SOUP, OpenAs::Kept);
+            let tab = app.active_tab().unwrap().id();
+            app.follow_note_link(tab, target, OpenAs::Kept);
+        }
+        support::settle(&mut app);
+        assert_eq!(fixture.snapshot(), before, "{target:?} wrote a file");
+        let tab = app.active_tab().unwrap().id();
+        let shows = app.take_note_reveal(tab);
+        (
+            active(&app).unwrap(),
+            shows,
+            notice(&app),
+            offered(&app),
+            system.calls(),
+        )
+    };
+
+    for (target, file) in [
+        ("Bread.md", "Kitchen/Bread.md"),
+        ("Bread", "Kitchen/Bread.md"),
+        ("../Bread.md", "Bread.md"),
+        ("Bread#Crust", "Kitchen/Bread.md"),
+        ("#Broth", SOUP),
+        ("menu.pdf#page=1", "Kitchen/menu.pdf"),
+    ] {
+        let found = follow(true, target);
+        assert_eq!(found.0, file, "{target:?}");
+        assert_eq!(
+            found.1.is_some(),
+            target.contains("#") && !file.ends_with("pdf")
+        );
+        assert_eq!(found, follow(false, target), "{target:?}");
+    }
+
+    // The rest opens no file: `Week.md` stays, as `Soup.md` does itself.
+    for target in [
+        "https://example.com/soup",
+        "www.example.com",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "../../Outside.md",
+        "/../Outside.md",
+        "Stock",
+        "gone.pdf",
+    ] {
+        let found = follow(true, target);
+        let itself = follow(false, target);
+        assert_eq!((found.0.as_str(), itself.0.as_str()), ("Week.md", SOUP));
+        assert_eq!(
+            (found.1, found.2, found.3, found.4),
+            (itself.1, itself.2, itself.3, itself.4),
+            "{target:?}"
+        );
+    }
+    let calls = |target| follow(true, target).4;
+    assert_eq!(
+        calls("https://example.com/soup"),
+        [Call::OpenUrl("https://example.com/soup".into())]
+    );
+    assert_eq!(calls("javascript:alert(1)"), []);
+    assert_eq!(calls("file:///etc/passwd"), []);
+    // A new note goes beside the note that links to it.
+    let stock = follow(true, "Stock").3;
+    assert_eq!(stock, Some(("Kitchen/Stock.md".into(), OpenAs::Kept)));
+    assert_eq!(follow(true, "../../Outside.md").3, None);
+}
+
+/// A link to a section its note doesn't have: in the note itself nothing
+/// happens, and in an embed the embedded note opens at the top.
+#[test]
+fn a_link_to_a_missing_section_of_its_own_note_says_nothing() {
+    let fixture = Fixture::new(&[
+        ("Week.md", b"![[Soup]]\n"),
+        ("Soup.md", b"See [[#Stock]].\n\n## Broth\n"),
+    ]);
+    let mut app = fixture.app();
+    let soup = open_from_tree(&mut app, "Soup.md");
+    app.follow_note_link(soup, "#Stock", OpenAs::Kept);
+    support::settle(&mut app);
+    assert_eq!(tabs(&app), [("Soup.md".to_owned(), true)]);
+    assert_eq!(app.take_note_reveal(soup), None);
+    assert_eq!((notice(&app), offered(&app)), (None, None));
+
+    let mut app = fixture.app();
+    open_from_tree(&mut app, "Week.md");
+    app.follow_embedded_link("Soup.md", "#Stock", OpenAs::Kept);
+    support::settle(&mut app);
+    assert_eq!(active(&app).as_deref(), Some("Soup.md"));
+    let soup = app.active_tab().unwrap().id();
+    assert_eq!(app.take_note_reveal(soup), None);
+    assert_eq!((notice(&app), offered(&app)), (None, None));
 }

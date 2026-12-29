@@ -60,23 +60,136 @@ pub(super) fn atomic_write_checked_with(
 ) -> Result<()> {
     let destination = root.join(relative);
     if let Some(parent) = destination.parent() {
-        create_folders(parent, operation)?;
+        create_folders_in(root, parent, operation)?;
     }
     let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     write(&mut file)?;
+    let mut replaced = None;
     if let Some(expected) = expected_revision {
+        // The slow part comes before the check, so another app has next to
+        // no time to write between the check and the rename.
+        file.sync_all()
+            .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
+        replaced = Replaced::of(&destination);
         let shown = relative.to_string_lossy().replace('\\', "/");
         // The file may have gone online-only since the caller read it.
         let current = revision_of_file(&destination, &shown, operation)?;
         revision_matches(current, expected, operation)?;
     }
+    #[cfg(test)]
+    BEFORE_RENAME.with(|hook| {
+        if let Some(hook) = hook.borrow_mut().take() {
+            hook();
+        }
+    });
     // `commit` syncs the file's bytes before it renames the file into
     // place, so the bytes are on disk before the name points at them.
     file.commit()
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     sync_parent(&destination, operation)?;
+    if let Some(expected) = expected_revision
+        && let Some(theirs) = replaced.and_then(Replaced::changed_since)
+    {
+        // The other app's bytes take the name back, and the caller hears of
+        // a conflict, as if they had landed a moment before the check.
+        let revision = markdown::revision(&theirs);
+        atomic_write(root, relative, &theirs, operation)?;
+        revision_matches(revision, expected, operation)?;
+    }
     Ok(())
+}
+
+/// The file a checked write replaces, open across the rename. An app that
+/// wrote into it after the check wrote to a file that no name leads to any
+/// more, and only this handle still reaches those bytes. An app that
+/// renamed its own file into place in that moment stays unseen.
+#[cfg(unix)]
+struct Replaced {
+    file: File,
+    before: (u64, i64, i64),
+}
+
+#[cfg(unix)]
+impl Replaced {
+    fn state(file: &File) -> Option<(u64, i64, i64)> {
+        use std::os::unix::fs::MetadataExt as _;
+        let metadata = file.metadata().ok()?;
+        Some((metadata.size(), metadata.mtime(), metadata.mtime_nsec()))
+    }
+
+    fn of(path: &Path) -> Option<Self> {
+        let file = File::open(path).ok()?;
+        let before = Self::state(&file)?;
+        Some(Self { file, before })
+    }
+
+    /// The file's bytes when it changed after the check. An app still
+    /// writing gets a moment to finish.
+    fn changed_since(mut self) -> Option<Vec<u8>> {
+        use std::io::{Read as _, Seek as _};
+        let mut state = Self::state(&self.file)?;
+        if state == self.before {
+            return None;
+        }
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let now = Self::state(&self.file)?;
+            if now == state {
+                break;
+            }
+            state = now;
+        }
+        let mut bytes = Vec::new();
+        self.file.rewind().ok()?;
+        self.file.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    }
+}
+
+/// Windows refuses to replace a file in some folders while a handle to it
+/// is open, so only the shorter gap protects it there.
+#[cfg(not(unix))]
+struct Replaced;
+
+#[cfg(not(unix))]
+impl Replaced {
+    fn of(_path: &Path) -> Option<Self> {
+        None
+    }
+
+    fn changed_since(self) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once between a checked write's check and its rename.
+    static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Fails unless the workspace's folder `root` is there. A write that made it
+/// again would leave a new, almost empty workspace where someone moved the
+/// real one away.
+pub(super) fn ensure_folder(root: &Path, operation: &str) -> Result<()> {
+    if root.is_dir() {
+        return Ok(());
+    }
+    Err(CoreError::new(
+        "workspace_folder_missing",
+        ErrorCategory::Filesystem,
+        "Noura can't find this workspace's folder.",
+        operation,
+    ))
+}
+
+/// [`create_folders`] for a `folder` in the workspace at `root`, which must
+/// be there ([`ensure_folder`]).
+pub(super) fn create_folders_in(root: &Path, folder: &Path, operation: &str) -> Result<()> {
+    ensure_folder(root, operation)?;
+    create_folders(folder, operation)
 }
 
 /// Create `folder` and every missing folder above it, then sync the folder
@@ -176,13 +289,12 @@ pub(super) fn sync_rename_parents(
     Ok(())
 }
 
-pub(super) fn mtime_ns(path: &Path) -> i64 {
+/// The stamp of the file at `path`, or an empty one, which no file has,
+/// when it can't be told.
+pub(super) fn stamp_at(path: &Path) -> FileStamp {
     path.metadata()
-        .and_then(|value| value.modified())
-        .ok()
-        .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
-        .map(|value| value.as_nanos().min(i64::MAX as u128) as i64)
-        .unwrap_or(0)
+        .map(|metadata| super::scan::file_stamp(&metadata))
+        .unwrap_or_default()
 }
 
 pub(super) fn check_revision(bytes: &[u8], expected: &str, operation: &str) -> Result<()> {
@@ -265,6 +377,47 @@ mod durability_tests {
                 folder.display()
             );
         }
+    }
+
+    /// Someone moved the workspace's folder away while the app runs.
+    #[test]
+    #[cfg(not(windows))]
+    fn no_write_makes_a_missing_workspaces_folder_again() {
+        let (parent, app_data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = parent.path().join("Garden");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("Plan.md"), "# Plan\n").unwrap();
+        std::fs::write(root.join("Soup.md"), "# Soup\n").unwrap();
+        let engine =
+            WorkspaceEngine::open_or_initialize_with_app_data(&root, None, app_data.path())
+                .unwrap();
+        let kept = engine.keep_file("Soup.md").unwrap();
+        std::fs::remove_file(root.join("Soup.md")).unwrap();
+        std::fs::rename(&root, parent.path().join("Away")).unwrap();
+
+        let source: Source = serde_json::from_value(serde_json::json!({
+            "path": "Notes",
+            "domain": "11111111111111111111111111111111",
+        }))
+        .unwrap();
+        for (what, wrote) in [
+            ("a file", engine.create_file("Idea.md", b"# Idea\n")),
+            ("a folder", engine.create_folder("Ideas")),
+            ("a restore", engine.restore_file(&kept)),
+            (
+                "typed words",
+                engine.note_brought("Plan.md", b"# Plan\n", &[source]),
+            ),
+        ] {
+            let error = wrote.expect_err(what);
+            assert_eq!(error.code, "workspace_folder_missing", "{what}");
+            assert!(!root.exists(), "{what}");
+        }
+        engine.set_restricted_files(crate::RestrictedFiles {
+            folders: [("11111111111111111111111111111111".into(), "Notes".into())].into(),
+            ..Default::default()
+        });
+        assert!(!root.exists(), "restricted files");
     }
 
     #[test]
@@ -473,6 +626,33 @@ mod durability_tests {
         .unwrap();
         assert_eq!(std::fs::read(canonical.join(relative)).unwrap(), b"second");
         assert_eq!(listing(), ["Plan.md"]);
+    }
+
+    /// Another app that writes between a write's check and its rename keeps
+    /// its bytes, and the write reports the conflict.
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_in_the_gap_before_the_rename_survives() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = root.path().canonicalize().unwrap();
+        let path = canonical.join("Plan.md");
+        std::fs::write(&path, b"first").unwrap();
+        let theirs = path.clone();
+        BEFORE_RENAME.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                std::fs::write(theirs, b"first, and an agent's line").unwrap();
+            }));
+        });
+        let error = atomic_write_checked(
+            &canonical,
+            Path::new("Plan.md"),
+            b"ours",
+            Some(&markdown::revision(b"first")),
+            "test_write",
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "revision_conflict");
+        assert_eq!(std::fs::read(&path).unwrap(), b"first, and an agent's line");
     }
 
     #[test]

@@ -928,6 +928,12 @@ impl WorkspaceEngine {
                     operation,
                 )
             })?;
+        // The chat's mark reaches the disk before the text does.
+        let sources =
+            self.sources_of_message(&chat.relative_path, &kind, tool_name.as_deref(), &content);
+        if let Some(folder) = parent.to_str() {
+            self.keep_here(folder, here::WHOLE_FOLDER, None, &sources)?;
+        }
         let content_type = if matches!(
             &kind,
             ChatMessageKind::ToolCall | ChatMessageKind::ToolResult
@@ -1147,9 +1153,11 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error(operation))
             .and_then(|mut index| {
-                index.upsert_markdown(&chat.relative_path, &bytes, mtime_ns(&destination), &parsed)
+                index.upsert_markdown(&chat.relative_path, &bytes, stamp_at(&destination), &parsed)
             });
-        Ok(self.index_outcome(result))
+        let outcome = self.index_outcome(result);
+        self.note_silent_write(&[&chat.relative_path]);
+        Ok(outcome)
     }
 
     fn check_chat_revision_unlocked(
@@ -1219,6 +1227,10 @@ impl WorkspaceEngine {
                 if changed_after(path, expires_at)? {
                     return Ok(false);
                 }
+                continue;
+            }
+            // The mark that the chat stays here goes with it.
+            if path.file_name().and_then(|value| value.to_str()) == Some(here::HERE_FILE) {
                 continue;
             }
             // A file that isn't downloaded keeps the whole chat for now.
@@ -1377,7 +1389,7 @@ fn collect_expiring_chat_files(
         if file_type.is_file() {
             if matches!(
                 child.file_name().and_then(|value| value.to_str()),
-                Some("chat.md" | workspace_format::plan::PLAN_FILE)
+                Some("chat.md" | workspace_format::plan::PLAN_FILE | here::HERE_FILE)
             ) || child
                 .file_name()
                 .and_then(|value| value.to_str())

@@ -14,13 +14,6 @@ use crate::{
     watch::Snapshot,
 };
 
-/// What Noura asks before an action that needs confirming.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Question {
-    pub title: String,
-    pub message: String,
-}
-
 /// A tree row being renamed in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rename {
@@ -41,7 +34,7 @@ impl App {
             return;
         };
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
-        match workspace.create_note(&folder) {
+        match workspace.create_note(&folder, self.lang()) {
             Ok(path) => {
                 self.show_own_change(&[TreeEdit::Added(&path, EntryKind::File)]);
                 self.select(&path);
@@ -60,7 +53,7 @@ impl App {
             return;
         };
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
-        match workspace.create_folder(&folder) {
+        match workspace.create_folder(&folder, self.lang()) {
             Ok(path) => {
                 self.show_own_change(&[TreeEdit::Added(&path, EntryKind::Folder)]);
                 self.select(&path);
@@ -258,10 +251,10 @@ impl App {
     }
 
     /// The folder waiting to go to the trash, and what to ask first.
-    pub fn pending_trash(&self) -> Option<(&str, &Question)> {
+    pub fn pending_trash(&self) -> Option<(&str, &str)> {
         self.pending_trash
             .as_ref()
-            .map(|(path, question)| (path.as_str(), question))
+            .map(|(path, question)| (path.as_str(), question.as_str()))
     }
 
     /// Move the folder waiting in [`App::pending_trash`] to the trash.
@@ -279,28 +272,13 @@ impl App {
     }
 
     /// What to ask before moving the item at `relative_path` to the trash:
-    /// a folder asks first and says where it goes, and a file goes without
-    /// asking.
-    pub fn trash_question(&self, relative_path: &str) -> Option<Question> {
-        let workspace = self.workspace.as_ref()?;
+    /// a folder asks first, and a file goes without asking.
+    pub fn trash_question(&self, relative_path: &str) -> Option<String> {
         if !self.tree.as_ref()?.is_folder(relative_path) {
             return None;
         }
-        let lang = self.lang();
-        let message = if workspace.has_system_trash() {
-            "Everything in it goes to your system's trash."
-        } else {
-            "Everything in it moves to .noura/trash."
-        };
-        Some(Question {
-            title: lang
-                .message(&format!(
-                    "Move {} to the trash?",
-                    self.quoted(relative_path)
-                ))
-                .into_owned(),
-            message: lang.message(message).into_owned(),
-        })
+        let question = format!("Move {} to the trash?", self.quoted(relative_path));
+        Some(self.lang().message(&question).into_owned())
     }
 
     /// Move the item at `relative_path` to the trash and say which trash it
@@ -312,7 +290,7 @@ impl App {
 
     /// Move the item at `relative_path` to the trash, as [`Self::trash`]
     /// does. With `next_row`, the row after it becomes current in the
-    /// tree.
+    /// tree. The notice offers to undo it for a file.
     pub(super) fn trash_item(&mut self, relative_path: &str, next_row: bool) {
         // A new action replaces the last one's notice.
         self.dismiss_notice();
@@ -326,11 +304,17 @@ impl App {
         let next = next_row
             .then(|| self.row_after_removing(relative_path))
             .flatten();
+        let kept = workspace.engine().keep_file(relative_path);
         match workspace.trash(relative_path) {
             Ok(place) => {
                 self.writes.forget(relative_path);
                 self.close_inside(relative_path);
-                self.show_own_change(&[TreeEdit::Removed(relative_path)]);
+                let removed = [TreeEdit::Removed(relative_path)];
+                if kept.is_some() {
+                    self.show_change(&removed);
+                } else {
+                    self.show_own_change(&removed);
+                }
                 if let Some(next) = next {
                     self.select(&next);
                 }
@@ -340,11 +324,14 @@ impl App {
                         String::new(),
                         false,
                     ),
-                    Some(place) => self.show_done(
+                    Some(_) => self.show_done(
                         &format!("Moved {quoted} to .noura/trash"),
-                        format!("The system trash wasn't available, so it went to {place}."),
+                        String::new(),
                         true,
                     ),
+                }
+                if let Some(file) = kept {
+                    self.offer_restore(file, next_row);
                 }
             }
             Err(error) => {
@@ -604,8 +591,18 @@ impl App {
     /// which follow an item that moved. The files are listed again on
     /// another thread, and every window shows that listing, with its
     /// problems, once it's done. Listing a large workspace takes a while,
-    /// so the window doesn't wait for it.
+    /// so the window doesn't wait for it. What you did before can't be
+    /// undone anymore.
     pub(super) fn show_own_change(&mut self, edits: &[TreeEdit<'_>]) {
+        if !edits.is_empty() {
+            self.end_undo();
+        }
+        self.show_change(edits);
+    }
+
+    /// Do what [`Self::show_own_change`] does for a change you can undo or
+    /// just undid, or that you didn't make yourself.
+    pub(super) fn show_change(&mut self, edits: &[TreeEdit<'_>]) {
         let Some(workspace) = &self.workspace else {
             return;
         };
@@ -652,9 +649,11 @@ impl App {
 
     /// Whether this window waits for a listing of the files: one running
     /// on another thread, or one the session holds that the window hasn't
-    /// shown yet.
+    /// shown yet. A file on its way back from the trash comes with one.
     pub fn is_listing(&self) -> bool {
-        self.relisting.is_running() || self.session.listing_version() > self.listing_seen
+        !self.restoring.is_empty()
+            || self.relisting.is_running()
+            || self.session.listing_version() > self.listing_seen
     }
 
     /// Say why the last listing on another thread failed.
@@ -675,6 +674,7 @@ impl App {
             message,
             remove_recent: None,
             create_note: None,
+            settings_page: None,
             kind: NoticeKind::Done,
             stays,
         });

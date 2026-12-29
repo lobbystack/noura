@@ -43,7 +43,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         dialog_title(ui, &app_core::format_in!(lang, "Share \u{201c}{}\u{201d}", "Partager « {0} »", "Compartir «{0}»", screen.note));
         if let Some(why) = &screen.unavailable {
-            description(ui, why);
+            description(ui, &lang.message(why));
             let pressed = dialog_footer(ui, vec![Btn::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)]);
             if pressed[0].clicked() {
                 actions.push(ShareAction::Close);

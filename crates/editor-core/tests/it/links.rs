@@ -34,6 +34,7 @@ fn opened(target: &str, wikilink: bool, new_tab: bool) -> OpenedLink {
         target: target.into(),
         wikilink,
         new_tab,
+        from: None,
     }
 }
 
@@ -58,11 +59,13 @@ fn opening_a_link_reports_its_target_and_writes_no_file() {
                 url: wikilink,
                 wikilink: true,
                 new_tab: false,
+                from: None,
             },
             Event::OpenLink {
                 url: link,
                 wikilink: false,
                 new_tab: true,
+                from: None,
             },
         ],
         &NoLayout,

@@ -1,15 +1,15 @@
 # How do I publish a Noura release?
 
-Push a version tag from `main`. The release workflow checks that CI passed on that commit's tree, waits for a maintainer to approve signing, and builds signed packages with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager): a `.dmg` for macOS, an `.msi` for Windows, and a `.deb` and an AppImage for Linux. Installed copies of Noura then find the new version and update themselves. This guide covers the one-time setup, each release, local builds, and how anyone can verify a download.
+Push a version tag from `main`. The release workflow checks that CI passed on that commit's tree, waits for a maintainer to approve signing, and builds signed packages with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager): a `.dmg` for macOS, an `.msi` for Windows, and an AppImage for Linux. [nfpm](https://nfpm.goreleaser.com) makes the `.deb`, the `.rpm` and the Arch package from the same files. Installed copies of Noura then find the new version and update themselves, or update with the rest of the system on Linux. This guide covers the one-time setup, each release, local builds, and how anyone can verify a download.
 
 ## Set up the release environment once
 
-The workflow's `build` job runs in a GitHub environment named `release`, and only that environment should hold the signing keys. Set it up in the repository settings:
+The workflow's `build` and `sign-linux` jobs run in a GitHub environment named `release`, and only that environment should hold the signing keys. Set it up in the repository settings:
 
 1. Open **Settings** > **Environments** and create an environment named `release`.
 2. Under **Deployment protection rules**, turn on **Required reviewers** and add the maintainers who approve releases. If you're the only maintainer, leave **Prevent self-review** off so you can approve your own release.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add the tag rule `v*`.
-4. Add the updater key and, for macOS, the Apple secrets described below.
+4. Add the updater key, the [Linux repository key](#create-the-linux-repository-key) and, for macOS, the Apple secrets described below.
 
 If a workflow references an environment that doesn't exist, GitHub creates it with no protection rules. Until you finish these steps, a release signs without approval.
 
@@ -43,6 +43,44 @@ Dictation and Transcription record the microphone, and Transcription records sys
 
 The updater key signs update bundles, not installers. Windows shows a SmartScreen warning for `Noura-Windows.msi` until you sign it with an Authenticode code signing certificate. cargo-packager's `windows` settings accept a certificate thumbprint or a signing command.
 
+### Create the Linux repository key
+
+One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rpm` and the Arch package. Until its public half is in this repository, a release has no Linux repositories. The `sign-linux` job says so in a notice, the release holds the usual files, and the `.deb` and the `.rpm` add no repository. The website doesn't build without the public key either, because its install commands name the key's fingerprint.
+
+1. Create the key in a new folder outside the repository. It needs `gpg`, which `brew install gnupg` installs:
+
+   ```bash
+   scripts/create-linux-repository-key.sh ~/.noura/linux-repository
+   ```
+
+   The script prints the key's fingerprint and writes `repository.asc`, `private.asc`, `passphrase` and `revocation.asc`.
+
+2. Back up the whole folder somewhere safe, such as a password manager, before you use the key. GitHub never shows a secret again, so this is the only copy you can restore.
+3. Store the private key and its passphrase in the `release` environment:
+
+   ```bash
+   cd ~/.noura/linux-repository
+   gh secret set NOURA_LINUX_REPO_PRIVATE_KEY --env release -R lobbystack/noura < private.asc
+   gh secret set NOURA_LINUX_REPO_PASSPHRASE --env release -R lobbystack/noura < passphrase
+   ```
+
+4. Commit the public key, and merge it before you tag the release:
+
+   ```bash
+   cp ~/.noura/linux-repository/repository.asc apps/desktop/packaging/linux/repository.asc
+   ```
+
+   The website build reads the fingerprint from this file, so there's nothing to copy into the docs. After the site deploys, compare the fingerprint in the [quickstart](https://noura.app/docs/getting-started/quickstart/) with the one the script printed.
+
+That commit turns the repositories on for good. From then on, the `sign-linux` job signs a scratch file with the secrets in its first minutes, and a missing or wrong secret stops the release before it's public. Don't remove `repository.asc` to get a release out: computers that already have the repository would find no index in it, and their update command would report an error.
+
+The key is RSA 4096, which each supported apt, rpm and pacman accepts, and it never expires. An expiry date would lock out every installed copy on that day, because a replacement key arrives through the updates the old key signs.
+
+- **If you replace the key**: append the new public key to `repository.asc`, keep signing with the old one, and release at least one version that way. Computers that install it accept both, and dnf and zypper ask people to approve the new one when it's first used. Then store the new private key and passphrase. pacman reads no key from the package, so people on Arch add the new one with the quickstart's first two commands. While `repository.asc` holds both keys, the quickstart gives both fingerprints. Remove the old key from it once you've stopped supporting copies that only know that one.
+- **If you lose the private key**: restore it from the backup. Without a backup, create a new key, replace `repository.asc` and the secrets, and release. Computers refuse that release's repositories, so tell people to download the new `.deb` or `.rpm` once and install it over the old one, which replaces the key. People on Arch add the new key.
+- **If someone else gets the private key**: create a new key and follow the steps for a lost one, without the overlap. Publish `revocation.asc` with the announcement, because package managers don't look for revocations on their own.
+- **If you set an expiry date on the key anyway**: the check at the start of the `sign-linux` job fails once it passes. Extend the date with `gpg --quick-set-expire`, export the public key again and release it before that day. After it, treat the key as lost.
+
 ### Rebuild the website after each release
 
 noura.app shows the latest release's version and date, and it reads them from GitHub when it builds. The version bump merges into `main` before the release exists, so the site needs one more build once the release is public. To have the workflow start that build:
@@ -54,7 +92,7 @@ noura.app shows the latest release's version and date, and it reads them from Gi
    gh secret set WEBSITE_DEPLOY_HOOK
    ```
 
-Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy.
+Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy. If the build can't start, the release is still public and the run's page shows an error. Start a deploy of `main` in the Cloudflare dashboard then.
 
 ### Let a release update sync.noura.app
 
@@ -97,21 +135,24 @@ If that server then fails to start, restore the backup by hand.
 
 1. Set the new version in `[workspace.package]` in `Cargo.toml`.
 2. Merge the change into `main`.
-3. Tag the merged commit on `main` and push the tag:
+3. [Walk through the app](#walk-through-the-app) on the merged commit, and fix what the walk finds.
+4. Tag the merged commit on `main` and push the tag:
 
    ```bash
    git tag v0.3.0 && git push origin v0.3.0
    ```
 
-4. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
+5. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
 
 The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
-- **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
-- **create-release**: creates a draft release for the tag.
-- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
+- **verify**: fails unless the tag equals `v` plus the workspace version, is newer than every public release, keeps the [Linux repositories](#linux-repositories) once they exist, finds their addresses on noura.app, and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
+- **create-release**: creates a draft release for the tag, or reuses the draft of an earlier attempt. It stops if the release is already public, so **Re-run all jobs** can't replace files people downloaded.
+- **plugins**: builds Noura’s plugins once, with `scripts/build-shipped-plugins.sh`, so every platform’s app holds the same bytes and the same hashes.
+- **build**: waits for approval, then runs `scripts/package-desktop.sh --built-plugins` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
+- **sign-linux**: waits for the same approval as **build**, then for the Linux packages. It compares them with the hashes the build listed, signs them and the indexes of the [Linux repositories](#linux-repositories) and uploads the result. [How the Linux key is kept apart](#how-the-linux-key-is-kept-apart) explains why it's a job of its own.
 - **deploy-server**: runs `.github/scripts/deploy-server.sh`, which [moves sync.noura.app to this commit's server](#let-a-release-update-syncnouraapp) and waits until `GET /version` names the commit. It builds the image first if CI didn't publish one. If the new server doesn't answer, the script puts the previous one back and fails. The release then stays a draft until you fix the cause and rerun the job.
-- **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
+- **publish**: refuses a release that's already public, checks the Linux repositories against the packages, writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below and the [plugin files](#plugins-people-download), checks each plugin file against its hash, asks noura.app for the Linux repositories' addresses once more, publishes the release, and starts a website build so noura.app shows the new version.
 - **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
 | File                         | Platform                       |
@@ -120,13 +161,36 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 | `Noura-Windows.msi`          | Windows 10 and 11              |
 | `Noura-Linux.AppImage`       | Linux x86_64                   |
 | `Noura-Linux.AppImage.zsync` | AppImage managers, on Linux    |
-| `Noura-Linux.deb`            | Debian and Ubuntu              |
+| `Noura-Linux.deb`            | Debian, Ubuntu and Linux Mint  |
+| `Noura-Linux.rpm`            | Fedora and openSUSE            |
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
 
+## Walk through the app
+
+Before you tag a version, open the finished app and look at everything a person can reach. Tests check what someone thought of. A walk finds the rest, such as an error beside a note, or a button that leads to the wrong page.
+
+Do the walk on a build of the commit you'll tag, in temporary workspaces:
+
+1. Open the app twice: once with an empty profile, as a new user, and once with a workspace full of notes, tasks, events, projects, chats and Orbs. Have two people do this, or two agents, one for each.
+2. In both, go through this list and take a picture of each screen:
+
+   - every page, and every page with nothing in it
+   - one file of every type, with the plugins on and off
+   - every button that leads somewhere
+   - a narrow window
+   - light and dark mode
+   - French
+
+3. Have someone who didn't do the walk look through all the pictures, not only the list of what was found.
+4. Fix what's wrong. If you want to leave something visible for a later version, show it to the person who decides on the release first.
+5. After the fixes, build the app again and look at each changed screen once more. Tag the version only after that.
+
+`cargo test -p app-ui --test it every_file_and_page::` opens every type of file and every empty page, with Noura's plugins on, off and not installed. It fails when an error shows. It can't tell whether a screen looks right, so it doesn't replace the walk.
+
 ## Publish to the Microsoft Store
 
-The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. This section covers the one-time setup, each upload, and the test to run before the first one.
+The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. Projects, Graph, Dictation, Transcription, Chat and Orbs download from the GitHub release there too. This section covers the one-time setup, each upload, and the test to run before the first one.
 
 ### Turn on the Store package once
 
@@ -193,7 +257,7 @@ gh workflow run windows-store-test.yml -f package_run=1234567890123
 
 The pictures show the app and the made-up workspace as that run built them, so a change to either needs a full run first. GitHub keeps the package for 7 days.
 
-After you change the brand icon, run `scripts/generate-windows-tiles.sh` to redraw the package's images. It needs ImageMagick.
+After you change the brand icon, run `scripts/generate-icons.sh`. It redraws the package's images along with every other copy of the icon. It needs ImageMagick, potrace and Python 3, and Xcode for the macOS icon.
 
 ## Publish the toolchain manifest
 
@@ -319,7 +383,7 @@ cargo install cargo-about --version 0.9.2 --locked
 
 Builds for Intel and AMD processors, including the Intel half of `--universal`, also need [NASM](https://nasm.us) 2.14 or newer on your `PATH`. rav1d, which decodes AVIF images, assembles its x86 code with it. Install it with `brew install nasm`, `sudo apt-get install nasm` or `choco install nasm`.
 
-On Linux x86_64, install zsync too, with `sudo apt-get install zsync`. It writes the AppImage's `.zsync` file.
+On Linux x86_64, install these too, with `sudo apt-get install zsync libarchive-tools rpm createrepo-c apt-utils`. zsync writes the AppImage's `.zsync` file, and the others make and check the `.rpm`, the Arch package and the repositories. `scripts/package-linux.sh` downloads nfpm and checks it against a pinned checksum.
 
 The packages also need the WebAssembly target for the plugins:
 
@@ -327,9 +391,27 @@ The packages also need the WebAssembly target for the plugins:
 rustup target add wasm32-wasip2
 ```
 
-Then run `scripts/package-desktop.sh` from the repository root. It writes the license list, builds the app and the plugins that ship with it in release mode, and packages them for your operating system. The packages land in `target/release`. On macOS, `--universal` builds one app for Apple silicon and Intel instead, which needs the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets.
+Then run `scripts/package-desktop.sh` from the repository root. It writes the license list, builds the app and all of Noura’s plugins in release mode, and packages them for your operating system. The packages land in `target/release`. On macOS, `--universal` builds one app for Apple silicon and Intel instead, which needs the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets.
 
-To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin and the collaboration sandbox once, opens the first window, prints a short report, and quits. If the app lacks a plugin it should ship, or can’t compile or start one, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
+To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin inside the app, each plugin file and the collaboration sandbox once, opens the first window, prints a short report, and quits. If a plugin is missing, isn’t the file the app expects, or can’t compile or start, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
+
+### Keep the macOS app starting on older systems
+
+The macOS app is built for macOS 12.0 on both processors, which `macos_target` in `scripts/package-desktop.sh` sets for the Rust, C, C++ and Objective-C code. macOS refuses to start an app that names a library or symbol the system lacks, unless the app marks it as optional. Noura 0.3.0 to 0.7.2 named one from macOS 15, so they never opened on macOS 14 with Apple silicon.
+
+`scripts/package-desktop.sh` therefore runs `scripts/check-macos-target.py` on the native libraries and on the finished app. It stops when either is built for the wrong macOS, or when the app can't start without something that isn’t in `scripts/macos-imports.txt`. That file lists libraries and symbols that the macOS 12.0 SDK has.
+
+A new dependency can add an import that isn’t in the list. To add the ones macOS 12.0 has:
+
+1. Download Xcode 13.1 from [Apple’s developer downloads](https://developer.apple.com/download/all) and unpack it. Its macOS SDK is version 12.0.
+2. Run the script with that SDK and the app it stopped on:
+
+   ```bash
+   sdk=Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+   scripts/check-macos-target.py add 12.0 "$sdk" target/release/Noura.app
+   ```
+
+If the script still names a symbol, macOS 12.0 lacks it. Look it up when the code runs, as `crates/orb-runtime/src/audit_token.rs` does, or leave out the dependency that needs it. Raising `macos_target` instead stops the app from opening for everyone on the older system, and the updater can’t warn them: it doesn’t check the macOS version.
 
 Set `CARGO_PACKAGER_SIGN_PRIVATE_KEY` to a key file or key, and `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` to its password, to sign each package for the updater. cargo-packager then writes a `.sig` file beside each package.
 
@@ -345,21 +427,41 @@ gh attestation verify Noura-macOS.dmg -R lobbystack/noura
 
 Every package ships `THIRD_PARTY_LICENSES.html`, which lists the crates the desktop binary links and their license texts. `scripts/package-desktop.sh` writes it with [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the platform it builds, from `apps/desktop/packaging/about.toml` and the template `about.hbs`. cargo-about leaves out build and test dependencies, and it fails when a crate needs a license that `about.toml` doesn't accept. Keep that list in step with `deny.toml`.
 
-cargo-packager puts the file in each package's resources: `Noura.app/Contents/Resources` on macOS, the install folder on Windows, and `/usr/lib/noura` in the `.deb` and the AppImage. The release also attaches it as `third-party-licenses-<platform>.html`.
+cargo-packager puts the file in each package's resources: `Noura.app/Contents/Resources` on macOS, the install folder on Windows, and `/usr/lib/noura` in the Linux packages and the AppImage. The release also attaches it as `third-party-licenses-<platform>.html`.
 
 The **Third-party licenses** link in **Settings** > **About Noura** opens this file. A build that cargo-packager didn't package has no copy, so the link opens `THIRD_PARTY_NOTICES.md` on GitHub instead.
 
 ## Plugins in the app
 
-Every package ships Tasks, Projects, Calendar, AI, Dictation and Transcription. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
+Every package holds Tasks and Calendar. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
 
-To ship another plugin, add it to that script, to `SHIPPED_PLUGINS` in `crates/app-core/src/plugins.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+To put another plugin inside the app, add it to that script, to `SHIPPED_PLUGINS` in `crates/app-core/src/plugins.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+
+## Plugins people download
+
+Projects, Graph, Dictation, Transcription, Chat and Orbs download from the GitHub release of the running version when someone adds them. The same script writes them to `apps/desktop/packaging/plugin-downloads`: one `<id>.noura-plugin.zip` for each, and `plugin-files.txt` with the ID, size and SHA-256 of each file. The archives are reproducible, so the same components always make the same bytes.
+
+`scripts/package-desktop.sh` compiles `plugin-files.txt` into the app through `NOURA_PLUGIN_FILES`. The app takes no other file, whatever a release holds later, so never replace a plugin file on a published release: every copy of that version would refuse it. Don't delete old releases either, because people on those versions still add plugins from them.
+
+The release fails before it goes public when one of the six files is missing or differs from its hash, and `noura --smoke` fails in a release build that has no list.
+
+To test the downloads before a release exists, set `NOURA_PLUGIN_DOWNLOADS` to another GitHub address when you build. A finished build has no setting for it. A debug build with no list reads the files from `apps/desktop/packaging/plugin-downloads`.
+
+To add a seventh, add it to the script, to `scripts/plugin-files.py`, to `DOWNLOADED_PLUGINS` in `crates/app-core/src/plugins/downloads.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
+
+### Flathub
+
+Flathub builds Noura from source and offline, so that build can't make files that match the release. Its manifest has to compile in the release's own `plugin-files.txt`. The comment in `apps/desktop/packaging/flathub/app.noura.Noura.yml` holds the lines to use from 0.8.0 on.
+
+### Microsoft Store listing
+
+Store policy 10.1.5 lets an app offer extensions "with user consent and after initial download of the primary product". Policy 10.2.2 says it "must not attempt to fundamentally change or extend its described functionality" through code it adds later. The listing therefore has to describe all eight plugins and say that six of them download when you add them. Check both against the [current policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) before each submission.
 
 The plugins link one crate the desktop binary doesn't, `wit-bindgen` 0.63. `apps/desktop/packaging/about.hbs` names it in the license list.
 
 ## How the app updates
 
-Noura checks `latest.json` on the latest GitHub release 5 seconds after launch and every 6 hours. **Settings** > **Updates** also has a **Check for updates** button. When Noura finds a newer version, it downloads the bundle and verifies its signature in the background, then offers a **Restart** button. Noura installs nothing until you choose it.
+Noura checks `latest.json` on the latest GitHub release 5 seconds after launch and every 6 hours. **Settings** > **Updates** also has a **Check for updates** button. When Noura finds a newer version, it downloads the bundle and verifies its signature in the background, then offers a **Restart** button. Noura installs nothing until you choose it. It also downloads the new version's files for the plugins you've added, so they're ready after the restart. If that fails, the plugins you have keep running and the new files arrive after the restart.
 
 Before installing, Noura saves changes it holds back, such as typing that waits for a pause. It then waits for every pending write to reach disk, including a workspace you're still opening or creating. If a save or a write fails, Noura keeps running the current version and says why, naming the file when it knows it.
 
@@ -369,7 +471,7 @@ When you quit Noura, it waits up to 30 seconds after its windows close for write
 
 On macOS the update replaces the app bundle. On Windows the `.msi` installer ends the running app as soon as it starts, so Noura keeps the update until its windows have closed and its writes have finished. Noura then starts the installer, which opens the new version when it's done.
 
-On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. The Microsoft Store updates the copies it installed. Development builds never update themselves.
+On Linux, only the AppImage updates itself. The `.deb`, the `.rpm` and the Arch package run without the updater and get new versions from the [Linux repositories](#linux-repositories). **Settings** > **Updates** says "Noura updates with your system" only when the package holds the repository key and the system has Noura's repository turned on. Otherwise it sends people to noura.app. The Microsoft Store updates the copies it installed. Development builds never update themselves.
 
 ### AppImage managers
 
@@ -383,9 +485,85 @@ The update information names `Noura-Linux.AppImage` because AppImageUpdate saves
 
 `X-AppImage-Name`, `X-AppImage-Arch` and `X-AppImage-UpdateURL` are left out. No manager checked in December 2026 reads the first two, and AppManager replaces the third with the update information.
 
+## Linux repositories
+
+A `.deb`, a `.rpm` or an Arch package updates with the rest of the system, from repositories that are part of each GitHub release. This section covers who gets one, where its files are, what each package changes on a computer, and how to test it.
+
+| Distribution                      | Update command                         |
+| --------------------------------- | -------------------------------------- |
+| Ubuntu 22.04 and later, Linux Mint 21 and later, Debian 12 and later | `sudo apt update && sudo apt upgrade` |
+| Fedora                            | `sudo dnf upgrade`                     |
+| openSUSE Tumbleweed               | `sudo zypper dup`                      |
+| Arch Linux                        | `sudo pacman -Syu`                     |
+
+They're for x86_64 only. Ubuntu 22.04 builds the binary, so it needs glibc 2.35 or later.
+
+### How the packages add the repository
+
+The first time someone installs the `.deb` or the `.rpm`, its install script adds Noura's repository, so people download one file and get updates from then on:
+
+- The `.deb` writes `/etc/apt/sources.list.d/noura.sources`. Its `Signed-By` line limits the key to this repository, and nothing goes into apt's trusted keyrings.
+- The `.rpm` writes `noura.repo` in `/etc/zypp/repos.d` when that folder exists, and otherwise in `/etc/yum.repos.d`. Its `gpgkey` line names the key. dnf and zypper show the key's fingerprint and ask before they first use it, then keep it in the RPM database. Until someone approves the key, an unattended `zypper dup` stops at Noura's repository and updates nothing. The quickstart therefore has people on openSUSE run `rpm --import` before they install.
+
+Both keep the key in `/usr/lib/noura/repository.asc`, so an upgrade can bring a new one. They also leave a marker file, `/var/lib/noura/repository-added`, and an install script that finds it changes nothing. An entry someone disabled, edited or deleted therefore stays that way.
+
+Neither package adds an entry when any other one already names `noura.app/linux`, even one that's turned off. apt stops working entirely when two entries give one repository different keys. The marker names the entry the script wrote and is empty when it wrote none. Removing the package deletes the key, the marker, and the entry the marker names, unless someone has replaced that entry with their own. The next install starts over. A package can't change the RPM database while it's being removed, so dnf's and zypper's copy of the key stays there until someone removes it with `rpm -e`.
+
+pacman has no accepted way for a package to add a repository, so people on Arch add it once with the commands in the [quickstart](https://noura.app/docs/getting-started/quickstart/). The commands trust the key by its fingerprint. Every key Noura makes carries the same address, so after a key change `hello@noura.app` would pick the old one. The test runs the commands from the quickstart itself.
+
+### Where the repository files are
+
+`scripts/linux-repository.sh` writes the indexes and signatures, and the release holds them beside the packages. A computer asks noura.app, and `apps/website/static/_redirects` sends it to GitHub:
+
+| Address under `noura.app/linux`                | File on GitHub                       |
+| ---------------------------------------------- | ------------------------------------ |
+| `deb/InRelease`, `rpm/repodata/repomd.xml` and the other indexes | The latest release's |
+| `deb/v1.2.3/<file>` and `rpm/v1.2.3/<file>`    | The release `v1.2.3`'s               |
+| `arch/<file>`                                  | The latest release's                 |
+
+Each release's index lists one version. apt and dnf can keep an index for hours, so the indexes name each package under its own release, and an older index still finds its package after the next release. pacman allows no folder in a package's name, but `pacman -Syu` fetches the index each time.
+
+Follow these rules, because installed copies depend on them:
+
+- Let the website deploy `main` before you push the tag. `.github/scripts/check-linux-redirects.sh` asks noura.app for one address of each rule and fails until all of them lead to GitHub.
+- Keep the addresses on the left side of `_redirects`. The right side can change if the files move.
+- Don't delete the latest release, or mark an earlier one as the latest. The toolchain manifest is a prerelease, which GitHub never picks as the latest.
+- Cut a hotfix from a commit that has both `repository.asc` and the current `.github/workflows/release.yml`, with its scripts. A tag runs the workflow of its own commit, so an older commit skips the checks below and publishes a release without indexes. Everyone's system update then reports an error. If the fix belongs on an older version, bring those files over from `main` first, or don't approve the deployment.
+- Don't re-run the workflow of an old release, and don't approve one that asks. It runs the rules of its own commit. A release made before the checks below replaces its public files and becomes the latest again, without indexes. Re-running only its **publish** job doesn't even ask for approval.
+- Give a hotfix a version above the latest one. The workflow refuses to publish an older version, because the latest release also holds `latest.json` for the copies that update themselves.
+- Name assets with letters, digits, `.`, `_` and `-` only. GitHub renames others, and `scripts/check-linux-repository.sh` fails on them.
+
+### Test the repositories
+
+Run the test by hand after a change to the packages, the repositories or `_redirects`. It needs Docker and compiles nothing:
+
+```bash
+scripts/test-linux-repositories.sh
+```
+
+It relabels the latest release's `.deb` as two versions and signs them with a throwaway key and the tools a release uses. Then it installs the first in a clean container of each distribution, publishes the second on an imitation of noura.app and GitHub, and runs the system's update command. It also checks that a changed index, a changed package and another key's signature are refused, that a disabled or deleted entry stays that way, that an entry someone wrote survives installing and removing the package, that Arch accepts a new key, and that removal cleans up. On Debian, Ubuntu and Fedora it also updates Noura while it's open. Noura has to stay open with its own plugins, and use the new ones from the next launch. To test one distribution, add its name, such as `debian-13`.
+
+`.github/scripts/release-guard-test.sh` tries the rules for versions, public releases and missing indexes without GitHub. CI runs it.
+
+### How the Linux key is kept apart
+
+The `build` job runs build scripts from every crate, several actions and tools it downloads. Any of them could leave a process behind or replace `gpg`, so that job never receives the Linux key. The `sign-linux` job gets a computer of its own, where nothing compiles and no cache is restored. It checks out seven files and runs `scripts/linux-repository.sh` in a container without a network. `scripts/linux-signing.Dockerfile` fixes the version of each tool in it.
+
+The job starts together with **build** and waits, because GitHub asks for approval each time a job in the `release` environment becomes ready. Starting both at once keeps that to one approval. If **sign-linux** fails, fix the cause and choose **Re-run failed jobs**. If you run a Linux build again on its own, **publish** refuses the draft, because the new `.rpm` isn't signed. Choose **Re-run all jobs** then.
+
+The signature proves that a package came from this workflow. It can't show that the build itself was clean.
+
+To move to newer tools, change the image's digest and the date in `scripts/linux-signing.Dockerfile`, and run `scripts/test-linux-repositories.sh`.
+
+### Known limits of the repositories
+
+- **An old index still counts as valid.** The indexes carry no expiry date. Someone who controls the network or noura.app can serve an earlier release's signed files. Ordinary updates with apt, dnf and pacman then keep the installed version, but `zypper dup`, `dnf distro-sync` and `pacman -Syuu` go back to the older one. The same person can also keep serving the current files so that a computer never hears of an update, and nothing warns about it. Changing a package or an index still fails the signature check.
+- **Expiry dates would need a renewal job.** The indexes would have to be signed again on a schedule, which means using the key without anyone's approval, and every computer would report an error if that job stopped. Noura doesn't do that.
+- **Some update commands fail while noura.app or GitHub is down.** `sudo zypper dup` and `sudo pacman -Syu` stop with an error that names Noura's repository, and update nothing on the computer until it's back or the person turns that repository off. `sudo apt update` reports a warning or an error, and `sudo apt upgrade` still installs other updates. dnf skips Noura's repository, because its entry sets `skip_if_unavailable`.
+
 ## Release checks in CI
 
-The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
+The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin inside the app and every plugin file, and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The Linux job opens the `.deb` in clean Debian and Ubuntu containers with `scripts/test-clean-deb.sh`: once as `apt install` sets it up, and once with only the packages it requires and a graphics driver. It also checks that the `.deb`, the `.rpm` and the Arch package hold the same files, and builds and checks their repositories with a throwaway key. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
 
 The desktop crate's tests run the real updater against a feed served on a local port. They check that it accepts a bundle signed with the expected key and rejects a changed bundle or another key's signature.
 

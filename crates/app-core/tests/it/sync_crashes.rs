@@ -428,7 +428,7 @@ fn laptop_reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
     .expect("the journal opens")
 }
 
-fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
+pub(crate) fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
     WorkspaceSync::open(
         pair.b.engine.clone(),
         pair.desktop.credentials.clone(),
@@ -436,4 +436,149 @@ fn reopened<B: Backend>(pair: &Pair<B>) -> WorkspaceSync {
         &pair.b.registry,
     )
     .expect("the journal opens")
+}
+
+/// A page's text records reach the disk together. A power cut in the middle
+/// leaves some of them cut short and no journal file that names them, so
+/// the page comes back whole after the restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_power_cut_in_a_group_of_edits_loses_none() {
+    let mut pair = pair().await;
+    let (_, document) = pair.sync_a.open_text("Plan.md").expect("the note opens");
+    let mut document = document.expect("the document");
+    rounds(&mut pair).await;
+    let rid = pair.sync_a.text_rid("Plan.md").expect("the note");
+    for _ in 0..20 {
+        document.edit(
+            vec![Utf16Splice {
+                start: 0,
+                removed: 0,
+                inserted: "é".to_owned(),
+            }],
+            true,
+        );
+        pair.sync_a.send_text_for_testing(rid).expect("signed");
+    }
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("a round");
+
+    let records = pair.b.path(&format!(
+        ".noura/sync/{}/text/{}",
+        pair.desktop.id().to_hex(),
+        rid.to_hex()
+    ));
+    let held = |folder: &std::path::Path| -> std::collections::BTreeSet<std::path::PathBuf> {
+        std::fs::read_dir(folder)
+            .map(|found| found.map(|entry| entry.unwrap().path()).collect())
+            .unwrap_or_default()
+    };
+    let before = held(&records);
+    pair.sync_b.kill_in_group();
+    let killed = pair.sync_b.pull(&mut pair.desktop.service, 0).await;
+    assert!(killed.is_err(), "the kill: {killed:?}");
+    let new: Vec<_> = held(&records).difference(&before).cloned().collect();
+    assert!(new.len() >= 20, "{} records", new.len());
+    for (index, path) in new.iter().enumerate() {
+        let bytes = std::fs::read(path).unwrap();
+        match index % 3 {
+            0 => std::fs::write(path, &bytes[..bytes.len() / 2]).unwrap(),
+            1 => std::fs::remove_file(path).unwrap(),
+            _ => {}
+        }
+    }
+
+    pair.sync_b = reopened(&pair);
+    rounds(&mut pair).await;
+    assert_eq!(pair.b.files(), pair.a.files());
+    let plan = String::from_utf8(pair.b.files()["Plan.md"].clone()).unwrap();
+    assert_eq!(plan.matches('é').count(), 20, "{plan}");
+    assert_eq!(pair.sync_b.status().conflicts, 0);
+}
+
+fn reopened_laptop<B: Backend>(pair: &mut Pair<B>) -> WorkspaceSync {
+    pair.sync_a.lose_saves();
+    WorkspaceSync::open(
+        pair.a.engine.clone(),
+        pair.laptop.credentials.clone(),
+        pair.laptop.secrets(),
+        &pair.a.registry,
+    )
+    .expect("the journal opens")
+}
+
+/// The server took the laptop's changes and its answer never arrived,
+/// then the app quit.
+async fn quit_before_the_answer(note: bool, stuck: bool) {
+    const NOTE: &str = "Plan.md";
+    let mut pair = sync_support::pair_of_accounts_on(Server::start().await).await;
+    rounds(&mut pair).await;
+    let mut document = note.then(|| {
+        let (_, document) = pair.sync_a.open_text(NOTE).expect("opens");
+        document.expect("the document")
+    });
+    rounds(&mut pair).await;
+    for letter in ["a", "b", "c"] {
+        match &mut document {
+            Some(document) => {
+                document.edit(
+                    vec![Utf16Splice {
+                        start: 0,
+                        removed: 0,
+                        inserted: letter.into(),
+                    }],
+                    true,
+                );
+                let rid = pair.sync_a.text_rid(NOTE).unwrap();
+                pair.sync_a.send_text_for_testing(rid).expect("signed");
+            }
+            None => pair.a.write(&format!("{letter}.md"), letter.as_bytes()),
+        }
+    }
+    pair.sync_a.capture().expect("signed");
+    pair.proxy.lose(Box::new(|_, path| path.ends_with("/ops")));
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect_err("no answer");
+    pair.proxy.honest();
+    drop(document);
+    pair.sync_a = reopened_laptop(&mut pair);
+    if stuck {
+        pair.sync_a.seal_taken_again_for_testing();
+        pair.sync_a = reopened_laptop(&mut pair);
+    }
+    for step in 0..3 {
+        rounds(&mut pair).await;
+        pair.a
+            .write(&format!("After {step}.md"), b"after the restart\n");
+    }
+    rounds(&mut pair).await;
+    assert_eq!(pair.sync_a.status().pending, 0, "nothing stays behind");
+    assert_eq!(pair.sync_a.status().conflicts, 0);
+    assert_eq!(pair.a.files(), pair.b.files());
+    if note {
+        let text = String::from_utf8(pair.b.files()[NOTE].clone()).unwrap();
+        assert!(text.starts_with("cba# "), "{text}");
+    } else {
+        assert_eq!(pair.b.files()["c.md"], b"c");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_the_server_took_before_a_quit_hold_nothing_back() {
+    quit_before_the_answer(false, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typing_the_server_took_before_a_quit_holds_nothing_back() {
+    quit_before_the_answer(true, false).await;
+}
+
+/// 0.7.1 left such a device unable to send anything again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_device_an_older_version_left_stuck_sends_again() {
+    quit_before_the_answer(false, true).await;
+    quit_before_the_answer(true, true).await;
 }

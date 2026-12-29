@@ -32,6 +32,8 @@ fn patience() -> Duration {
 #[track_caller]
 pub fn settle<S: Busy>(harness: &mut Harness<'static, S>) {
     let deadline = Instant::now() + patience();
+    // A folder dialog that opens in the first frame answers in the next.
+    harness.step();
     loop {
         harness.step();
         if !harness.state().busy() {
@@ -73,7 +75,8 @@ pub fn step_until<S>(
     harness: &mut Harness<'static, S>,
     mut done: impl FnMut(&Harness<'static, S>) -> bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // Longer than the rescan that finds what the watcher missed.
+    let deadline = Instant::now() + patience();
     while !done(harness) {
         assert!(
             Instant::now() < deadline,

@@ -12,7 +12,44 @@ use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
 use crate::{Platform, grants::PauseReason, i18n::Lang};
 
-pub use triggers::{words as trigger_words, words_in as trigger_words_in};
+pub use triggers::{schedule_in, words as trigger_words, words_in as trigger_words_in};
+
+/// Why a routine can't be added yet, in English, French and Spanish: the
+/// Orb has no instructions and no checklist.
+pub(crate) const NOTHING_TO_DO: [&str; 3] = [
+    "Tell this Orb what to do before you add a routine.",
+    "Dites à cet Orb ce qu'il doit faire avant d'ajouter une routine.",
+    "Dile a este Orb qué debe hacer antes de añadir una rutina.",
+];
+
+/// The same for an Orb whose `Heartbeat.md` lists nothing, which its
+/// scheduled runs follow instead of its instructions.
+pub(crate) const EMPTY_HEARTBEAT: [&str; 3] = [
+    "This Orb's Heartbeat note is empty. Add what to check, then add the routine.",
+    "La note Heartbeat de cet Orb est vide. Ajoutez-y ce qu'il doit vérifier, puis la routine.",
+    "La nota Heartbeat de este Orb está vacía. Añade qué debe revisar y luego la rutina.",
+];
+
+/// Beside the schedules of an Orb that has nothing to do.
+pub(crate) const IDLE_ROUTINES: [&str; 3] = [
+    "Schedules won't run until you tell this Orb what to do.",
+    "Rien ne s'exécutera à l'heure prévue tant que vous n'aurez pas dit à cet Orb quoi faire.",
+    "Nada se ejecutará a su hora hasta que le digas a este Orb qué hacer.",
+];
+
+/// The same while its `Heartbeat.md` lists nothing.
+pub(crate) const IDLE_HEARTBEAT: [&str; 3] = [
+    "Schedules won't run while this Orb's Heartbeat note is empty.",
+    "Rien ne s'exécutera à l'heure prévue tant que la note Heartbeat de cet Orb est vide.",
+    "Nada se ejecutará a su hora mientras la nota Heartbeat de este Orb esté vacía.",
+];
+
+/// A routine you typed that Noura can't read.
+pub(crate) const UNREADABLE_ROUTINE: [&str; 3] = [
+    "Noura can't read that. Try \"every day at 8:00\".",
+    "Noura ne comprend pas cet horaire. Essayez « tous les jours à 8:00 ».",
+    "Noura no entiende ese horario. Prueba con «todos los días a las 8:00».",
+];
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -141,15 +178,16 @@ pub fn duration(seconds: u64) -> String {
 
 /// What the footer under a finished answer says beside Copy, each part
 /// left out when unknown: the model that wrote it, how long its run
-/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 14:05`.
+/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 2:05 PM` in
+/// the locale `tag`.
 pub fn answer_details(
     model: Option<&str>,
     worked: Option<&str>,
     finished: Option<Timestamp>,
     (now, zone): (Timestamp, &TimeZone),
-    lang: Lang,
+    tag: &str,
 ) -> String {
-    let finished = finished.map(|at| finished_at(at, now, zone, lang));
+    let finished = finished.map(|at| finished_at(at, now, zone, tag));
     [model, worked, finished.as_deref()]
         .into_iter()
         .flatten()
@@ -158,13 +196,14 @@ pub fn answer_details(
         .join(" \u{b7} ")
 }
 
-/// When something finished: its time if today, as `14:05`, else its date
-/// and time, as `Dec 21, 14:05`.
-pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
+/// When something finished, as the locale `tag` writes it: its time if
+/// today, as `2:05 PM`, else its date and time, as `Dec 21, 2:05 PM`.
+pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, tag: &str) -> String {
+    let lang = Lang::from_tag(tag);
     let local = at.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
-    let time = local.strftime("%H:%M").to_string();
+    let time = crate::i18n::time_in(tag, local.hour(), local.minute());
     if date == today {
         return time;
     }
@@ -174,6 +213,47 @@ pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -
         lang.format_short_date_year(date.year(), date.month(), date.day())
     };
     format!("{day}, {time}")
+}
+
+/// The line that says what started a run, as people read it in the locale
+/// `tag`. The message that starts a scheduled run tells the model when in
+/// digits, as `Weekdays at 3:00 · 2026-12-26 03:00`, which reads
+/// `Weekdays at 3:00 · Today at 3:00 AM`.
+pub fn start_line(line: &str, now: Timestamp, zone: &TimeZone, tag: &str) -> String {
+    let when = line.rsplit_once(" \u{b7} ").and_then(|(what, at)| {
+        let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", at).ok()?;
+        Some((what, at))
+    });
+    let Some((what, at)) = when else {
+        return line.to_owned();
+    };
+    let today = now.to_zoned(zone.clone()).date();
+    format!("{what} \u{b7} {}", day_and_time(at, today, tag))
+}
+
+/// The day and time `at` names, as `Today at 3:00 AM` or `Dec 21 at
+/// 3:00 AM` in the locale `tag`.
+pub(crate) fn day_and_time(
+    at: jiff::civil::DateTime,
+    today: jiff::civil::Date,
+    tag: &str,
+) -> String {
+    let lang = Lang::from_tag(tag);
+    let day = match (today - at.date()).get_days() {
+        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+        1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
+        _ if at.year() == today.year() => lang.format_short_date(at.month(), at.day()),
+        _ => lang.format_short_date_year(at.year(), at.month(), at.day()),
+    };
+    let time = crate::i18n::time_in(tag, at.hour(), at.minute());
+    let joined = match lang {
+        Lang::En => "at",
+        Lang::Fr => "à",
+        // One o'clock is singular.
+        Lang::Es if time.trim_start_matches('0').starts_with("1:") => "a la",
+        Lang::Es => "a las",
+    };
+    format!("{day} {joined} {time}")
 }
 
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
@@ -427,7 +507,7 @@ pub fn step_icon(tool: &str) -> StepIcon {
         "read" => StepIcon::Read,
         "write" => StepIcon::Write,
         "edit" | "propose_change" => StepIcon::Edit,
-        "ask" => StepIcon::Ask,
+        "ask" | "suggest_routine" => StepIcon::Ask,
         "bash" => StepIcon::Command,
         "search" | "list" => StepIcon::Notes,
         _ => StepIcon::Plugin,
@@ -503,6 +583,10 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
             )
             .to_owned(),
         ),
+        "suggest_routine" => Some(
+            lang.pick("Add a routine", "Ajouter une routine", "Añadir una rutina")
+                .to_owned(),
+        ),
         "read" => done_in(tool, "{}", None, None, lang),
         "web_fetch" if lang == Lang::En => {
             let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
@@ -522,6 +606,168 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
 /// [`doing`], with a plugin tool's manifest words when it has them.
 pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> Option<String> {
     doing_in(tool, arguments, plugin, Lang::En)
+}
+
+/// A parsed `noura-mcp` command executed through `bash`, for human-friendly
+/// step wording in conversations (raw commands remain visible in Run details).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum McpCommand {
+    Servers,
+    Search,
+    Describe { server: String, tool: String },
+    Call { server: String, tool: String },
+}
+
+/// Parse a standalone `noura-mcp` invocation from a `bash` command line.
+/// Compound commands (`&&`, `;`, `|`, redirects, newlines) return `None` so
+/// multi-step scripts still read as shell commands.
+pub(crate) fn mcp_command(command: &str) -> Option<McpCommand> {
+    let trimmed = command.trim();
+    if !trimmed.starts_with("noura-mcp") || trimmed.contains(['\n', '\r']) {
+        return None;
+    }
+    let words = simple_words(trimmed)?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["noura-mcp", "servers"] => Some(McpCommand::Servers),
+        ["noura-mcp", "search", ..] => Some(McpCommand::Search),
+        ["noura-mcp", "describe", server, tool] if !server.is_empty() && !tool.is_empty() => {
+            Some(McpCommand::Describe {
+                server: (*server).to_owned(),
+                tool: (*tool).to_owned(),
+            })
+        }
+        ["noura-mcp", "call", server, tool, ..] if !server.is_empty() && !tool.is_empty() => {
+            Some(McpCommand::Call {
+                server: (*server).to_owned(),
+                tool: (*tool).to_owned(),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Tokenize a single shell command without pipes, chaining, redirects or
+/// command substitution.
+fn simple_words(command: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut current: Option<String> = None;
+    let mut chars = command.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' | '"' => {
+                let buf = current.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        end if end == ch => break,
+                        '\\' if ch == '"' => {
+                            buf.push(chars.next()?);
+                        }
+                        '$' | '`' if ch == '"' => return None,
+                        other => buf.push(other),
+                    }
+                }
+            }
+            '\\' => {
+                let escaped = chars.next()?;
+                current.get_or_insert_default().push(escaped);
+            }
+            ' ' | '\t' => {
+                if let Some(word) = current.take() {
+                    words.push(word);
+                }
+            }
+            ';' | '|' | '&' | '>' | '<' | '`' | '$' | '(' | ')' => return None,
+            other => current.get_or_insert_default().push(other),
+        }
+    }
+    if let Some(word) = current {
+        words.push(word);
+    }
+    Some(words)
+}
+
+/// Human-friendly display name for an MCP server ID (`google-calendar` -> `Google calendar`).
+pub(crate) fn server_display(server: &str) -> String {
+    let spaced = spaced(server);
+    let mut chars = spaced.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn mcp_doing(cmd: &McpCommand, lang: Lang) -> String {
+    match cmd {
+        McpCommand::Servers => lang
+            .pick(
+                "Checking connected tools",
+                "Vérification des outils connectés",
+                "Comprobando herramientas conectadas",
+            )
+            .to_owned(),
+        McpCommand::Search => lang
+            .pick(
+                "Searching connected tools",
+                "Recherche d'outils connectés",
+                "Buscando herramientas conectadas",
+            )
+            .to_owned(),
+        McpCommand::Describe { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Checking {server}: {tool}"),
+                Lang::Fr => format!("Vérification de {server} : {tool}"),
+                Lang::Es => format!("Comprobando {server}: {tool}"),
+            }
+        }
+        McpCommand::Call { server, .. } => {
+            let server = server_display(server);
+            match lang {
+                Lang::En => format!("Running {server}\u{2026}"),
+                Lang::Fr => format!("Exécution de {server}\u{2026}"),
+                Lang::Es => format!("Ejecutando {server}\u{2026}"),
+            }
+        }
+    }
+}
+
+fn mcp_done(cmd: &McpCommand, lang: Lang) -> String {
+    match cmd {
+        McpCommand::Servers => lang
+            .pick(
+                "Checked connected tools",
+                "Outils connectés vérifiés",
+                "Herramientas conectadas comprobadas",
+            )
+            .to_owned(),
+        McpCommand::Search => lang
+            .pick(
+                "Searched connected tools",
+                "Recherche d'outils connectés effectuée",
+                "Búsqueda de herramientas conectadas realizada",
+            )
+            .to_owned(),
+        McpCommand::Describe { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Checked {server}: {tool}"),
+                Lang::Fr => format!("Vérifié : {server} : {tool}"),
+                Lang::Es => format!("Comprobado: {server}: {tool}"),
+            }
+        }
+        McpCommand::Call { server, tool } => {
+            let server = server_display(server);
+            let tool = spaced(tool);
+            match lang {
+                Lang::En => format!("Used {server}: {tool}"),
+                Lang::Fr => format!("Utilisé : {server} : {tool}"),
+                Lang::Es => format!("Usado: {server}: {tool}"),
+            }
+        }
+    }
 }
 
 /// [`doing_with`], localized for `lang`.
@@ -634,6 +880,13 @@ pub fn doing_in(
                 "Recorriendo las notas",
             )
             .to_owned(),
+        "suggest_routine" => lang
+            .pick(
+                "Suggesting a routine",
+                "Suggestion d'une routine",
+                "Sugiriendo una rutina",
+            )
+            .to_owned(),
         "ask" => lang
             .pick(
                 "Waiting for you",
@@ -641,15 +894,38 @@ pub fn doing_in(
                 "Esperando tu respuesta",
             )
             .to_owned(),
-        "bash" => on(
-            field("command").map(|command| format!("`{command}`")),
-            ["Running ", "Exécution de ", "Ejecutando "],
-            [
-                "Running a command",
-                "Exécution d'une commande",
-                "Ejecutando un comando",
-            ],
-        ),
+        "mcp_search" => mcp_doing(&McpCommand::Search, lang),
+        "mcp_call" => match (arguments["server"].as_str(), arguments["tool"].as_str()) {
+            (Some(server), Some(tool)) if !server.is_empty() && !tool.is_empty() => mcp_doing(
+                &McpCommand::Call {
+                    server: server.to_owned(),
+                    tool: tool.to_owned(),
+                },
+                lang,
+            ),
+            _ => lang
+                .pick(
+                    "Using a connected tool",
+                    "Utilisation d'un outil connecté",
+                    "Usando una herramienta conectada",
+                )
+                .to_owned(),
+        },
+        "bash" => {
+            if let Some(cmd) = arguments["command"].as_str().and_then(mcp_command) {
+                mcp_doing(&cmd, lang)
+            } else {
+                on(
+                    field("command").map(|command| format!("`{command}`")),
+                    ["Running ", "Exécution de ", "Ejecutando "],
+                    [
+                        "Running a command",
+                        "Exécution d'une commande",
+                        "Ejecutando un comando",
+                    ],
+                )
+            }
+        }
         _ => using(&plugin_tool(tool)),
     })
 }
@@ -807,14 +1083,40 @@ pub fn done_in(
         "list" => lang
             .pick("Listed notes", "Notes parcourues", "Notas recorridas")
             .to_owned(),
+        "suggest_routine" => lang
+            .pick("Suggested a routine", "Routine suggérée", "Rutina sugerida")
+            .to_owned(),
         "ask" => lang
             .pick("Asked you", "Question posée", "Pregunta enviada")
             .to_owned(),
-        "bash" => on(
-            field("command").map(|command| format!("`{command}`")),
-            ["Ran ", "Exécuté : ", "Ejecutado: "],
-            ["Ran a command", "Commande exécutée", "Comando ejecutado"],
-        ),
+        "mcp_search" => mcp_done(&McpCommand::Search, lang),
+        "mcp_call" => match (arguments["server"].as_str(), arguments["tool"].as_str()) {
+            (Some(server), Some(tool)) if !server.is_empty() && !tool.is_empty() => mcp_done(
+                &McpCommand::Call {
+                    server: server.to_owned(),
+                    tool: tool.to_owned(),
+                },
+                lang,
+            ),
+            _ => lang
+                .pick(
+                    "Used a connected tool",
+                    "Outil connecté utilisé",
+                    "Herramienta conectada usada",
+                )
+                .to_owned(),
+        },
+        "bash" => {
+            if let Some(cmd) = arguments["command"].as_str().and_then(mcp_command) {
+                mcp_done(&cmd, lang)
+            } else {
+                on(
+                    field("command").map(|command| format!("`{command}`")),
+                    ["Ran ", "Exécuté : ", "Ejecutado: "],
+                    ["Ran a command", "Commande exécutée", "Comando ejecutado"],
+                )
+            }
+        }
         _ => used(&plugin_tool(tool)),
     })
 }
@@ -988,6 +1290,19 @@ mod tests {
         assert_eq!(doing("bash_poll", "{}"), None);
         assert_eq!(doing_("tasks__create", "{}"), "Using Tasks: create");
         assert_eq!(done_("tasks__create", "not json"), "Used Tasks: create");
+        let mcp = r#"{"command":"noura-mcp call ticker tick '{}'"}"#;
+        assert_eq!(doing_("bash", mcp), "Running Ticker\u{2026}");
+        assert_eq!(done_("bash", mcp), "Used Ticker: tick");
+        assert_eq!(
+            done_in("bash", mcp, None, None, Lang::Fr),
+            Some("Utilisé : Ticker : tick".to_owned())
+        );
+        assert_eq!(
+            done_in("bash", mcp, None, None, Lang::Es),
+            Some("Usado: Ticker: tick".to_owned())
+        );
+        let compound = r#"{"command":"noura-mcp call ticker tick '{}' && echo ok"}"#;
+        assert!(done_("bash", compound).starts_with("Ran `noura-mcp"));
     }
 
     #[test]
@@ -1025,6 +1340,22 @@ mod tests {
             crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
             "Un dispositivo no reconocido aprobó esto."
         );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.code(),
+            "grant_key_unavailable"
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::En),
+            "Couldn't read this device's signing key. Unlock your credential store and try again."
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::Fr),
+            "Impossible de lire la clé de signature de cet appareil. Déverrouillez votre trousseau et réessayez."
+        );
+        assert_eq!(
+            crate::grants::Pause::KeyUnavailable.reason_in(Lang::Es),
+            "No se pudo leer la clave de firma de este dispositivo. Desbloquea tu almacén de credenciales e inténtalo de nuevo."
+        );
     }
 
     #[test]
@@ -1034,25 +1365,76 @@ mod tests {
         let today: Timestamp = "2026-12-22T19:05:00Z".parse().unwrap();
         let earlier: Timestamp = "2026-12-21T19:05:00Z".parse().unwrap();
         let last_year: Timestamp = "2025-12-21T19:05:00Z".parse().unwrap();
-        let details = |model, worked, finished, lang| {
-            answer_details(model, worked, finished, (now, &zone), lang)
+        let details = |model, worked, finished, tag| {
+            answer_details(model, worked, finished, (now, &zone), tag)
         };
         let opus = Some("Claude Opus 5.6");
         assert_eq!(
-            details(opus, Some("42 s"), Some(today), Lang::En),
-            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05"
+            details(opus, Some("42 s"), Some(today), "en-US"),
+            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 2:05 PM"
         );
-        for (lang, day, year) in [
-            (Lang::En, "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
-            (Lang::Fr, "21 déc., 14:05", "21 déc. 2025, 14:05"),
-            (Lang::Es, "21 dic, 14:05", "21 dic 2025, 14:05"),
+        for (tag, day, year) in [
+            ("en-GB", "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
+            ("fr-CA", "21 déc., 14 h 05", "21 déc. 2025, 14 h 05"),
+            ("es", "21 dic, 14:05", "21 dic 2025, 14:05"),
         ] {
-            assert_eq!(details(None, None, Some(earlier), lang), day, "{lang:?}");
-            assert_eq!(details(None, None, Some(last_year), lang), year, "{lang:?}");
+            assert_eq!(details(None, None, Some(earlier), tag), day, "{tag}");
+            assert_eq!(details(None, None, Some(last_year), tag), year, "{tag}");
         }
         // What isn't known is left out.
-        assert_eq!(details(opus, None, None, Lang::Fr), "Claude Opus 5.6");
-        assert_eq!(details(None, Some("2 min"), None, Lang::Es), "2 min");
-        assert_eq!(details(Some(" "), None, None, Lang::En), "");
+        assert_eq!(details(opus, None, None, "fr"), "Claude Opus 5.6");
+        assert_eq!(details(None, Some("2 min"), None, "es"), "2 min");
+        assert_eq!(details(Some(" "), None, None, "en"), "");
+    }
+
+    #[test]
+    fn what_started_a_run_says_the_day_and_the_time_as_you_write_them() {
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        // It's still the 26th in the zone.
+        let now: Timestamp = "2026-12-27T03:00:00Z".parse().unwrap();
+        let read = |at: &str, tag| {
+            let line = format!("Daily \u{b7} {at}");
+            let read = start_line(&line, now, &zone, tag);
+            read.strip_prefix("Daily \u{b7} ").unwrap().to_owned()
+        };
+        for (tag, today, yesterday, earlier, last_year) in [
+            (
+                "en-US",
+                "Today at 3:00 AM",
+                "Yesterday at 1:05 PM",
+                "Dec 21 at 3:00 AM",
+                "Dec 21, 2025 at 3:00 AM",
+            ),
+            (
+                "en-GB",
+                "Today at 03:00",
+                "Yesterday at 13:05",
+                "Dec 21 at 03:00",
+                "Dec 21, 2025 at 03:00",
+            ),
+            (
+                "fr-CA",
+                "Aujourd'hui à 03 h 00",
+                "Hier à 13 h 05",
+                "21 déc. à 03 h 00",
+                "21 déc. 2025 à 03 h 00",
+            ),
+            (
+                "es-US",
+                "Hoy a las 3:00 a.m.",
+                "Ayer a la 1:05 p.m.",
+                "21 dic a las 3:00 a.m.",
+                "21 dic 2025 a las 3:00 a.m.",
+            ),
+        ] {
+            assert_eq!(read("2026-12-26 03:00", tag), today);
+            assert_eq!(read("2026-12-25 13:05", tag), yesterday);
+            assert_eq!(read("2026-12-21 03:00", tag), earlier);
+            assert_eq!(read("2025-12-21 03:00", tag), last_year);
+        }
+        // What an event started names no time.
+        for line in ["Transcription ends \u{b7} Standup", "Run now", ""] {
+            assert_eq!(start_line(line, now, &zone, "en-US"), line);
+        }
     }
 }

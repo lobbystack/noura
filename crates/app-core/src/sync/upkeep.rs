@@ -115,6 +115,15 @@ impl SyncService {
     ) -> Result<Vec<(Task, Range<Duration>)>, SyncError> {
         self.refresh_policy(remote).await?;
         self.refresh_keys(remote).await?;
+        self.upkeep_known(remote).await
+    }
+
+    /// [`Self::upkeep_waiting`] for a `remote` whose policy and keys the
+    /// device just took again.
+    pub(crate) async fn upkeep_known(
+        &mut self,
+        remote: &mut RemoteWorkspace,
+    ) -> Result<Vec<(Task, Range<Duration>)>, SyncError> {
         let workspace = remote.workspace;
         let mut waiting = Vec::new();
         for head in self.pending_heads(remote).await? {

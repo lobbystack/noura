@@ -313,6 +313,65 @@ fn undo_restores_every_change_byte_for_byte_and_twice_changes_nothing() {
     assert_eq!(files(workspace.root.path()), before);
 }
 
+/// A run rewrites a note with words that wait for your answer, and you say
+/// yes to what it left there. Undoing the run brings the words back, so they
+/// wait again.
+#[test]
+fn undo_brings_back_words_that_wait() {
+    use local_core::{Person, RawSaveInput, Source};
+
+    let workspace = Workspace::new();
+    let person = |account: &str| Person {
+        account: account.to_owned(),
+        label: account.to_owned(),
+    };
+    let domain = "1".repeat(32);
+    workspace.engine.set_sync_people(
+        true,
+        Some("me".to_owned()),
+        vec![person("me"), person("them")],
+        vec![(domain.clone(), vec![person("me")])],
+    );
+    std::fs::write(workspace.path("Plan.md"), "old\n").unwrap();
+    let typed_in = Source {
+        path: "Private/Plan.md".to_owned(),
+        domain,
+        waits: None,
+    };
+    let save = RawSaveInput {
+        relative_path: "Plan.md".to_owned(),
+        base_revision: workspace
+            .engine
+            .read_raw_markdown("Plan.md")
+            .unwrap()
+            .revision,
+        base_body: "old\n".to_owned(),
+        local_body: "secret\n".to_owned(),
+    };
+    workspace
+        .engine
+        .save_typed_markdown(save, &[typed_in])
+        .unwrap();
+    start_run(&workspace, RUN);
+    {
+        let _scope = workspace
+            .engine
+            .open_run_scope(RUN, KEY, Some(&record_path(RUN)))
+            .unwrap();
+        edit_raw(&workspace, "Plan.md", "plain\n");
+    }
+    end_run(&workspace, RUN);
+    workspace.engine.forget_typed("Plan.md").unwrap();
+    assert!(!workspace.engine.synced_typed_here("Plan.md"));
+
+    workspace
+        .engine
+        .undo_run(RUN, Some(&record_path(RUN)))
+        .unwrap();
+    assert_eq!(workspace.read("Plan.md").unwrap(), b"secret\n");
+    assert!(workspace.engine.synced_typed_here("Plan.md"));
+}
+
 /// Undo run takes back what a command wrote back from its stage as it
 /// takes back the file tools' writes: the edit, the new note, the new
 /// file, the conflict copy and the approved removal.
@@ -332,6 +391,8 @@ fn undo_restores_a_commands_changes() {
         reads: Reach::Everything,
         writes: Reach::Paths(vec!["Notes".to_owned()]),
         hidden: Vec::new(),
+        seen: Vec::new(),
+        chat: String::new(),
     };
     workspace.engine.reconcile().unwrap();
     let mut stage = Stage::open(

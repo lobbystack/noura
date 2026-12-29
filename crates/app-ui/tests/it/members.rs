@@ -90,6 +90,7 @@ fn invitation(id: Id, label: &str, role: Role, status: InvitationStatus) -> Invi
 fn admin_screen() -> MembersScreen {
     MembersScreen {
         you: Some(Role::Admin),
+        your_name: Some(String::new()),
         members: vec![
             MemberEntry {
                 you: true,
@@ -234,10 +235,13 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     harness.run();
     assert_eq!(
         members.taken(),
-        vec![MembersAction::Invite {
-            role: Role::Editor,
-            your_name: "Cleo".into(),
-        }]
+        vec![
+            MembersAction::SetName("Cleo".into()),
+            MembersAction::Invite {
+                role: Role::Editor,
+                your_name: "Cleo".into(),
+            },
+        ]
     );
 
     // The new link goes to the clipboard once.
@@ -290,9 +294,7 @@ fn roles_change_and_a_removal_asks_first() {
         "nothing goes out before you confirm"
     );
     let confirm = harness.get_by_role_and_label(accesskit::Role::Group, "Confirm");
-    confirm.get_by_label(
-        "Remove Account 03030303? They stop syncing and Noura changes the key. They keep files they already have.",
-    );
+    confirm.get_by_label("Account 03030303 stops syncing.");
     confirm
         .get_by_role_and_label(accesskit::Role::Button, "Remove")
         .click();
@@ -301,11 +303,11 @@ fn roles_change_and_a_removal_asks_first() {
 
     members.show(MembersScreen {
         members: admin_screen().members[..3].to_vec(),
-        notice: Some("Member removed. They keep files they already have.".into()),
+        notice: Some("Member removed.".into()),
         ..admin_screen()
     });
     harness.run();
-    harness.get_by_label("Member removed. They keep files they already have.");
+    harness.get_by_label("Member removed.");
     assert!(
         harness
             .query_by_role_and_label(accesskit::Role::Group, "Account 03030303, viewer, 1 device")
@@ -321,6 +323,9 @@ fn roles_change_and_a_removal_asks_first() {
         .get_by_role_and_label(accesskit::Role::Button, "Leave workspace")
         .click();
     harness.run();
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "Confirm")
+        .get_by_label("Your devices stop syncing this workspace.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
         .get_by_role_and_label(accesskit::Role::Button, "Leave")
@@ -403,11 +408,14 @@ fn folders_screen() -> MembersScreen {
         }],
         moves: vec![MoveEntry {
             rid: PENDING,
-            label: "Salaries.md left a restricted folder. Moving it shows it to 1 more person.".into(),
+            path: "Salaries.md".into(),
+            people: 1,
+            shown: Default::default(),
         }],
         held: vec![HeldEntry {
             folder: "Old".into(),
             label: "2 files in Old wait for you. Confirming shows them to 3 more people.".into(),
+            people: [CLEO].into(),
         }],
         moved_in: Some("You moved Plan.md into a restricted folder. Its earlier versions stay in the log of the folder it left, and anyone who reads that log keeps them.".into()),
         ..MembersScreen::default()
@@ -441,12 +449,18 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     harness
         .get_by_role_and_label(
             accesskit::Role::Group,
-            "Salaries.md left a restricted folder. Moving it shows it to 1 more person.",
+            "Salaries.md seems to come from a restricted folder. Moving it shows it to 1 more person.",
         )
         .get_by_role_and_label(accesskit::Role::Button, "Move")
         .click();
     harness.run();
-    assert_eq!(members.taken(), vec![MembersAction::ConfirmMove(PENDING)]);
+    assert_eq!(
+        members.taken(),
+        vec![MembersAction::ConfirmMove {
+            rid: PENDING,
+            shown: Default::default(),
+        }]
+    );
 
     harness
         .get_by_role_and_label(
@@ -458,12 +472,15 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
     harness.run();
     assert_eq!(
         members.taken(),
-        vec![MembersAction::ConfirmHeld("Old".into())]
+        vec![MembersAction::ConfirmHeld {
+            folder: "Old".into(),
+            people: [CLEO].into(),
+        }]
     );
 }
 
 #[test]
-fn taking_a_member_off_a_folder_says_their_copies_stay_and_a_returning_grant_warns() {
+fn taking_a_member_off_a_folder_says_what_they_lose_and_a_returning_grant_warns() {
     let app_data = tempfile::tempdir().unwrap();
     let members = Arc::new(FakeMembers::default());
     members.show(folders_screen());
@@ -480,7 +497,7 @@ fn taking_a_member_off_a_folder_says_their_copies_stay_and_a_returning_grant_war
         .click();
     harness.run();
     assert!(members.taken().is_empty(), "it asks first");
-    harness.get_by_label_contains("They keep copies they have.");
+    harness.get_by_label_contains("can’t read new changes.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
         .get_by_role_and_label(accesskit::Role::Button, "Remove access")
@@ -515,6 +532,29 @@ fn a_grant_reaches_the_backend() {
             level: Level::Write
         }]
     );
+}
+
+/// The files that wait for you read in your language.
+#[test]
+fn files_that_wait_read_in_french_and_spanish() {
+    let app_data = tempfile::tempdir().unwrap();
+    let members = Arc::new(FakeMembers::default());
+    members.show(folders_screen());
+    let mut harness = harness(app_data.path(), members);
+    for (language, line) in [
+        (
+            app_core::LanguageChoice::Fr,
+            "2 fichiers dans Old : confirmation attendue. Confirmer les montre à 3 personnes de plus.",
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            "2 archivos en Old: falta tu confirmación. Al confirmar, se muestran a 3 personas más.",
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        harness.run();
+        harness.get_by_role_and_label(accesskit::Role::Group, line);
+    }
 }
 
 const RETURNING: &str =

@@ -71,11 +71,87 @@ pub struct FakeSystem {
     pub real_engine: Mutex<Option<Arc<dyn speech::engine::Engine>>>,
     /// The microphone and system audio, which hear what a test feeds them.
     pub audio: Arc<speech::audio::FakeAudio>,
+    /// The recording indicator and the speakers, which write down what
+    /// shows and plays.
+    pub signals: Arc<FakeSignals>,
     /// The notification center, which keeps what plugins show.
     pub notifier: Arc<FakeNotifier>,
     /// The credential vault of another computer, in place of the one
     /// every test shares.
     keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
+    /// The language the system runs in.
+    pub locale: Mutex<String>,
+    /// The account's home folder, which holds its Documents folder.
+    pub home: Mutex<Option<PathBuf>>,
+}
+
+/// The recording indicator and the speakers, in memory.
+#[derive(Default)]
+pub struct FakeSignals {
+    sights: Mutex<Option<speech::signals::Sights>>,
+    /// What each recording and preview showed first.
+    shown: Mutex<Vec<speech::signals::Sight>>,
+    played: Mutex<Vec<speech::signals::Sound>>,
+}
+
+impl FakeSignals {
+    /// What the indicator shows now.
+    pub fn sight(&self) -> Option<speech::signals::Sight> {
+        let sights = self.sights.lock().unwrap().clone();
+        sights.and_then(|sights| sights())
+    }
+
+    /// What each recording and preview showed first, oldest first. A
+    /// preview leaves by itself, so a slow test may never see it.
+    pub fn shown(&self) -> Vec<speech::signals::Sight> {
+        self.shown.lock().unwrap().clone()
+    }
+
+    /// Wait until the indicator is gone once Noura quit. A thread that was
+    /// at work as Noura quit may hold the speech service a moment longer.
+    /// The caller makes sure that nothing but quitting takes it away.
+    pub fn wait_until_gone(&self) {
+        let deadline = Instant::now() + app_core::patience(std::time::Duration::from_secs(5));
+        while let Some(sight) = self.sight() {
+            assert!(
+                Instant::now() < deadline,
+                "Noura quit and its indicator still shows {sight:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// The sounds so far, oldest first.
+    pub fn played(&self) -> Vec<speech::signals::Sound> {
+        self.played.lock().unwrap().clone()
+    }
+}
+
+impl speech::signals::Indicator for FakeSignals {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn show(&self, sights: speech::signals::Sights) {
+        self.shown.lock().unwrap().extend(sights());
+        *self.sights.lock().unwrap() = Some(sights);
+    }
+
+    fn announce(&self, _: Option<speech::signals::Message>) {}
+}
+
+impl speech::signals::Player for FakeSignals {
+    fn play(&self, sound: speech::signals::Sound) {
+        self.played.lock().unwrap().push(sound);
+    }
+
+    fn length(&self, _: speech::signals::Sound) -> std::time::Duration {
+        std::time::Duration::from_millis(300)
+    }
+
+    fn over_bluetooth(&self) -> bool {
+        false
+    }
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -182,6 +258,7 @@ impl FakeSystem {
             now: Mutex::new(None),
             time_zone: Mutex::new(None),
             credentials: Arc::new(local_core::MemoryCredentials::new()),
+            signals: Arc::new(FakeSignals::default()),
             notifier: Arc::new(FakeNotifier::default()),
             pasted: Arc::new(Mutex::new(Vec::new())),
             paste_fails: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -190,6 +267,8 @@ impl FakeSystem {
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
             keychain: Mutex::new(None),
+            locale: Mutex::new("en-US".to_owned()),
+            home: Mutex::new(None),
         })
     }
 
@@ -254,9 +333,23 @@ impl System for FakeSystem {
                 self.pasted.clone(),
                 self.paste_fails.clone(),
             )),
+            indicator: self.signals.clone(),
+            player: self.signals.clone(),
             notifier: self.notifier.clone(),
             ..app_core::SpeechDevices::fake()
         }
+    }
+
+    fn locale(&self) -> Option<String> {
+        Some(self.locale.lock().unwrap().clone())
+    }
+
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        Some(self.home_folder()?.join("Documents"))
     }
 
     fn has_trash(&self) -> bool {
@@ -371,7 +464,7 @@ pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
     STATUS.get_or_init(orb_runtime::probe)
 }
 
-/// Every file under `root`, with its bytes, by relative path.
+/// Every file under `root`, with its bytes, sorted by relative path.
 pub fn files_recursive(root: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Vec<u8>)>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -393,6 +486,7 @@ pub fn files_recursive(root: &Path) -> Vec<(String, Vec<u8>)> {
     }
     let mut found = Vec::new();
     walk(root, root, &mut found);
+    found.sort();
     found
 }
 
@@ -401,6 +495,53 @@ pub struct Fixture {
     pub app_data: tempfile::TempDir,
     parent: tempfile::TempDir,
     pub root: PathBuf,
+    /// Fails the test, at its end, for a check that failed on another
+    /// thread.
+    _checks: ChecksAtEnd,
+}
+
+thread_local! {
+    static CHECKS: Arc<Mutex<Option<String>>> = Arc::default();
+}
+
+/// The checks a test makes in closures that the app runs on its own threads,
+/// such as a provider's answers. A panic there ends the app's work and not
+/// the test, which would pass. Make it on the test's thread, and drop it
+/// there: [`Fixture`] does.
+#[derive(Clone)]
+pub struct Checks(Arc<Mutex<Option<String>>>);
+
+impl Checks {
+    pub fn of_this_test() -> Self {
+        Self(CHECKS.with(Arc::clone))
+    }
+
+    /// Run `checked`, and note its panic for the test.
+    pub fn run<T>(&self, checked: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(checked)).unwrap_or_else(|panic| {
+            let why = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()))
+                .unwrap_or_default();
+            self.0.lock().unwrap().get_or_insert(why);
+            std::panic::resume_unwind(panic)
+        })
+    }
+}
+
+/// [`Checks`] that fail the test as they drop.
+struct ChecksAtEnd(Checks);
+
+impl Drop for ChecksAtEnd {
+    fn drop(&mut self) {
+        let failed = self.0.0.lock().unwrap().take();
+        if let Some(why) = failed
+            && !std::thread::panicking()
+        {
+            panic!("a check on another thread failed: {why}");
+        }
+    }
 }
 
 impl Fixture {
@@ -422,6 +563,23 @@ impl Fixture {
             app_data,
             parent,
             root,
+            _checks: ChecksAtEnd(Checks::of_this_test()),
+        }
+    }
+
+    /// The workspace in `folder`, which the test made another way and keeps,
+    /// with app data of its own.
+    pub fn of(folder: &Path) -> Self {
+        let app_data = tempfile::tempdir().unwrap();
+        let workspace = WorkspaceService::new(app_data.path())
+            .open_folder(folder)
+            .unwrap();
+        let root = PathBuf::from(workspace.root());
+        Self {
+            app_data,
+            parent: tempfile::tempdir().unwrap(),
+            root,
+            _checks: ChecksAtEnd(Checks::of_this_test()),
         }
     }
 
@@ -487,6 +645,18 @@ fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Option<Vec<u8>>)>) 
             walk(root, &path, found);
         } else {
             found.push((relative, Some(std::fs::read(&path).unwrap_or_default())));
+        }
+    }
+}
+
+/// Moves `from` as another app would. Windows refuses for a moment while a
+/// file inside, or a watcher, is still open.
+pub fn rename_with_retry(from: &Path, to: &Path) {
+    for attempt in 0.. {
+        match std::fs::rename(from, to) {
+            Ok(()) => return,
+            Err(_) if attempt < 50 => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) => panic!("could not move {from:?}: {error}"),
         }
     }
 }

@@ -4,7 +4,7 @@
 //! [`App::act_on_waiting`], so no plugin answers for you.
 
 use super::App;
-use crate::{AppError, OpenAs, WaitingItem, WaitingKind, approvals::ApprovalScope};
+use crate::{AppError, OpenAs, WaitingItem, WaitingKind, WaitingScope, approvals::ApprovalScope};
 
 /// What you did to an item in Waiting for you.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,10 +20,17 @@ pub enum WaitingAction {
     Choose(String),
     /// Open the run, with its message box ready for your words.
     Reply,
-    /// Open the review sheet of a paused Orb.
-    Review,
+    /// Approve a paused Orb directly from its inline permission card.
+    AllowOrb,
+    /// Keep a paused Orb paused and dismiss its inline card for this session.
+    DenyOrb,
+    /// Retry reading this device's signing key from the credential store.
+    RetryKey,
     /// Give a run that reached a limit another budget.
     Continue,
+    /// Open the settings that connect a provider, which a run needs to go
+    /// on.
+    ConnectProvider,
     /// Take over the browser to sign in on the site.
     SignIn,
     /// Take over the browser to pay on the site.
@@ -52,7 +59,17 @@ impl WaitingItem {
                 .map(WaitingAction::Choose)
                 .chain([WaitingAction::Reply])
                 .collect(),
-            WaitingKind::Review { .. } => vec![WaitingAction::Review],
+            WaitingKind::Review {
+                key_unavailable: true,
+                ..
+            } => vec![WaitingAction::RetryKey],
+            WaitingKind::Review {
+                key_unavailable: false,
+                ..
+            } => vec![WaitingAction::AllowOrb, WaitingAction::DenyOrb],
+            WaitingKind::Limit {
+                no_provider: true, ..
+            } => vec![WaitingAction::ConnectProvider],
             WaitingKind::Limit { .. } => vec![WaitingAction::Continue],
             WaitingKind::BrowserWait { pays, .. } => vec![if *pays {
                 WaitingAction::Pay
@@ -86,8 +103,15 @@ impl WaitingAction {
             Self::Details => lang.pick("Details", "Détails", "Detalles"),
             Self::Choose(choice) => choice,
             Self::Reply => lang.pick("Reply", "Répondre", "Responder"),
-            Self::Review => lang.pick("Review", "Vérifier", "Revisar"),
+            Self::AllowOrb => lang.pick("Allow", "Autoriser", "Permitir"),
+            Self::DenyOrb => lang.pick("Don't allow", "Ne pas autoriser", "No permitir"),
+            Self::RetryKey => lang.pick("Try again", "Réessayer", "Intentar de nuevo"),
             Self::Continue => lang.pick("Continue", "Continuer", "Continuar"),
+            Self::ConnectProvider => lang.pick(
+                "Connect a provider",
+                "Connecter un fournisseur",
+                "Conectar un proveedor",
+            ),
             Self::SignIn => lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
             Self::Pay => lang.pick("Pay", "Payer", "Pagar"),
             Self::ApproveProposal => lang.pick(
@@ -114,14 +138,22 @@ fn proposal_error(error: plugin_host::ServiceError) -> AppError {
     }
 }
 
-/// The AI service's version, the files' listing version and the calls
-/// and questions that wait: what Waiting for you follows.
-pub(super) type Versions = (u64, u64, u64);
+/// The AI service's version, the files' listing version, the calls and
+/// questions that wait, and the active display language: what Waiting for
+/// you follows.
+pub(super) type Versions = (u64, u64, u64, crate::i18n::Lang);
 
 /// Waiting for you as `versions` showed it.
 pub(super) struct Seen {
     versions: Versions,
     items: Vec<WaitingItem>,
+}
+
+/// Cached answered preset-choice questions keyed by `(ai_version, listing_version)`.
+#[derive(Default)]
+pub(super) struct AnsweredCache {
+    versions: (u64, u64),
+    by_target: std::collections::HashMap<String, Vec<crate::AnsweredChoice>>,
 }
 
 impl App {
@@ -175,19 +207,61 @@ impl App {
         items
     }
 
+    /// What Waiting for you lists on the rail page `page_id`: a page with a
+    /// message box to a chat or an Orb lists only what waits in that one,
+    /// and any other page lists everything.
+    pub fn waiting_scope(&self, page_id: &str) -> WaitingScope {
+        fn writes_to(app: &App, plugin: &str, nodes: &[crate::ViewNode]) -> Option<String> {
+            nodes.iter().find_map(|node| match node.kind {
+                crate::ViewKind::Composer { .. } => app.composer_attaches_to(plugin, &node.id),
+                _ => writes_to(app, plugin, &node.children),
+            })
+        }
+        let frame = self.plugin_frame();
+        Self::plugin_of_page(page_id)
+            .zip(frame.page(page_id).and_then(|view| view.as_ref().ok()))
+            .and_then(|(plugin, view)| writes_to(self, plugin, &view.root().children))
+            .map_or(WaitingScope::All, WaitingScope::In)
+    }
+
+    /// How many things wait for you on the rail page `page_id`: Chat's
+    /// chats, or the Orbs you made.
+    pub(super) fn waiting_on(&self, page_id: &str) -> usize {
+        self.waiting()
+            .iter()
+            .filter(|item| crate::ai::orbs::page_for_orb(&item.orb.id) == page_id)
+            .count()
+    }
+
     /// What Waiting for you follows now.
     pub(super) fn waiting_versions(&self) -> Versions {
         (
             self.session.ai.version(),
             self.session.listing_version(),
             self.session.ai.waiting_fingerprint(),
+            self.lang(),
         )
     }
 
     /// The second line of `item` now: the Orb, the run and how long ago
     /// it asked, or why it waits.
     pub fn waiting_detail(&self, item: &WaitingItem) -> String {
-        item.detail(self.system.now())
+        item.detail_in(self.system.now(), self.lang())
+    }
+
+    /// Do `action` to `item`, as [`Self::act_on_waiting`] does, and say why
+    /// when it fails. An item answered elsewhere only leaves the list, and
+    /// an answer that didn't go out has said so itself.
+    pub fn answer_waiting(&mut self, item: &WaitingItem, action: &WaitingAction) {
+        if let Err(error) = self.act_on_waiting(item, action)
+            && !["waiting_gone", "ai_question", "approval_gone"].contains(&error.code.as_str())
+        {
+            let title = match action {
+                WaitingAction::Continue => "Couldn't continue",
+                _ => "Couldn't do that",
+            };
+            self.show_notice(title, error, None);
+        }
     }
 
     /// Do `action` to `item`, as its button in Waiting for you does.
@@ -226,7 +300,19 @@ impl App {
                 self.open_ai_run(&item.orb.id, item.run.as_ref(), true);
                 Ok(())
             }
-            (WaitingKind::Review { .. }, _) => self.review_orb(&item.orb.id),
+            (WaitingKind::Review { .. }, WaitingAction::AllowOrb) => {
+                self.answer_orb_review(&item.orb.id, true)
+            }
+            (WaitingKind::Review { .. }, WaitingAction::DenyOrb) => {
+                self.answer_orb_review(&item.orb.id, false)
+            }
+            (WaitingKind::Review { .. }, WaitingAction::RetryKey) => self.retry_orb_grant(),
+            (WaitingKind::Review { .. }, _) => Err(gone()),
+            (WaitingKind::Limit { .. }, WaitingAction::ConnectProvider) => {
+                let plugin = crate::ai::orbs::plugin_for_orb(&item.orb.id);
+                self.open_settings_at(&format!("{}{plugin}", crate::plugins::SETTINGS_PREFIX));
+                Ok(())
+            }
             (WaitingKind::Limit { .. }, _) => {
                 let run = item.run_id().ok_or_else(gone)?.to_owned();
                 self.continue_ai_run(&run)
@@ -329,10 +415,64 @@ impl App {
         Some(record)
     }
 
-    /// Note whether a window you work in shows Waiting for you this frame.
-    /// While one does, a plain chat's call waits there instead of opening
-    /// its sheet, and nothing it lists sends a notification.
-    pub fn set_waiting_on_screen(&mut self, shown: bool) {
+    /// Note where a window you work in shows Waiting for you this frame.
+    /// Nothing listed there sends a notification, and any unread finished
+    /// badge for a conversation shown now clears.
+    pub fn set_waiting_on_screen(&mut self, shown: Vec<WaitingScope>) {
         self.session.ai.set_waiting_on_screen(shown);
+    }
+
+    /// Whether the chat or Orb `id` on `page_id` has an unread finished turn.
+    pub fn is_unread_finished(&self, page_id: &str, id: &str) -> bool {
+        self.session.ai.is_unread_finished(page_id, id)
+    }
+
+    /// The first unread message ID for conversation `to` where the
+    /// `——— Unread ———` divider should render, if any (in-memory, zero disk I/O).
+    pub fn unread_divider(&self, to: &str) -> Option<String> {
+        self.session.ai.unread_divider(to)
+    }
+
+    /// Mark `id` on `page_id` as finished unread (unless currently viewed),
+    /// for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn mark_finished_unread(&mut self, page_id: &str, id: &str) {
+        self.session.ai.mark_finished_unread(page_id, id, None);
+    }
+
+    /// Mark `id` on `page_id` as finished unread starting at `message_id`,
+    /// for tests verifying the `——— Unread ———` divider.
+    #[cfg(feature = "test-hooks")]
+    pub fn mark_finished_unread_from(&mut self, page_id: &str, id: &str, message_id: &str) {
+        self.session
+            .ai
+            .mark_finished_unread(page_id, id, Some(message_id.to_owned()));
+    }
+
+    /// Answered preset-choice questions in the conversation `to` (a plain
+    /// chat ID or custom Orb ID), cached until the AI service or workspace
+    /// files change so idle frames perform no disk I/O.
+    pub fn answered_choices(&self, to: &str) -> Vec<crate::AnsweredChoice> {
+        let versions = (self.session.ai.version(), self.session.listing_version());
+        let mut cache = self
+            .answered_choices_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.versions != versions {
+            cache.versions = versions;
+            cache.by_target.clear();
+        }
+        if let Some(hit) = cache.by_target.get(to) {
+            return hit.clone();
+        }
+        let computed = self.session.ai.answered_choices(to);
+        cache.by_target.insert(to.to_owned(), computed.clone());
+        computed
+    }
+
+    /// Clear any unread finished badge for `id`, for tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn clear_finished_unread(&mut self, id: &str) {
+        self.session.ai.clear_finished_unread(id);
     }
 }

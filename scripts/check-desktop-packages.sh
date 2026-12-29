@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Install or mount each package scripts/package-desktop.sh built, launch the
 # installed app with --smoke and check what it reports: its first window,
-# the bundled license list, the plugins it ships, the collaboration
-# sandbox, and whether it updates itself. --smoke itself fails when a
-# plugin is missing, or when a plugin or the sandbox doesn't start, which
-# runs the code Wasmtime compiles. On macOS the app must first be signed
+# the bundled license list, the plugins it ships, the plugins it downloads,
+# the collaboration sandbox, and whether it updates itself. --smoke itself
+# fails when a plugin is missing, or when a plugin or the sandbox doesn't
+# start, which runs the code Wasmtime compiles. It gets the plugin files in
+# apps/desktop/packaging/plugin-downloads, and fails when one isn't the file
+# the app was built to download, or doesn't start. It runs in a temporary
+# profile and must not make one for this account. On macOS the app must first be signed
 # with the hardened runtime and the entitlements that let that code run
 # and let it record, and its Info.plist must hold the recording usage keys.
 # On Linux the AppImage must also carry its version, its update information
 # and a matching .zsync file, and the .deb must not claim to be an AppImage.
+# scripts/check-linux-packages.sh compares the .deb with the .rpm and the Arch
+# package, which this doesn't install.
 #
 # macOS mounts the .dmg and copies the app out, Windows installs the .msi,
 # and Linux installs the .deb and runs the AppImage. Linux needs a display:
@@ -34,6 +39,8 @@ find_one() {
   echo "${matches[0]}"
 }
 
+plugin_files="$PWD/apps/desktop/packaging/plugin-downloads"
+
 # macOS has no timeout command.
 time_limit=(timeout 180)
 command -v timeout > /dev/null || time_limit=(perl -e 'alarm 180; exec @ARGV')
@@ -42,9 +49,11 @@ command -v timeout > /dev/null || time_limit=(perl -e 'alarm 180; exec @ARGV')
 # on a pipe it holds, so it runs in the background, writes to a file, and this
 # only polls. A hang gets a report and never waits for the process to end.
 launch_on_windows() {
+  local files
+  files="$(cygpath -w "$plugin_files")"
   local output seconds=0
   output="$(mktemp)"
-  "$1" --smoke > "$output" 2>&1 < /dev/null &
+  "$1" --smoke --plugin-files "$files" > "$output" 2>&1 < /dev/null &
   local pid=$!
   while [ "$seconds" -lt 150 ]; do
     if ! kill -0 "$pid" 2> /dev/null; then
@@ -71,31 +80,34 @@ launch_on_windows() {
 launch() {
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) launch_on_windows "$1" ;;
-    *) "${time_limit[@]}" "$@" --smoke ;;
+    *) "${time_limit[@]}" "$@" --smoke --plugin-files "$plugin_files" ;;
   esac
 }
 
-print_app_logs() {
-  local log
-  find "${LOCALAPPDATA:-$HOME}/noura" -iname 'noura.log*' -type f 2> /dev/null | while read -r log; do
-    echo "--- $log"
-    tail -n 60 "$log"
-  done
-}
+# Where Noura keeps this account's state.
+case "$(uname -s)" in
+  Darwin) app_data="$HOME/Library/Application Support/org.noura.Noura" ;;
+  MINGW* | MSYS* | CYGWIN*) app_data="$LOCALAPPDATA/noura" ;;
+  *) app_data="${XDG_DATA_HOME:-$HOME/.local/share}/noura" ;;
+esac
 
 # Run the app with --smoke and check its report. $2 is "on" or "off".
 check() {
   local name="$1" updates="$2"
   shift 2
-  local report
+  local report had_app_data=no
+  if [ -e "$app_data" ]; then had_app_data=yes; fi
   echo "Launching $name."
   report="$(RUST_LOG=info launch "$@")" || {
     echo "$name: $report"
-    print_app_logs
     echo "::error::$name failed its smoke run."
     exit 1
   }
   echo "$name: $report"
+  if [ "$had_app_data" = no ] && [ -e "$app_data" ]; then
+    echo "::error::$name's smoke run made $app_data."
+    exit 1
+  fi
   grep -q "drew its first window." <<<"$report" || {
     echo "::error::$name didn't draw its first window."
     exit 1
@@ -104,8 +116,12 @@ check() {
     echo "::error::$name doesn't ship THIRD_PARTY_LICENSES.html."
     exit 1
   fi
-  grep -q "^Plugins: Calendar, Chat, Dictation, Orbs, Projects, Tasks, Transcription$" <<<"$report" || {
+  grep -q "^Plugins: Calendar, Tasks$" <<<"$report" || {
     echo "::error::$name doesn't ship every plugin that comes with Noura."
+    exit 1
+  }
+  grep -q "^Plugin downloads: Chat, Dictation, Graph, Orbs, Projects, Transcription$" <<<"$report" || {
+    echo "::error::$name can't download every plugin Noura offers."
     exit 1
   }
   grep -q "^Collaboration sandbox: runs$" <<<"$report" || {
@@ -232,6 +248,11 @@ case "$(uname -s)" in
     deb="$(find_one '*.deb')"
     sudo apt-get install -y "./$deb"
     check "$(basename "$deb")" off /usr/bin/noura
+    # Releases have packages for x86_64 alone.
+    if [ "$(uname -m)" = x86_64 ]; then
+      scripts/check-linux-packages.sh "$(dirname "$deb")" \
+        "$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+    fi
     appimage="$(find_one '*.AppImage')"
     chmod +x "$appimage"
     # The host's graphics drivers need the host's Wayland and xkbcommon, so

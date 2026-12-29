@@ -120,7 +120,7 @@ struct RailItem<'a> {
     rect: Rect,
     response: egui::Response,
     is_current: bool,
-    count: Option<u32>,
+    badge: Option<app_core::RailBadge>,
 }
 
 /// Whether one of the rail's pages has keyboard focus.
@@ -158,27 +158,38 @@ fn paint_symbol(
     );
 }
 
-/// A page's count on its symbol's top right corner: contrasting digits on an
-/// orange dot, as an app icon's badge.
-fn paint_count(painter: &egui::Painter, rect: Rect, count: u32, cutout: Color32) {
-    let text = if count > 99 {
-        "99+".to_owned()
-    } else {
-        count.to_string()
-    };
-    let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
-    let ink = contrast_ink(orange);
-    let galley = painter.layout_no_wrap(text, font(painter.ctx(), 10.0, Weight::Semibold), ink);
-    let height = 14.0;
-    let width = (galley.size().x + SPACE_8).max(height);
-    let max_center_x = rect.right() + SPACE_8 - HAIRLINE - width / 2.0;
-    let badge = Rect::from_center_size(
-        pos2((rect.right() - 5.0).min(max_center_x), rect.top() + 6.0),
-        vec2(width, height),
-    );
-    painter.rect_filled(badge.expand(1.5), pill(), cutout);
-    painter.rect_filled(badge, pill(), orange);
-    painter.galley(badge.center() - galley.size() / 2.0, galley, ink);
+/// A page's badge on its symbol's top right corner: contrasting digits on an
+/// orange pill for waiting items, or a small blue dot for finished unread runs.
+fn paint_badge(painter: &egui::Painter, rect: Rect, badge: app_core::RailBadge, cutout: Color32) {
+    match badge {
+        app_core::RailBadge::Waiting(count) => {
+            let text = if count > 99 {
+                "99+".to_owned()
+            } else {
+                count.to_string()
+            };
+            let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
+            let ink = contrast_ink(orange);
+            let galley =
+                painter.layout_no_wrap(text, font(painter.ctx(), 10.0, Weight::Semibold), ink);
+            let height = 14.0;
+            let width = (galley.size().x + SPACE_8).max(height);
+            let max_center_x = rect.right() + SPACE_8 - HAIRLINE - width / 2.0;
+            let chip = Rect::from_center_size(
+                pos2((rect.right() - 5.0).min(max_center_x), rect.top() + 6.0),
+                vec2(width, height),
+            );
+            painter.rect_filled(chip.expand(1.5), pill(), cutout);
+            painter.rect_filled(chip, pill(), orange);
+            painter.galley(chip.center() - galley.size() / 2.0, galley, ink);
+        }
+        app_core::RailBadge::Finished => {
+            let blue = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Blue);
+            let center = pos2(rect.right() - 4.0, rect.top() + 6.0);
+            painter.circle_filled(center, 5.5, cutout);
+            painter.circle_filled(center, 4.0, blue);
+        }
+    }
 }
 
 fn paint_item(
@@ -245,8 +256,8 @@ fn paint_item(
         color,
         item.is_current,
     );
-    if let Some(count) = item.count {
-        paint_count(painter, paint_rect, count, palette.sidebar);
+    if let Some(badge) = item.badge {
+        paint_badge(painter, paint_rect, badge, palette.sidebar);
     }
 }
 
@@ -292,8 +303,8 @@ fn paint_dragged_item(ui: &Ui, item: &RailItem<'_>, paint_rect: Rect, palette: &
         palette.foreground,
         item.is_current,
     );
-    if let Some(count) = item.count {
-        paint_count(painter, paint_rect, count, fill);
+    if let Some(badge) = item.badge {
+        paint_badge(painter, paint_rect, badge, fill);
     }
 }
 
@@ -309,11 +320,11 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
         })
         .collect();
     let current = state.app.current_page().to_owned();
-    // A page's count, such as what waits for you in Orbs, sits on its
-    // symbol.
-    let counts: Vec<Option<u32>> = pages
+    // A page's badge, such as what waits for you or finished unread in Chat
+    // or Orbs, sits on its symbol.
+    let badges: Vec<Option<app_core::RailBadge>> = pages
         .iter()
-        .map(|(id, _)| state.app.rail_count(id))
+        .map(|(id, _)| state.app.rail_badge(id))
         .collect();
     let palette = Palette::of(ui.ctx());
     let mut open = None;
@@ -337,15 +348,21 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
             let response = ui.interact(rect, id, Sense::click_and_drag());
             response.widget_info(|| WidgetInfo::labeled(Role::Link, true, title));
             let is_current = *page_id == current;
-            let count = counts[index];
+            let badge = badges[index];
             ui.ctx().accesskit_node_builder(id, |node| {
                 node.add_action(Action::Focus);
                 if is_current {
                     node.set_aria_current(AriaCurrent::Page);
                 }
-                // Screen readers read the count after the page's name.
-                if let Some(count) = count {
-                    node.set_description(count.to_string());
+                // Screen readers read the badge after the page's name.
+                match badge {
+                    Some(app_core::RailBadge::Waiting(count)) => {
+                        node.set_description(count.to_string());
+                    }
+                    Some(app_core::RailBadge::Finished) => {
+                        node.set_description(lang.pick("Unread", "Non lu", "Sin leer"));
+                    }
+                    None => {}
                 }
             });
             items.push(RailItem {
@@ -358,7 +375,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
                 rect,
                 response,
                 is_current,
-                count,
+                badge,
             });
         }
 

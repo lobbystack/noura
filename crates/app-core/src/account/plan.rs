@@ -2,20 +2,16 @@
 //! plan's name, storage against it, a failed payment, and the workspaces
 //! you own that went over your plan, named from their profiles.
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use sync_protocol::messages::{AccountResponse, OwnedState, SubscriptionStatus};
 use sync_protocol::types::Id;
 
 use super::{OverPlanEntry, PlanView};
-
-/// A plan's name, as the account page names it (English default).
-pub fn plan_name(plan: &str) -> &'static str {
-    plan_name_in(plan, crate::i18n::Lang::En)
-}
+use crate::i18n::Lang;
 
 /// A plan's name, localized for `lang`.
-pub fn plan_name_in(plan: &str, lang: crate::i18n::Lang) -> &'static str {
+pub fn plan_name_in(plan: &str, lang: Lang) -> &'static str {
     match plan {
         "standard_year" => lang.pick("Standard, yearly", "Standard, annuel", "Estándar, anual"),
         "standard_month" => lang.pick(
@@ -39,16 +35,11 @@ pub fn plan_name_in(plan: &str, lang: crate::i18n::Lang) -> &'static str {
     }
 }
 
-/// `bytes` in decimal units, as plans are sold.
-pub fn size(bytes: u64) -> String {
-    size_in(bytes, crate::i18n::Lang::En)
-}
-
-/// `bytes` in decimal units, localized for `lang`.
-pub fn size_in(bytes: u64, lang: crate::i18n::Lang) -> String {
+/// `bytes` in decimal units, as plans are sold, localized for `lang`.
+pub fn size_in(bytes: u64, lang: Lang) -> String {
     let units = match lang {
-        crate::i18n::Lang::Fr => [("Go", 1e9), ("Mo", 1e6), ("Ko", 1e3)],
-        crate::i18n::Lang::En | crate::i18n::Lang::Es => [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)],
+        Lang::Fr => [("Go", 1e9), ("Mo", 1e6), ("Ko", 1e3)],
+        Lang::En | Lang::Es => [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)],
     };
     for (unit, scale) in units {
         let value = bytes as f64 / scale;
@@ -59,14 +50,14 @@ pub fn size_in(bytes: u64, lang: crate::i18n::Lang) -> String {
         }
     }
     let byte_unit = match lang {
-        crate::i18n::Lang::Fr => "o",
-        crate::i18n::Lang::En | crate::i18n::Lang::Es => "B",
+        Lang::Fr => "o",
+        Lang::En | Lang::Es => "B",
     };
     format!("{bytes} {byte_unit}")
 }
 
 /// A Unix time as a localized long date.
-fn date(seconds: u64, lang: crate::i18n::Lang) -> String {
+fn date(seconds: u64, lang: Lang) -> String {
     jiff::Timestamp::from_second(i64::try_from(seconds).unwrap_or(i64::MAX))
         .map(|time| {
             let day = time.to_zoned(jiff::tz::TimeZone::UTC).date();
@@ -75,41 +66,56 @@ fn date(seconds: u64, lang: crate::i18n::Lang) -> String {
         .unwrap_or_default()
 }
 
+impl PlanView {
+    /// The plan's name, such as "Free" or "Plus, yearly".
+    pub fn name_in(&self, lang: Lang) -> &'static str {
+        plan_name_in(&self.plan, lang)
+    }
+
+    /// The storage used against the plan's, in one line.
+    pub fn usage_in(&self, lang: Lang) -> String {
+        let used = size_in(self.used, lang);
+        match self.storage.map(|limit| size_in(limit, lang)) {
+            Some(limit) => crate::format_in!(
+                lang,
+                "{used} of {limit} used",
+                "{used} sur {limit} utilisés",
+                "{used} de {limit} usados"
+            ),
+            None => crate::format_in!(lang, "{used} used", "{used} utilisés", "{used} usados"),
+        }
+    }
+}
+
+impl OverPlanEntry {
+    /// The workspace's name.
+    pub fn name_in(&self, lang: Lang) -> Cow<'_, str> {
+        match &self.name {
+            Some(name) => super::name_or_id(name, &self.workspace, lang),
+            None => lang
+                .pick(
+                    "A workspace",
+                    "Un espace de travail",
+                    "Un espacio de trabajo",
+                )
+                .into(),
+        }
+    }
+
+    /// The day the server deletes its synced copy.
+    pub fn closes_in(&self, lang: Lang) -> String {
+        self.closes_at
+            .map(|seconds| date(seconds, lang))
+            .unwrap_or_default()
+    }
+}
+
 /// The Plan section for `report`, or `None` on a server that sells no
 /// plans. `names` holds each workspace's name from its profile.
 pub fn view(report: &AccountResponse, names: &BTreeMap<Id, String>) -> Option<PlanView> {
-    view_in(report, names, crate::i18n::Lang::En)
-}
-
-/// The Plan section for `report`, localized for `lang`.
-pub fn view_in(
-    report: &AccountResponse,
-    names: &BTreeMap<Id, String>,
-    lang: crate::i18n::Lang,
-) -> Option<PlanView> {
     if !report.billing {
         return None;
     }
-    let used = report.used_bytes.saturating_add(report.history_bytes);
-    let usage = match report.storage_bytes {
-        Some(limit) => {
-            let used_s = size_in(used, lang);
-            let limit_s = size_in(limit, lang);
-            match lang {
-                crate::i18n::Lang::En => format!("{used_s} of {limit_s} used"),
-                crate::i18n::Lang::Fr => format!("{used_s} sur {limit_s} utilisés"),
-                crate::i18n::Lang::Es => format!("{used_s} de {limit_s} usados"),
-            }
-        }
-        None => {
-            let used_s = size_in(used, lang);
-            match lang {
-                crate::i18n::Lang::En => format!("{used_s} used"),
-                crate::i18n::Lang::Fr => format!("{used_s} utilisés"),
-                crate::i18n::Lang::Es => format!("{used_s} usados"),
-            }
-        }
-    };
     let over_plan = report
         .workspaces
         .0
@@ -117,20 +123,14 @@ pub fn view_in(
         .filter(|w| w.state == OwnedState::OverPlan)
         .map(|w| OverPlanEntry {
             workspace: w.workspace,
-            name: names.get(&w.workspace).cloned().unwrap_or_else(|| {
-                lang.pick(
-                    "A workspace",
-                    "Un espace de travail",
-                    "Un espacio de trabajo",
-                )
-                .to_owned()
-            }),
-            closes: w.closes_at.map(|s| date(s, lang)).unwrap_or_default(),
+            name: names.get(&w.workspace).cloned(),
+            closes_at: w.closes_at,
         })
         .collect();
     Some(PlanView {
-        name: plan_name_in(report.plan.as_str(), lang).to_owned(),
-        usage,
+        plan: report.plan.as_str().to_owned(),
+        used: report.used_bytes.saturating_add(report.history_bytes),
+        storage: report.storage_bytes,
         past_due: report.status == SubscriptionStatus::PastDue,
         paid: matches!(
             report.status,
@@ -240,22 +240,33 @@ mod tests {
         assert_eq!(view(&report(false), &BTreeMap::new()), None);
         let names = BTreeMap::from([(Id([2; 16]), "Garden".to_owned())]);
         let plan = view(&report(true), &names).expect("a plan");
-        assert_eq!(plan.name, "Free");
-        assert_eq!(plan.usage, "12.3 MB of 100 MB used");
         assert!(!plan.paid && !plan.past_due);
         assert_eq!(plan.over_plan.len(), 1);
-        assert_eq!(plan.over_plan[0].name, "Garden");
-        assert_eq!(plan.over_plan[0].closes, "February 26, 2027");
-
-        let plan_fr = view_in(&report(true), &names, crate::i18n::Lang::Fr).expect("a plan");
-        assert_eq!(plan_fr.name, "Gratuit");
-        assert_eq!(plan_fr.usage, "12.3 Mo sur 100 Mo utilisés");
-        assert_eq!(plan_fr.over_plan[0].closes, "26 février 2027");
-
-        let plan_es = view_in(&report(true), &names, crate::i18n::Lang::Es).expect("a plan");
-        assert_eq!(plan_es.name, "Gratis");
-        assert_eq!(plan_es.usage, "12.3 MB de 100 MB usados");
-        assert_eq!(plan_es.over_plan[0].closes, "26 de febrero de 2027");
+        for (lang, name, usage, closes) in [
+            (
+                Lang::En,
+                "Free",
+                "12.3 MB of 100 MB used",
+                "February 26, 2027",
+            ),
+            (
+                Lang::Fr,
+                "Gratuit",
+                "12.3 Mo sur 100 Mo utilisés",
+                "26 février 2027",
+            ),
+            (
+                Lang::Es,
+                "Gratis",
+                "12.3 MB de 100 MB usados",
+                "26 de febrero de 2027",
+            ),
+        ] {
+            assert_eq!(plan.name_in(lang), name);
+            assert_eq!(plan.usage_in(lang), usage);
+            assert_eq!(plan.over_plan[0].name_in(lang), "Garden");
+            assert_eq!(plan.over_plan[0].closes_in(lang), closes);
+        }
     }
 
     #[test]

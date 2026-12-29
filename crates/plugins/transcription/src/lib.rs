@@ -6,8 +6,8 @@
 //! A Transcription is a folder, `Meetings/<title>/` or the chosen
 //! project's folder, holding `<title>.md`, the `transcription` object
 //! with your notes, and `Transcript.md`, a `transcript` object with one
-//! paragraph per speaker turn. A recording starts from the panel beside
-//! a Transcription, the command palette, the `transcription` shortcut,
+//! paragraph per speaker turn. A recording starts from the top of a
+//! Transcription's note, the command palette, the `transcription` shortcut,
 //! the menu bar, or the menu bar item that shows while another app uses
 //! the microphone. Nothing records by itself.
 //!
@@ -153,11 +153,13 @@ pub(crate) fn reason(error: &Error) -> String {
             )
             .to_owned(),
         Error::InvalidProperty(problem) => invalid(&problem.property, lang),
-        Error::CapabilityNotDeclared(capability) => match lang {
-            Lang::En => format!("it needs {capability}."),
-            Lang::Fr => format!("l'autorisation {capability} est requise."),
-            Lang::Es => format!("necesita el permiso {capability}."),
-        },
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "a permission is off. Check Settings > Plugins > Transcription.",
+                "il manque une autorisation. Vérifiez Réglages > Extensions > Transcription.",
+                "falta un permiso. Revisa Ajustes > Complementos > Transcripción.",
+            )
+            .to_owned(),
         Error::TargetNotDeclared(target) | Error::TargetUnavailable(target) => match lang {
             Lang::En => format!("{target} isn't available. Turn it on in Settings."),
             Lang::Fr => format!("{target} n'est pas disponible. Activez-le dans les Réglages."),

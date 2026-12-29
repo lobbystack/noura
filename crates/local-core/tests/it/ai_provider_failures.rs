@@ -216,17 +216,17 @@ async fn an_error_event_inside_an_openai_stream_has_its_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_provider_nobody_answers_for_is_unreachable() {
+async fn a_provider_nobody_runs_on_this_computer_is_not_running() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1/", listener.local_addr().unwrap());
     drop(listener);
-    for kind in ["openai", "anthropic", "gemini"] {
+    for kind in ["openai", "anthropic", "gemini", "ollama"] {
         let settings = settings(kind, &endpoint);
         let events = events(stream(&settings.ai, vec![text("user", "Hello.")])).await;
         let Some(AiStreamEvent::Error { error }) = events.last() else {
             panic!("the stream didn't fail: {events:?}");
         };
-        assert_eq!(error.code, "provider_unreachable", "{kind}");
+        assert_eq!(error.code, "provider_not_running", "{kind}");
         assert!(error.retryable);
     }
 }
@@ -250,6 +250,7 @@ async fn a_hosted_provider_without_a_key_asks_for_one_and_sends_nothing() {
         context_window: None,
         shown_models: Vec::new(),
         hidden_models: Vec::new(),
+        key_state: None,
     })
     .unwrap();
     let events = events(stream(&ai, vec![text("user", "Hello.")])).await;
