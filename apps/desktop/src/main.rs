@@ -41,6 +41,10 @@ mod smoke;
 mod speech_shell;
 mod spelling;
 mod system;
+// Only Linux needs the XDG Settings portal for Match system appearance;
+// macOS and Windows report system_theme through winit.
+#[cfg(target_os = "linux")]
+mod system_theme;
 mod title_bar;
 mod updates;
 mod window_buttons;
@@ -440,10 +444,15 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
                 let controls = Some(window_controls::watch(creation.egui_ctx.clone()));
                 #[cfg(not(target_os = "linux"))]
                 let controls = None;
+                #[cfg(target_os = "linux")]
+                let system_theme = Some(system_theme::watch(creation.egui_ctx.clone()));
+                #[cfg(not(target_os = "linux"))]
+                let system_theme = None;
                 let mut windows = Windows::new(app, instance, || Box::new(SystemFolderPicker))
                     .quitting_on(quit)
                     .checking_spelling_with(spelling::system_spell_checker())
-                    .with_window_controls(controls);
+                    .with_window_controls(controls)
+                    .with_system_theme(system_theme);
                 if let Some(checks) = &checks {
                     windows = windows.smoke_test(smoke_report(checks, &updates));
                 }
