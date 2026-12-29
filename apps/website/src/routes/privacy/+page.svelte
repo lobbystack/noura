@@ -11,20 +11,21 @@
 <LegalPage
 	title="Privacy policy"
 	seoTitle="Privacy Policy & Local-First Data Handling · Noura"
-	description="How Noura handles data across the local desktop app, noura.app, and optional end-to-end encrypted sync, plus your privacy choices and rights."
+	description="How Noura handles data across the local Noura apps, noura.app, and optional end-to-end encrypted sync, plus your privacy choices and rights."
 	path="privacy/"
 >
 	<p class="note">
-		Noura runs on your computer, and your notes, tasks, and projects stay in
-		files on your device. If you turn on sync, we store an encrypted copy that
-		we can't read. The app sends us no analytics, and we don't sell or rent
-		personal information.
+		Noura runs on your computer, iPhone, or iPad, and your notes, tasks, and
+		projects stay in files on your device. If you turn on sync, we store an
+		encrypted copy that we can't read. The app sends us no analytics, and we
+		don't sell or rent personal information.
 	</p>
 
 	<h2 id="who-we-are">Who we are</h2>
 	<p>
 		{legal.entity} ("Noura", "we", "us") publishes the Noura website and the Noura
-		desktop app, and runs Noura sync. We're based in Québec, Canada.
+		apps for computers, iPhone and iPad, and runs Noura sync. We're based in
+		Québec, Canada.
 	</p>
 	<p>
 		{legal.privacyOfficer}, is responsible for protecting personal information
@@ -37,7 +38,7 @@
 	<h2 id="scope">What this policy covers</h2>
 	<ul>
 		<li>The website at noura.app</li>
-		<li>The Noura desktop app for macOS, Windows, and Linux</li>
+		<li>The Noura apps for macOS, Windows, Linux, iPhone, and iPad</li>
 		<li>Noura sync, the hosted sync service at sync.noura.app</li>
 	</ul>
 	<p>
@@ -111,12 +112,21 @@
 		about your workspace. models.dev receives your IP address and basic request
 		details.
 	</p>
+	<p>
+		On iPhone and iPad, Apple delivers the app and its updates, and all of
+		Noura's plugins come with it. The app downloads the public list of AI models
+		from models.dev about once a day while a provider is connected.
+	</p>
 
-	<h3>When you use the desktop app</h3>
+	<h3>When you use the app</h3>
 	<p>
 		Your workspace is a folder on your device. Unless you turn on sync, we don't
 		receive its contents. Noura keeps its local settings and other app data on
-		your device too. The app sends us no usage analytics or crash reports.
+		your device too. The app sends us no usage analytics or crash reports. If
+		you test Noura through TestFlight, Apple collects crash reports, usage
+		information, and the feedback you send, and shares them with us. Dictation,
+		transcription, the Orb browser, ChatGPT sign-in, and MCP servers are only on
+		computers.
 	</p>
 	<ul>
 		<li>
@@ -132,6 +142,16 @@
 			and sync with the workspace if you turn on sync; only what a run sends reaches
 			the provider. The provider's own privacy policy applies. We don't receive any
 			of it.
+		</li>
+		<li>
+			<strong>Chat and Orbs on iPhone and iPad.</strong> Chat sends your messages
+			and the notes it reads to the AI provider you connect, with your own key.
+			The screen where you connect it names that company, and nothing goes there
+			before you press Connect. Disconnect removes the key from the device and
+			stops an answer in progress. Orbs don't run on iPhone or iPad. A message
+			you send an Orb there goes through encrypted sync to a computer that runs
+			it, and that computer sends it to its own AI provider. In a shared
+			workspace, that can be another member's computer and provider.
 		</li>
 		<li>
 			<strong>Approvals, modes, and runs.</strong> New Orbs and plain chats start
@@ -162,19 +182,22 @@
 			own privacy policies and terms apply. We don't receive any of it.
 		</li>
 		<li>
-			<strong>Web search.</strong> Web search stays on until you turn it off in
-			the AI settings. When a chat or an Orb searches the web, Noura sends the
-			query from your device to that chat's AI provider if the provider searches
-			the web itself: OpenAI, including your ChatGPT plan, Anthropic, DeepSeek,
-			xAI, or OpenRouter. With any other provider, or when that search fails,
-			Noura sends the query to
+			<strong>Web search.</strong> On a computer, web search stays on until you
+			turn it off in the AI settings. On iPhone and iPad, Chat can search the
+			web while a provider is connected. When a chat or an Orb searches the web,
+			Noura sends the query from your device to that chat's AI provider if the
+			provider searches the web itself: OpenAI, including your ChatGPT plan,
+			Anthropic, DeepSeek, xAI, or OpenRouter. With any other provider, Noura
+			sends the query to
 			<a href="https://exa.ai/privacy-policy">Exa</a>,
 			<a href="https://parallel.ai/privacy-policy">Parallel</a>, or
 			<a href="https://www.tavily.com/privacy">Tavily</a>, which need no
-			account. Each gets the query and your IP address and handles them under
-			its own privacy policy. When the AI reads a web page, that site gets your
-			IP address, as it would from your browser, and the page text goes to the
-			AI provider when the AI reads it. We don't receive any of it.
+			account. On a computer it also does so when the provider's own search
+			fails. On iPhone and iPad it doesn't, and the search fails instead. Each
+			gets the query and your IP address and handles them under its own privacy
+			policy. When the AI reads a web page, that site gets your IP address, as
+			it would from your browser, and the page text goes to the AI provider when
+			the AI reads it. We don't receive any of it.
 		</li>
 		<li>
 			<strong>Dictation and transcription.</strong> Dictation and Transcription record
@@ -200,6 +223,11 @@
 			or Orbs, Noura stores their credentials in your operating system's credential
 			store and talks directly from your device to the servers you configure; we
 			never receive that traffic.
+		</li>
+		<li>
+			<strong>Widgets and sharing on iPhone and iPad.</strong> Widgets read a
+			small summary of today's tasks and your latest note's title. What you
+			share to Noura from another app waits on the device until you open Noura.
 		</li>
 	</ul>
 
@@ -311,7 +339,8 @@
 		except as part of disaster recovery.
 	</p>
 	<p>
-		From Settings > Account, you can delete your whole sync account with
+		From Settings > Account, or Settings > Sync &amp; account on iPhone and
+		iPad, you can delete your whole sync account with
 		<strong>Delete account</strong>, or email us if you can't open the app. If
 		you have an active paid subscription, we cancel it with {processor} before
 		deleting anything; if cancellation fails, the account stays open so you
