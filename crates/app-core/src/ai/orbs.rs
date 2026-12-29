@@ -20,6 +20,7 @@ pub(super) mod edits;
 pub(crate) mod panel;
 pub(super) mod settings;
 mod suggest;
+pub(super) use suggest::SUGGEST_ROUTINE;
 pub(super) mod triggers;
 
 use std::{
@@ -514,6 +515,7 @@ impl Ai {
     pub(crate) fn orbs(&self) -> Result<Vec<AiOrb>, ServiceError> {
         let engine = self.orb_engine()?;
         self.adopt_orbs(&engine);
+        self.upgrade_synced_grants(&engine);
         let held = self.orbs_held();
         let threads = self.threads(&engine)?;
         let plain_working = lock(&self.state)
@@ -593,17 +595,32 @@ impl Ai {
         let review = engine
             .as_ref()
             .and_then(|engine| self.grants.check(engine, orb, self.system.now()).err());
+        let has_active_trigger =
+            !orb.triggers.is_empty() || orb.routines.iter().any(|routine| routine.enabled);
         let state = if self.orb_busy(&orb.id) {
             AiOrbState::Working
         } else if orb.paused {
             AiOrbState::Paused
         } else if review.is_some() {
             AiOrbState::Review
-        } else if held && !orb.triggers.is_empty() {
+        } else if held && has_active_trigger {
             AiOrbState::Held
         } else {
             AiOrbState::Idle
         };
+        let mut triggers: Vec<String> = orb
+            .triggers
+            .iter()
+            .map(orb::Trigger::canonical)
+            .chain(
+                orb.routines
+                    .iter()
+                    .filter(|routine| routine.enabled)
+                    .map(|routine| routine.trigger.canonical()),
+            )
+            .collect();
+        triggers.sort();
+        triggers.dedup();
         AiOrb {
             id: orb.id.clone(),
             title: orb.title.clone(),
@@ -616,7 +633,7 @@ impl Ai {
             state,
             thread,
             tools: orb.tools.iter().map(ToString::to_string).collect(),
-            triggers: orb.triggers.iter().map(orb::Trigger::canonical).collect(),
+            triggers,
             problem: review
                 .filter(|_| state == AiOrbState::Review)
                 .zip(engine.as_ref())
@@ -764,6 +781,27 @@ impl Ai {
         self.grants.adopted(engine);
     }
 
+    /// Upgrade any valid local-workspace or local-account grant signed by this
+    /// device to the active sync workspace ID and synced account so other
+    /// devices of the account verify it without pausing.
+    pub(super) fn upgrade_synced_grants(&self, engine: &WorkspaceEngine) {
+        if !self.grants.is_synced(engine) {
+            return;
+        }
+        let Ok(listed) = list(engine) else {
+            return;
+        };
+        let now = self.system.now();
+        for listed in listed {
+            let Listed::Orb(orb, _) = listed else {
+                continue;
+            };
+            if let Err(error) = self.grants.upgrade_synced_grant(engine, &orb, now) {
+                tracing::warn!(%error, "a local Orb grant wasn't upgraded for sync");
+            }
+        }
+    }
+
     /// Open the sheet that shows what the Orb `id` may do, for an Orb that
     /// waits for review.
     pub(crate) fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
@@ -868,18 +906,62 @@ impl Ai {
         self.reason_words(&self.pause_reason(engine, orb, pause))
     }
 
-    /// Answer the review sheet: Approve signs a grant of what the Orb's
-    /// file asks for now; Keep paused leaves it waiting.
-    pub(crate) fn answer_orb_review(&self, id: &str, approve: bool) -> Result<(), ServiceError> {
-        let open = lock(&self.orb_review).take();
-        if open.as_deref() != Some(id) {
-            return Err(ServiceError::NotFound(id.to_owned()));
+    /// Retry reading this device's signing key from the credential store
+    /// (bypassing the cached failure TTL) and re-evaluate paused Orbs.
+    pub(crate) fn retry_orb_grant(&self) -> Result<(), ServiceError> {
+        let result = self.grants.fresh_identity();
+        self.changed();
+        match result {
+            Ok(_) => {
+                self.orb_signal.nudge();
+                Ok(())
+            }
+            Err(error) => Err(ServiceError::Failed(error.0)),
         }
+    }
+
+    /// Clear any session dismissal for the Orb `id`'s inline permission card.
+    pub(crate) fn undismiss_orb_review(&self, id: &str) {
+        if lock(&self.dismissed_reviews).remove(id).is_some() {
+            self.changed();
+        }
+    }
+
+    /// Whether the inline permission card for the Orb `id` at `revision` was
+    /// dismissed via "Don't allow" during this session. Prunes stale entries
+    /// automatically when the Orb's file revision changes.
+    pub(crate) fn is_review_dismissed(&self, id: &str, revision: &str) -> bool {
+        let mut dismissed = lock(&self.dismissed_reviews);
+        match dismissed.get(id) {
+            Some(saved) if saved == revision => true,
+            Some(_) => {
+                dismissed.remove(id);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Answer an Orb's review: `approve == true` signs a grant for what the
+    /// Orb's file asks for now; `approve == false` keeps the Orb paused
+    /// (signing nothing, ADR 0009) and dismisses its inline permission card
+    /// for this session until its file changes or you try to run it.
+    /// Safe to call directly from the inline card without opening a modal.
+    pub(crate) fn answer_orb_review(&self, id: &str, approve: bool) -> Result<(), ServiceError> {
+        {
+            let mut open = lock(&self.orb_review);
+            if open.as_deref() == Some(id) {
+                *open = None;
+            }
+        }
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, id)?;
         if approve {
-            let engine = self.orb_engine()?;
-            let orb = read(&engine, id)?;
+            lock(&self.dismissed_reviews).remove(id);
             self.grant_orb(&engine, &orb)?;
             self.orb_signal.nudge();
+        } else {
+            lock(&self.dismissed_reviews).insert(id.to_owned(), orb.revision);
         }
         self.changed();
         Ok(())
@@ -889,7 +971,24 @@ impl Ai {
     /// stop their runs. Each Orb waits for review until you approve it
     /// again.
     pub(crate) fn stop_all_orbs(&self) -> Result<(), ServiceError> {
+        lock(&self.state).stopping_orbs = true;
+        let stopped = self.stop_and_withdraw_orbs();
+        lock(&self.state).stopping_orbs = false;
+        stopped
+    }
+
+    fn stop_and_withdraw_orbs(&self) -> Result<(), ServiceError> {
         let engine = self.orb_engine()?;
+        self.stop_orb_runs();
+        let withdrawn = self.withdraw_orbs(&engine);
+        // One may have started before its Orb lost its approval.
+        self.stop_orb_runs();
+        self.changed();
+        withdrawn
+    }
+
+    /// Stop every Orb's run here for good.
+    fn stop_orb_runs(&self) {
         let running: Vec<String> = lock(&self.state)
             .runs
             .iter()
@@ -905,13 +1004,17 @@ impl Ai {
                 tracing::warn!(?error, "an Orb's run didn't stop");
             }
         }
-        for listed in list(&engine).map_err(service_error)? {
+    }
+
+    /// Sign a revocation for each Orb of the workspace.
+    fn withdraw_orbs(&self, engine: &WorkspaceEngine) -> Result<(), ServiceError> {
+        for listed in list(engine).map_err(service_error)? {
             let Listed::Orb(orb, _) = listed else {
                 continue;
             };
             self.grants
                 .sign(
-                    &engine,
+                    engine,
                     &orb,
                     &orb.capabilities(),
                     crate::grants::Consent::Revoke,
@@ -919,7 +1022,6 @@ impl Ai {
                 )
                 .map_err(|error| ServiceError::Failed(error.0))?;
         }
-        self.changed();
         Ok(())
     }
 
@@ -941,7 +1043,7 @@ impl Ai {
 
     /// The thread of the Orb `orb`, if it has one, or the chat it was
     /// handed whose files aren't written yet.
-    fn thread_of(
+    pub(super) fn thread_of(
         &self,
         engine: &WorkspaceEngine,
         orb: &str,
@@ -1222,6 +1324,8 @@ impl Ai {
             .map(|chat| (chat.id.clone(), chat.title.clone()))
             .collect();
         let here = self.executor_value();
+        // An Orb's runs share its chat, which reads once for them all.
+        let mut reads: HashMap<String, Option<Arc<local_core::ChatRead>>> = HashMap::new();
         Ok(runs(&engine, Some(id))
             .map_err(service_error)?
             .into_iter()
@@ -1239,7 +1343,7 @@ impl Ai {
                     .unwrap_or_else(|| orb_title.clone());
                 let platform = self.system.platform();
                 let place = self
-                    .run_location(&run.id)
+                    .location_of(&run)
                     .map(|location| super::home::public_place(&location, platform, self.lang()))
                     .or_else(|| {
                         let ours = match (&run.executor, here.as_str()) {
@@ -1262,7 +1366,13 @@ impl Ai {
                 public.duration = super::home::run_duration(&run);
                 public.place = place;
                 public.changed_files = super::home::changed_files(&run);
-                public.sources = super::home::sources_count(Some(&engine), &run);
+                public.sources = reads
+                    .entry(run.chat_id.clone())
+                    .or_insert_with(|| self.chat_to_draw(&engine, &run.chat_id))
+                    .as_ref()
+                    .map_or(0, |read| {
+                        super::home::sources_count(&read.messages, &run.id)
+                    });
                 public
             })
             .collect())
@@ -1416,6 +1526,8 @@ impl Ai {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        self.clear_unread_divider(id);
+        self.undismiss_orb_review(id);
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         self.note_activity();
@@ -1452,6 +1564,16 @@ impl Ai {
                 title: Some(super::chat_title(message)),
             },
         )
+    }
+
+    /// Start a conversational routine-creation turn in the Orb `id`'s thread.
+    pub(crate) fn start_create_routine(self: &Arc<Self>, id: &str) -> Result<AiRun, ServiceError> {
+        let prompt = self.lang().pick(
+            "Help me create a routine.",
+            "Aide-moi à créer une routine.",
+            "Ayúdame a crear una rutina.",
+        );
+        self.send_to_orb(ORBS_PLUGIN, id, prompt)
     }
 
     /// Run the Orb `id` now, with the checklist in its `Heartbeat.md`.
@@ -1494,7 +1616,15 @@ impl Ai {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
         }
-        if self.orb_busy(&start.orb.id) {
+        // A message waits for the turn of the Orb's thread. What repeats, as
+        // Run now does, starts later or not at all.
+        let repeats = start.title.is_none() && matches!(start.ask, Ask::Message(_));
+        let turn = self
+            .thread_of(engine, &start.orb.id)?
+            .is_some_and(|chat| self.has_turn(&chat));
+        if self.orb_busy(&start.orb.id)
+            || (repeats && !turn && self.orb_busy_elsewhere(engine, &start.orb.id))
+        {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),
             ));
@@ -1529,7 +1659,7 @@ impl Ai {
         let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
         let message = match &start.ask {
             Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-            Ask::Pending | Ask::Resume => None,
+            Ask::Pending { .. } | Ask::Resume { .. } => None,
         };
         let restricted = self
             .start_sources(
@@ -1544,7 +1674,9 @@ impl Ai {
         engine
             .keep_run_here(&chat, &id, Some(&record_path), &restricted)
             .map_err(service_error)?;
-        engine
+        // A look at the runs a quit left leaves this one alone.
+        lock(&self.state).starting.insert(id.clone(), chat.clone());
+        let created = engine
             .create_object_checked_with_id(
                 &id,
                 CreateObjectInput {
@@ -1590,7 +1722,15 @@ impl Ai {
                 },
                 &orb::orb_registry(),
             )
-            .map_err(service_error)?;
+            .map_err(service_error);
+        if let Err(error) = created {
+            lock(&self.state).starting.remove(&id);
+            return Err(error);
+        }
+        #[cfg(feature = "test-hooks")]
+        if lock(&self.hooks).check_as_runs_start {
+            self.check_orbs();
+        }
         let job = OrbJob {
             orb_id: start.orb.id.clone(),
             title: start.orb.title.clone(),
@@ -1613,13 +1753,26 @@ impl Ai {
                 ..Record::default()
             },
         );
+        lock(&self.state).starting.remove(&id);
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
             run.restricted = restricted;
+            run.repeats = repeats;
+        }
+        // Stop all Orbs withdrew its approval since the look above.
+        if self
+            .grants
+            .check(engine, &start.orb, self.system.now())
+            .is_err()
+        {
+            if let Some(run) = lock(&self.state).runs.get_mut(&id) {
+                run.held = true;
+            }
+            self.stop(&id)?;
         }
         self.launch(&id, engine, start.ask);
         self.changed();
-        self.read_run(id.as_str())
+        Ok(self.launched_run(&id, &chat, &provider))
     }
 
     /// Put the Orb run `id` of `plugin`, in `chat`, asking `provider`, in
@@ -1823,7 +1976,7 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
-        if tool == suggest::SUGGEST_ROUTINE {
+        if tool == SUGGEST_ROUTINE {
             return self.suggest_routine_call(run, &engine, orb_id.as_deref(), call, &arguments);
         }
         if tool == super::plugin_builds::INSTALL_PLUGIN {

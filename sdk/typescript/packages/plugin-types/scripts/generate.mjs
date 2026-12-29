@@ -66,8 +66,18 @@ if (existsSync(frozen)) {
 }
 versions.set(versionOf(wit), wit);
 
-/** The types of what a plugin built against `version` exports. */
-function exportsOf(version) {
+/** The types of what a plugin built against `version`, whose WIT is in `folder`, exports. */
+function exportsOf(version, folder) {
+	const text = readFileSync(join(folder, 'plugin.wit'), 'utf8');
+	// 0.1.2 added it.
+	const calendarChanges = text.includes('\ninterface calendar-changes {')
+		? `
+import type * as CalendarChanges from 'noura:plugin/calendar-changes@${version}';
+
+/** Moving the entries of a calendar grid. Needs \`views\`. */
+export type CalendarChangesExports = Partial<typeof CalendarChanges>;
+`
+		: '';
 	return `// What a plugin built against noura:plugin@${version} exports. Generated
 // by scripts/generate.mjs from the version's WIT.
 //
@@ -112,7 +122,7 @@ export type KernelEventsExports = Partial<typeof KernelEvents>;
 /** Changes to the plugin's own settings from outside it. Needs no
  * capability. */
 export type ConfigEventsExports = Partial<typeof ConfigEvents>;
-`;
+${calendarChanges}`;
 }
 
 rmSync(out, { recursive: true, force: true });
@@ -139,7 +149,7 @@ for (const version of sorted) {
 		],
 		{ stdio: 'inherit' },
 	);
-	writeFileSync(join(folder, 'index.d.ts'), exportsOf(version));
+	writeFileSync(join(folder, 'index.d.ts'), exportsOf(version, versions.get(version)));
 }
 writeFileSync(
 	join(out, 'versions.d.ts'),

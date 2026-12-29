@@ -104,7 +104,7 @@ A run is yours when you started it by sending a message in Chat or to an Orb on 
 | Not yours, and you wrote to it or answered its question | No |
 | Yours, and another plugin wrote to it or answered its question | Not from then on |
 | It answers messages that waited when the run before it ended | Yes, if you sent every one of them |
-| Resume, which answers your last message again | Yes, if you pressed it and the run that answered that message was yours |
+| `resume`, which answers your last message again | Yes, if Chat or Orbs called it and the run that answered that message was yours |
 
 The list keeps the last 500 runs and 500 messages.
 
@@ -132,7 +132,7 @@ The question's title names what's new, and the lines under it name the rest of w
 
 ### What the chat shows
 
-An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects gets no second line.
+An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects, or whose only reach is your AI providers, gets no second line.
 
 `install_plugin` puts the facts in the `can_do` field of its result, and `ai/can_do.rs` words them in the language of the page. The only text from the plugin is its name, its hosts and the IDs of plugins whose commands it runs. There's nothing to click on the second line. **Undo run** stays with the answer.
 

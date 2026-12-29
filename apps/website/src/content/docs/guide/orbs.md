@@ -35,7 +35,7 @@ You can also store reusable instructions as skills inside `.agents/skills/<name>
 
 Each Orb file carries a capability grant signed by one of your devices under `.noura/grants/`. If an edit or plugin widens what an Orb asks to do, Noura pauses the Orb and shows a review dialog listing every addition (`+`) and removal (`-`) until you click **Approve** or **Keep paused**.
 
-> [!TIP] Every file an Orb creates, edits, or deletes is backed up under `.noura/undo`, which stays local and never syncs (pruned after 30 days or past `500 MB`). Click **Undo run** on a finished run to restore unchanged files.
+> [!TIP] Every file an Orb creates, edits, or deletes is backed up under `.noura/undo`, which stays local and never syncs (pruned after 30 days or past `500 MB`). To restore unchanged files, open the run from the Orb’s **Activity** and click **Undo run**.
 
 ## Approval modes: sandbox vs Full access
 

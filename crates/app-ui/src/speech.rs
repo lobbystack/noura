@@ -19,10 +19,7 @@ use crate::theme::{
 };
 use crate::{
     ai::alert,
-    common::{
-        self, Btn, NodeBounds, Size, Variant, description, field_label, focus_ring, muted,
-        section_card,
-    },
+    common::{self, Btn, NodeBounds, Size, Variant, field_label, focus_ring, muted, section_card},
     icons::{self, Icon},
     plugins::status_badge,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
@@ -946,14 +943,6 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
                     crate::common::dialog_title(ui, &title);
-                    description(
-                        ui,
-                        lang.pick(
-                            "Removes this model from your computer. You can download it again.",
-                            "Supprime ce modèle de votre ordinateur. Vous pourrez le retélécharger.",
-                            "Elimina este modelo de tu equipo. Puedes volver a descargarlo.",
-                        ),
-                    );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![

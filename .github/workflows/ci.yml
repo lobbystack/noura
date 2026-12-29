@@ -602,6 +602,12 @@ jobs:
       - run: rustc --version
       - run: cargo test --locked --config "$DEV_DEPENDENCIES" --config "$TEST_DEPENDENCIES" -p sync-store-postgres -p sync-server
       - run: 'cargo test --locked --config "$DEV_DEPENDENCIES" --config "$TEST_DEPENDENCIES" -p app-core --test it sync:: -- --skip workspace_sync::'
+      # The first of these commands built the server, and the second the test.
+      - name: Run the built server against the app
+        run: 'cargo test --locked --config "$DEV_DEPENDENCIES" --config "$TEST_DEPENDENCIES" -p app-core --test it sync_binary:: -- --ignored'
+        env:
+          NOURA_E2E_SYNC_SERVER_BIN: ${{ github.workspace }}/target/debug/sync-server
+          NOURA_E2E_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
       # The 500 ms bar is for the server as it ships, so the soak builds
       # Noura's own crates optimized too.
       - name: Run the push soak for five minutes

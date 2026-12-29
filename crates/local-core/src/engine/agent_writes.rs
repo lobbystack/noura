@@ -375,6 +375,7 @@ impl WorkspaceEngine {
             self.forget_own_write(relative);
             self.unlog_change(logged);
         })?;
+        self.wrote_typed(relative);
         let created = before.is_none();
         if created {
             drop(guard);
@@ -526,12 +527,15 @@ impl WorkspaceEngine {
     }
 
     /// Atomically apply a user-approved self-extension proposal, refusing
-    /// stale revisions, symlinks, invalid skills, or invalid Orb files.
+    /// stale revisions, symlinks, invalid skills, or invalid Orb files. The
+    /// run that wrote it read `sources`: the approval says nothing about
+    /// who else reads the file, so it waits for that answer.
     pub fn apply_proposal_write(
         &self,
         relative: &str,
         content: &str,
         expected_revision: Option<&str>,
+        sources: &[Source],
     ) -> Result<(ProposalKind, TextWritten)> {
         let kind = self.classify_proposal_path(relative)?;
         let guard = self.write_lock(OPERATION)?;
@@ -613,6 +617,7 @@ impl WorkspaceEngine {
             }
             _ => {}
         }
+        self.mark_run_text(relative, &after, sources)?;
         let revision = markdown::revision(&after);
         self.expect_own_write(relative, Some(&revision));
         atomic_write_checked(
@@ -625,6 +630,7 @@ impl WorkspaceEngine {
         .inspect_err(|_| {
             self.forget_own_write(relative);
         })?;
+        self.wrote_typed(relative);
         let created = before.is_none();
         if matches!(kind, ProposalKind::Orb { .. }) {
             if created {

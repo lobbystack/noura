@@ -1,13 +1,11 @@
-//! Pieces more than one screen uses: the loading state, notices, buttons
+//! Pieces more than one screen uses: the loading state, buttons
 //! and the New workspace form.
 
-use app_core::{NoticeKind, i18n::Lang};
+use app_core::i18n::Lang;
 use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
-    UiBuilder, Widget, WidgetInfo,
-    accesskit::{Live, Role},
-    vec2,
+    UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
 };
 
 use crate::theme::{
@@ -15,9 +13,9 @@ use crate::theme::{
     card_radius, control_radius, control_sm_radius, margin, margin_xy, surface_shadow,
 };
 use crate::{
-    NouraUi,
     icons::{self, Icon},
     theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    toasts,
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -145,190 +143,6 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
-/// The inset of a corner toast from the window's edges.
-pub(crate) const TOAST_INSET: f32 = SPACE_24;
-
-/// The width a corner toast's frame takes.
-pub(crate) const TOAST_WIDTH: f32 = 356.0;
-
-/// The frame of a corner toast: an elevated popover card with a hairline
-/// border and soft surface shadow.
-pub(crate) fn toast_frame(ctx: &egui::Context) -> Frame {
-    let palette = Palette::of(ctx);
-    let dark = ctx.theme() == egui::Theme::Dark;
-    Frame::new()
-        .fill(palette.popover)
-        .stroke(Stroke::new(HAIRLINE, palette.border))
-        .corner_radius(card_radius())
-        .inner_margin(margin(SPACE_16))
-        .shadow(surface_shadow(dark))
-}
-
-fn notice_height_id() -> Id {
-    Id::unique("notice-height")
-}
-
-/// The height of the notice drawn this frame, so another corner toast can
-/// sit above it.
-pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
-    ctx.data(|data| data.get_temp::<f32>(notice_height_id()))
-        .unwrap_or(0.0)
-}
-
-/// The current notice, if any, as the legacy toast in the window's
-/// bottom right corner: its icon, title and message, with Remove from
-/// recents, Undo or Create when the notice offers it, and Dismiss. One that goes
-/// by itself waits while you point at it, while one of its buttons has the
-/// keyboard, and while you're in another window.
-pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
-    let lang = state.app.lang();
-    let Some(notice) = state.app.notice().cloned() else {
-        ui.ctx()
-            .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
-        return;
-    };
-    let busy = state.app.is_busy();
-    let palette = Palette::of(ui.ctx());
-    // A problem interrupts a screen reader; a finished action waits its
-    // turn.
-    let (role, live, icon, icon_color) = match notice.kind {
-        NoticeKind::Problem => (
-            Role::Alert,
-            Live::Assertive,
-            icons::FAILED,
-            palette.destructive,
-        ),
-        NoticeKind::Done => (Role::Status, Live::Polite, icons::DONE, palette.foreground),
-        NoticeKind::Waiting => (
-            Role::Status,
-            Live::Polite,
-            icons::WARNING,
-            palette.foreground,
-        ),
-    };
-    let mut focused = false;
-    let mut pressed = |ui: &mut Ui, button: Btn<'_>| {
-        let response = button.size(Size::Sm).show(ui);
-        focused |= response.has_focus();
-        response.clicked()
-    };
-    let shown = egui::Area::new(Id::unique("notice"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-TOAST_INSET, -TOAST_INSET])
-        .show(ui.ctx(), |ui| {
-            let builder = UiBuilder::new().accessibility_role(role);
-            ui.bounded_scope(builder, |ui| {
-                toast_frame(ui.ctx()).show(ui, |ui| {
-                    ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(ICON_SMALL, 20.0), Sense::hover());
-                        let square = egui::Rect::from_center_size(
-                            rect.center(),
-                            vec2(ICON_SMALL, ICON_SMALL),
-                        );
-                        icons::paint(ui.painter(), icon, square, icon_color, false);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y =
-                                crate::theme::spacing(ui.ctx()).gap_tight;
-                            let title = ui.label(RichText::new(&notice.title).font(font(
-                                ui.ctx(),
-                                BODY_SIZE,
-                                Weight::Medium,
-                            )));
-                            // Screen readers speak only text marked live.
-                            ui.ctx()
-                                .accesskit_node_builder(title.id, |node| node.set_live(live));
-                            if !notice.message.is_empty() {
-                                let message = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&notice.message)
-                                            .size(SUPPORTING_SIZE)
-                                            .color(palette.muted_foreground),
-                                    )
-                                    .wrap(),
-                                );
-                                // Polite even for a problem, so it follows
-                                // the title instead of cutting it off.
-                                ui.ctx().accesskit_node_builder(message.id, |node| {
-                                    node.set_live(Live::Polite);
-                                });
-                            }
-                            ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
-                            ui.horizontal(|ui| {
-                                if let Some(workspace_id) = &notice.remove_recent
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick(
-                                            "Remove from recents",
-                                            "Retirer des récents",
-                                            "Quitar de recientes",
-                                        ))
-                                        .variant(Variant::Default)
-                                        .enabled(!busy),
-                                    )
-                                {
-                                    state.app.remove_recent(workspace_id);
-                                }
-                                if state.app.notice_undoes()
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Undo", "Annuler", "Deshacer"))
-                                            .variant(Variant::Default),
-                                    )
-                                {
-                                    state.app.undo_tick();
-                                }
-                                if notice.create_note.is_some()
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Create", "Créer", "Crear"))
-                                            .variant(Variant::Default)
-                                            .enabled(!busy),
-                                    )
-                                {
-                                    state.app.create_linked_note();
-                                }
-                                if let Some(page) = notice.settings_page
-                                    && pressed(
-                                        ui,
-                                        Btn::new(lang.pick("Review", "Vérifier", "Revisar"))
-                                            .variant(Variant::Default),
-                                    )
-                                {
-                                    state.app.dismiss_notice();
-                                    state.app.open_settings_at(page);
-                                }
-                                if pressed(
-                                    ui,
-                                    Btn::new(lang.pick("Dismiss", "Ignorer", "Descartar"))
-                                        .variant(Variant::Ghost),
-                                ) {
-                                    state.app.dismiss_notice();
-                                }
-                            });
-                        });
-                    });
-                });
-            });
-        });
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(notice_height_id(), shown.response.rect.height());
-    });
-    let pointed = ui
-        .ctx()
-        .rect_contains_pointer(shown.response.layer_id, shown.response.rect);
-    let (now, away) = ui.input(|input| (input.time, !input.focused));
-    let now = std::time::Duration::from_secs_f64(now.max(0.0));
-    if let Some(left) = state.app.tick_notice(now, pointed || focused || away) {
-        ui.ctx().request_repaint_after(left);
-    } else if state.app.notice().is_none() {
-        // It just went: draw without it.
-        ui.ctx().request_repaint();
-    }
-}
-
 /// Visual style variants for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -347,6 +161,8 @@ pub(crate) enum Variant {
 /// Size tokens for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
+    /// 24 px high with smaller text, for a corner card.
+    Xs,
     /// 28 px high.
     Sm,
     /// 32 px high.
@@ -356,8 +172,9 @@ pub(crate) enum Size {
 }
 
 impl Size {
-    fn height(self) -> f32 {
+    pub(crate) fn height(self) -> f32 {
         match self {
+            Self::Xs => 24.0,
             Self::Sm => crate::theme::ROW_HEIGHT,
             Self::Default => crate::theme::CONTROL_HEIGHT,
             Self::Lg => 40.0,
@@ -368,13 +185,17 @@ impl Size {
     /// between icon and text.
     pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
+            Self::Xs => (SPACE_8, SPACE_6, SPACE_4), // half-step: a small card's padding
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
             Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
     fn text_size(self) -> f32 {
-        BODY_SIZE
+        match self {
+            Self::Xs => SUPPORTING_SIZE,
+            Self::Sm | Self::Default | Self::Lg => BODY_SIZE,
+        }
     }
 
     fn icon_size(self) -> f32 {
@@ -574,7 +395,7 @@ impl<'a> Btn<'a> {
         }
         let pressed = enabled && response.is_pointer_button_down_on();
         let hovered = enabled && response.hovered();
-        let corner = if self.icon_only || self.size != Size::Sm {
+        let corner = if self.icon_only || !matches!(self.size, Size::Xs | Size::Sm) {
             control_radius()
         } else {
             control_sm_radius()
@@ -1230,50 +1051,40 @@ pub(crate) fn empty_state_with(
     });
 }
 
-/// A bordered row that opens `url`: its title and an arrow pointing out.
+/// A row of a card that opens `url`: its title and an arrow pointing out.
 /// It reads as a link named `title`.
 pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     let palette = Palette::of(ui.ctx());
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, title));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let corner = control_radius();
-        let pressed = response.is_pointer_button_down_on();
-        let fill = if pressed {
-            mix(palette.accent, palette.foreground, 0.05)
+        let corner = control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            let fill = mix(palette.control_hover, palette.foreground, 0.04);
+            painter.rect_filled(rect, corner, fill);
         } else if response.hovered() {
-            palette.muted
-        } else {
-            Color32::TRANSPARENT
-        };
-        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
-        painter.rect(
-            paint_rect,
-            corner,
-            fill,
-            Stroke::new(HAIRLINE, palette.border),
-            egui::StrokeKind::Inside,
-        );
+            painter.rect_filled(rect, corner, palette.control_hover);
+        }
         if response.has_focus() {
-            focus_ring(painter, paint_rect, corner, &palette);
+            focus_ring(painter, rect, corner, &palette);
         }
         let galley = painter.layout_no_wrap(title.to_owned(), font, palette.foreground);
         painter.galley(
-            egui::pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0),
+            egui::pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
             galley,
             palette.foreground,
         );
         let square = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 14.0 - 8.0, rect.center().y),
+            egui::pos2(rect.right() - 12.0 - 8.0, rect.center().y),
             vec2(ICON_SMALL, ICON_SMALL),
         );
         icons::paint(
             painter,
             icons::ARROW_UP_RIGHT,
             square,
-            palette.foreground,
+            palette.muted_foreground,
             false,
         );
     }
@@ -1827,6 +1638,7 @@ pub(crate) struct BoundedModal {
     modal: egui::Modal,
     id: Id,
     frame: Frame,
+    centered: bool,
 }
 
 impl BoundedModal {
@@ -1834,7 +1646,12 @@ impl BoundedModal {
     /// backdrop of `backdrop`.
     pub(crate) fn new(id: Id, frame: Frame, backdrop: Color32) -> Self {
         let modal = egui::Modal::new(id).frame(frame).backdrop_color(backdrop);
-        Self { modal, id, frame }
+        Self {
+            modal,
+            id,
+            frame,
+            centered: true,
+        }
     }
 
     /// The same modal, placed at `offset` from `align` in the window
@@ -1843,16 +1660,26 @@ impl BoundedModal {
         let area = egui::Modal::default_area(self.id).anchor(align, offset);
         Self {
             modal: self.modal.area(area),
+            centered: false,
             ..self
         }
     }
 
-    /// [`egui::Modal::show`], with the modal's node bounded by its frame.
+    /// [`egui::Modal::show`], with the modal's node bounded by its frame. A
+    /// centered modal moves up when it would meet the corner's cards.
     pub(crate) fn show<R>(
-        self,
+        mut self,
         ctx: &egui::Context,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> egui::ModalResponse<R> {
+        let window = ctx.content_rect();
+        if self.centered
+            && let Some(last) = ctx.memory(|memory| memory.area_rect(self.id))
+        {
+            let middle = Rect::from_center_size(window.center(), last.size());
+            let offset = toasts::clear_of_cards(ctx, middle).min - middle.min;
+            self = self.anchor(egui::Align2::CENTER_CENTER, offset);
+        }
         #[expect(
             clippy::disallowed_methods,
             reason = "the one call that bounds the modal's node"
@@ -1862,7 +1689,13 @@ impl BoundedModal {
             (inner, ui.min_rect())
         });
         let (inner, content) = shown.inner;
-        set_bounds(ctx, self.id, self.frame.widget_rect(content));
+        let drawn = self.frame.widget_rect(content);
+        set_bounds(ctx, self.id, drawn);
+        // A modal as large as the window, as onboarding's is, moves what's
+        // in it instead.
+        if drawn.size() != window.size() {
+            toasts::dialog_drew(ctx, drawn);
+        }
         egui::ModalResponse {
             response: shown.response,
             backdrop_response: shown.backdrop_response,
@@ -1936,11 +1769,12 @@ mod tests {
         assert_eq!(callout.stroke, Stroke::new(HAIRLINE, light.border));
         assert_eq!(callout.inner_margin, margin_xy(SPACE_12, SPACE_8));
 
-        let toast = toast_frame(&ctx);
-        assert_eq!(toast.fill, light.popover);
+        let toast = crate::theme::toast_frame(&ctx);
+        assert_eq!(toast.fill, light.surface);
         assert_eq!(toast.corner_radius, card_radius());
         assert_eq!(toast.stroke, Stroke::new(HAIRLINE, light.border));
-        assert_eq!(toast.shadow, surface_shadow(false));
+        assert_eq!(toast.inner_margin, margin(SPACE_16));
+        assert_eq!(toast.shadow, crate::theme::toast_shadow(false));
 
         ctx.set_theme(egui::Theme::Dark);
         let dark = Palette::dark();

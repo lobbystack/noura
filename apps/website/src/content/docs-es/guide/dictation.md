@@ -36,7 +36,7 @@ Cada fila muestra notas por idioma, un medidor de velocidad de CPU de cuatro bar
 
 ## Configurar el atajo global y el modo de activación
 
-Pulsa el atajo global de dictado desde cualquier aplicación para empezar a hablar:
+Pulsa el atajo global de dictado desde cualquier aplicación para empezar a hablar. El atajo predeterminado depende de tu sistema:
 
 - **macOS**: <kbd>Alt+Space</kbd> (Option+Space)
 - **Windows y Linux**: <kbd>Ctrl+Space</kbd>
@@ -49,14 +49,11 @@ Elige cómo controla la grabación el atajo:
 - **Mantener**: graba solo mientras mantienes pulsado el atajo.
 - **Alternar**: pulsa una vez para empezar y otra para detener.
 
-## Añadir palabras personalizadas y elegir método de pegado
+Noura inserta el texto mediante el portapapeles y después restaura lo que este contenía. Si el portapapeles no está disponible, Noura escribe el texto en su lugar.
+
+## Añadir palabras personalizadas
 
 Añade términos técnicos, siglas o nombres propios a tu lista de palabras personalizadas en **Ajustes > Complementos > Dictado** para mejorar la ortografía del texto reconocido.
-
-Elige entre dos métodos de pegado:
-
-- **Portapapeles** (predeterminado): inserta el texto mediante el portapapeles y restaura su contenido previo después. En Linux, Noura restaura el portapapeles tras un temporizador de 500 ms.
-- **Escritura**: simula pulsaciones de teclas directamente para aplicaciones que bloquean el pegado.
 
 El icono de la barra de menús incluye **Copiar último dictado** además de submenús de modelo e idioma para volver a copiar texto reciente o cambiar de modelo sin abrir ajustes.
 
@@ -64,7 +61,7 @@ El icono de la barra de menús incluye **Copiar último dictado** además de sub
 
 La captura nativa de audio, los atajos globales y el pegado en otras aplicaciones dependen de los permisos del sistema operativo.
 
-- **macOS**: concede acceso a **Microphone** para grabar y a **Accessibility** para que Noura pueda pegar o escribir en otras aplicaciones. Noura los solicita la primera vez que los necesita.
+- **macOS**: concede acceso a **Microphone** para grabar y a **Accessibility** para que Noura pueda insertar texto en otras aplicaciones. Noura los solicita la primera vez que los necesita.
 - **Linux X11 y Wayland**: en Wayland, las aplicaciones no pueden vigilar teclas globales directamente. Noura registra los atajos mediante el portal GlobalShortcuts del escritorio (que te pide confirmación una vez). En escritorios sin ese portal, asigna `noura --toggle-dictation` en los ajustes de atajos del sistema. Cada ejecución envía una pulsación seguida de liberación.
 - **Pegado en Linux Wayland**: instala `wtype`, `dotool` o `ydotool` para que Noura pueda enviar las teclas de pegado a otras aplicaciones en Wayland.
 

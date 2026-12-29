@@ -30,7 +30,7 @@ Use **Previous** and **Next** to step backward or forward by one month, week, or
 
 ## Create and manage calendars
 
-Your custom calendars are Markdown files stored in `Calendars/`. The Calendar sidebar lists each custom calendar alongside built-in calendars generated for other dated object types (such as **Tasks**).
+Your custom calendars are Markdown files stored in `Calendars/`. The Calendar sidebar lists your calendars first, then the built-in ones for other dated object types, such as **Tasks**.
 
 - Each entry draws in its calendar’s color: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown`, or `gray` (defaulting to `blue`).
 - Uncheck any calendar in the sidebar to hide its entries across Month, Week, and Day views. Visibility preferences save to workspace settings under `.noura/settings/calendar.yaml` and sync with the workspace.
@@ -44,6 +44,16 @@ Calendar events live as Markdown files under `Events/`, linked to their parent c
 - Other dated items, such as tasks, display their title and schedule inside the popover with an **Open** button to jump to the underlying file or plugin view.
 
 Set `start` as a date (`YYYY-MM-DD`) to create an all-day event, or use an RFC 3339 timestamp with an explicit offset for a timed event. Add an optional `end` value using the same format for multi-day or ranged events.
+
+## Move an event
+
+- **Drag** an event to another day or, in Week and Day views, to another time. Times move in 15-minute steps.
+- **Drag its bottom edge** in Week and Day views to change when it ends.
+- **Use the keyboard**: select an event, then press an arrow key while you hold <kbd>⌥</kbd> on macOS or <kbd>Ctrl</kbd> on Windows and Linux. Add <kbd>⇧</kbd> (<kbd>Shift</kbd>) to move only its end.
+
+Press <kbd>Escape</kbd> during a drag to cancel it. After a move, choose **Undo** in the notice or press <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>).
+
+Tasks and meetings stay where they are, since Calendar can’t write their files. So does an event with a repeat rule, such as an `rrule` property from another app. You can still change that event’s time in its popover.
 
 ## Display dated tasks alongside events
 

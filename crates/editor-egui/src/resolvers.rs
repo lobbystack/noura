@@ -5,6 +5,7 @@ use egui::{CornerRadius, Rect, Ui, Vec2};
 
 pub use editor_core::resolvers::{
     EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, NotFound, OpenedLink, ResolvedLink,
+    Sections,
 };
 
 /// What the embedding app knows about the content a URL names.

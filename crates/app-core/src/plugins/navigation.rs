@@ -19,7 +19,7 @@ use plugin_host::{
 
 use super::ticks::Written;
 use crate::{
-    LanguageChoice, OpenAs, System,
+    EntryMove, LanguageChoice, OpenAs, System,
     session::WindowKey,
     settings::{AI_OF, SPEECH_OF, settings_section},
 };
@@ -43,6 +43,37 @@ pub(crate) enum Opening {
     /// Offer to undo what the plugin wrote when you checked the box of the
     /// item with this node ID.
     Ticked { item: String, written: Vec<Written> },
+    /// Say that the text you `typed` wasn't saved, since the one you typed
+    /// it over changed elsewhere, and offer to copy it.
+    ChangedElsewhere { typed: String },
+    /// Remember that the plugin saved the text you `typed` in the field
+    /// `node` to the file of `object`.
+    Saved {
+        object: String,
+        node: String,
+        typed: String,
+    },
+    /// Say that the text you `typed` wasn't saved, since its plugin didn't
+    /// take it in time, and offer to copy it.
+    NotTaken { typed: String },
+    /// Say that the plugin moved the entry you dropped, and offer to undo
+    /// what it wrote for it, on the rail page with this ID.
+    EntryMoved {
+        page: String,
+        moved: EntryMove,
+        written: Vec<Written>,
+    },
+    /// Say why the entry you dropped stayed where it was.
+    EntryStayed { title: String, why: Stayed },
+}
+
+/// Why a calendar entry you dropped stayed where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stayed {
+    /// It has another time than you saw, or it went away.
+    ChangedElsewhere,
+    /// The plugin couldn't save it.
+    Failed,
 }
 
 /// The requests waiting for each window, oldest first.
@@ -92,6 +123,15 @@ impl Navigator {
     /// the app that draws them.
     pub(crate) fn link_sources(&self) -> LinkSources {
         self.link_sources.clone()
+    }
+
+    /// The files the plugin said its texts come from.
+    pub(super) fn sources(&self) -> Vec<String> {
+        let sources = self
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        sources.values().cloned().collect()
     }
 
     /// Note that the plugin's next calls on this thread answer what you
@@ -159,7 +199,12 @@ impl Navigator {
             | Opening::Url(_)
             | Opening::Page(_)
             | Opening::Settings(_)
-            | Opening::Ticked { .. } => REFUSED,
+            | Opening::Ticked { .. }
+            | Opening::ChangedElsewhere { .. }
+            | Opening::Saved { .. }
+            | Opening::NotTaken { .. }
+            | Opening::EntryMoved { .. }
+            | Opening::EntryStayed { .. } => REFUSED,
         };
         let origin = *self
             .origin

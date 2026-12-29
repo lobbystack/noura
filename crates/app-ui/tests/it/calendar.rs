@@ -9,17 +9,21 @@
 //! 11:00 on Wednesday 21 October 2026.
 
 use crate::support;
+use app_core::InputValue;
 use egui::{
     Event, Key, Modifiers,
     accesskit::{AriaCurrent, Role},
 };
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
-    kit::{Ui, labels},
+    kit::{Ui, labels, not_saved, send_late, type_while_held},
     press, press_with,
     scenes::{self, HOME_CALENDAR, Scene},
     settle, wait_until,
 };
+
+/// The Calendar page in the rail.
+const CALENDAR_PAGE: &str = "plugin:calendar:calendar";
 
 fn press_button(harness: &mut Ui, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
@@ -317,6 +321,40 @@ fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
     wait_until(&mut harness, |harness| {
         popover(harness, "Standup").is_none() && popover(harness, "Retreat").is_some()
     });
+}
+
+/// The press closes the popover, and the plugin may show the next entry's
+/// while the window still ends the pass that drew none.
+#[test]
+fn a_popover_that_opens_as_another_closes_stays_open() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    click_entry(&mut harness, "Standup, 9:00 AM–9:30 AM");
+    wait_until(&mut harness, |harness| {
+        popover(harness, "Standup").is_some()
+    });
+    let retreat = harness
+        .query_all_by_label("Retreat, all day")
+        .next()
+        .expect("the entry shows")
+        .rect()
+        .center();
+    let app = harness.state_mut().app_mut();
+    app.answer_plugin_events_at_once_for_testing(true);
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: retreat,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+        assert!(popover(&harness, "Standup").is_none() || pressed);
+    }
+    settle(&mut harness);
+    assert!(popover(&harness, "Standup").is_none());
+    assert!(popover(&harness, "Retreat").is_some());
 }
 
 #[test]
@@ -636,13 +674,16 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     let calendars = harness.get_by_role_and_label(Role::ListBox, "Calendars");
     assert_eq!(
         labels(calendars.get_all_by_role(Role::ListBoxOption)),
-        ["Home", "Work"]
+        ["Home", "Work", "Meetings", "Projects", "Tasks"]
     );
-    let other = harness.get_by_role_and_label(Role::ListBox, "Other");
-    assert_eq!(
-        labels(other.get_all_by_role(Role::ListBoxOption)),
-        ["Meetings", "Projects", "Tasks"]
-    );
+    // One heading for them all, then New calendar right under the last.
+    for other in ["Other", "Autres", "Otros"] {
+        assert!(harness.query_by_label(other).is_none(), "{other}");
+    }
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Tasks");
+    let new = harness.get_by_role_and_label(Role::Button, "New calendar");
+    let gap = new.rect().top() - last.rect().bottom();
+    assert!((0.0..8.0).contains(&gap), "{gap}");
     for calendar in ["Home", "Work", "Meetings", "Projects", "Tasks"] {
         assert!(checked(&harness, calendar), "{calendar}");
     }
@@ -677,6 +718,50 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     wait_until(&mut harness, |harness| {
         checked(harness, "Work") && entries_in(harness, thursday) == [dentist]
     });
+}
+
+/// The keyboard reaches the built-in calendars after yours, and what you
+/// hide stays hidden while the section is folded.
+#[test]
+fn the_keyboard_and_a_folded_section_work_for_the_built_in_calendars_too() {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
+        return;
+    };
+    let row = |harness: &Ui, name: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .is_focused()
+    };
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Work")
+        .click();
+    settle(&mut harness);
+    press(&mut harness, Key::End);
+    settle(&mut harness);
+    assert!(row(&harness, "Tasks"));
+    press(&mut harness, Key::Space);
+    wait_until(&mut harness, |harness| !checked(harness, "Tasks"));
+
+    for _ in 0..2 {
+        harness
+            .get_by_role_and_label(Role::Button, "Calendars")
+            .click();
+        settle(&mut harness);
+    }
+    assert!(!checked(&harness, "Tasks"));
+    assert!(checked(&harness, "Meetings"));
+    harness
+        .get_by_role_and_label(Role::Button, "Calendars")
+        .click();
+    settle(&mut harness);
+    for calendar in ["Work", "Tasks"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::CheckBox, calendar)
+                .is_none(),
+            "{calendar} folds with the section"
+        );
+    }
 }
 
 /// Deleting a calendar with events asks beside it, over the page, and
@@ -735,4 +820,70 @@ fn deleting_a_calendar_asks_beside_it_and_moves_nothing() {
         }
         wait_until(&mut harness, |harness| popover(harness, question).is_none());
     }
+}
+
+#[test]
+fn text_you_type_in_an_event_never_overwrites_a_change_made_elsewhere() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
+    else {
+        return;
+    };
+    let harness = &mut harness;
+    let path = folder.join("Events/Dentist.md");
+    let file = || std::fs::read_to_string(&path).unwrap();
+    click_entry(harness, "Dentist, 10:00 AM–11:00 AM");
+    wait_until(harness, |harness| popover(harness, "Dentist").is_some());
+
+    // Another app writes the file between the key that sends your text and
+    // the plugin's answer.
+    let notes = (Role::MultilineTextInput, "Notes");
+    type_while_held(harness, CALENDAR_PAGE, notes, "Mine.");
+    std::fs::write(&path, file() + "Theirs.\n").unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    not_saved(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .and_then(|field| field.value())
+            .is_some_and(|value| value.trim() == "Theirs.")
+    });
+    assert!(file().ends_with("---\nTheirs.\n"));
+
+    // Your text leaves its field just before the window shows a change the
+    // plugin drew already.
+    let late = InputValue::Multiline("Late.".to_owned());
+    send_late(harness, CALENDAR_PAGE, "event-notes:", late, "");
+    not_saved(harness);
+    assert!(file().ends_with("---\nTheirs.\n"));
+
+    // The same for a title, which another app changed by renaming the file.
+    let title = (Role::TextInput, "Title");
+    type_while_held(harness, CALENDAR_PAGE, title, "Mine");
+    std::fs::rename(&path, folder.join("Events/Theirs.md")).unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    wait_until(harness, |harness| popover(harness, "Theirs").is_some());
+    assert!(folder.join("Events/Theirs.md").exists());
+    assert!(!folder.join("Events/Mine.md").exists());
+    wait_until(harness, |harness| harness.state().app().notice().is_some());
+    harness.state_mut().app_mut().dismiss_notice();
+
+    // Another app deleted the event, so there's nothing to save it in.
+    type_while_held(harness, CALENDAR_PAGE, title, "Mine");
+    std::fs::remove_file(folder.join("Events/Theirs.md")).unwrap();
+    harness
+        .state()
+        .app()
+        .pause_plugin_for_testing(CALENDAR_PAGE, false);
+    not_saved(harness);
+    assert!(!folder.join("Events/Mine.md").exists());
 }

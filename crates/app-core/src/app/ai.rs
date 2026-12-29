@@ -301,7 +301,8 @@ impl App {
     /// Answer the approval sheet about `prompt`'s call: allow it for
     /// `scope`, or deny it with none. Allowing writes a signed approval,
     /// or for Always widens the Orb's file and signs its grant; the call
-    /// runs either way, and the error says what wasn't kept.
+    /// runs either way, and the error says what wasn't kept. Allowing a
+    /// call that no longer waits runs nothing, and a notice says so.
     pub fn answer_ai_approval(
         &mut self,
         prompt: &AiToolPrompt,
@@ -311,6 +312,11 @@ impl App {
             .session
             .ai
             .answer_approval(&prompt.run, &prompt.call, scope);
+        if let Err(error) = &answered
+            && error.code == "approval_gone"
+        {
+            self.show_notice("Couldn't do that", error.clone(), None);
+        }
         self.ai_changed();
         answered
     }
@@ -401,6 +407,12 @@ impl App {
         self.session.ai.stop_runs_at(stop);
     }
 
+    /// Whether calls of the run `run` may still start on this device.
+    #[cfg(feature = "test-hooks")]
+    pub fn ai_run_works(&self, run: &str) -> bool {
+        self.session.ai.run_works(run)
+    }
+
     /// Call `gate` with each AI tool call's tool name, on the call's own
     /// thread, before it runs. An install calls it again with
     /// `install_plugin: trying` before each action of the trial, and at
@@ -408,6 +420,13 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_tool_gate(gate);
+    }
+
+    /// Call `gate` with the ID of each AI tool call you allow, before Noura
+    /// saves the approval.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_approval_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_approval_gate(gate);
     }
 
     /// Call `gate` with each AI tool call's arguments as JSON, on the call's own
@@ -461,7 +480,15 @@ impl App {
 
     pub(super) fn ai_changed(&mut self) {
         self.ai_seen = self.session.ai.version();
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
+    }
+
+    /// Say that a call you allowed didn't run, once.
+    fn show_allowed_too_late(&mut self) {
+        if let Some(error) = self.session.ai.take_allowed_too_late() {
+            self.show_notice("Couldn't do that", error, None);
+        }
     }
 
     /// Show what changed in the AI service since this window looked. The
@@ -480,6 +507,7 @@ impl App {
             return false;
         }
         self.ai_seen = version;
+        self.show_allowed_too_late();
         self.listeners.emit(Change::Ai);
         true
     }

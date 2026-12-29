@@ -513,7 +513,7 @@ fn a_failed_run_keeps_what_waits_for_the_next() {
         ["user: Plan the beds.", "user: Three of them."]
     );
     // The new run fails too, with nothing waiting: no third one starts,
-    // and Resume answers the same message.
+    // and `resume` answers the same message.
     desk.model.fail(1);
     let second = desk.runs(&chat).pop().unwrap();
     desk.ended(&second);
@@ -648,8 +648,40 @@ fn one_from_a_device_whose_clock_is_behind_still_goes_last() {
     assert_eq!(sent[2..], ["result call_1", "user: And the shed?"]);
 }
 
+/// As when sync brings in what another device writes to the chat.
 #[test]
-fn one_another_device_answers_stays_with_it() {
+fn one_sent_while_the_chat_keeps_changing_on_disk_is_kept() {
+    let mut desk = desk();
+    let run = desk.start("What's in the garden?");
+    let engine = desk.app.workspace_engine().unwrap();
+    let path = engine.read_chat(&run.chat).unwrap().chat.relative_path;
+    let file = String::from_utf8(desk.fixture.read(&path)).unwrap();
+    let (target, swap) = (
+        desk.fixture.root.join(&path),
+        desk.fixture.root.join(".swap"),
+    );
+    std::thread::scope(|scope| {
+        let (changing, changed) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let begun = std::time::Instant::now();
+            let mut count = 0;
+            while begun.elapsed() < Duration::from_millis(400) {
+                count += 1;
+                let title = format!("title: {count} ");
+                std::fs::write(&swap, file.replace("title: ", &title)).unwrap();
+                std::fs::rename(&swap, &target).unwrap();
+                let _ = changing.send(());
+            }
+        });
+        changed.recv().unwrap();
+        desk.add(&run.chat, "And the shed?");
+    });
+    assert_eq!(desk.chats.pending_messages(&run.chat).unwrap().len(), 1);
+}
+
+/// Without sync, nobody can tell whether the other device still works.
+#[test]
+fn one_another_device_left_joins_the_run_here_without_sync() {
     let mut desk = desk();
     let hold = Arc::new(Hold::default());
     desk.app.set_ai_tool_gate(Some(hold.gate()));
@@ -675,11 +707,7 @@ fn one_another_device_answers_stays_with_it() {
     from_elsewhere(&desk, &run.chat, &theirs, "And the shed?", now);
     hold.release();
     desk.asked(2);
-    assert_eq!(desk.sent(1).last().unwrap(), "result call_1");
-    assert_eq!(
-        desk.shown(&run.chat).last().unwrap(),
-        "waits: And the shed?"
-    );
+    assert_eq!(desk.sent(1).last().unwrap(), "user: And the shed?");
 }
 
 #[test]
@@ -768,19 +796,89 @@ fn noura_answers_at_launch_what_a_quit_left_after_a_run() {
 }
 
 #[test]
-fn an_interrupted_chat_keeps_what_waits_for_resume() {
+fn an_interrupted_chat_keeps_what_waits_for_your_next_message() {
     let (mut desk, chat, _) = left_waiting(RunStatus::Interrupted);
     desk.app.check_orbs();
     support::settle(&mut desk.app);
     std::thread::sleep(Duration::from_millis(300));
     assert!(desk.model.requests().is_empty());
     assert_eq!(desk.chats.pending_messages(&chat).unwrap().len(), 1);
-    desk.chats
-        .resume(&chat, &desk.provider, Vec::new())
-        .unwrap();
+    let run = desk.add(&chat, "And a path.");
     desk.asked(1);
-    assert_eq!(desk.sent(0).last().unwrap(), "user: Make it three.");
+    assert_eq!(
+        desk.sent(0),
+        [
+            "user: Plan the beds.",
+            "assistant: Two beds.",
+            "user: Make it three.",
+            "user: And a path."
+        ]
+    );
     assert!(desk.chats.pending_messages(&chat).unwrap().is_empty());
+    desk.model.say(0, "Three beds and a path.");
+    desk.model.finish(0);
+    desk.ended(&run.id);
+    support::settle(&mut desk.app);
+    assert_eq!(desk.model.requests().len(), 1);
+    assert_eq!(
+        desk.shown(&chat),
+        [
+            "you: Plan the beds.",
+            "model: Two beds.",
+            "you: Make it three.",
+            "you: And a path.",
+            "model: Three beds and a path."
+        ]
+    );
+}
+
+/// An answer fails, or a quit cuts it off for good, after a tool ran. Your
+/// next message goes on from there: the model reads what the tool gave and
+/// how far the answer got.
+#[test]
+fn your_next_message_goes_on_from_a_cut_off_answer() {
+    for quit in [false, true] {
+        let mut desk = desk();
+        let run = desk.start("What's in the garden?");
+        let chat = run.chat.clone();
+        desk.model.call_tools(0, vec![read_call("call_1", GARDEN)]);
+        desk.asked(2);
+        desk.model.say(1, "Beds, and");
+        desk.model.fail(1);
+        assert_eq!(desk.ended(&run.id).status, AiRunStatus::Failed);
+        support::settle(&mut desk.app);
+        if quit {
+            let answer = desk.messages(&chat).pop().unwrap();
+            assert_eq!(answer.kind, ChatMessageKind::Assistant);
+            let engine = desk.app.workspace_engine().unwrap();
+            let record = engine.read_object(&run.id).unwrap().relative_path;
+            drop(engine);
+            let fixture = desk.close();
+            for path in [answer.relative_path, record] {
+                let text = String::from_utf8(fixture.read(&path)).unwrap();
+                assert!(text.contains("status: failed"), "{text}");
+                let text = text.replace("status: failed", "status: interrupted");
+                support::write(&fixture.root, &path, text.as_bytes());
+            }
+            desk = open(fixture);
+            desk.app.check_orbs();
+        }
+        let before = desk.model.requests().len();
+        desk.add(&chat, "And the shed?");
+        desk.asked(before + 1);
+        let sent = desk.sent(before);
+        assert_eq!(sent.len(), 5, "{sent:?}");
+        assert_eq!(sent[0], "user: What's in the garden?");
+        assert!(sent[1].contains("call_1"), "{sent:?}");
+        assert_eq!(
+            sent[2..],
+            [
+                "result call_1",
+                "assistant: Beds, and",
+                "user: And the shed?"
+            ]
+        );
+    }
 }
 
 #[test]

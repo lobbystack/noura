@@ -65,6 +65,7 @@ Plugins call these modules to read state or invoke kernel services:
 
 Plugins export these objects so Noura can render UI or invoke callbacks:
 
+- [calendar-changes](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/calendar-changes.md): entries of a calendar grid that you move or resize (needs `views`).
 - [commands](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/commands.md): palette commands and cross-plugin actions.
 - [config-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config-events.md): external setting change notifications (no capability required).
 - [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): sections declared by plugins with the `inbox-sections` capability.

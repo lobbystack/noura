@@ -37,6 +37,8 @@ pub(super) struct Drawn {
     ended: HashMap<String, Ended>,
     /// What each step that installed a plugin put in.
     installs: HashMap<String, Installed>,
+    /// Routine titles created by `suggest_routine` steps, keyed by step/group ID.
+    routine_milestones: HashMap<String, String>,
     /// How many times a chat drew, and how many times that read its
     /// files, which tests count.
     #[cfg(feature = "test-hooks")]
@@ -63,6 +65,10 @@ impl Drawn {
         self.installs.extend(installs);
     }
 
+    pub fn keep_routine_milestones(&mut self, milestones: Vec<(String, String)>) {
+        self.routine_milestones.extend(milestones);
+    }
+
     pub fn keep_ended(&mut self, chat: &str, ended: Ended) {
         if self.ended.len() >= MOST_CHATS {
             self.ended.clear();
@@ -75,6 +81,12 @@ impl Ai {
     /// The plugin that the step `step` installed.
     pub(crate) fn installed_in_step(&self, step: &str) -> Option<Installed> {
         lock(&self.drawn).installs.get(step).cloned()
+    }
+
+    /// The routine title created by `step` (for a quiet centered `Created
+    /// routine` milestone line in the thread), if any.
+    pub(crate) fn routine_milestone(&self, step: &str) -> Option<String> {
+        lock(&self.drawn).routine_milestones.get(step).cloned()
     }
 
     /// Read a chat's files with `read`, for the rest of the redraw too.

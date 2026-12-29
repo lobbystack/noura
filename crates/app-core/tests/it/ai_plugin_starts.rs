@@ -133,7 +133,7 @@ fn your_run_asks_nothing_whatever_is_there() {
     let said: Value = serde_json::from_str(&format!("{{{said}")).unwrap();
     assert_eq!(
         said["can_do"],
-        json!({ "reads": true, "shares": true, "hosts": ["api.example.com"], "files": 1 })
+        json!({ "reads": true, "hosts": ["api.example.com"], "files": 1 })
     );
 }
 
@@ -505,7 +505,7 @@ fn a_run_that_was_queued_asks() {
     assert_eq!(drive(&mut app, 0, YES).len(), 1);
 }
 
-/// Resume answers your last message again: yours when you press it and the
+/// `resume` answers your last message again: yours when Chat asks and the
 /// message was, and not when a plugin asks for it or sent the message.
 #[test]
 fn a_retry_is_yours_only_with_your_message() {

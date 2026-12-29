@@ -1,7 +1,7 @@
 // Noura's plugin interface. Once a release ships a version, a change needs a
 // new one, and Noura keeps running plugins built against the earlier ones.
 // A 0.1.x version only adds, as docs/plugins/README.md describes.
-package noura:plugin@0.1.1;
+package noura:plugin@0.1.2;
 
 // What a capability interface returns when it refuses or fails a call.
 interface types {
@@ -2926,6 +2926,41 @@ interface config-events {
   config-changed: func(scope: scope);
 }
 
+// Moving a calendar grid's entries, and changing when they end, by drag or
+// with the keyboard. Noura calls this only when the plugin exports it and
+// holds the `views` capability, for the grids on its pages.
+interface calendar-changes {
+  use types.{error};
+
+  // When you dropped an entry.
+  record entry-change {
+    // The grid's node ID.
+    node: string,
+    // The entry's node ID.
+    entry: string,
+    // The new start and end, in the forms a `calendar-entry` takes: the
+    // first day and the day after the last for an all-day entry, or two
+    // instants with this device's offset.
+    start: string,
+    end: string,
+  }
+
+  // The node IDs of the entries in the grid `node` of the page `page` that
+  // you can move. The others stay where they are. Noura asks after each
+  // time it draws the page, so answer from what `render` read.
+  changeable: func(page: string, node: string) -> list<string>;
+
+  // You dropped an entry on another time or day, or moved its end. Write it
+  // where it's kept: the entry moves once `render` draws it there, and
+  // Noura draws the plugin's views right afterwards. Noura never sends a
+  // change that leaves the entry as it is, or one to an entry that no
+  // longer has the time you saw. Another app can still write the entry
+  // before this call does, so update its object over the revision that
+  // `render` read. After an error the entry goes back, and Noura says it
+  // couldn't move. Undo puts back what the plugin wrote to its objects.
+  changed: func(page: string, change: entry-change) -> result<_, error>;
+}
+
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
 // calls these only when the manifest declares the `tools` capability. The
 // capability's `read-only` list names the tools that only read the
@@ -3235,4 +3270,5 @@ world plugin {
   export tools;
   export kernel-events;
   export config-events;
+  export calendar-changes;
 }

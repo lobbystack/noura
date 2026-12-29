@@ -1,4 +1,5 @@
 pub(crate) mod code_block;
+pub(crate) mod embedded_note;
 pub(crate) mod heading;
 pub(crate) mod html_block;
 pub(crate) mod paragraph;

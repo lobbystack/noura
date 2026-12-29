@@ -240,7 +240,7 @@ impl Membership {
                     .await?;
                 self.screen.copy = Some(LinkText(created.url));
                 Some(format!(
-                    "Copied the {} invitation link. Send it over a channel you trust.",
+                    "Copied the {} invitation link.",
                     role_name(role).to_lowercase()
                 ))
             }
@@ -270,7 +270,7 @@ impl Membership {
             MembersAction::Remove(account) => {
                 sync.change_member(service, MemberChange::Remove(account))
                     .await?;
-                Some("Member removed. They keep files they already have.".into())
+                Some("Member removed.".into())
             }
             MembersAction::TransferOwner(account) => {
                 sync.change_member(service, MemberChange::TransferOwner(account))
@@ -282,9 +282,7 @@ impl Membership {
                 sync.change_member(service, MemberChange::Remove(own))
                     .await?;
                 self.screen = MembersScreen {
-                    unavailable: Some(
-                        "You left the workspace. Its files stay on this computer.".into(),
-                    ),
+                    unavailable: Some("You left the workspace.".into()),
                     ..MembersScreen::default()
                 };
                 return Ok(None);
@@ -352,14 +350,11 @@ impl Membership {
                 let mut list = access_of(sync, domain)?;
                 list.remove(&account);
                 sync.set_access(service, domain, &entries(&list)).await?;
-                Some(
-                    "Access removed. They can't read new changes, but keep copies they have."
-                        .into(),
-                )
+                Some("Access removed.".into())
             }
             MembersAction::HandOff { domain, account } => {
                 sync.hand_off_domain(service, domain, account).await?;
-                Some("Folder transferred. You keep copies you have.".into())
+                Some("Folder transferred.".into())
             }
             MembersAction::DeleteFolder(domain) => {
                 sync.delete_domain(service, domain).await?;
@@ -368,13 +363,13 @@ impl Membership {
                         .into(),
                 )
             }
-            MembersAction::ConfirmMove(rid) => {
-                sync.confirm_move(rid);
+            MembersAction::ConfirmMove { rid, shown } => {
+                sync.confirm_move(rid, shown);
                 sync.round(service, 0).await?;
                 Some("You confirmed the move.".into())
             }
-            MembersAction::ConfirmHeld(path) => {
-                sync.confirm_held(&path)?;
+            MembersAction::ConfirmHeld { folder, people } => {
+                sync.confirm_held(&folder, &people)?;
                 sync.round(service, 0).await?;
                 Some("Confirmed".into())
             }

@@ -32,7 +32,7 @@ mod web_access;
 mod web_search;
 
 pub use ai::*;
-pub use app_data::{default_app_data_dir, package_family_name};
+pub use app_data::{app_data_is_refused, default_app_data_dir, package_family_name};
 pub use chat::*;
 pub use credentials::{
     CredentialStore, CredentialVault, MemoryCredentials, MemorySecrets, MemoryVault,
@@ -45,7 +45,7 @@ pub use durable_settings::write as write_device_settings;
 pub use engine::ChatRecoveryPoint;
 pub use engine::{
     AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DEFAULT_PLUGINS,
-    EntryListing, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
+    EntryListing, ImportResult, KeptFile, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
     MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch, OutgoingLink,
     PATH_NOT_WRITABLE, Person, ProposalKind, RawConflictResolveInput, RawConflictResolveResult,
     RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RestrictedFile, RestrictedFiles,
@@ -55,7 +55,9 @@ pub use engine::{
     WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
 };
 pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
-pub use engine::{Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, merge_sources};
+pub use engine::{
+    Covered, HERE_FILE, Kept, Loose, Source, WHOLE_FOLDER, WaitingText, merge_sources,
+};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use engine::{
     HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,

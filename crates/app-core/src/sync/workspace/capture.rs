@@ -177,10 +177,11 @@ pub(crate) fn changes(
         .collect();
     // Paths whose file may still exist, so their objects aren't deleted.
     let mut present: BTreeSet<String> = skipped.iter().map(|s| s.path.clone()).collect();
-    // So may each one in a folder that doesn't open.
+    // So may each one in a folder that doesn't open or isn't downloaded.
     let closed: Vec<String> = skipped
         .iter()
-        .filter(|s| s.why == SkipWhy::Unreadable && !s.path.is_empty())
+        .filter(|s| matches!(s.why, SkipWhy::Unreadable | SkipWhy::NotDownloaded))
+        .filter(|s| !s.path.is_empty())
         .map(|s| format!("{}/", s.path))
         .collect();
     // Two objects can name one path: a file that waits outside its folder,

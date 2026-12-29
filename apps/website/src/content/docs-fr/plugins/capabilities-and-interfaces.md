@@ -65,6 +65,7 @@ Les extensions appellent ces modules pour lire l’état ou invoquer des service
 
 Les extensions exportent ces objets pour permettre à Noura d’afficher leur interface ou d’appeler leurs fonctions de rappel :
 
+- [calendar-changes](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/calendar-changes.md) : entrées d’une grille de calendrier que vous déplacez ou redimensionnez (exige `views`).
 - [commands](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/commands.md) : commandes de palette et actions inter-extensions.
 - [config-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config-events.md) : notifications de changements externes aux paramètres (aucune capacité requise).
 - [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md) : sections déclarées par les extensions munies de la capacité `inbox-sections`.

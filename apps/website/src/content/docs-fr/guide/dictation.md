@@ -36,7 +36,7 @@ Chaque ligne affiche les notes par langue, une jauge de vitesse CPU à quatre ba
 
 ## Configurer le raccourci global et le mode d’activation
 
-Appuyez sur le raccourci global de dictée depuis n’importe quelle application pour commencer à parler :
+Appuyez sur le raccourci global de dictée depuis n’importe quelle application pour commencer à parler. Le raccourci par défaut dépend de votre système :
 
 - **macOS** : <kbd>Alt+Space</kbd> (Option+Espace)
 - **Windows et Linux** : <kbd>Ctrl+Space</kbd>
@@ -49,14 +49,11 @@ Choisissez comment le raccourci pilote l’enregistrement :
 - **Maintenir** : enregistre uniquement tant que le raccourci reste enfoncé.
 - **Basculer** : un premier appui démarre l’enregistrement et un second l’arrête.
 
-## Ajouter des mots personnalisés et choisir le collage
+Noura insère le texte par le presse-papiers, puis rétablit ce que celui-ci contenait. Si le presse-papiers n’est pas disponible, Noura saisit le texte à la place.
+
+## Ajouter des mots personnalisés
 
 Ajoutez des termes métiers, acronymes ou noms propres à votre liste de mots personnalisés dans **Réglages > Extensions > Dictée** pour améliorer l’orthographe du texte transcrit.
-
-Choisissez entre deux méthodes de collage :
-
-- **Presse-papiers** (par défaut) : insère le texte par le presse-papiers puis rétablit son contenu précédent. Sur Linux, Noura restaure le presse-papiers après 500 ms.
-- **Saisie** : simule directement les frappes clavier pour les applications qui bloquent le collage.
 
 L’icône de la barre des menus offre **Copier la dernière dictée** ainsi que des sous-menus de modèle et de langue pour recopier un texte récent ou changer de modèle sans ouvrir les paramètres.
 
@@ -64,7 +61,7 @@ L’icône de la barre des menus offre **Copier la dernière dictée** ainsi que
 
 La capture audio native, les raccourcis globaux et le collage dans d’autres applications dépendent des autorisations du système.
 
-- **macOS** : autorisez l’accès au **Microphone** pour enregistrer et à **Accessibility** pour coller ou saisir du texte dans d’autres applications. Noura affiche la demande lors de la première utilisation.
+- **macOS** : autorisez l’accès au **Microphone** pour enregistrer et à **Accessibility** pour insérer du texte dans d’autres applications. Noura affiche la demande lors de la première utilisation.
 - **Linux X11 et Wayland** : sous Wayland, les applications ne peuvent pas écouter directement les touches globales. Noura enregistre les raccourcis via le portail GlobalShortcuts du bureau (qui demande une confirmation unique). Sans ce portail, associez `noura --toggle-dictation` dans les réglages de raccourcis de votre bureau. Chaque exécution envoie un appui suivi d’un relâchement.
 - **Collage sous Linux Wayland** : installez `wtype`, `dotool` ou `ydotool` afin que Noura puisse envoyer les touches de collage aux autres applications sous Wayland.
 

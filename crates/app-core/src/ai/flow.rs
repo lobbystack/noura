@@ -14,11 +14,10 @@ use std::{
     sync::Arc,
 };
 
-use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus};
-use plugin_host::{
-    AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiRunStatus, AiStepState, ServiceError,
-};
+use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, ChatRead};
+use plugin_host::{AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiStepState, ServiceError};
 use serde_json::Value;
+use workspace_format::orb::{self, StartedBy};
 
 use super::{
     Ai,
@@ -53,7 +52,7 @@ struct Live {
     /// The answer so far.
     text: String,
     /// The tool call that waits for you.
-    asking: Option<String>,
+    asking: Vec<String>,
     /// A call that runs waits for you: a command wants a new host.
     asking_inside: bool,
 }
@@ -180,11 +179,13 @@ impl Ai {
                     id: run.id.clone(),
                     message: run.message.clone(),
                     text: run.text.clone(),
-                    asking: run
-                        .asking
-                        .clone()
-                        .filter(|_| run.status == AiRunStatus::WaitingForApproval),
-                    asking_inside: !run.inside_asks.is_empty(),
+                    asking: run.waiting_calls().cloned().collect(),
+                    // A command that runs on can ask while a later call runs.
+                    asking_inside: run.inside_asks.values().any(|inside| {
+                        run.tool_calls
+                            .iter()
+                            .any(|call| inside.ask.inside.as_ref() == Some(&call.id))
+                    }),
                 });
             let ids = messages.iter().map(|message| message.id.as_str());
             (live, state.thinking.before(ids))
@@ -192,8 +193,10 @@ impl Ai {
         let live = live.or_else(|| self.live_elsewhere(&engine, id, messages));
         let mut ended = lock(&self.drawn).take_ended(id);
         ended.worded_with(lang, &owned);
+        let unasked = unasked(&engine, &read);
         let mut items = flow(
             messages,
+            &unasked,
             &thinking,
             live.as_ref(),
             &plugin,
@@ -204,12 +207,13 @@ impl Ai {
             let mut drawn = lock(&self.drawn);
             drawn.keep_ended(id, ended);
             drawn.keep_installs(installs(messages, &items, lang));
+            drawn.keep_routine_milestones(routine_milestones(messages, &items));
         }
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
                 && let Some(message) = messages.iter().find(|known| known.id == answer.message)
             {
-                answer.details = self.answer_details(&engine, message, lang);
+                answer.details = self.answer_details(&engine, message);
             }
         }
         // The latest answer says it, so the chat does once.
@@ -252,7 +256,7 @@ impl Ai {
             message: answer.map(|answer| answer.id.clone()),
             text: answer.map_or_else(String::new, |answer| answer.content.clone()),
             id: run.id,
-            asking: None,
+            asking: Vec::new(),
             asking_inside: false,
         })
     }
@@ -304,8 +308,74 @@ fn installs(
     steps
 }
 
+/// Steps in `items` that created a routine via `suggest_routine`, mapped to
+/// the routine's title so conversations render them as a quiet centered
+/// milestone line.
+fn routine_milestones(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, String)> {
+    let created: HashMap<&str, String> = messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::ToolResult
+                && message.tool_name.as_deref() == Some(super::orbs::SUGGEST_ROUTINE)
+        })
+        .filter_map(|message| {
+            let result: Value = serde_json::from_str(&message.content).ok()?;
+            if result["status"].as_str() != Some("added") {
+                return None;
+            }
+            let title = result["title"]
+                .as_str()
+                .or_else(|| result["routine"].as_str())?
+                .trim();
+            (!title.is_empty()).then(|| (message.id.as_str(), title.to_owned()))
+        })
+        .collect();
+    let mut steps = Vec::new();
+    for item in items {
+        let AiFlowItem::Steps(group) = item else {
+            continue;
+        };
+        if let [only] = group.steps.as_slice()
+            && let Some(title) = only.result.as_deref().and_then(|id| created.get(id))
+        {
+            steps.push((group.id.clone(), title.clone()));
+            steps.push((only.id.clone(), title.clone()));
+        }
+    }
+    steps
+}
+
+/// The messages in an Orb's chat that started a run nobody typed, as when
+/// a schedule's time came or you pressed Run now. The Orb was told them,
+/// not you, so the chat leaves them out.
+fn unasked(engine: &local_core::WorkspaceEngine, read: &ChatRead) -> HashSet<String> {
+    let Some(orb) = (read.chat.orb_id.as_deref()).filter(|orb| *orb != orb::DEFAULT_ORB_ID) else {
+        return HashSet::new();
+    };
+    // A run that answers what you typed has its first line as its title.
+    let mut runs: HashSet<String> = super::orbs::runs(engine, Some(orb))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|run| run.started_by != StartedBy::You || run.title.is_none())
+        .map(|run| run.id)
+        .collect();
+    // What you added while the run worked is yours.
+    read.messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::User
+                && !message.pending()
+                && message.given().is_none()
+                && runs.remove(&message.run_id)
+        })
+        .map(|message| message.id.clone())
+        .collect()
+}
+
+/// The chat's items, without the messages in `unasked`.
 fn flow<'a>(
     messages: &[ChatMessage],
+    unasked: &HashSet<String>,
     thinking: &Thinking,
     live: Option<&Live>,
     plugin: &dyn Fn(&str) -> Option<copy::PluginWords<'a>>,
@@ -331,7 +401,9 @@ fn flow<'a>(
                 if !goes_on(messages, index) {
                     ends(&mut items, answer.take());
                 }
-                items.push(AiFlowItem::Message(message.id.clone()));
+                if !unasked.contains(&message.id) {
+                    items.push(AiFlowItem::Message(message.id.clone()));
+                }
             }
             ChatMessageKind::Assistant => {
                 let answering = live.filter(|live| {
@@ -410,9 +482,18 @@ fn flow<'a>(
                 if tool == COMMAND_POLL && ends {
                     continue;
                 }
-                // A plugin that went in has a line of its own, with what it
-                // can do, so no group hides it.
-                if tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done {
+                // A plugin that went in, or a routine that was created, has a
+                // line of its own so no group hides it.
+                let routine_added = tool == super::orbs::SUGGEST_ROUTINE
+                    && step.shown.state == AiStepState::Done
+                    && result.is_some_and(|result| {
+                        serde_json::from_str::<Value>(&result.content)
+                            .ok()
+                            .is_some_and(|v| v["status"].as_str() == Some("added"))
+                    });
+                if (tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done)
+                    || routine_added
+                {
                     close(&mut settled, &mut items, plugin, lang);
                     settled.push(step);
                     close(&mut settled, &mut items, plugin, lang);
@@ -528,7 +609,8 @@ fn call_state(
             None => AiStepState::Stopped,
             Some(live)
                 if live.asking_inside
-                    || (live.asking.is_some() && live.asking == message.tool_call_id) =>
+                    || (message.tool_call_id.as_ref())
+                        .is_some_and(|call| live.asking.contains(call)) =>
             {
                 AiStepState::Waiting
             }
@@ -567,6 +649,11 @@ fn call_step(
     };
     // Following a command reads as running it.
     let command = matches!(tool, COMMAND | COMMAND_POLL);
+    let mcp_bash = tool == COMMAND
+        && serde_json::from_str::<Value>(arguments)
+            .ok()
+            .and_then(|v| v["command"].as_str().and_then(copy::mcp_command))
+            .is_some();
     let words = match state {
         AiStepState::Waiting | AiStepState::Denied if command => Some(
             lang.pick(
@@ -581,7 +668,7 @@ fn call_step(
         }
         // It ran to its end, whatever it answered.
         AiStepState::Failed if exited_with_error(result) => done(),
-        AiStepState::Running if command => copy::doing_in(COMMAND, "{}", plugin, lang),
+        AiStepState::Running if command && !mcp_bash => copy::doing_in(COMMAND, "{}", plugin, lang),
         // What a call didn't finish never reads as done.
         AiStepState::Running | AiStepState::Failed | AiStepState::Stopped => {
             copy::doing_in(tool, arguments, plugin, lang)
@@ -766,7 +853,14 @@ fn close<'a>(
         // One call says more in its own words than as a count.
         (Some(only), None) => {
             let words = match &only.call {
-                Some((tool, _)) if tool == COMMAND && only.shown.state == AiStepState::Done => {
+                Some((tool, arguments))
+                    if tool == COMMAND
+                        && only.shown.state == AiStepState::Done
+                        && arguments["command"]
+                            .as_str()
+                            .and_then(copy::mcp_command)
+                            .is_none() =>
+                {
                     copy::done_in(tool, "{}", None, None, lang).map(|words| parted(&words, lang))
                 }
                 _ => None,
@@ -895,7 +989,26 @@ fn summary<'a>(
             "write" => wrote.add(path),
             "edit" => edited.add(path),
             "propose_change" => proposed += 1,
-            COMMAND | COMMAND_POLL => ran += 1,
+            COMMAND | COMMAND_POLL => {
+                if let Some(cmd) = arguments["command"].as_str().and_then(copy::mcp_command) {
+                    match cmd {
+                        copy::McpCommand::Call { server, .. }
+                        | copy::McpCommand::Describe { server, .. } => {
+                            let name = named(&copy::server_display(&server));
+                            if let Some((_, calls)) = used.iter_mut().find(|(n, _)| *n == name) {
+                                *calls += 1;
+                            } else {
+                                used.push((name, 1));
+                            }
+                        }
+                        copy::McpCommand::Servers | copy::McpCommand::Search => {
+                            searched += 1;
+                        }
+                    }
+                } else {
+                    ran += 1;
+                }
+            }
             "web_search" => web += 1,
             "web_fetch" => opened.add(arguments["url"].as_str()),
             super::notes::READ => {
@@ -1156,7 +1269,7 @@ mod tests {
             id: "run_1".to_owned(),
             message: message.map(str::to_owned),
             text: text.to_owned(),
-            asking: None,
+            asking: Vec::new(),
             asking_inside: false,
         }
     }
@@ -1179,6 +1292,7 @@ mod tests {
         };
         let items = flow(
             messages,
+            &HashSet::new(),
             thinking,
             live,
             &plugin,
@@ -1382,7 +1496,7 @@ mod tests {
                  [\"Running a command\", \"Using Tasks: create\"]",
             ]
         );
-        run.asking = Some("call-c3".to_owned());
+        run.asking = vec!["call-c3".to_owned()];
         assert_eq!(
             lines(&messages, &Thinking::default(), Some(&run), Lang::En)[2],
             "steps-c2: Use|Tasks: create [Waiting] \
@@ -1450,7 +1564,15 @@ mod tests {
         let mut ended = Ended::default();
         let mut words = |messages: &[ChatMessage]| {
             let thinking = Thinking::default();
-            let items = flow(messages, &thinking, None, &|_| None, Lang::En, &mut ended);
+            let items = flow(
+                messages,
+                &HashSet::new(),
+                &thinking,
+                None,
+                &|_| None,
+                Lang::En,
+                &mut ended,
+            );
             let [AiFlowItem::Steps(steps)] = items.as_slice() else {
                 panic!("{items:?}");
             };

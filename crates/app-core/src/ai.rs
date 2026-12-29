@@ -49,6 +49,11 @@ pub mod attachments;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 pub mod browser_pane;
+#[cfg_attr(
+    any(target_os = "ios", target_os = "android"),
+    expect(dead_code, reason = "a phone runs no commands, so no program calls")
+)]
+mod caller;
 mod can_do;
 mod catalog;
 pub(crate) mod chatgpt;
@@ -90,6 +95,7 @@ pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
+mod unsent;
 pub(crate) mod waiting;
 mod web;
 mod yours;
@@ -151,7 +157,7 @@ use plugin_host::{
     AiChat, AiChats, AiFailure, AiMessage, AiMessageKind, AiMessageStatus, AiProvider, AiRequest,
     AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, ServiceError,
 };
-pub use questions::AiQuestion;
+pub use questions::{AiQuestion, AnsweredChoice};
 use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
 pub use tools::{AiToolDetail, AiToolPrompt};
@@ -190,6 +196,9 @@ pub const NEW_CHAT_TITLE: &str = "New chat";
 /// The context window Noura counts on for a model it doesn't know, when
 /// you didn't set the provider's window, in tokens.
 pub const DEFAULT_CONTEXT_WINDOW: u32 = models::FALLBACK_WINDOW;
+
+/// How often a wait for a model's server looks whether you pressed Stop.
+const STOP_CHECK: Duration = Duration::from_millis(200);
 
 /// The longest title a chat's first message gives it, in characters.
 const TITLE_CHARS: usize = 64;
@@ -304,10 +313,12 @@ enum Ask {
     /// Write this message, which you didn't type, such as a trigger's or a
     /// plugin's, to the chat, then answer it.
     Message(String),
-    /// Answer your last message in the chat again.
-    Resume,
-    /// Answer the messages that wait in the chat.
-    Pending,
+    /// Answer your last message in the chat again, or the messages that
+    /// wait there when one `waits`.
+    Resume { waits: bool },
+    /// Answer the messages that wait in the chat. `typed` when you just
+    /// typed the last of them.
+    Pending { typed: bool },
 }
 
 impl Ask {
@@ -352,14 +363,18 @@ struct Record {
     path: Option<String>,
     /// Noura began writing how the run ended to its record.
     settling: bool,
-    /// Its record says how it ended.
+    /// Noura wrote how it ended to its record, or tried to.
     settled: bool,
+    /// How often the disk refused that write since the run ended.
+    refused: u32,
     /// What the run spent, as its machine last counted it.
     spent: run::machine::Spent,
     /// The lease epoch the run is writing under.
     epoch: u64,
     /// The epoch that wrote each step, oldest first.
     step_epochs: Vec<u64>,
+    /// The number of its chat's turn that its file names.
+    turn: Option<u32>,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,
@@ -395,8 +410,13 @@ struct Run {
     tools: Vec<AiToolDefinition>,
     /// The plugins whose tools it offers.
     relies_on: Vec<String>,
-    /// The call that waits for your answer.
+    /// The call whose question you see now.
     asking: Option<String>,
+    /// The calls whose questions wait behind it, in order. A command that
+    /// runs on can ask while the model answers or another call asks.
+    asking_next: std::collections::VecDeque<String>,
+    /// The calls you allowed, so a second press on Allow changes nothing.
+    allowed: HashSet<String>,
     /// Why each of the last answer's calls that ask asks, by call ID.
     asks: HashMap<String, run::gates::Ask>,
     /// The files outside its Orb's `reads` that you let it read.
@@ -440,7 +460,7 @@ struct Run {
     /// Where the running call that asked from inside hears your answer,
     /// by the ID its approval names: a command's new host or a change its
     /// write-back held.
-    inside_asks: HashMap<String, std::sync::mpsc::Sender<bool>>,
+    inside_asks: HashMap<String, InsideAsk>,
     /// How many approvals its calls asked from inside, which names the
     /// next one.
     asked_inside: u32,
@@ -449,10 +469,20 @@ struct Run {
     paused_millis: u64,
     /// You pressed Stop: a command it runs ends.
     stopping: bool,
+    /// Its lease went to another device, or forked: it sends nothing more
+    /// from here.
+    let_go: bool,
     /// It ended, and hasn't looked yet for messages that came meanwhile.
     ending: bool,
     /// It ends for good: no run follows it for messages that wait.
     held: bool,
+    /// Its message is on disk and waits until the run takes it.
+    message_waits: bool,
+    /// Another device took over its chat's turn, so it asks nothing more.
+    taken_over: bool,
+    /// Its message repeats what its Orb is told on every run, as Run now
+    /// does, rather than something someone said.
+    repeats: bool,
     /// The provider you picked for the last message you added to it, which
     /// the run that follows asks when this one ends first.
     next_provider: Option<String>,
@@ -498,6 +528,8 @@ impl Run {
             relies_on: tools::plugins_of(&tools),
             tools,
             asking: None,
+            asking_next: std::collections::VecDeque::new(),
+            allowed: HashSet::new(),
             asks: HashMap::new(),
             outside_reads: HashSet::new(),
             outside_writes: HashSet::new(),
@@ -518,8 +550,12 @@ impl Run {
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
+            let_go: false,
             ending: false,
             held: false,
+            message_waits: false,
+            taken_over: false,
+            repeats: false,
             next_provider: None,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
@@ -539,7 +575,7 @@ impl Run {
             status: self.status,
             text: self.text.clone(),
             message: self.message.clone(),
-            message_written: self.resumed || !self.written.is_empty(),
+            message_written: self.resumed || self.message_waits || !self.written.is_empty(),
             tool_calls: self.tool_calls.clone(),
             failure: self.failure.clone(),
         }
@@ -560,6 +596,64 @@ impl Run {
         self.plugin == plugin || self.relies_on.iter().any(|known| known == plugin)
     }
 
+    /// Show you the question about `call`, behind the one you see now.
+    fn ask(&mut self, call: &str) {
+        self.allowed.remove(call);
+        if self.asking.is_none() {
+            self.asking = Some(call.to_owned());
+        } else {
+            self.asking_next.push_back(call.to_owned());
+        }
+        self.status = AiRunStatus::WaitingForApproval;
+    }
+
+    /// The question about `call` goes, and the next one shows. Returns
+    /// whether it waited.
+    fn unask(&mut self, call: &str) -> bool {
+        if self.asking.as_deref() == Some(call) {
+            self.asking = self.asking_next.pop_front();
+        } else {
+            let before = self.asking_next.len();
+            self.asking_next.retain(|next| next != call);
+            if self.asking_next.len() == before {
+                return false;
+            }
+        }
+        if self.asking.is_none() && self.status == AiRunStatus::WaitingForApproval {
+            self.status = AiRunStatus::Streaming;
+        }
+        true
+    }
+
+    /// Every question goes, and the calls that asked from inside hear that
+    /// you didn't allow them.
+    fn unask_all(&mut self) {
+        self.inside_asks.clear();
+        self.asking_next.clear();
+        if let Some(call) = self.asking.clone() {
+            self.unask(&call);
+        }
+    }
+
+    /// The calls that wait for your answer: the one whose question you see
+    /// first, then those behind it.
+    fn waiting_calls(&self) -> impl Iterator<Item = &String> {
+        self.asking.iter().chain(&self.asking_next)
+    }
+
+    /// Whether the call `call` waits for your answer.
+    fn waits_on(&self, call: &str) -> bool {
+        self.waiting_calls().any(|waiting| waiting == call)
+    }
+
+    /// Why the call `call` asks.
+    fn ask_of(&self, call: &str) -> Option<&run::gates::Ask> {
+        match self.inside_asks.get(call) {
+            Some(inside) => Some(&inside.ask),
+            None => self.asks.get(call),
+        }
+    }
+
     /// Tell its driver `event`.
     fn tell(&self, event: run::machine::Event) {
         if let Some(events) = &self.events {
@@ -568,15 +662,37 @@ impl Run {
     }
 }
 
+/// Why a call you allowed doesn't run: nothing waits for it anymore.
+fn approval_gone() -> AppError {
+    AppError::new("approval_gone", "This run isn't waiting.")
+}
+
+/// A running call that asked you from inside.
+struct InsideAsk {
+    /// Why it asks.
+    ask: run::gates::Ask,
+    /// The tool it asks about, when that isn't the running call's.
+    target: Option<Target>,
+    /// Where it hears your answer.
+    answer: std::sync::mpsc::Sender<bool>,
+    /// The program it asked for, or none when the run's own call asks.
+    caller: Option<Arc<caller::Caller>>,
+}
+
 #[derive(Default)]
 struct State {
     workspace: Option<Arc<Workspace>>,
     runs: HashMap<String, Run>,
+    /// The runs that start now, each with its chat: their records may be on
+    /// disk before `runs` holds them.
+    starting: HashMap<String, String>,
     /// The runs whose tool calls wait for your answers, oldest first.
     approvals: VecDeque<String>,
     /// The chats `create-chat` started whose files aren't written yet:
     /// their first message hasn't gone out.
     new_chats: HashSet<String>,
+    /// Whether Stop all Orbs is at work, so nothing an Orb left starts.
+    stopping_orbs: bool,
     /// By chat: the prompt tokens the provider counted for its last
     /// request, and that request's size in characters.
     counted: HashMap<String, (u64, usize)>,
@@ -596,6 +712,26 @@ struct State {
     browser_waits: Vec<String>,
     /// Staged self-extension proposals waiting for explicit approval.
     proposals: Vec<proposals::SelfExtensionProposal>,
+    /// You allowed a call as the program that waited for it went, so it
+    /// didn't run, and the app hasn't told you yet.
+    allowed_too_late: bool,
+}
+
+impl State {
+    /// The run `run` waits for your answer.
+    fn wait_for_you(&mut self, run: &str) {
+        if !self.approvals.iter().any(|waiting| waiting == run) {
+            self.approvals.push_back(run.to_owned());
+        }
+    }
+
+    /// The run `run` waits for your answer no more, once none of its
+    /// questions is left.
+    fn stop_waiting(&mut self, run: &str) {
+        if self.runs.get(run).is_none_or(|run| run.asking.is_none()) {
+            self.approvals.retain(|waiting| waiting != run);
+        }
+    }
 }
 
 pub(crate) struct Ai {
@@ -668,11 +804,18 @@ pub(crate) struct Ai {
     grants: crate::grants::Grants,
     /// The Orb whose grant the approval sheet shows.
     orb_review: Mutex<Option<String>>,
+    /// Orbs whose inline permission card was dismissed for this session via
+    /// "Don't allow", mapped to the Orb's revision at dismissal time. Cleared
+    /// automatically if the Orb's file changes, the user tries to message/run
+    /// it, or Noura restarts.
+    dismissed_reviews: Mutex<HashMap<String, String>>,
     /// The call you opened on the approval sheet with Details: its run and
     /// its ID.
     approval_sheet: Mutex<Option<(String, String)>>,
     /// A window you work in shows Waiting for you.
     waiting_on_screen: std::sync::Mutex<Vec<waiting::WaitingScope>>,
+    /// Chats and Orbs whose latest turn finished while not currently viewed.
+    unread_finished: Mutex<notices::UnreadFinished>,
     /// What Orbs' notifications already told you.
     notices: Mutex<notices::Sent>,
     /// What you clicked in Orbs' notifications, oldest first, for the next
@@ -698,6 +841,10 @@ pub(crate) struct Ai {
     /// How long each rank among an Orb's executors waits before it takes
     /// a trigger's run.
     rank_wait: Mutex<std::time::Duration>,
+    /// Whose turn it is in the chats of a workspace that syncs.
+    turns: Mutex<run::turns::Turns>,
+    /// Whether you paused the open workspace's sync.
+    sync_paused: Mutex<Option<run::turns::SyncPaused>>,
     /// This device's app data folder, which holds the global `AGENTS.md`.
     app_data: PathBuf,
     /// The runs you started and the messages you typed on this device.
@@ -714,6 +861,10 @@ pub(crate) struct Ai {
     /// The commands runs start, with this computer's sandbox.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     commands: commands::Commands,
+    /// Set as Noura quits. A command starts while its thread reads this, so
+    /// the quit knows every command there is.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    quitting: std::sync::RwLock<bool>,
     /// Orbs' browsers, and each run's.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browsers: browser::Browsers,
@@ -735,6 +886,8 @@ pub(crate) struct Ai {
     composer_place: Mutex<String>,
     /// The files attached to messages you haven't sent.
     drafts: Mutex<attachments::Drafts>,
+    /// The words you wrote in message boxes and haven't sent.
+    unsent: unsent::Unsent,
     /// By chat: the lock of whoever writes to it.
     chat_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Online desktop and runner executors heard via realtime presence.
@@ -764,6 +917,9 @@ pub(crate) struct Ai {
     /// Orbs plugin's page. A runner backend fills this.
     runners: Mutex<Vec<String>>,
 }
+
+/// How long a quit waits for its last signals to go out.
+const KILL_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Drop for Ai {
     /// Wait for the expiry threads, so the workspace's index is free once
@@ -814,14 +970,17 @@ impl Ai {
 
     /// The display language, for what plugins and notifications show as it is.
     pub(crate) fn lang(&self) -> crate::i18n::Lang {
+        crate::i18n::Lang::from_tag(&self.locale())
+    }
+
+    /// The locale that [`Self::lang`] comes from, whose region says how to
+    /// write a time.
+    pub(crate) fn locale(&self) -> String {
         let choice = *self
             .language
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        crate::i18n::Lang::from_tag(&crate::i18n::effective_locale(
-            choice,
-            self.system.locale().as_deref(),
-        ))
+        crate::i18n::effective_locale(choice, self.system.locale().as_deref())
     }
 
     /// [`Self::new`] with the session's profile keys already opened.
@@ -898,8 +1057,10 @@ impl Ai {
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
+            dismissed_reviews: Mutex::new(HashMap::new()),
             approval_sheet: Mutex::new(None),
             waiting_on_screen: std::sync::Mutex::default(),
+            unread_finished: Mutex::new(notices::UnreadFinished::default()),
             notices: Mutex::new(notices::Sent::default()),
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
@@ -910,6 +1071,8 @@ impl Ai {
             run_blob_sites: Mutex::new(None),
             run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
+            turns: Mutex::default(),
+            sync_paused: Mutex::new(None),
             app_data: app_data.to_owned(),
             yours: yours::Yours::load(app_data),
             focus: Mutex::new(None),
@@ -918,6 +1081,8 @@ impl Ai {
             notifier: Mutex::new(None),
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             commands,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            quitting: std::sync::RwLock::new(false),
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browsers: browser::Browsers::default(),
             pane_controller: Mutex::new(None),
@@ -931,6 +1096,7 @@ impl Ai {
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
             drafts: Mutex::default(),
+            unsent: unsent::Unsent::new(app_data),
             chat_locks: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
@@ -993,6 +1159,57 @@ impl Ai {
         *lock(&self.wake) = Some(wake);
     }
 
+    /// Start to end every process Noura runs for the AI, as it quits: the
+    /// commands of the runs, as Stop ends them, and the local MCP servers. A
+    /// call that this cuts off writes nothing more, so the next launch finds
+    /// its run as the quit left it. [`Self::wait_for_processes`] waits for
+    /// what this returns.
+    pub(crate) fn end_processes(self: &Arc<Self>) -> std::sync::mpsc::Receiver<()> {
+        let ai = self.clone();
+        let (sender, ended) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new()
+            .name("quit-processes".to_owned())
+            .spawn(move || {
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                let commands = ai.stop_commands_to_quit();
+                ai.mcp.quit();
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                for command in commands {
+                    let _ = command.join();
+                }
+                drop(ai);
+                drop(sender);
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "the processes of the AI weren't ended");
+        }
+        ended
+    }
+
+    /// Wait until `limit` for the processes to end, and kill what's left.
+    /// Killing can take long too, so the quit waits only for the signals to
+    /// go out.
+    pub(crate) fn wait_for_processes(
+        self: &Arc<Self>,
+        ended: &std::sync::mpsc::Receiver<()>,
+        limit: std::time::Instant,
+    ) {
+        let left = limit.saturating_duration_since(std::time::Instant::now());
+        if ended.recv_timeout(left) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            return;
+        }
+        tracing::warn!("Noura kills the processes of the AI that didn't end");
+        let ai = self.clone();
+        let (sender, killed) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            ai.mcp.kill();
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ai.kill_commands(&sender);
+            drop(sender);
+        });
+        let _ = killed.recv_timeout(KILL_WAIT);
+    }
+
     /// Learn this device's sync ID from `executor` when a run starts.
     pub(crate) fn set_executor(&self, executor: Executor) {
         *lock(&self.executor) = Some(executor);
@@ -1034,6 +1251,13 @@ impl Ai {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn mention_gate(&self) -> Option<run::driver::ToolGate> {
         lock(&self.hooks).mention_search.clone()
+    }
+
+    /// Call `saving` with the ID of each call you allow, before Noura saves
+    /// the approval.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_approval_gate(&self, saving: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).saving = saving;
     }
 
     /// Call `answered` with each tool call's tool name once it returns,
@@ -1180,8 +1404,12 @@ impl Ai {
             .as_ref()
             .map(|workspace| orbs::left_running(&workspace.shared_engine()))
             .unwrap_or_default();
+        let id = workspace
+            .as_ref()
+            .map(|workspace| workspace.id().to_owned());
         state.workspace = workspace;
         drop(state);
+        self.unsent.open(id.as_deref());
         *lock(&self.drawn) = drawn::Drawn::default();
         if let Ok(store) = self.store() {
             for operation in operations {
@@ -1221,15 +1449,21 @@ impl Ai {
         let ai = Arc::downgrade(self);
         let started = std::thread::Builder::new()
             .name("ai-expiry".to_owned())
-            .spawn(move || match workspace.shared_engine().expire_chats(&now) {
-                Ok(expired) if !expired.is_empty() => {
-                    tracing::info!(count = expired.len(), "expired chats went to the trash");
-                    if let Some(ai) = Weak::upgrade(&ai) {
-                        ai.changed();
+            .spawn(move || {
+                let engine = workspace.shared_engine();
+                match engine.expire_chats(&now) {
+                    Ok(expired) if !expired.is_empty() => {
+                        tracing::info!(count = expired.len(), "expired chats went to the trash");
+                        if let Some(ai) = Weak::upgrade(&ai) {
+                            ai.changed();
+                        }
                     }
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(code = %error.code, "expired chats stayed"),
                 }
-                Ok(_) => {}
-                Err(error) => tracing::warn!(code = %error.code, "expired chats stayed"),
+                if let Some(ai) = Weak::upgrade(&ai) {
+                    ai.forget_unsent_words(&engine);
+                }
             });
         match started {
             Ok(thread) => {
@@ -1550,14 +1784,15 @@ impl Ai {
 
     /// Whether the call `call` of the run `run` may use `tool` of the MCP
     /// server `server` with `arguments`: it asks you when the run's Orb or
-    /// the tool needs it. The model reaches a server through a command or
-    /// through `mcp_call`, and both come here.
+    /// the tool needs it. The model reaches a server through a command, whose
+    /// `caller` waits for the answer, or through `mcp_call`, and both come
+    /// here.
     pub(super) fn approve_server_call(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
         (orb_id, allowed): (Option<&str>, &[String]),
-        call: &str,
+        (call, caller): (&str, Option<&Arc<caller::Caller>>),
         (server, tool, arguments): (&str, &str, &serde_json::Value),
     ) -> Result<(), (u16, String)> {
         let allowed = self.mcp_still_allowed(engine, orb_id, allowed);
@@ -1595,7 +1830,8 @@ impl Ai {
             name: mcp::CALL_TOOL.to_owned(),
             arguments: arguments.clone(),
         };
-        if !self.ask_inside_showing(engine, run, &asked, reason, Some((arguments, facts.schema))) {
+        let shown = Some((arguments, facts.schema));
+        if !self.ask_inside_for(engine, run, &asked, reason, shown, caller) {
             return Err((403, "This MCP call was denied.".to_owned()));
         }
         if !facts.accepted {
@@ -1605,21 +1841,26 @@ impl Ai {
     }
 
     /// Note that the run `run` calls a tool of `server`. One that runs on
-    /// this computer may read any file, so it counts as having read every
-    /// restricted folder.
+    /// this computer may read and write any file, so it counts as having
+    /// read every restricted folder, and what it writes waits for you, as
+    /// with a command outside the sandbox.
     fn take_server_reads(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
         server: &str,
     ) -> Result<(), (u16, String)> {
-        let here = self.mcp.configs().into_iter().any(|config| {
-            config.id == server && matches!(config.transport, mcp::McpTransport::Stdio { .. })
-        });
+        let here = self
+            .mcp
+            .configs()
+            .into_iter()
+            .any(|config| config.id == server && config.transport.is_on_this_computer());
         if !here {
             return Ok(());
         }
-        self.take_restricted(engine, run, &engine.restricted_folders())
+        let all = engine.restricted_folders();
+        self.take_restricted(engine, run, &all)
+            .and_then(|()| engine.begin_loose(run, &all))
             .map_err(|error| {
                 tracing::warn!(code = %error.code, "a server's tool didn't run: no mark");
                 (502, "Noura couldn't run this tool.".to_owned())
@@ -1735,7 +1976,7 @@ impl Ai {
                     engine,
                     run,
                     (orb_id, &allowed),
-                    &call.id,
+                    (&call.id, None),
                     (server, tool, &args),
                 ) {
                     Ok(()) => {}
@@ -1750,8 +1991,10 @@ impl Ai {
                 let allowed = self.mcp_still_allowed(engine, orb_id, &allowed);
                 (
                     Some(format!("{server}/{tool}")),
-                    self.runtime
-                        .block_on(self.mcp.call(&allowed, server, tool, args)),
+                    self.runtime.block_on(
+                        self.mcp
+                            .call(&allowed, server, tool, args, &|| self.may_send(run)),
+                    ),
                 )
             }
             _ => {
@@ -1829,18 +2072,17 @@ impl Ai {
                 .runs
                 .values()
                 .filter(|run| run.orb.is_none())
-                .filter_map(|run| {
-                    let call = run.asking.clone()?;
-                    let ask = run.asks.get(&call)?;
-                    (ask.reason == approvals::Reason::AskMode).then(|| (run.id.clone(), call))
+                .flat_map(|run| {
+                    run.waiting_calls()
+                        .filter(|call| {
+                            run.ask_of(call)
+                                .is_some_and(|ask| ask.reason == approvals::Reason::AskMode)
+                        })
+                        .map(|call| (run.id.clone(), call.clone()))
                 })
                 .collect();
             for (run, call) in waiting {
-                if self.answered(&run, &call)
-                    && let Some(found) = lock(&self.state).runs.get(&run)
-                {
-                    found.tell(run::machine::Event::Approved(call));
-                }
+                self.give_answer(&run, &call, true);
             }
         }
         self.changed();
@@ -1876,8 +2118,7 @@ impl Ai {
             let prompt = state
                 .runs
                 .get(&run)
-                .and_then(|run| prompt_of(run, self.lang()))
-                .filter(|prompt| prompt.call == call);
+                .and_then(|run| prompt_for(run, &call, self.lang()));
             if prompt.is_some() {
                 return prompt;
             }
@@ -1899,8 +2140,7 @@ impl Ai {
             state
                 .runs
                 .get(run)
-                .and_then(|run| prompt_of(run, self.lang()))
-                .is_some_and(|prompt| prompt.call == call)
+                .is_some_and(|run| prompt_for(run, call, self.lang()).is_some())
         };
         if waits {
             *lock(&self.approval_sheet) = Some((run.to_owned(), call.to_owned()));
@@ -1909,9 +2149,73 @@ impl Ai {
         waits
     }
 
-    /// Note where a window you work in shows Waiting for you.
+    /// Note where a window you work in shows Waiting for you, clearing any
+    /// unread finished badge for conversations visible right now, promoting
+    /// their unread divider to viewing state, and clearing dividers once you
+    /// navigate away.
     pub(crate) fn set_waiting_on_screen(&self, shown: Vec<waiting::WaitingScope>) {
+        let visible: Vec<&str> = shown
+            .iter()
+            .filter_map(|scope| match scope {
+                waiting::WaitingScope::In(id) => Some(id.as_str()),
+                waiting::WaitingScope::All => None,
+            })
+            .collect();
+        let changed = lock(&self.unread_finished).sync_visible(&visible);
         *lock(&self.waiting_on_screen) = shown;
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// Whether `id` on `page_id` (Chat or Orbs) has an unread finished turn.
+    pub(crate) fn is_unread_finished(&self, page_id: &str, id: &str) -> bool {
+        lock(&self.unread_finished).contains(page_id, id)
+    }
+
+    /// Whether any conversation on `page_id` (Chat or Orbs) has an unread finished turn.
+    pub(crate) fn has_unread_finished(&self, page_id: &str) -> bool {
+        lock(&self.unread_finished).any_on(page_id)
+    }
+
+    /// The first unread message ID in conversation `id` to place the
+    /// `——— Unread ———` divider above, if any.
+    pub(crate) fn unread_divider(&self, id: &str) -> Option<String> {
+        lock(&self.unread_finished).divider(id)
+    }
+
+    /// Clear any unread badge and thread divider for `id` (e.g. on user reply).
+    pub(crate) fn clear_unread_divider(&self, id: &str) {
+        if lock(&self.unread_finished).clear_all(id) {
+            self.changed();
+        }
+    }
+
+    /// Mark `id` on `page_id` as having finished a turn unread unless it is
+    /// currently visible in a focused window.
+    pub(crate) fn mark_finished_unread(
+        &self,
+        page_id: &str,
+        id: &str,
+        first_unread: Option<String>,
+    ) {
+        let shown = lock(&self.waiting_on_screen)
+            .iter()
+            .any(|scope| matches!(scope, waiting::WaitingScope::In(open) if open == id));
+        if shown {
+            return;
+        }
+        if lock(&self.unread_finished).mark(page_id, id.to_owned(), first_unread) {
+            self.changed();
+        }
+    }
+
+    /// Clear any unread finished mark for `id`.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn clear_finished_unread(&self, id: &str) {
+        if lock(&self.unread_finished).clear_all(id) {
+            self.changed();
+        }
     }
 
     /// Show `prompt` as the approval sheet until you answer it.
@@ -1930,12 +2234,8 @@ impl Ai {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for id in &state.approvals {
             id.hash(&mut hasher);
-            if let Some(prompt) = state
-                .runs
-                .get(id)
-                .and_then(|run| prompt_of(run, self.lang()))
-            {
-                prompt.call.hash(&mut hasher);
+            if let Some(run) = state.runs.get(id) {
+                run.waiting_calls().for_each(|call| call.hash(&mut hasher));
             }
         }
         for question in &state.questions {
@@ -1966,7 +2266,11 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
+                .filter_map(|id| state.runs.get(id))
+                .flat_map(|run| {
+                    run.waiting_calls()
+                        .filter_map(|call| prompt_for(run, call, self.lang()))
+                })
                 .collect()
         };
         if let Ok(engine) = self.engine() {
@@ -2102,7 +2406,8 @@ impl Ai {
     /// the call honours it too; Always adds the call's target to the Orb's
     /// file and signs a grant for it in the same step. The call runs once
     /// you allowed it, even when the record couldn't be written. An answer
-    /// about a call that no longer asks changes nothing.
+    /// about a call that no longer asks changes nothing, and allowing one
+    /// says that it's gone.
     pub(crate) fn answer_approval(
         &self,
         run: &str,
@@ -2124,11 +2429,27 @@ impl Ai {
             }
         }
         let ask = {
-            let state = lock(&self.state);
-            match state.runs.get(run) {
-                Some(found) if found.asking.as_deref() == Some(call) => {
-                    found.asks.get(call).cloned()
+            let mut state = lock(&self.state);
+            match state.runs.get_mut(run) {
+                // You pressed Allow twice, and the first press counts.
+                Some(found) if scope.is_some() && found.allowed.contains(call) => return Ok(()),
+                Some(found) if found.waits_on(call) => {
+                    if scope.is_some() {
+                        let inside = found.inside_asks.get(call);
+                        if let Some(caller) = inside.and_then(|inside| inside.caller.as_ref()) {
+                            if !caller.waits() {
+                                // The question goes as its call looks next.
+                                return Err(approval_gone());
+                            }
+                            // Before Noura saves the approval, which takes a
+                            // moment: the caller can go meanwhile.
+                            caller.allow();
+                        }
+                        found.allowed.insert(call.to_owned());
+                    }
+                    found.ask_of(call).cloned()
                 }
+                Some(_) if scope.is_some() => return Err(approval_gone()),
                 Some(_) => return Ok(()),
                 None => None,
             }
@@ -2145,7 +2466,7 @@ impl Ai {
                 .into_iter()
                 .find(|pending| pending.run_id == run && pending.call_id == call)
             else {
-                return Ok(());
+                return scope.map_or(Ok(()), |_| Err(approval_gone()));
             };
             let Some(arguments) = pending.arguments_digest() else {
                 return Err(AppError::new(
@@ -2190,6 +2511,13 @@ impl Ai {
         }
         let mut kept = Ok(());
         if let (Some(scope), Some(ask)) = (scope, &ask) {
+            #[cfg(feature = "test-hooks")]
+            {
+                let saving = lock(&self.hooks).saving.clone();
+                if let Some(saving) = saving {
+                    saving(call);
+                }
+            }
             kept = self.keep_approval(ask, scope);
             if let Err(error) = &kept {
                 tracing::warn!(code = %error.code, "an approval wasn't kept");
@@ -2199,26 +2527,75 @@ impl Ai {
         if let Ok(engine) = self.engine() {
             self.clear_pending_ask(&engine, run, call);
         }
-        if self.answered(run, call) {
-            let mut state = lock(&self.state);
-            if let Some(found) = state.runs.get_mut(run) {
-                // A call that asked from inside hears the answer itself;
-                // the machine hears about the calls it gated.
-                match found.inside_asks.remove(call) {
-                    Some(inside) => {
-                        let _ = inside.send(scope.is_some());
-                    }
-                    None => found.tell(if scope.is_some() {
-                        run::machine::Event::Approved(call.to_owned())
-                    } else {
-                        run::machine::Event::Denied(call.to_owned())
-                    }),
-                }
-            }
-        }
+        self.give_answer(run, call, scope.is_some());
         self.changed();
         self.redraw_run(run);
         kept
+    }
+
+    /// Tell the call `call` of the run `run` whether you allowed it, if it
+    /// still asks. One that asked from inside hears it itself, and the
+    /// machine hears about the calls it gated.
+    fn give_answer(&self, run: &str, call: &str, allowed: bool) {
+        let mut state = lock(&self.state);
+        let Some(found) = state.runs.get_mut(run) else {
+            return;
+        };
+        if !found.unask(call) {
+            return;
+        }
+        match found.inside_asks.remove(call) {
+            Some(inside) => {
+                let _ = inside.answer.send(allowed);
+            }
+            None => found.tell(if allowed {
+                run::machine::Event::Approved(call.to_owned())
+            } else {
+                run::machine::Event::Denied(call.to_owned())
+            }),
+        }
+        state.stop_waiting(run);
+    }
+
+    /// Whether Noura still holds the run `run` here and you haven't stopped
+    /// it.
+    pub(crate) fn run_works(&self, run: &str) -> bool {
+        lock(&self.state)
+            .runs
+            .get(run)
+            .is_some_and(|run| !run.stopping && !run.let_go)
+    }
+
+    /// Whether a call that a command of the run `run` makes asks you now,
+    /// where `calls` are the command's.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn asks_inside(&self, run: &str, calls: &Arc<caller::CommandCalls>) -> bool {
+        lock(&self.state).runs.get(run).is_some_and(|run| {
+            run.inside_asks.values().any(|inside| {
+                inside
+                    .caller
+                    .as_ref()
+                    .is_some_and(|caller| caller.is_of(calls))
+            })
+        })
+    }
+
+    /// Note that a call of the run `run` that you allowed didn't run, unless
+    /// you stopped the run yourself.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub(in crate::ai) fn note_allowed_too_late(&self, run: &str) {
+        let mut state = lock(&self.state);
+        if state.runs.get(run).is_some_and(|run| run.stopping) {
+            return;
+        }
+        state.allowed_too_late = true;
+        drop(state);
+        self.changed();
+    }
+
+    /// Why a call you allowed since the last look didn't run, if one didn't.
+    pub(crate) fn take_allowed_too_late(&self) -> Option<AppError> {
+        std::mem::take(&mut lock(&self.state).allowed_too_late).then(approval_gone)
     }
 
     /// Keep your approval of `ask` for `scope`: a signed record, or for
@@ -2265,15 +2642,9 @@ impl Ai {
         let Some(found) = state.runs.get_mut(run) else {
             return false;
         };
-        if found.asking.as_deref() != Some(call) {
-            return false;
-        }
-        found.asking = None;
-        if found.status == AiRunStatus::WaitingForApproval {
-            found.status = AiRunStatus::Streaming;
-        }
-        state.approvals.retain(|waiting| waiting != run);
-        true
+        let waited = found.unask(call);
+        state.stop_waiting(run);
+        waited
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
@@ -2294,7 +2665,7 @@ impl Ai {
                     // The stream stops as soon as it starts.
                     None => run.stop_requested = true,
                 }
-                run.asking = None;
+                run.unask_all();
                 run.tell(run::machine::Event::Interrupt);
                 plugins.push(run.plugin.clone());
             }
@@ -2354,6 +2725,7 @@ impl Ai {
         if request.message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        self.clear_unread_divider(&request.chat);
         // Noura picks a run's tools itself: the tools a request names
         // only need to be well formed.
         check_tools(&request.tools)?;
@@ -2414,12 +2786,27 @@ impl Ai {
                 "Noura takes up an Orb's runs by itself.".to_owned(),
             ));
         }
+        // A quit left a run here that Noura is about to take up: go on with
+        // that one now, so no second run answers the same message.
+        if matches!(self.works_in(chat), Some(None)) {
+            self.take_up_left_runs(&engine);
+            match self.works_in(chat) {
+                Some(Some(run)) => return self.read_run(&run),
+                Some(None) => {
+                    return Err(ServiceError::Failed(
+                        "This chat is still answering your last message.".to_owned(),
+                    ));
+                }
+                None => {}
+            }
+        }
         if !read.messages.iter().any(|message| {
             message.kind == ChatMessageKind::User && message.status == ChatMessageStatus::Completed
         }) {
             return Err(nothing());
         }
-        self.begin_run(plugin, chat, provider, Ask::Resume)
+        let waits = !self.waiting_among(chat, &read.messages).is_empty();
+        self.begin_run(plugin, chat, provider, Ask::Resume { waits })
     }
 
     /// Start a plain chat's run of `plugin` in `chat`, a run of the default
@@ -2452,7 +2839,7 @@ impl Ai {
                 plugin,
                 chat,
                 &provider.id,
-                matches!(ask, Ask::Resume),
+                matches!(ask, Ask::Resume { .. }),
                 tools,
             );
             // A plain chat works in the folder of the note you had open
@@ -2468,15 +2855,23 @@ impl Ai {
         // continue.
         self.cancel_waiting(&engine, chat);
         self.launch(&id, &engine, ask);
-        self.read_run(&id)
+        Ok(self.launched_run(&id, chat, &provider.id))
+    }
+
+    /// The run `id` in `chat`, which just started and asks `provider`. It's
+    /// gone already when another device answers in the chat, and its message
+    /// waits there.
+    fn launched_run(&self, id: &str, chat: &str, provider: &str) -> AiRun {
+        self.read_run(id)
+            .unwrap_or_else(|_| self.queued_ai_run(id, chat, provider))
     }
 
     /// Write the message of the run `id`, unless it answers your last one
     /// again, and for a plain chat its record beside the chat, then drive
     /// it.
     fn launch(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
-        let (chat, plain, plugin) = match lock(&self.state).runs.get(id) {
-            Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
+        let chat = match lock(&self.state).runs.get(id) {
+            Some(run) => run.chat.clone(),
             None => return,
         };
         if !self.may_drive(id) {
@@ -2486,10 +2881,110 @@ impl Ai {
         }
         let held = self.lease_epoch(id).unwrap_or(0);
         self.set_run_epoch(id, held);
+        // Another device of yours may answer in this chat, so the run waits
+        // for the chat's turn. Nobody else knows a new chat yet.
+        let new = lock(&self.state).new_chats.contains(&chat);
+        if !new && self.turn_site().is_some() && !self.has_turn(&chat) {
+            self.launch_in_turn(id, engine, &chat, ask);
+        } else {
+            self.launch_now(id, engine, ask);
+        }
+    }
+
+    /// Write the message of the run `id` in `chat`, which waits there, and
+    /// answer it once the chat's turn is this device's. When another device
+    /// has it, the message is that one's to answer.
+    fn launch_in_turn(
+        self: &Arc<Self>,
+        id: &str,
+        engine: &Arc<WorkspaceEngine>,
+        chat: &str,
+        ask: Ask,
+    ) {
+        let repeats = lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.repeats);
+        let typed = matches!(ask, Ask::Typed(_));
+        let ask = match ask {
+            Ask::Typed(message) | Ask::Message(message) if !repeats => {
+                if let Err(error) = self.write_waiting(id, engine, chat, &message) {
+                    if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                        run.held = true;
+                    }
+                    self.fail(id, &error);
+                    return;
+                }
+                Ask::Pending { typed }
+            }
+            ask => ask,
+        };
+        let ai = self.clone();
+        let (run, engine, chat) = (id.to_owned(), engine.clone(), chat.to_owned());
+        let started = std::thread::Builder::new()
+            .name("ai-turn".to_owned())
+            .spawn(move || {
+                let turn = ai.take_turn(&engine, &chat);
+                let open = ai
+                    .engine()
+                    .is_ok_and(|current| Arc::ptr_eq(&current, &engine));
+                if !open || !lock(&ai.state).runs.contains_key(&run) {
+                    ai.end_turn(&chat);
+                } else if turn == run::turns::Turn::Mine {
+                    ai.launch_now(&run, &engine, ask);
+                } else {
+                    ai.leave_to_another(&run, &engine, &chat);
+                }
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "an AI run's thread didn't start");
+            self.fail(id, &incomplete());
+        }
+    }
+
+    /// The run `id` in `chat` starts nothing, as another device of yours
+    /// has the turn: what waits in the chat is that device's to answer.
+    fn leave_to_another(self: &Arc<Self>, id: &str, engine: &WorkspaceEngine, chat: &str) {
+        let record = {
+            // A message added to the run meanwhile lands before it goes.
+            let writes = self.chat_writes(chat);
+            let _writing = lock(&writes);
+            let Some(run) = lock(&self.state).runs.remove(id) else {
+                return;
+            };
+            let provider = run.next_provider.clone().unwrap_or(run.provider.clone());
+            let orb = run.orb.as_ref().map(|job| job.orb_id.clone());
+            self.wait_for_turn(&run.plugin, chat, &provider, orb);
+            self.redraw(&run.plugin);
+            run.record
+        };
+        if let Some(record) = record {
+            let finished = self.system.now().to_string();
+            let changes = orbs::stopped_while_queued(finished);
+            if let Err(error) = orbs::update_record(engine, id, record.path.as_deref(), &changes) {
+                tracing::warn!(code = %error.code, "a run that never started kept its record");
+            }
+        }
+        self.end_lease(id, &run::machine::Ending::Cancelled);
+        self.changed();
+    }
+
+    /// [`Self::launch`] for a run that has its chat's turn.
+    fn launch_now(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
+        let (chat, plain, plugin) = match lock(&self.state).runs.get(id) {
+            Some(run) => (run.chat.clone(), run.orb.is_none(), run.plugin.clone()),
+            None => return,
+        };
+        // You asked for an answer, whatever another device did: its files may
+        // never come.
+        let asked = matches!(
+            ask,
+            Ask::Typed(_) | Ask::Resume { .. } | Ask::Pending { typed: true }
+        );
         let written = (|| {
             let message = match &ask {
                 Ask::Typed(message) | Ask::Message(message) => Some(message.as_str()),
-                Ask::Pending | Ask::Resume => None,
+                Ask::Pending { .. } | Ask::Resume { .. } => None,
             };
             let sources = self.start_sources(engine, &chat, None, &plugin, message, None)?;
             self.take_restricted(engine, id, &sources)?;
@@ -2497,23 +2992,31 @@ impl Ai {
             // Before it takes what waits, which may end that.
             match &ask {
                 Ask::Typed(_) => self.starts_yours(id),
-                Ask::Resume => self.retries_yours(id, &plugin, engine, &chat),
-                Ask::Message(_) | Ask::Pending => {}
+                Ask::Resume { .. } => self.retries_yours(id, &plugin, engine, &chat),
+                Ask::Message(_) | Ask::Pending { .. } => {}
             }
             // What waits in the chat came before this message.
             let given = if lock(&self.state).new_chats.contains(&chat) {
                 Vec::new()
             } else {
-                self.give_pending(id, engine, &chat)?
+                if asked {
+                    self.answer_again(engine, &chat);
+                }
+                self.give_pending(id, engine, &chat, !asked)?
             };
             let title = match ask {
                 Ask::Typed(message) | Ask::Message(message) => {
                     self.write_message(id, engine, &chat, &message)?;
                     Some(chat_title(&message))
                 }
-                Ask::Pending if given.is_empty() => return Ok(false),
-                Ask::Pending | Ask::Resume => {
-                    if matches!(ask, Ask::Pending) {
+                Ask::Pending { .. } if given.is_empty() => return Ok(false),
+                // What waited has its answer since, or isn't yours, and no
+                // answer was cut off.
+                Ask::Resume { waits: true } if given.is_empty() && is_answered(engine, &chat)? => {
+                    return Ok(false);
+                }
+                Ask::Pending { .. } | Ask::Resume { .. } => {
+                    if matches!(ask, Ask::Pending { .. }) {
                         self.answers_yours(id, &given);
                     }
                     given.first().map(|message| chat_title(&message.content))
@@ -2534,6 +3037,7 @@ impl Ai {
                 }
                 self.settle_record(id);
                 self.redraw_run(id);
+                self.end_turn_of(id);
                 self.follow_up(id, &run::machine::Ending::Cancelled);
             }
             Err(error) => {
@@ -2666,17 +3170,39 @@ impl Ai {
     }
 
     /// The context window of `provider`'s model: the one you set, the
-    /// model's own as the list of models or Noura knows it, or
-    /// [`DEFAULT_CONTEXT_WINDOW`].
-    fn window(&self, provider: &AiProviderConfig) -> u32 {
+    /// model's own as the list of models or Noura knows it, the one its
+    /// server `reported`, or [`DEFAULT_CONTEXT_WINDOW`].
+    fn window(&self, provider: &AiProviderConfig, reported: Option<u32>) -> u32 {
         models::context_window(
             &self.model_list(),
             &provider.kind,
             provider.endpoint.as_deref(),
             &provider.model,
             provider.context_window,
-            None,
+            reported,
         )
+    }
+
+    /// The context window the server of `provider` runs its model with, when
+    /// it says and you set none. Loading a model can take a while, so Stop
+    /// ends the wait.
+    fn reported_window(&self, id: &str, provider: &AiProviderConfig) -> Option<u32> {
+        if provider.context_window.is_some() {
+            return None;
+        }
+        let client = lock(&self.client).clone();
+        self.runtime.block_on(async {
+            let mut asked = client.context_window(provider);
+            loop {
+                if let Ok(window) = tokio::time::timeout(STOP_CHECK, &mut asked).await {
+                    return window;
+                }
+                let state = lock(&self.state);
+                if state.runs.get(id).is_none_or(|run| run.stop_requested) {
+                    return None;
+                }
+            }
+        })
     }
 
     /// Whether `request`, offering `tools`, holds more than `limit` tokens.
@@ -2894,6 +3420,7 @@ impl Ai {
         }
         self.settle_record(id);
         self.redraw_run(id);
+        self.end_turn_of(id);
         self.follow_up(id, &run::machine::Ending::Failed(error_code(error)));
     }
 
@@ -2947,7 +3474,7 @@ impl Ai {
                         run.stop_requested = true;
                     }
                     run.stopping = true;
-                    run.asking = None;
+                    run.unask_all();
                     run.tell(run::machine::Event::Stop);
                     let operation = run.operation.clone();
                     state.approvals.retain(|waiting| waiting != id);
@@ -3844,7 +4371,7 @@ fn failure_of(error: &CoreError) -> AiFailure {
         run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {
             local_core::ErrorCategory::Provider | local_core::ErrorCategory::Transient => {
-                "The provider couldn't answer. Try again."
+                "The provider couldn't answer. Send a message to continue."
             }
             local_core::ErrorCategory::Filesystem | local_core::ErrorCategory::Permission => {
                 "Noura couldn't write to this chat's files."
@@ -3895,20 +4422,32 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
     }
 }
 
-/// The approval sheet for the call the run `run` waits on, if one does.
+/// The approval sheet for the call the run `run` waits on, if one does. Of
+/// several, it's the one whose question came first.
 fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
-    let call = run.asking.as_ref()?;
-    let ask = run.asks.get(call)?;
+    prompt_for(run, run.asking.as_ref()?, lang)
+}
+
+/// The approval sheet for the call `call` of the run `run`, while it waits
+/// for your answer.
+fn prompt_for(run: &Run, call: &str, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
+    if !run.waits_on(call) {
+        return None;
+    }
+    let ask = run.ask_of(call)?;
     // An approval a running call asked from inside shows that call.
-    let model_call = ask.inside.as_ref().unwrap_or(call);
-    let target = run
-        .targets
-        .get(call)
+    let model_call = ask.inside.as_deref().unwrap_or(call);
+    let inside = run.inside_asks.get(call);
+    let command = inside
+        .and_then(|inside| inside.caller.as_ref())
+        .and_then(|caller| caller.command());
+    let target = inside
+        .and_then(|inside| inside.target.as_ref())
+        .or_else(|| command.map(|(_, target)| target))
         .or_else(|| run.targets.get(model_call))?;
-    let asked = run
-        .tool_calls
-        .iter()
-        .find(|known| &known.id == model_call)?;
+    let asked = command
+        .map(|(call, _)| call)
+        .or_else(|| run.tool_calls.iter().find(|known| known.id == model_call))?;
     let asked = plugin_tools::inner(target, asked);
     let schema = if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
         run.tools
@@ -3945,7 +4484,7 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     Some(AiToolPrompt {
         run: run.id.clone(),
         chat: run.chat.clone(),
-        call: call.clone(),
+        call: call.to_owned(),
         title: ask.action.clone(),
         heading: heading.clone(),
         orb: ask.orb_title.clone(),
@@ -4073,6 +4612,15 @@ fn cancelled() -> CoreError {
         "The AI run ended before its request left",
         "ai_run",
     )
+}
+
+/// Whether the last message of `chat` that doesn't wait is a whole answer.
+fn is_answered(engine: &WorkspaceEngine, chat: &str) -> Result<bool, CoreError> {
+    let messages = engine.read_chat(chat)?.messages;
+    let last = messages.iter().rfind(|message| !message.pending());
+    Ok(last.is_some_and(|last| {
+        last.kind == ChatMessageKind::Assistant && last.status == ChatMessageStatus::Completed
+    }))
 }
 
 fn incomplete() -> CoreError {

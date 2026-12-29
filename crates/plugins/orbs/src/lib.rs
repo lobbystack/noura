@@ -19,7 +19,10 @@ mod sources;
 #[path = "../../chat/src/steps.rs"]
 mod steps;
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 
 use plugin_sdk::{
     Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin,
@@ -32,12 +35,21 @@ use schemas::{ORB, ORB_RUN, ORB_RUN_SCHEMA, ORB_SCHEMA};
 /// The Orbs page.
 const PAGE: &str = "orbs";
 
+/// Which sub-view the Orb's right side panel shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PanelView {
+    Profile,
+    Activity,
+}
+
 /// What the Orbs page remembers between calls.
 struct State {
     /// The custom Orb the page shows, if one is picked.
     orb: Option<String>,
     /// Whether the Orb's side panel shows.
     panel: bool,
+    /// Which sub-view the Orb's side panel shows.
+    panel_view: PanelView,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
     /// Text restored to an Orb's message box after a send didn't go out, by
@@ -50,28 +62,29 @@ struct State {
     notice: Option<String>,
     /// Why the last change in the side panel failed.
     panel_notice: Option<String>,
-    /// The Orb being renamed in the sidebar and its revision.
-    renaming_orb: Option<(String, String)>,
+    /// The Orb being renamed in the sidebar, by stable ID.
+    renaming_orb: Option<String>,
     /// A field to name a new Orb shows: in the sidebar, or on the page
     /// while there's no Orb.
     naming: bool,
     /// Why the last Orb creation or sidebar action failed.
     sidebar_notice: Option<String>,
-    /// Choices of the pending question, by button node ID.
-    choices: BTreeMap<String, String>,
     /// The run opened in the run view, if any.
     run: Option<String>,
     /// The run whose page is open and which has a message of yours waiting,
     /// with its chat.
     follows: Option<(String, String)>,
-    /// Whether the Suggested section shows every suggestion.
-    suggestion_open: bool,
+    /// The Orb whose Activity lists every run.
+    all_runs: Option<String>,
+    /// Orbs whose Suggested section you hid in this session.
+    suggested_hidden: BTreeSet<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
-    // An Orb's settings show beside its chat until you close them.
+    // An Orb's profile shows beside its chat until you close it.
     panel: true,
+    panel_view: PanelView::Profile,
     runs: BTreeMap::new(),
     drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),
@@ -80,10 +93,10 @@ static STATE: Mutex<State> = Mutex::new(State {
     renaming_orb: None,
     naming: false,
     sidebar_notice: None,
-    choices: BTreeMap::new(),
     run: None,
     follows: None,
-    suggestion_open: false,
+    all_runs: None,
+    suggested_hidden: BTreeSet::new(),
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -164,7 +177,7 @@ impl Plugin for OrbsPlugin {
         {
             let mut state = state();
             state.orb = Some(opening.orb);
-            state.run = Some(opening.run);
+            state.run = (!opening.run.is_empty()).then_some(opening.run);
             state.notice = None;
         }
     }

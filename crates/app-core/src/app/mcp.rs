@@ -1,5 +1,6 @@
-//! Settings' AI tools section: the MCP configuration for the open
-//! workspace, its Copy button and Test connection.
+//! Settings' Other AI apps section, `ai-tools` in code: the MCP
+//! configuration for the open workspace, which Copy puts on the clipboard,
+//! and Test connection.
 
 use std::{
     path::PathBuf,
@@ -24,7 +25,7 @@ impl App {
         self.mcp = Some(McpServer { program, probe });
         self.register_settings_section(
             settings_section::AI_TOOLS,
-            "External tools",
+            "Other AI apps",
             SettingsGroup::Workspace,
         );
     }

@@ -794,7 +794,7 @@ struct WrapEntry {
 }
 
 /// Passes a laid-out wrap unit survives without a use.
-const WRAP_KEEP_PASSES: u64 = 120;
+pub(crate) const WRAP_KEEP_PASSES: u64 = 120;
 
 /// Wrap units laid out in recent passes, so a frame that draws the same
 /// text the same way, such as a caret's blink or a scroll, paints and

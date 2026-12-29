@@ -16,12 +16,12 @@ use egui::{Event, ImeEvent, Key, Modifiers, Pos2, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
 use crate::support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
+    FakePicker, FakeSystem, create_workspace, harness_on, harness_with,
     images::png_at,
     kit::{Ui, open_orb, open_page},
     orbs::{say, scripted, write_file},
     plugins::{self, CHAT, ORBS},
-    press, press_with, set_up_provider, settle, wait_until,
+    press, press_with, set_up_provider, settle, test_window, wait_until,
 };
 
 pub const CHAT_BOX: &str = "Ask anything";
@@ -110,8 +110,12 @@ impl Desk {
         drop(self.harness);
         let system = FakeSystem::new(Platform::current());
         let app_data = self.folders.0.path();
-        let mut harness = harness_with(app_data, self.picker.clone(), system);
-        harness.state_mut().app_mut().set_ai_client(client);
+        // Drawing the window can take longer than Noura waits before it takes
+        // up what a quit left, so the hold comes first.
+        let mut harness = harness_on(app_data, self.picker.clone(), system, |app| {
+            app.hold_orb_checks();
+            app.set_ai_client(client);
+        });
         settle(&mut harness);
         Self { harness, ..self }
     }
@@ -1160,4 +1164,139 @@ fn a_copied_mention_pastes_as_a_mention() {
     desk.wait_for_answer();
     let said = desk.said().remove(0);
     assert_eq!(said, "So: Read [[Garlic]] Read [[Garlic]] and Garlic");
+}
+
+/// Everything under `folder` whose bytes hold `words`.
+fn files_with(folder: &Path, words: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_with(&path, words));
+        } else if std::fs::read(&path).is_ok_and(|bytes| {
+            bytes
+                .windows(words.len())
+                .any(|part| part == words.as_bytes())
+        }) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn open_chat(desk: &mut Desk, chat: &str) {
+    desk.harness
+        .get_by_role_and_label(Role::ListBox, "Chats")
+        .get_by_role_and_label(Role::ListBoxOption, chat)
+        .click();
+    settle(&mut desk.harness);
+}
+
+fn new_chat(desk: &mut Desk) {
+    desk.harness
+        .get_by_role_and_label(Role::Button, "New chat")
+        .click();
+    settle(&mut desk.harness);
+}
+
+#[test]
+fn what_you_havent_sent_is_still_in_its_box_after_a_restart() {
+    let Some(mut desk) = chat() else { return };
+    desk.type_in(CHAT_BOX, "Plan the beds.");
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    desk.type_in(CHAT_BOX, "Read @garl");
+    desk.menu_shows(&["Garlic, Notes"]);
+    press(&mut desk.harness, Key::Enter);
+    desk.type_in(CHAT_BOX, "zucchini");
+    new_chat(&mut desk);
+    desk.type_in(CHAT_BOX, "Which pots?");
+    open_orb(&mut desk.harness, "Gardener");
+    // Noura quits right after the last key.
+    desk.type_in(ORB_BOX, "Water them");
+
+    let mut desk = desk.restarted(scripted(|_| say("Done.")));
+    open_page(&mut desk.harness, "Chat");
+    new_chat(&mut desk);
+    desk.wait_for_text(CHAT_BOX, "Which pots?");
+    open_chat(&mut desk, "Plan the beds.");
+    desk.wait_for_text(CHAT_BOX, "Read Garlic zucchini");
+    // The test's keychain starts empty, so the Orb waits for you again.
+    open_orb(&mut desk.harness, "Gardener, Review");
+    desk.wait_for_text(ORB_BOX, "Water them");
+    assert_eq!(
+        files_with(&desk.root, "zucchini"),
+        Vec::<PathBuf>::new(),
+        "nothing you haven't sent reaches the workspace"
+    );
+
+    // Sent words are gone from the box for good.
+    open_page(&mut desk.harness, "Chat");
+    open_chat(&mut desk, "Plan the beds.");
+    desk.send(CHAT_BOX);
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Article).label("You"))
+            .count()
+            == 2
+    });
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(desk.said()[1], "Read [[Garlic]] zucchini");
+    let mut desk = desk.restarted(scripted(|_| say("Done.")));
+    open_page(&mut desk.harness, "Chat");
+    new_chat(&mut desk);
+    desk.wait_for_text(CHAT_BOX, "Which pots?");
+    open_chat(&mut desk, "Plan the beds.");
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    let app_data = desk.folders.0.path().join("workspaces");
+    let kept: Vec<PathBuf> = files_with(&app_data, "zucchini");
+    assert!(
+        kept.iter()
+            .all(|path| !path.ends_with("unsent-messages.json")),
+        "{kept:?}"
+    );
+}
+
+#[test]
+fn two_windows_share_a_chats_unsent_words_and_sending_clears_both() {
+    let Some(mut desk) = chat() else { return };
+    let second = desk
+        .harness
+        .state_mut()
+        .app_mut()
+        .new_window()
+        .expect("the workspace is open");
+    let mut second = test_window(second, Platform::current(), FakePicker::default(), ());
+    settle(&mut second);
+    open_page(&mut second, "Chat");
+    let written = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+            .value()
+            .unwrap_or_default()
+    };
+
+    desk.type_in(CHAT_BOX, "Which pots");
+    settle(&mut second);
+    assert_eq!(written(&second), "Which pots");
+    // The other window goes on where this one stopped.
+    second
+        .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+        .focus();
+    settle(&mut second);
+    press(&mut second, Key::End);
+    second
+        .get_by_role_and_label(Role::MultilineTextInput, CHAT_BOX)
+        .type_text(" fit?");
+    settle(&mut second);
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "Which pots fit?");
+
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    settle(&mut second);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(written(&second), "");
+    assert_eq!(desk.said(), ["Which pots fit?"]);
 }

@@ -964,7 +964,8 @@ impl IndexStore {
     /// above a match anywhere else, then the full-text rank decides. A
     /// heading inside the file ranks as ordinary body text. A chat keeps
     /// its title in its `title` property, so a chat and each of its
-    /// messages come back with that title.
+    /// messages come back with that title. So does the record of a run in
+    /// it, unless the record has a title of its own.
     pub fn search(&self, input: &SearchInput) -> Result<Vec<SearchResult>> {
         self.search_page(input, 0)
     }
@@ -984,10 +985,13 @@ impl IndexStore {
             .connection
             .prepare_cached(
                 "SELECT NULLIF(fts.stable_id,''),o.object_type,f.relative_path,\
-                 COALESCE((SELECT json_extract(c.frontmatter_json,'$.title') FROM objects c \
+                 COALESCE(CASE o.object_type WHEN 'orb-run' \
+                   THEN NULLIF(trim(json_extract(o.frontmatter_json,'$.title')),'') END,\
+                   (SELECT json_extract(c.frontmatter_json,'$.title') FROM objects c \
                    WHERE c.object_type='chat' AND c.stable_id=CASE o.object_type \
                    WHEN 'chat' THEN o.stable_id \
-                   WHEN 'chat-message' THEN json_extract(o.frontmatter_json,'$.chat_id') END \
+                   WHEN 'chat-message' THEN json_extract(o.frontmatter_json,'$.chat_id') \
+                   WHEN 'orb-run' THEN json_extract(o.frontmatter_json,'$.chat_id') END \
                    AND json_type(c.frontmatter_json,'$.title')='text' \
                    AND trim(json_extract(c.frontmatter_json,'$.title'))<>'' LIMIT 1),fts.title),\
                  snippet(object_fts,4,char(2),char(3),' … ',?8),\

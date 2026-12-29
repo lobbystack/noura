@@ -296,20 +296,13 @@ pub(super) fn details(
                 }
                 return shown;
             }
-            // The title says when. What it adds to the Orb's instructions
-            // is here in full.
+            // The title names the routine and schedule; show its task here.
             "suggest_routine" => {
                 if let Some(task) = text("task")
                     && !task.trim().is_empty()
                 {
                     shown.push(AiToolDetail::Field {
-                        label: lang
-                            .pick(
-                                "Adds to what it should do",
-                                "Ajoute à ce qu'il doit faire",
-                                "Añade a lo que debe hacer",
-                            )
-                            .to_owned(),
+                        label: lang.pick("Task", "Tâche", "Tarea").to_owned(),
                         value: task,
                     });
                 }
@@ -528,7 +521,7 @@ fn orb_color_index(id: &str) -> usize {
 pub(super) fn orb_avatar(
     id: &str,
     _title: &str,
-    avatar: Option<&str>,
+    _avatar: Option<&str>,
     color: Option<&str>,
 ) -> crate::PluginAvatar {
     use crate::PluginColor as C;
@@ -551,11 +544,8 @@ pub(super) fn orb_avatar(
         }
         ORB_COLORS[orb_color_index(id)]
     });
-    let text = avatar
-        .filter(|text| !text.trim().is_empty())
-        .map(str::to_owned);
     crate::PluginAvatar {
-        text,
+        text: None,
         color: Some(color),
     }
 }

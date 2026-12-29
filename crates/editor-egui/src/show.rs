@@ -22,6 +22,10 @@ use super::widget::block::drag::{BlockBox, BlockDragAction, TouchReorder};
 /// Hand-off between [`MdEdit::pre_render`] and [`MdEdit::post_render`].
 pub struct PreRenderState {
     focused: bool,
+    /// Painter slot reserved *before* `selection_shape` for block background
+    /// fills (fenced/indented code blocks, callout tints) so selections sit
+    /// cleanly above opaque block surfaces. Filled in `post_render`.
+    block_bg_shape: egui::layers::ShapeIdx,
     /// Painter slot reserved before block rendering so the selection
     /// highlight paints *behind* the block content drawn afterwards
     /// (bullets, quote bars, checkboxes — painted immediately, not via
@@ -260,6 +264,7 @@ impl MdEdit {
 
         self.renderer.fragments.clear();
         self.renderer.block_boxes.clear();
+        self.renderer.embedded_links.clear();
         self.renderer.in_progress_block_drag = self.in_progress_block_drag;
         self.renderer.bounds.wrap_lines.clear();
         self.renderer.text_areas.clear();
@@ -574,6 +579,7 @@ impl MdEdit {
         // produces — keeping them would corrupt hit-testing.
         let frag_len = self.renderer.fragments.len();
         let box_len = self.renderer.block_boxes.len();
+        let link_len = self.renderer.embedded_links.len();
         let section = drag.section_range;
         // Top-most items in the span; descendants paint via `show_block`.
         let in_span: Vec<BlockBox> = self
@@ -610,6 +616,7 @@ impl MdEdit {
         let floating_deco = std::mem::take(&mut self.renderer.deco_lines);
         self.renderer.fragments.truncate(frag_len);
         self.renderer.block_boxes.truncate(box_len);
+        self.renderer.embedded_links.truncate(link_len);
 
         if !floating_text.is_empty() {
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
@@ -762,13 +769,23 @@ impl MdEdit {
         self.sync_reveal_selection(ui.ctx(), id, prior_entered_atom);
 
         self.renderer.in_progress_selection = self.in_progress_selection;
+        self.renderer.block_bg_shapes.clear();
 
-        // Reserved before block content so the highlight sits behind it;
-        // see the `selection_shape` field.
-        let selection_shape = ui.painter().add(egui::Shape::Noop);
+        // Reserved before block content so block fills sit behind selections,
+        // and selections sit behind borders, markers, and text glyphs.
+        let block_clip = ui.clip_rect().intersect(rect);
+        let block_bg_shape = ui
+            .painter()
+            .with_clip_rect(block_clip)
+            .add(egui::Shape::Noop);
+        let selection_shape = ui
+            .painter()
+            .with_clip_rect(block_clip)
+            .add(egui::Shape::Noop);
 
         PreRenderState {
             focused,
+            block_bg_shape,
             selection_shape,
         }
     }
@@ -794,6 +811,14 @@ impl MdEdit {
         let entry_clip = ui.clip_rect();
         ui.set_clip_rect(rect.intersect(entry_clip));
 
+        // Flush block backgrounds (code blocks, callout tints) into the slot
+        // reserved before `selection_shape`, even when readonly.
+        let bg_shapes = std::mem::take(&mut self.renderer.block_bg_shapes);
+        if !bg_shapes.is_empty() {
+            ui.painter()
+                .set(pre.block_bg_shape, egui::Shape::Vec(bg_shapes));
+        }
+
         // cursor / selection — iOS draws natively
         if ui.ctx().os() != OperatingSystem::IOS && !self.renderer.readonly {
             let selection = self
@@ -801,9 +826,9 @@ impl MdEdit {
                 .unwrap_or(self.renderer.buffer.current.selection);
             let theme = self.renderer.theme;
 
-            // Fill the reserved slot so the highlight paints behind the
-            // markers (drawn during block render); the cursor stays on top.
-            let sel_color = theme.accent_soft();
+            // Fill the reserved slot so the highlight paints above block
+            // backgrounds and behind markers/borders/text; the cursor stays on top.
+            let sel_color = theme.selection_bg();
             let shapes: Vec<egui::Shape> = self
                 .range_rects(selection)
                 .into_iter()

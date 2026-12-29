@@ -55,7 +55,7 @@ mod notices;
 mod onboarding;
 mod orbs;
 mod palette;
-mod plugins;
+pub(crate) mod plugins;
 mod preferences;
 mod settings;
 mod side_files;
@@ -69,7 +69,7 @@ mod web;
 
 pub use commands::{CreateAction, CreateIcon};
 pub use drops::DragOut;
-pub use file_actions::{Question, Rename};
+pub use file_actions::Rename;
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
 pub use notices::{
@@ -80,12 +80,13 @@ pub use notices::{
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
-use plugins::{HeldText, NameDraft};
+pub(crate) use plugins::object_named;
 pub use plugins::{PluginPlace, StepPlugin, names_object};
 pub use speech::{
     FirstSpeechModel, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
     SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
+pub use view::RailBadge;
 pub use waiting::WaitingAction;
 
 /// What the window shows.
@@ -330,11 +331,20 @@ pub struct App {
     preferences_seen: u64,
     /// The version of the plugins service this window shows.
     plugins_seen: u64,
+    /// The plugin page a plugin opened last, until its sidebar is drawn: its
+    /// command may have opened a name field there.
+    page_opened: Option<String>,
     /// The version of the AI service this window shows.
     ai_seen: u64,
     /// Waiting for you as the AI service and the files last showed it,
     /// so drawing it reads no file.
     waiting: std::sync::Mutex<Option<waiting::Seen>>,
+    /// Answered preset-choice questions cached per conversation ID and
+    /// `(ai_version, listing_version)`, so idle frames read no file.
+    answered_choices_cache: std::sync::Mutex<waiting::AnsweredCache>,
+    /// Orb capabilities cached per Orb ID and `(ai_version, listing_version, lang)`,
+    /// so drawing the side panel reads no file on idle frames.
+    orb_capabilities_cache: std::sync::Mutex<grants::CapabilitiesCache>,
     /// The tray/menu bar menu as `waiting_versions()` last showed it.
     tray_menu: std::sync::Mutex<Option<notices::TrayMenuSeen>>,
     /// The versions the Orbs' notifications last followed.
@@ -367,6 +377,9 @@ pub struct App {
     tabs: Tabs,
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
+    /// The side panel was open with only plugin pages that haven't
+    /// registered yet. It shows once one does.
+    side_panel_waits: bool,
     rail: Rail,
     hidden_rail_pages: Vec<String>,
     hidden_new_actions: Vec<String>,
@@ -379,12 +392,27 @@ pub struct App {
     notice: Option<Notice>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
-    /// The notice offers to undo the last box you checked.
-    notice_undoes: bool,
+    /// The window stayed open once for text that wasn't saved, as the notice
+    /// says, so it goes at once when you ask again.
+    stayed: bool,
+    /// What plugins still have to answer after another window ended the quit
+    /// this one waited for them in, and when it stops waiting. A leave that
+    /// starts meanwhile goes on with that wait: you haven't heard from this
+    /// window yet, so it doesn't count as asking again.
+    late: Option<(Vec<plugins::Sent>, Instant)>,
+    /// What you did that you can undo.
+    undoable: ticks::UndoList,
+    /// The files on their way back from the trash, on other threads.
+    restoring: Vec<ticks::Restoring>,
+    /// The text you typed that wasn't saved, which the notice offers to
+    /// copy. It's kept nowhere else and goes away with the notice.
+    notice_text: Option<String>,
+    /// The text plugins saved last from each field you typed in, by the
+    /// object it belongs to and its node ID.
+    saved_texts: std::collections::HashMap<(String, String), String>,
     /// The boxes you checked in plugins' pages that wait for their
-    /// plugin's answer, and those you can undo, oldest first.
+    /// plugin's answer, oldest first.
     checking: Vec<ticks::Ticked>,
-    ticks: Vec<ticks::Ticked>,
     /// What sync last said needs you, shown once.
     sync_attention: Option<String>,
     /// The files that waited when the window said so.
@@ -417,7 +445,7 @@ pub struct App {
     /// The third-party license list this copy's package ships, if any.
     third_party_licenses: Option<PathBuf>,
     /// A folder waiting to go to the trash until you confirm.
-    pending_trash: Option<(String, Question)>,
+    pending_trash: Option<(String, String)>,
     /// The workspace the launch couldn't reopen, which Try again retries.
     failed_restore: Option<String>,
     /// The dialog that creates a workspace or sets up a folder.
@@ -459,10 +487,13 @@ pub struct App {
     /// The Inbox sections tests add, beside the running plugins'.
     #[cfg(feature = "test-hooks")]
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
-    /// What you typed in plugins' name fields that hasn't reached them.
-    name_drafts: Vec<NameDraft>,
-    /// What you typed in the plugin's editable text that has the keyboard.
-    held_text: Option<HeldText>,
+    /// Whether an event waits for its plugin's answer. Tests only.
+    #[cfg(feature = "test-hooks")]
+    answers_at_once: bool,
+    /// How long each wait for plugins to save what you typed took. Tests
+    /// only.
+    #[cfg(feature = "test-hooks")]
+    typing_waits: Vec<Duration>,
     /// The plugin page whose composer takes the keyboard next, as after
     /// Reply in Waiting for you.
     composer_focus: Option<String>,
@@ -530,8 +561,11 @@ impl App {
             recents_seen: 0,
             preferences_seen: 0,
             plugins_seen: 0,
+            page_opened: None,
             ai_seen: 0,
             waiting: std::sync::Mutex::default(),
+            answered_choices_cache: std::sync::Mutex::default(),
+            orb_capabilities_cache: std::sync::Mutex::default(),
             tray_menu: std::sync::Mutex::default(),
             notices_seen: None,
             plugin_acts_seen: 0,
@@ -548,6 +582,7 @@ impl App {
             tree: None,
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
+            side_panel_waits: false,
             rail: Rail::default(),
             hidden_rail_pages: Vec::new(),
             hidden_new_actions: Vec::new(),
@@ -558,9 +593,13 @@ impl App {
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
             notice_clock: None,
-            notice_undoes: false,
+            stayed: false,
+            late: None,
+            undoable: ticks::UndoList::default(),
+            restoring: Vec::new(),
+            notice_text: None,
+            saved_texts: std::collections::HashMap::new(),
             checking: Vec::new(),
-            ticks: Vec::new(),
             sync_attention: None,
             sync_waiting: Default::default(),
             renaming: None,
@@ -598,8 +637,10 @@ impl App {
             gallery: Vec::new(),
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
-            name_drafts: Vec::new(),
-            held_text: None,
+            #[cfg(feature = "test-hooks")]
+            answers_at_once: false,
+            #[cfg(feature = "test-hooks")]
+            typing_waits: Vec::new(),
             composer_focus: None,
             composer_words: None,
             mcp: None,
@@ -739,6 +780,9 @@ impl App {
     fn hide_window_now(&mut self) {
         while let Some(id) = self.tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);
+        }
+        if !self.side_tabs.list().is_empty() {
+            self.set_side_panel_shown(false);
         }
         while let Some(id) = self.side_tabs.list().first().map(Tab::id) {
             self.close_tab_draining(id);
@@ -933,16 +977,27 @@ impl App {
     }
 
     pub fn dismiss_notice(&mut self) {
+        self.notice_text = None;
+        self.stayed = false;
+        self.leave_undo_notice();
         if self.notice.take().is_some() {
             self.listeners.emit(Change::Notice);
         }
     }
 
+    /// The text you typed that wasn't saved, while the notice that says so
+    /// shows.
+    pub fn notice_text(&self) -> Option<&str> {
+        self.notice_text.as_deref()
+    }
+
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
         notice.translate(self.lang());
+        self.stayed = false;
+        self.leave_undo_notice();
         self.notice = Some(notice);
-        self.notice_undoes = false;
+        self.notice_text = None;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
     }
@@ -1163,7 +1218,7 @@ impl App {
         let searched = self.take_search_answer();
         let looked = self.poll_onboarding();
         let opened = self.take_opened();
-        let listed = self.poll_listing() | self.poll_relisting();
+        let listed = self.poll_listing() | self.poll_relisting() | self.poll_restoring();
         let rail = self.poll_rail();
         let recents = self.poll_recents();
         let preferences = self.poll_preferences();
@@ -1326,11 +1381,12 @@ impl App {
     /// others. A job that opened the workspace the windows show changes
     /// nothing, and fails when it opened a copy of it.
     fn adopt(&mut self, opened: Opened) -> Result<(), AppError> {
-        if let Some(shown) = self
-            .workspace
-            .clone()
-            .filter(|workspace| workspace.id() == opened.workspace.id())
-        {
+        if let Some(shown) = self.workspace.clone().filter(|workspace| {
+            let (id, root) = (workspace.id(), workspace.root());
+            // Unless someone moved it there.
+            id == opened.workspace.id()
+                && (root == opened.workspace.root() || holds(Path::new(root), id))
+        }) {
             return self.opened_again(&shown, opened);
         }
         let workspace = Arc::new(opened.workspace);
@@ -1348,10 +1404,9 @@ impl App {
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
         self.close_palette();
-        self.forget_ticks();
+        self.forget_undoable();
         // What you typed belongs to the workspace before.
-        self.name_drafts.clear();
-        self.held_text = None;
+        self.session.typing(self.key, std::mem::take);
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;
@@ -1371,6 +1426,7 @@ impl App {
         self.session.plugins().open_workspace(Some(workspace));
         self.poll_plugins();
         self.notice = None;
+        self.notice_text = None;
         self.renaming = None;
         self.ignored_files = None;
         self.pending_trash = None;
@@ -1450,9 +1506,7 @@ impl App {
         if self.pending.is_some() {
             return;
         }
-        if self.notice.take().is_some() {
-            self.listeners.emit(Change::Notice);
-        }
+        self.dismiss_notice();
         let (sender, receiver) = channel();
         let service = self.service.clone();
         let listeners = self.listeners.clone();
@@ -1552,11 +1606,7 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
     let same_folder = std::fs::canonicalize(&folder)
         .is_ok_and(|folder| folder.as_os_str() == shown.root.as_str());
     // The open itself reports a folder it can't read.
-    let holds_shown = same_folder
-        || WorkspaceEngine::read_manifest_at(&folder)
-            .ok()
-            .flatten()
-            .is_some_and(|manifest| manifest.id == shown.id);
+    let holds_shown = same_folder || holds(&folder, &shown.id);
     if !holds_shown {
         return Ok(false);
     }
@@ -1564,8 +1614,19 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
         // The recent entry names another workspace than the folder holds.
         Some(saved_id) if saved_id != shown.id => Err(identity_changed(path)),
         _ if same_folder => Ok(true),
+        // The workspace isn't where the windows show it from anymore, so this
+        // is where someone moved it, and not a copy.
+        _ if !holds(Path::new(&shown.root), &shown.id) => Ok(false),
         _ => Err(copy_of_shown(path, shown)),
     }
+}
+
+/// Whether `folder` holds the workspace `id`.
+fn holds(folder: &Path, id: &str) -> bool {
+    WorkspaceEngine::read_manifest_at(folder)
+        .ok()
+        .flatten()
+        .is_some_and(|manifest| manifest.id == id)
 }
 
 /// The folder at `path` holds a copy of the workspace the windows show.
@@ -1580,6 +1641,10 @@ fn copy_of_shown(path: &str, shown: &Shown) -> AppError {
 /// How long the last window's drop waits for background threads to let
 /// go of the session.
 const LAST_WINDOW_WAIT: Duration = Duration::from_secs(1);
+
+/// How long the last window's drop waits in all before it kills the
+/// processes that didn't end: a system that shuts down waits no longer.
+const QUIT_LIMIT: Duration = Duration::from_secs(3);
 
 impl Drop for App {
     fn drop(&mut self) {
@@ -1596,8 +1661,14 @@ impl Drop for App {
         if self.session.any_window_open() {
             return;
         }
+        // The processes end while the last files save, so a slow disk takes
+        // none of their time.
+        let quit_by = Instant::now() + QUIT_LIMIT;
+        let ended = self.session.ai.end_processes();
         self.session.ai.keep_watched_files();
-        let deadline = Instant::now() + LAST_WINDOW_WAIT;
+        self.session.ai.save_unsent_words();
+        self.session.ai.wait_for_processes(&ended, quit_by);
+        let deadline = quit_by.min(Instant::now() + LAST_WINDOW_WAIT);
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }

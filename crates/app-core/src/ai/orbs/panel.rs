@@ -1,5 +1,5 @@
 //! The part of an Orb's panel that widens what it may do (ADR 0009, as
-//! changed on 2026-12-13): Runs on, Access and Routines.
+//! changed on 2026-12-13): Runs on, Access, Connected tools and Routines.
 //! The AI plugin places it as a kernel host node and Noura draws and
 //! handles it, so no plugin can change these. A change made here signs a
 //! new grant in the same step, so the Orb never waits for review over it.
@@ -23,13 +23,15 @@ use crate::{Platform, ai::copy, grants::Consent};
 /// The ID of Runs on's first place: any device of your account.
 pub const ANYWHERE: &str = "anywhere";
 
-/// The Orb file's properties behind the two switches.
+/// The Orb file's properties behind the switches and lists.
 const APPROVAL: &str = "approval";
 const FULL_ACCESS: &str = "full_access";
 /// The MCP servers it may use.
 const CONNECTORS: &str = "connectors";
-/// What starts it without you.
+/// Legacy triggers list.
 const TRIGGERS: &str = "triggers";
+/// Named, per-task, toggleable routines.
+const ROUTINES_PROP: &str = "routines";
 
 /// A place Runs on offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,23 +54,22 @@ pub struct OrbConnector {
     pub on: bool,
 }
 
-/// A routine of the Orb: one of its triggers.
+/// A routine of the Orb: either a named, toggleable entry in `routines`
+/// (`id: Some(...)`) or a legacy entry in `triggers` (`id: None`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrbRoutine {
+    /// Stable routine ID for named routines, or `None` for legacy `triggers`.
+    pub id: Option<String>,
+    /// Primary title (the routine's name, or its schedule in words for legacy triggers).
+    pub title: String,
     /// The trigger as the Orb's file writes it, such as
     /// `schedule 0 9 * * 1-5`.
     pub trigger: String,
-    /// The trigger in words, such as `Weekdays at 9:00`.
+    /// The trigger in plain words, such as `Weekdays at 9:00`.
     pub words: String,
+    /// Whether this routine is enabled.
+    pub enabled: bool,
 }
-
-/// The routines the panel offers, as triggers.
-const ROUTINES: [&str; 4] = [
-    "schedule 0 9 * * *",
-    "schedule 0 9 * * 1-5",
-    "schedule 0 9 * * 1",
-    "event transcription.finished",
-];
 
 /// What the Orb's panel shows of its capabilities.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,12 +87,10 @@ pub struct OrbCapabilities {
     pub connectors: Vec<OrbConnector>,
     /// What starts the Orb without you. Empty for the default Orb.
     pub routines: Vec<OrbRoutine>,
-    /// Why its schedules won't run, while they'd have nothing to do.
+    /// Why its schedules won't run, while an enabled schedule has nothing to do.
     pub routines_problem: Option<String>,
-    /// Its runs would have nothing to do, so it can't get a routine yet.
+    /// Its task-less runs would have nothing to do.
     pub idle: bool,
-    /// The routines to pick from. Empty for the default Orb.
-    pub routines_offered: Vec<OrbRoutine>,
 }
 
 impl OrbCapabilities {
@@ -132,10 +131,19 @@ pub enum CapabilityChoice {
     RunsOn(String),
     /// Whether it may use an MCP server, by the server's ID.
     Connector(String, bool),
-    /// A new routine: a trigger, or a schedule in words, such as
+    /// A new legacy routine: a trigger, or a schedule in words, such as
     /// `every day at 8:00`.
     AddRoutine(String),
-    /// Take away a routine, by its trigger.
+    /// A new named, per-task routine (enabled by default).
+    AddNamedRoutine {
+        title: String,
+        trigger: String,
+        task: Option<String>,
+    },
+    /// Enable or disable an existing named routine, by its ID.
+    ToggleRoutine(String, bool),
+    /// Remove a routine, by its routine ID (for named routines) or its
+    /// canonical trigger string (for legacy `triggers`).
     RemoveRoutine(String),
 }
 
@@ -152,6 +160,8 @@ impl CapabilityChoice {
             Self::RunsOn(_)
             | Self::Connector(..)
             | Self::AddRoutine(_)
+            | Self::AddNamedRoutine { .. }
+            | Self::ToggleRoutine(..)
             | Self::RemoveRoutine(_) => (None, None),
         }
     }
@@ -179,23 +189,70 @@ fn with_connector(connectors: &[String], id: &str, on: bool) -> Vec<String> {
     next
 }
 
-/// `triggers` after `choice`, or none when it changes no routine.
-fn with_routine(triggers: &[String], choice: &CapabilityChoice) -> Option<Vec<String>> {
-    let mut next = triggers.to_vec();
-    match choice {
-        CapabilityChoice::AddRoutine(trigger) => {
-            if !next.contains(trigger) {
-                next.push(trigger.clone());
-            }
-        }
-        CapabilityChoice::RemoveRoutine(trigger) => next.retain(|known| known != trigger),
-        _ => return None,
-    }
-    Some(next)
+/// Whether `trigger` is still actively used by any enabled routine or legacy
+/// trigger on `orb`.
+fn still_uses_trigger(orb: &Orb, trigger: &str) -> bool {
+    orb.triggers.iter().any(|t| t.canonical() == trigger)
+        || orb
+            .routines
+            .iter()
+            .any(|r| r.enabled && r.trigger.canonical() == trigger)
 }
 
-/// `allowed` with `choice` applied to it.
-fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilities {
+/// The trigger added or removed by `choice` when changing `before` to `after`:
+/// `(added_trigger, removed_trigger)`.
+fn trigger_delta(
+    before: &Orb,
+    after: &Orb,
+    choice: &CapabilityChoice,
+) -> (Option<String>, Option<String>) {
+    match choice {
+        CapabilityChoice::AddRoutine(trigger) => (Some(trigger.clone()), None),
+        CapabilityChoice::AddNamedRoutine { trigger, .. } => (Some(trigger.clone()), None),
+        CapabilityChoice::ToggleRoutine(id, true) => {
+            let trigger = after
+                .routines
+                .iter()
+                .find(|r| r.id == *id)
+                .map(|r| r.trigger.canonical());
+            (trigger, None)
+        }
+        CapabilityChoice::ToggleRoutine(id, false) => {
+            let trigger = before
+                .routines
+                .iter()
+                .find(|r| r.id == *id)
+                .map(|r| r.trigger.canonical())
+                .filter(|t| !still_uses_trigger(after, t));
+            (None, trigger)
+        }
+        CapabilityChoice::RemoveRoutine(key) => {
+            let removed = before
+                .routines
+                .iter()
+                .find(|r| r.id == *key)
+                .map(|r| r.trigger.canonical())
+                .or_else(|| {
+                    before
+                        .triggers
+                        .iter()
+                        .find(|t| t.canonical() == *key)
+                        .map(orb::Trigger::canonical)
+                })
+                .filter(|t| !still_uses_trigger(after, t));
+            (None, removed)
+        }
+        _ => (None, None),
+    }
+}
+
+/// `allowed` with `choice` applied to it, given the Orb `before` and `after`.
+fn with_choice(
+    allowed: &Capabilities,
+    before: &Orb,
+    after: &Orb,
+    choice: &CapabilityChoice,
+) -> Capabilities {
     let mut next = allowed.clone();
     let (ask, full) = choice.switches();
     if let Some(ask) = ask {
@@ -207,9 +264,15 @@ fn with_choice(allowed: &Capabilities, choice: &CapabilityChoice) -> Capabilitie
     if let CapabilityChoice::Connector(id, on) = choice {
         next.connectors = with_connector(&next.connectors, id, *on);
     }
-    if let Some(triggers) = with_routine(&next.triggers, choice) {
-        next.triggers = triggers;
+    let (added, removed) = trigger_delta(before, after, choice);
+    if let Some(trigger) = added
+        && !next.triggers.contains(&trigger)
+    {
+        next.triggers.push(trigger);
         next.triggers.sort();
+    }
+    if let Some(trigger) = removed {
+        next.triggers.retain(|known| known != &trigger);
     }
     next
 }
@@ -228,7 +291,6 @@ impl Ai {
                 routines: Vec::new(),
                 routines_problem: None,
                 idle: false,
-                routines_offered: Vec::new(),
             });
         }
         let engine = self.orb_engine()?;
@@ -240,6 +302,31 @@ impl Ai {
             Some((executors, here)) => self.runs_on_places(&executors, &here),
             None => Vec::new(),
         };
+        let mut routines: Vec<OrbRoutine> = orb
+            .routines
+            .iter()
+            .map(|routine| {
+                let canonical = routine.trigger.canonical();
+                OrbRoutine {
+                    id: Some(routine.id.clone()),
+                    title: routine.title.clone(),
+                    words: copy::trigger_words_in(&canonical, self.lang()),
+                    trigger: canonical,
+                    enabled: routine.enabled,
+                }
+            })
+            .collect();
+        for trigger in &orb.triggers {
+            let canonical = trigger.canonical();
+            let words = copy::trigger_words_in(&canonical, self.lang());
+            routines.push(OrbRoutine {
+                id: None,
+                title: words.clone(),
+                trigger: canonical,
+                words,
+                enabled: true,
+            });
+        }
         Ok(OrbCapabilities {
             orb_id: orb.id.clone(),
             default: false,
@@ -251,32 +338,26 @@ impl Ai {
             full_access: orb.full_access
                 && allowed.as_ref().is_some_and(|allowed| allowed.full_access),
             connectors: self.orb_connectors(&orb),
-            routines: orb
-                .triggers
-                .iter()
-                .map(|trigger| self.routine(trigger.canonical()))
-                .collect(),
+            routines,
             routines_problem: self.idle_schedules(&engine, &orb),
             idle: self.needs_something_to_do(&engine, &orb).is_err(),
-            routines_offered: ROUTINES
-                .iter()
-                .map(|trigger| self.routine((*trigger).to_owned()))
-                .collect(),
         })
     }
 
-    fn routine(&self, trigger: String) -> OrbRoutine {
-        OrbRoutine {
-            words: copy::trigger_words_in(&trigger, self.lang()),
-            trigger,
-        }
-    }
-
-    /// Why `orb`'s schedules won't run, when it has some and they'd have
-    /// nothing to do.
+    /// Why `orb`'s schedules won't run, when it has an enabled schedule with
+    /// no task of its own and its instructions / Heartbeat are empty.
     fn idle_schedules(&self, engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
         let scheduled = |trigger: &orb::Trigger| matches!(trigger, orb::Trigger::Schedule(_));
-        if !orb.triggers.iter().any(scheduled)
+        let needs_body = orb.triggers.iter().any(scheduled)
+            || orb.routines.iter().any(|routine| {
+                routine.enabled
+                    && scheduled(&routine.trigger)
+                    && routine
+                        .task
+                        .as_deref()
+                        .is_none_or(|task| task.trim().is_empty())
+            });
+        if !needs_body
             || !matches!(
                 super::heartbeat_status(engine, orb),
                 super::Heartbeat::Empty
@@ -350,6 +431,8 @@ impl Ai {
                 CapabilityChoice::RunsOn(_)
                 | CapabilityChoice::Connector(..)
                 | CapabilityChoice::AddRoutine(_)
+                | CapabilityChoice::AddNamedRoutine { .. }
+                | CapabilityChoice::ToggleRoutine(..)
                 | CapabilityChoice::RemoveRoutine(_) => {
                     return Err(ServiceError::Failed(
                         "The default Orb doesn't take that.".to_owned(),
@@ -386,6 +469,48 @@ impl Ai {
                 written_out = CapabilityChoice::AddRoutine(trigger);
                 &written_out
             }
+            CapabilityChoice::AddNamedRoutine {
+                title,
+                trigger: words,
+                task,
+            } => {
+                let trigger = super::written_trigger(words);
+                if orb::Trigger::parse(&trigger).is_err() {
+                    let words = copy::UNREADABLE_ROUTINE;
+                    return Err(ServiceError::Failed(
+                        self.lang().pick(words[0], words[1], words[2]).to_owned(),
+                    ));
+                }
+                let title = title.trim();
+                if title.is_empty()
+                    || title.chars().any(char::is_control)
+                    || title.chars().count() > orb::MAX_ROUTINE_TITLE_CHARS
+                {
+                    return Err(ServiceError::Failed(
+                        self.lang()
+                            .pick(
+                                "Give the routine a short title.",
+                                "Donnez un titre court à la routine.",
+                                "Ponle un título corto a la rutina.",
+                            )
+                            .to_owned(),
+                    ));
+                }
+                let task = task
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned);
+                if task.is_none() {
+                    self.needs_something_to_do(&engine, &orb)?;
+                }
+                written_out = CapabilityChoice::AddNamedRoutine {
+                    title: title.to_owned(),
+                    trigger,
+                    task,
+                };
+                &written_out
+            }
             choice => choice,
         };
         let before = engine
@@ -393,22 +518,27 @@ impl Ai {
             .map_err(|error| orb_error(error, &orb.id))?;
         let written = self.write_capability(&engine, &orb, &before, choice)?;
         let now = self.system.now();
-        // A server or a routine you take away leaves the grant too, so
-        // nothing but this panel or a review gives it back.
+        // A server or a routine you disable or take away leaves the grant too,
+        // so nothing but this panel or a review gives it back.
+        let (_, removed_trigger) = trigger_delta(&orb, &written, choice);
         let narrows = allowed.as_ref().is_some_and(|allowed| match choice {
             CapabilityChoice::Connector(id, false) => allowed.connectors.contains(id),
-            CapabilityChoice::RemoveRoutine(trigger) => allowed.triggers.contains(trigger),
+            CapabilityChoice::ToggleRoutine(_, false) | CapabilityChoice::RemoveRoutine(_) => {
+                removed_trigger
+                    .as_ref()
+                    .is_some_and(|trigger| allowed.triggers.contains(trigger))
+            }
             _ => false,
         });
         if (narrows
             || self.grants.check(&engine, &written, now) == Err(crate::grants::Pause::Widened))
             && let Some(allowed) = allowed
         {
-            let wider = with_choice(&allowed, choice);
+            let next_allowed = with_choice(&allowed, &orb, &written, choice);
             let signed = self.grants.sign(
                 &engine,
                 &written,
-                &wider,
+                &next_allowed,
                 Consent::Grant,
                 &self.grant_time_zone(),
             );
@@ -453,11 +583,75 @@ impl Ai {
                 Value::from(with_connector(&orb.connectors, id, *on)),
             );
         }
-        let triggers: Vec<String> = orb.triggers.iter().map(orb::Trigger::canonical).collect();
-        if let Some(next) = with_routine(&triggers, choice)
-            && next != triggers
-        {
-            properties.insert(TRIGGERS.to_owned(), Value::from(next));
+        match choice {
+            CapabilityChoice::AddRoutine(trigger) => {
+                let mut triggers: Vec<String> =
+                    orb.triggers.iter().map(orb::Trigger::canonical).collect();
+                if !triggers.contains(trigger) {
+                    triggers.push(trigger.clone());
+                    properties.insert(TRIGGERS.to_owned(), Value::from(triggers));
+                }
+            }
+            CapabilityChoice::AddNamedRoutine {
+                title,
+                trigger,
+                task,
+            } => {
+                let parsed = orb::Trigger::parse(trigger).map_err(|_| {
+                    ServiceError::Failed(
+                        self.lang()
+                            .pick(
+                                "Noura can't read that trigger.",
+                                "Noura ne peut pas lire ce déclencheur.",
+                                "Noura no puede leer ese disparador.",
+                            )
+                            .to_owned(),
+                    )
+                })?;
+                let mut routines = orb.routines.clone();
+                routines.push(orb::Routine {
+                    id: local_core::new_object_id("routine"),
+                    title: title.clone(),
+                    trigger: parsed,
+                    task: task.clone(),
+                    enabled: true,
+                });
+                let values: Vec<Value> = routines.iter().map(orb::Routine::value).collect();
+                properties.insert(ROUTINES_PROP.to_owned(), Value::Array(values));
+            }
+            CapabilityChoice::ToggleRoutine(id, enabled) => {
+                let mut routines = orb.routines.clone();
+                let Some(routine) = routines.iter_mut().find(|routine| routine.id == *id) else {
+                    return Err(ServiceError::NotFound(id.clone()));
+                };
+                if routine.enabled != *enabled {
+                    routine.enabled = *enabled;
+                    let values: Vec<Value> = routines.iter().map(orb::Routine::value).collect();
+                    properties.insert(ROUTINES_PROP.to_owned(), Value::Array(values));
+                }
+            }
+            CapabilityChoice::RemoveRoutine(key) => {
+                if orb.routines.iter().any(|routine| routine.id == *key) {
+                    let values: Vec<Value> = orb
+                        .routines
+                        .iter()
+                        .filter(|routine| routine.id != *key)
+                        .map(orb::Routine::value)
+                        .collect();
+                    properties.insert(ROUTINES_PROP.to_owned(), Value::Array(values));
+                } else {
+                    let triggers: Vec<String> = orb
+                        .triggers
+                        .iter()
+                        .map(orb::Trigger::canonical)
+                        .filter(|known| known != key)
+                        .collect();
+                    if triggers.len() != orb.triggers.len() {
+                        properties.insert(TRIGGERS.to_owned(), Value::from(triggers));
+                    }
+                }
+            }
+            _ => {}
         }
         if properties
             .iter()

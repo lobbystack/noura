@@ -237,9 +237,16 @@ impl<'a> Source<'a> {
                 .map(|node| {
                     let mut row = Row::of(node);
                     if let super::Place::Sidebar(page) = kit.place
-                        && row.status.is_none()
+                        && let Some(mark) = crate::waiting::sidebar_mark(kit.app, page, &row.id)
                     {
-                        row.status = crate::waiting::sidebar_mark(kit.app, page, &row.id);
+                        let orange_overrides = mark.color == app_core::PluginColor::Orange
+                            && !matches!(
+                                row.status.as_ref(),
+                                Some(status) if status.color == app_core::PluginColor::Orange
+                            );
+                        if row.status.is_none() || orange_overrides {
+                            row.status = Some(mark);
+                        }
                     }
                     Some(row)
                 })
@@ -834,7 +841,9 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             vec2(area.width(), ROW_HEIGHT),
         );
         let is_selected = Some(index) == selected_index && !quiet;
-        let mut sense = if Some(index) == tab_stop {
+        // A row the keyboard moved to keeps it, also when the plugin goes on
+        // showing another one selected.
+        let mut sense = if Some(index) == tab_stop || Some(index) == keyboard {
             Sense::click()
         } else {
             Sense::CLICK

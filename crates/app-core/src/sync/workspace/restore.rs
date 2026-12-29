@@ -1220,7 +1220,7 @@ impl WorkspaceSync {
             // Every branch of a conflict the journal held goes to review;
             // the first is the one written again.
             for branch in contents.iter().skip(1).filter(|c| !c.delete) {
-                self.keep_branch_for_review(branch)?;
+                self.keep_branch_for_review(object.domain, branch)?;
             }
             let domain = object.domain.unwrap_or(self.state.domain);
             let writers = writers_of.get(&domain);
@@ -1311,7 +1311,11 @@ impl WorkspaceSync {
 
     /// Lists a branch of a conflict the journal held for review, with a
     /// copy of its bytes in the archive when the journal kept them.
-    fn keep_branch_for_review(&mut self, branch: &Content) -> Result<(), SyncError> {
+    fn keep_branch_for_review(
+        &mut self,
+        domain: Option<Id>,
+        branch: &Content,
+    ) -> Result<(), SyncError> {
         self.state.restore.to_review.push(branch.path.clone());
         let Some(kept) = branch.kept.as_deref() else {
             return Ok(());
@@ -1327,6 +1331,7 @@ impl WorkspaceSync {
         );
         let journals = self.engine.root().join(crate::sync::journal::JOURNALS);
         let target = journals.join(&file);
+        self.journal.ensure_here()?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| crate::sync::local_failure("Noura can't keep this version.", e))?;
@@ -1336,6 +1341,7 @@ impl WorkspaceSync {
             path: branch.path.clone(),
             file,
             revision: branch.revision,
+            domain,
         });
         Ok(())
     }

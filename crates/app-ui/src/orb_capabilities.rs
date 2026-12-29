@@ -7,25 +7,27 @@
 
 use app_core::{App, CapabilityChoice, OrbCapabilities, OrbRoutine, i18n::Lang};
 use egui::{
-    Layout, RichText, Sense, Stroke, Ui, UiBuilder,
+    Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::{HasPopup, Role},
-    vec2,
+    pos2, vec2,
 };
 
 use crate::{
     ai::alert,
     common::{self, Btn, NodeBounds, Size, Variant},
+    icons,
     plugin_view::access,
     theme::{
-        BODY_SIZE, HAIRLINE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
-        SUPPORTING_SIZE, margin_xy,
+        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
+        SUPPORTING_SIZE, Weight, control_sm_radius, font, margin_xy, spacing,
     },
 };
 
 /// The height of a setting's line, as the panel's other settings have.
 const LINE: f32 = 28.0;
 
-/// The controls for the Orb `orb`.
+/// The controls for the Orb `orb` (Settings sub-view): Runs on, Access, and
+/// Connected tools.
 pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
     let lang = app.lang();
     let problem_id = egui::Id::unique(("orb-capabilities-problem", orb));
@@ -97,42 +99,51 @@ fn choose(
     made
 }
 
-/// The Orb `orb`'s routines: what starts it without you, each with its
-/// Remove button, and the menu that adds one. What goes wrong shows here,
-/// beside the button you pressed.
+/// The Orb `orb`'s routines section in the Profile view. Hidden completely
+/// when the Orb has no routines (in that case Suggested offers "Create a
+/// routine"). Each row shows a clock icon, primary routine title, muted
+/// schedule in plain words, a toggle switch, a hover-only remove button,
+/// and a right-click Remove menu. A subtle `+` button on the heading starts
+/// another routine conversationally.
 pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
     let Ok(shown) = app.orb_capabilities(orb) else {
         return;
     };
-    if shown.default {
+    if shown.default || shown.routines.is_empty() {
         return;
     }
     let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     let heading = lang.pick("Routines", "Routines", "Rutinas");
+    let create_label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
     let problem_id = egui::Id::unique(("orb-routines-problem", orb));
-    // What went wrong was that the Orb had nothing to do.
-    let idle_id = egui::Id::unique(("orb-routines-idle", orb));
-    let custom_id = egui::Id::unique(("orb-routines-custom", orb));
-    if !shown.idle && ui.data_mut(|data| data.remove_temp::<bool>(idle_id)) == Some(true) {
-        ui.data_mut(|data| data.remove::<String>(problem_id));
-    }
-    let mut choice = None;
+    let mut choice: Option<CapabilityChoice> = None;
+    let mut start_create = false;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Heading)
-            .accessibility_label(heading);
-        ui.bounded_scope(builder, |ui| {
-            let font = crate::theme::font(ui.ctx(), SUPPORTING_SIZE, crate::theme::Weight::Medium);
-            ui.label(
-                RichText::new(heading)
-                    .font(font)
-                    .color(palette.muted_foreground),
-            );
+        ui.horizontal(|ui| {
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Heading)
+                .accessibility_label(heading);
+            ui.bounded_scope(builder, |ui| {
+                ui.label(
+                    RichText::new(heading)
+                        .font(font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium))
+                        .color(palette.muted_foreground),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                if Btn::icon_only(icons::PLUS, create_label)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked()
+                {
+                    start_create = true;
+                }
+            });
         });
         common::section_card(ui.ctx())
-            .inner_margin(margin_xy(SPACE_16, SPACE_12))
+            .inner_margin(margin_xy(SPACE_12, SPACE_8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_8;
@@ -140,159 +151,183 @@ pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
                 if let Some(problem) = problem.or_else(|| shown.routines_problem.clone()) {
                     alert(ui, &problem);
                 }
-                if !shown.routines.is_empty() {
-                    let builder = UiBuilder::new()
-                        .accessibility_role(Role::List)
-                        .accessibility_label(heading);
-                    ui.bounded_scope(builder, |ui| {
-                        for routine in &shown.routines {
-                            if routine_line(ui, routine, lang) {
-                                choice =
-                                    Some(CapabilityChoice::RemoveRoutine(routine.trigger.clone()));
-                            }
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::List)
+                    .accessibility_label(heading);
+                ui.bounded_scope(builder, |ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    for (index, routine) in shown.routines.iter().enumerate() {
+                        if index > 0 {
+                            divider(ui);
                         }
-                    });
-                }
-                choice = choice.take().or(add_routine(ui, &shown, custom_id));
-                if let Some(typed) = custom_routine(ui, custom_id, lang) {
-                    choice = Some(CapabilityChoice::AddRoutine(typed));
-                }
+                        let row_id = routine.id.as_deref().unwrap_or(routine.trigger.as_str());
+                        ui.push_id(("routine-row", row_id, index), |ui| {
+                            if let Some(picked) = routine_row(ui, routine, lang) {
+                                choice = Some(picked);
+                            }
+                        });
+                    }
+                });
             });
     });
-    if let Some(choice) = choice {
-        if choose(ui, app, orb, &choice, problem_id) {
-            ui.data_mut(|data| data.remove::<Custom>(custom_id));
-        } else {
-            ui.data_mut(|data| data.insert_temp(idle_id, shown.idle));
+    if start_create {
+        match app.start_create_routine(orb) {
+            Ok(()) => {
+                ui.data_mut(|data| data.remove::<String>(problem_id));
+            }
+            Err(error) => {
+                ui.data_mut(|data| {
+                    data.insert_temp(problem_id, error.message);
+                });
+            }
         }
     }
+    if let Some(choice) = choice {
+        choose(ui, app, orb, &choice, problem_id);
+    }
 }
 
-/// A routine in words with its Remove button. Returns whether you pressed
-/// it.
-fn routine_line(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> bool {
+/// One calm routine row: clock icon, title + muted schedule, toggle switch
+/// (for named routines), hover-only `×` remove icon, and a right-click
+/// Remove menu.
+fn routine_row(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> Option<CapabilityChoice> {
     let palette = Palette::of(ui.ctx());
-    let remove = match lang {
-        Lang::En => format!("Remove {}", routine.words),
-        Lang::Fr => format!("Retirer {}", routine.words),
-        Lang::Es => format!("Quitar {}", routine.words),
+    let remove_key = routine
+        .id
+        .clone()
+        .unwrap_or_else(|| routine.trigger.clone());
+    let remove_label = match lang {
+        Lang::En => format!("Remove {}", routine.title),
+        Lang::Fr => format!("Retirer {}", routine.title),
+        Lang::Es => format!("Quitar {}", routine.title),
     };
+    let remove_short = lang.pick("Remove", "Retirer", "Quitar");
+    let hover_id = ui.scope_id().with("row-hovered");
+    let was_hovered = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(hover_id))
+        .unwrap_or(false);
+    let mut picked = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::ListItem)
-        .accessibility_label(&routine.words);
-    ui.bounded_scope(builder, |ui| {
+        .accessibility_label(&routine.title);
+    let scope = ui.bounded_scope(builder, |ui| {
         ui.horizontal(|ui| {
-            ui.set_min_height(LINE);
-            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                let pressed = Btn::icon_only(crate::icons::CLOSE, &remove)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked();
-                ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&routine.words)
-                                .size(BODY_SIZE)
-                                .color(palette.foreground),
-                        )
-                        .wrap(),
-                    );
-                });
-                pressed
-            })
-            .inner
-        })
-        .inner
-    })
-    .inner
-}
+            ui.set_min_height(36.0);
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            let (icon_rect, _) =
+                ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
+            let icon_color = if routine.enabled {
+                palette.muted_foreground
+            } else {
+                palette.muted_foreground.gamma_multiply(0.55)
+            };
+            icons::paint(ui.painter(), icons::CLOCK, icon_rect, icon_color, false);
 
-/// The button that offers a new routine.
-fn add_routine(
-    ui: &mut Ui,
-    shown: &OrbCapabilities,
-    custom_id: egui::Id,
-) -> Option<CapabilityChoice> {
-    let lang = common::lang(ui.ctx());
-    let label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
-    let trigger = Btn::new(label)
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
-        .show(ui);
-    let mut picked = None;
-    egui::Popup::menu(&trigger)
-        .width(240.0)
-        .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
-        .gap(SPACE_4)
-        .show(|ui| {
-            ui.set_width(232.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Menu)
-                .accessibility_label(label);
-            ui.bounded_scope(builder, |ui| {
-                for routine in &shown.routines_offered {
-                    let had = shown.routines.contains(routine);
-                    if common::menu_item(ui, None, &routine.words, None, had, !had).clicked() {
-                        picked = Some(CapabilityChoice::AddRoutine(routine.trigger.clone()));
-                        ui.close();
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_4;
+                if let Some(id) = &routine.id {
+                    let mut on = routine.enabled;
+                    if common::switch(ui, &mut on, &routine.title, true).changed() {
+                        picked = Some(CapabilityChoice::ToggleRoutine(id.clone(), on));
                     }
                 }
-                common::menu_separator(ui);
-                let custom = lang.pick(
-                    "Custom\u{2026}",
-                    "Personnalisé\u{2026}",
-                    "Personalizado\u{2026}",
-                );
-                if common::menu_item(ui, None, custom, None, false, true).clicked() {
-                    ui.data_mut(|data| data.insert_temp(custom_id, Custom::default()));
-                    ui.close();
+                // Hover-only remove button (always clickable/focusable for
+                // AccessKit and keyboard users, visually hidden at rest for
+                // named routines; always visible for legacy triggers without a switch).
+                let show_remove = routine.id.is_none() || was_hovered;
+                let (btn_rect, btn_resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                btn_resp
+                    .widget_info(|| WidgetInfo::labeled(Role::Button, true, remove_label.as_str()));
+                let visible = show_remove || btn_resp.hovered() || btn_resp.has_focus();
+                if visible && ui.is_rect_visible(btn_rect) {
+                    if btn_resp.hovered() || btn_resp.is_pointer_button_down_on() {
+                        ui.painter().rect_filled(
+                            btn_rect,
+                            control_sm_radius(),
+                            palette.control_hover,
+                        );
+                    }
+                    if btn_resp.has_focus() {
+                        common::focus_ring(ui.painter(), btn_rect, control_sm_radius(), &palette);
+                    }
+                    let x_rect = Rect::from_center_size(btn_rect.center(), vec2(ICON_XS, ICON_XS));
+                    icons::paint(
+                        ui.painter(),
+                        icons::CLOSE,
+                        x_rect,
+                        if btn_resp.hovered() {
+                            palette.foreground
+                        } else {
+                            palette.muted_foreground
+                        },
+                        false,
+                    );
                 }
+                if btn_resp.clicked() {
+                    picked = Some(CapabilityChoice::RemoveRoutine(remove_key.clone()));
+                }
+
+                let title_resp = ui
+                    .with_layout(Layout::top_down(egui::Align::Min), |ui| {
+                        ui.spacing_mut().item_spacing.y = spacing(ui.ctx()).gap_tight;
+                        let title_color = if routine.enabled {
+                            palette.foreground
+                        } else {
+                            palette.muted_foreground
+                        };
+                        let title = ui.add(
+                            egui::Label::new(
+                                RichText::new(&routine.title)
+                                    .font(font(ui.ctx(), BODY_SIZE, Weight::Medium))
+                                    .color(title_color),
+                            )
+                            .wrap()
+                            .sense(Sense::click()),
+                        );
+                        if routine.words != routine.title {
+                            let words = ui.add(
+                                egui::Label::new(
+                                    RichText::new(&routine.words)
+                                        .size(SUPPORTING_SIZE)
+                                        .color(palette.muted_foreground),
+                                )
+                                .wrap()
+                                .sense(Sense::click()),
+                            );
+                            title.union(words)
+                        } else {
+                            title
+                        }
+                    })
+                    .inner;
+                egui::Popup::context_menu(&title_resp)
+                    .style(crate::theme::menu_style)
+                    .show(|ui| {
+                        ui.set_width(140.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if common::menu_item(
+                            ui,
+                            Some(icons::TRASH),
+                            remove_short,
+                            None,
+                            false,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            picked = Some(CapabilityChoice::RemoveRoutine(remove_key.clone()));
+                            ui.close();
+                        }
+                    });
             });
         });
+    });
+    let row_rect = scope.response.rect;
+    let pointer_in_row = ui.rect_contains_pointer(row_rect);
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(hover_id, pointer_in_row));
     picked
-}
-
-/// The field for a routine you type.
-#[derive(Clone, Default)]
-struct Custom {
-    text: String,
-    /// The field had the keyboard once.
-    focused: bool,
-}
-
-/// The field for a routine in your own words, while it shows. Return adds
-/// it, and Escape closes the field.
-fn custom_routine(ui: &mut Ui, id: egui::Id, lang: Lang) -> Option<String> {
-    let mut custom: Custom = ui.data(|data| data.get_temp(id))?;
-    let label = lang.pick("Schedule", "Horaire", "Horario");
-    let hint = lang.pick(
-        "Every day at 8:00",
-        "Tous les jours à 8:00",
-        "Todos los días a las 8:00",
-    );
-    let response = ui
-        .add(
-            egui::TextEdit::singleline(&mut custom.text)
-                .id(id.with("text"))
-                .hint_text(hint)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
-    if !custom.focused {
-        response.request_focus();
-        custom.focused = true;
-    }
-    let left = response.lost_focus();
-    let entered = left && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    if left && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-        ui.data_mut(|data| data.remove::<Custom>(id));
-        return None;
-    }
-    let typed = custom.text.trim().to_owned();
-    ui.data_mut(|data| data.insert_temp(id, custom));
-    (entered && !typed.is_empty()).then_some(typed)
 }
 
 /// A full-width hairline divider separating rows inside the capabilities card.
@@ -428,13 +463,13 @@ fn menu_line<T>(
         }
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             let trigger = button.width(width).show(ui);
-            let caret = egui::Rect::from_center_size(
-                egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
+            let caret = Rect::from_center_size(
+                pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
                 vec2(ICON_XS, ICON_XS),
             );
-            crate::icons::paint(
+            icons::paint(
                 ui.painter(),
-                crate::icons::CARET_DOWN,
+                icons::CARET_DOWN,
                 caret,
                 palette.muted_foreground,
                 false,

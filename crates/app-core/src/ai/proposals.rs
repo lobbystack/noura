@@ -4,7 +4,7 @@
 //! user chooses Approve & reload.
 
 use jiff::Timestamp;
-use local_core::{CreateObjectInput, ProposalKind, WorkspaceEngine};
+use local_core::{CreateObjectInput, ProposalKind, Source, WorkspaceEngine};
 use plugin_host::{AiToolDefinition, ServiceError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,6 +27,8 @@ pub struct SelfExtensionProposal {
     pub after: String,
     pub diff: String,
     pub expected_revision: Option<String>,
+    /// What the run had read of folders that not everyone reads.
+    pub sources: Vec<Source>,
     pub since: Timestamp,
 }
 
@@ -180,6 +182,7 @@ impl Ai {
             after: content.to_owned(),
             diff,
             expected_revision,
+            sources: self.run_sources(engine, run_id),
             since: self.system.now(),
         };
         {
@@ -248,6 +251,7 @@ impl Ai {
                 &proposal.path,
                 &proposal.after,
                 proposal.expected_revision.as_deref(),
+                &proposal.sources,
             )
             .map_err(service_error)?;
         match &kind {

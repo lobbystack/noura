@@ -400,7 +400,7 @@ fn a_failed_answer_shows_a_public_reason_and_records_its_code() {
     // The answer says which provider failed and what to do next, once:
     // the run adds no line of its own.
     chat.wait("the failure shows", |app| {
-        ai::lines(app).contains(&"Local couldn't answer, so try again.".to_owned())
+        ai::lines(app).contains(&"Local couldn't answer, so send a message to continue.".to_owned())
     });
     assert!(
         ai::lines(&chat.app)

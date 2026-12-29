@@ -1,7 +1,7 @@
 //! The Calendar page's sidebar section: your calendars, then the built-in
-//! ones under Other, each with a checkbox in its color that shows or hides
-//! its entries. Selecting one of yours makes it the calendar new events
-//! go to. Its menu renames, recolors or deletes it.
+//! ones, each with a checkbox in its color that shows or hides its entries.
+//! Selecting one of yours makes it the calendar new events go to. Its menu
+//! renames, recolors or deletes it.
 
 use plugin_sdk::{
     Node, View,
@@ -14,16 +14,15 @@ use crate::{
     calendars::{Key, Own, PALETTE, Settings, built_in, events_of, next_color},
 };
 
-/// The list of your calendars and the list of built-in ones.
-pub(crate) const MINE: &str = "calendars";
-pub(crate) const OTHER: &str = "other-calendars";
+/// The list of calendars.
+pub(crate) const LIST: &str = "calendars";
 
 /// The button that names a new calendar, and its name field.
 pub(crate) const NEW: &str = "new-calendar";
 pub(crate) const NEW_NAME: &str = "new-calendar-name";
 
 /// The name field of a calendar you rename.
-pub(crate) const RENAME: &str = "rename-calendar";
+pub(crate) const RENAME: &str = "rename-calendar:";
 
 /// What a calendar's menu items start with, before its ID.
 pub(crate) const RENAME_ITEM: &str = "rename:";
@@ -46,16 +45,16 @@ pub(crate) fn render(
     let lang = locale::lang();
     let calendars_label = lang.pick("Calendars", "Calendriers", "Calendarios");
     let mut view = View::panel("calendar-sidebar", Some(calendars_label));
-    let mine = view.list(View::ROOT, MINE, calendars_label);
+    let list = view.list(View::ROOT, LIST, calendars_label);
     for calendar in own {
         let key = Key::Own(calendar.id.clone());
         let node = key.node();
-        let item = view.checkbox_item(mine, &node, &calendar.name, None, !settings.hides(&key));
+        let item = view.checkbox_item(list, &node, &calendar.name, None, !settings.hides(&key));
         view.color(item, calendar.color);
         if state.renaming.as_deref() == Some(calendar.id.as_str()) {
             view.name_field(
                 item,
-                RENAME,
+                &format!("{RENAME}{}", calendar.id),
                 lang.pick(
                     "Calendar name",
                     "Nom du calendrier",
@@ -94,9 +93,21 @@ pub(crate) fn render(
             true,
         );
     }
+    let mut built: Vec<(String, Key, plugin_sdk::Color)> = types
+        .iter()
+        .map(|object_type| {
+            let (name, color) = built_in(object_type);
+            (name, Key::Type(object_type.clone()), color)
+        })
+        .collect();
+    built.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    for (name, key, color) in built {
+        let item = view.checkbox_item(list, &key.node(), &name, None, !settings.hides(&key));
+        view.color(item, color);
+    }
     let new_label = lang.pick("New calendar", "Nouveau calendrier", "Nuevo calendario");
     if state.naming_calendar {
-        let item = view.item(mine, "new-calendar-item", new_label, None);
+        let item = view.item(list, "new-calendar-item", new_label, None);
         view.color(item, next_color(own));
         view.name_field(
             item,
@@ -114,28 +125,13 @@ pub(crate) fn render(
         .as_ref()
         .filter(|id| own.iter().any(|calendar| calendar.id == **id))
     {
-        view.select(mine, &Key::Own(chosen.clone()).node());
+        view.select(list, &Key::Own(chosen.clone()).node());
     }
     view.icon_button(View::ROOT, NEW, new_label, ButtonIcon::Create);
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "calendar-notice", notice);
     }
 
-    let mut built: Vec<(String, Key, plugin_sdk::Color)> = types
-        .iter()
-        .map(|object_type| {
-            let (name, color) = built_in(object_type);
-            (name, Key::Type(object_type.clone()), color)
-        })
-        .collect();
-    built.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
-    if !built.is_empty() {
-        let other = view.list(View::ROOT, OTHER, lang.pick("Other", "Autres", "Otros"));
-        for (name, key, color) in built {
-            let item = view.checkbox_item(other, &key.node(), &name, None, !settings.hides(&key));
-            view.color(item, color);
-        }
-    }
     if let Some(calendar) = state
         .deleting
         .as_ref()

@@ -7,7 +7,6 @@ use std::cell::{Cell, RefCell};
 use plugin_sdk::{
     Event, Field, Node, NodeKind, Submission, Value,
     menu_bar::Entry,
-    paste::Method,
     recording_signals::{Outcome, Position, Signals},
     speech::{Channel, Model, Preferences, Recording, RecordingState, Segment},
 };
@@ -17,7 +16,7 @@ use crate::{
     activation::Mode,
     host::{Host, ReadError, Stored, WriteError},
     menu::tests::{model, preferences},
-    settings::{Indicator, PasteMethod, Settings},
+    settings::{Indicator, Settings},
 };
 
 /// The kernel, in memory. A recording finishes with the text the fake
@@ -221,16 +220,12 @@ impl Host for Fake {
             .retain(|recording| recording.id != id);
     }
 
-    fn paste(&self, text: &str, method: Method) -> Result<(), String> {
+    fn paste(&self, text: &str) -> Result<(), String> {
         if let Some(why) = self.refuse_paste.borrow_mut().take() {
             self.push(format!("paste refused {text}"));
             return Err(why);
         }
-        let how = match method {
-            Method::Clipboard => "paste",
-            Method::Typing => "paste by typing",
-        };
-        self.push(format!("{how} {text}"));
+        self.push(format!("paste {text}"));
         Ok(())
     }
 
@@ -334,7 +329,7 @@ fn finish_last(dictation: &mut Dictation, fake: &Fake) {
 }
 
 #[test]
-fn hold_or_toggle_a_hold_pastes_what_you_said_when_you_let_go() {
+fn a_hold_pastes_what_you_said_when_you_let_go() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     fake.hears(&["Buy milk", " and eggs. "]);
@@ -349,7 +344,7 @@ fn hold_or_toggle_a_hold_pastes_what_you_said_when_you_let_go() {
 }
 
 #[test]
-fn hold_or_toggle_a_tap_records_until_the_next_press() {
+fn a_tap_records_until_the_next_press() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     dictate(&mut dictation, &fake, 0, 100);
@@ -394,19 +389,6 @@ fn custom_words_apply_before_the_paste() {
     dictate(&mut dictation, &fake, 0, 1_000);
     finish_last(&mut dictation, &fake);
     assert_eq!(fake.pasted(), ["paste Ask Noura about ChargeBee."]);
-}
-
-#[test]
-fn the_paste_method_comes_from_the_settings_file() {
-    let fake = Fake::with_settings(Settings {
-        paste: PasteMethod::Typing,
-        ..Settings::default()
-    });
-    let mut dictation = Dictation::new();
-    fake.hears(&["Typed"]);
-    dictate(&mut dictation, &fake, 0, 1_000);
-    finish_last(&mut dictation, &fake);
-    assert_eq!(fake.pasted(), ["paste by typing Typed"]);
 }
 
 #[test]
@@ -505,11 +487,11 @@ fn copy_last_dictation_copies_and_nothing_else_touches_the_clipboard() {
 
 #[test]
 fn a_press_while_the_text_is_on_its_way_starts_the_next_dictation_after_the_paste() {
-    let fake = mode(Mode::Toggle);
+    let fake = Fake::new();
     let mut dictation = Dictation::new();
-    dictation.shortcut(&fake, true, 0);
-    dictation.shortcut(&fake, true, 1_000);
-    dictation.shortcut(&fake, true, 1_200);
+    for tap in [0, 1_000, 1_200] {
+        dictate(&mut dictation, &fake, tap, 80);
+    }
     assert_eq!(fake.calls(), ["start recording_1", "stop recording_1"]);
     fake.hears(&["First"]);
     finish_last(&mut dictation, &fake);
@@ -521,7 +503,7 @@ fn a_press_while_the_text_is_on_its_way_starts_the_next_dictation_after_the_past
 
 #[test]
 fn a_start_that_fails_leaves_the_shortcut_ready() {
-    let fake = mode(Mode::Toggle);
+    let fake = Fake::new();
     let mut dictation = Dictation::new();
     *fake.refuse.borrow_mut() = Some("Download Parakeet Ultra in Settings first.".into());
     dictation.shortcut(&fake, true, 0);
@@ -560,7 +542,7 @@ fn other_shortcut_events_and_old_recordings_change_nothing() {
 
 #[test]
 fn cancel_dictation_drops_the_recording() {
-    let fake = mode(Mode::Toggle);
+    let fake = Fake::new();
     let mut dictation = Dictation::new();
     dictation.shortcut(&fake, true, 0);
     dictation.refresh_menu(&fake);
@@ -645,12 +627,11 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
         labels(&dictation.render_settings(&fake)),
         [
             "Shortcut mode",
-            "Paste with",
             "Indicator",
             "Sounds",
             "Custom Words",
             "Add",
-            "Word"
+            "Word",
         ]
     );
     assert!(fake.settings.borrow().is_none());
@@ -666,8 +647,8 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
     dictation.settings_event(
         &fake,
         Event::Changed(Field {
-            node: "paste".into(),
-            value: Value::Choice(Some("typing".into())),
+            node: "indicator".into(),
+            value: Value::Choice(Some("bottom".into())),
         }),
     );
     let stored = fake.settings.borrow().clone().unwrap().settings;
@@ -676,7 +657,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
         Settings {
             words: vec!["Noura".into()],
             activation: Mode::Toggle,
-            paste: PasteMethod::Typing,
+            indicator: Indicator::Bottom,
             ..Settings::default()
         }
     );
@@ -684,7 +665,6 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
         labels(&dictation.render_settings(&fake)),
         [
             "Shortcut mode",
-            "Paste with",
             "Indicator",
             "Sounds",
             "Custom Words",
@@ -797,7 +777,6 @@ fn a_change_keeps_the_keys_this_version_doesnt_know() {
 #[test]
 fn the_indicator_and_sounds_follow_the_settings_and_the_recording() {
     let fake = Fake::with_settings(Settings {
-        activation: Mode::HoldOrToggle,
         indicator: Indicator::Bottom,
         ..Settings::default()
     });
@@ -871,8 +850,10 @@ fn a_changed_choice_previews_what_changed_and_nothing_else() {
         change("sounds", Value::Checkbox(true)),
         ["preview off with sounds"]
     );
+    assert!(change("activation", to("toggle")).is_empty());
     assert!(change("paste", to("typing")).is_empty());
     let settings = fake.settings.borrow().clone().unwrap().settings;
+    assert_eq!(settings.activation, Mode::Toggle);
     assert_eq!(settings.indicator, Indicator::Off);
     assert!(settings.sounds);
     assert!(fake.calls().is_empty(), "a preview records nothing");

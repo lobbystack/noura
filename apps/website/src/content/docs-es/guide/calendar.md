@@ -30,7 +30,7 @@ Usa **Mes anterior** y **Mes siguiente** (o sus equivalentes para la semana y el
 
 ## Crear y gestionar calendarios
 
-Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista cada calendario personalizado junto a los calendarios integrados generados para otros tipos de objetos con fecha (como **Tareas**).
+Tus calendarios personalizados son archivos Markdown guardados en `Calendars/`. La barra lateral lista primero tus calendarios y después los calendarios integrados para otros tipos de objetos con fecha, como **Tareas**.
 
 - Cada entrada usa el color de su calendario: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `brown` o `gray` (`blue` por defecto).
 - Desmarca cualquier calendario en la barra lateral para ocultar sus entradas en las vistas de mes, semana y día. Las preferencias de visibilidad se guardan en `.noura/settings/calendar.yaml` y se sincronizan con el espacio de trabajo.
@@ -44,6 +44,16 @@ Los eventos de calendario viven como archivos Markdown en `Events/`, vinculados 
 - Otros elementos con fecha, como tareas, muestran su título y horario con un botón **Abrir** para saltar al archivo o vista del plugin correspondiente.
 
 Define `start` como fecha (`YYYY-MM-DD`) para un evento de todo el día, o usa una marca de tiempo RFC 3339 con desfase explícito para un evento con hora. Añade un valor opcional `end` con el mismo formato para eventos de varios días o con duración.
+
+## Mover un evento
+
+- **Arrastra** un evento a otro día o, en las vistas Semana y Día, a otra hora. La hora cambia en pasos de 15 minutos.
+- **Arrastra su borde inferior** en las vistas Semana y Día para cambiar cuándo termina.
+- **Con el teclado**: selecciona un evento y pulsa una flecha mientras mantienes <kbd>⌥</kbd> en macOS o <kbd>Ctrl</kbd> en Windows y Linux. Añade <kbd>⇧</kbd> (<kbd>Shift</kbd>) para mover solo el final.
+
+Pulsa <kbd>Escape</kbd> mientras arrastras para cancelar. Después de mover un evento, elige **Deshacer** en el aviso o pulsa <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>).
+
+Las tareas y las reuniones no se mueven, porque Calendar no puede modificar sus archivos. Tampoco se mueve un evento con una regla de repetición, como una propiedad `rrule` de otra aplicación. Aun así, puedes cambiar su hora en su ventana emergente.
 
 ## Mostrar tareas con fecha junto a eventos
 

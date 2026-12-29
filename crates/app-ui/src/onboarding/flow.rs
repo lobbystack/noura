@@ -127,7 +127,6 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
         return;
     };
     let pressed = super::show(ui, lang, &mut shown.view(lang));
-    common::notice(state, ui);
     carry_out(ui.ctx(), state, lang, &shown, pressed);
     state.onboarding.shown = Some(shown);
     state.onboarding.leaving = None;

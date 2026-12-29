@@ -10,7 +10,7 @@ use app_core::App;
 use app_core::account::live::DEFAULT_SERVER;
 use app_core::account::{
     AccountAction, AccountPhase, AccountScreen, InvitationStage, InvitationView, RecoveryView,
-    SIGN_IN_AGAIN, SignedInView,
+    SESSION_ENDED, SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
@@ -19,8 +19,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::LARGE_TITLE_SIZE;
-use crate::theme::SPACE_8;
+use crate::theme::{LARGE_TITLE_SIZE, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -57,6 +56,35 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::settings::card_group(ui, title, add);
+}
+
+/// A card that holds one action, whose button says what a heading would.
+fn lone_button(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
+    let mut clicked = false;
+    crate::common::section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            clicked = Btn::new(label)
+                .variant(variant)
+                .enabled(enabled)
+                .show(ui)
+                .clicked();
+        });
+    ui.add_space(SPACE_24);
+    clicked
+}
+
+/// A headingless card whose controls explain themselves.
+fn action_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    crate::common::section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_12;
+            add(ui);
+        });
+    ui.add_space(SPACE_24);
 }
 
 fn alert(ui: &mut Ui, text: &str) {
@@ -481,7 +509,8 @@ fn workspaces_group(
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    ui.label(&row.name);
+                    let name = row.name_in(lang);
+                    ui.label(name.as_ref());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if view.downloading == Some(row.workspace) {
@@ -511,9 +540,9 @@ fn workspaces_group(
                             description(ui, &line);
                         } else {
                             let dl = match lang {
-                                Lang::En => format!("Download {}", row.name),
-                                Lang::Fr => format!("Télécharger {}", row.name),
-                                Lang::Es => format!("Descargar {}", row.name),
+                                Lang::En => format!("Download {name}"),
+                                Lang::Fr => format!("Télécharger {name}"),
+                                Lang::Es => format!("Descargar {name}"),
                             };
                             if btn(
                                 ui,
@@ -671,15 +700,11 @@ fn invitation_group(
                         }
                         Some(shown) => {
                             let compare = match lang {
-                                Lang::En => format!(
-                                    "Compare this code with {inviter} over a channel you trust:"
-                                ),
+                                Lang::En => format!("Compare this code with {inviter}:"),
                                 Lang::Fr => {
-                                    format!("Comparez ce code avec {inviter} par un canal sûr :")
+                                    format!("Comparez ce code avec {inviter} :")
                                 }
-                                Lang::Es => format!(
-                                    "Compara este código con {inviter} por un canal seguro:"
-                                ),
+                                Lang::Es => format!("Compara este código con {inviter}:"),
                             };
                             ui.label(compare);
                             code(ui, shown);
@@ -864,7 +889,7 @@ fn signed_out(
             }
         }
     });
-    if screen.can_retry {
+    if screen.can_retry && screen.problem.as_deref() != Some(SESSION_ENDED) {
         group(
             ui,
             lang.pick("Connect again", "Se reconnecter", "Conectar de nuevo"),
@@ -1039,6 +1064,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
             ));
             for (device, label) in &review.devices {
                 let mut keep = review.keep.contains(device);
+                let label = lang.message(label);
                 let text = match lang {
                     Lang::En => format!("Keep {label}"),
                     Lang::Fr => format!("Garder {label}"),
@@ -1058,7 +1084,13 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
 
 /// What a reset asks of you: each workspace that has to accept it, and the
 /// resets you can accept here (§7).
-fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountAction>, lang: Lang) {
+fn reset_groups(
+    ui: &mut Ui,
+    view: &SignedInView,
+    busy: bool,
+    actions: &mut Vec<AccountAction>,
+    lang: Lang,
+) {
     if view.reset_fingerprint.is_some() {
         group(
             ui,
@@ -1135,25 +1167,34 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                         }
                     }
                     if wait.set_up_again {
-                        description(
-                            ui,
-                            lang.pick(
-                                "No other owner or admin? Start the workspace over from this folder. Members keep their files, and you invite them again.",
-                                "Aucun autre propriétaire ou administrateur ? Repartez de ce dossier. Les membres gardent leurs fichiers et vous les réinvitez.",
-                                "¿No hay otro propietario ni administrador? Empieza el espacio de nuevo desde esta carpeta. Los miembros conservan sus archivos y los vuelves a invitar.",
-                            ),
-                        );
+                        let confirm_id = ui.make_persistent_id(("account-start-over", index));
+                        let was_confirming =
+                            ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+                        let mut confirm = was_confirming;
                         if btn(
                             ui,
-                            lang.pick(
-                                "Set up sync again",
-                                "Reconfigurer la synchronisation",
-                                "Configurar la sincronización de nuevo",
-                            ),
-                            Variant::Outline,
-                            true,
+                            lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"),
+                            Variant::Destructive,
+                            !busy,
                         ) {
+                            confirm = true;
+                        }
+                        if confirm
+                            && crate::folder_sync::start_over_dialog(
+                                ui,
+                                lang,
+                                egui::Id::unique(("account-set-up-again", index)),
+                                was_confirming,
+                                &mut confirm,
+                                busy,
+                            )
+                        {
                             actions.push(AccountAction::SetUpAfterReset(index));
+                        }
+                        if confirm {
+                            ui.data_mut(|data| data.insert_temp(confirm_id, true));
+                        } else {
+                            ui.data_mut(|data| data.remove::<bool>(confirm_id));
                         }
                     }
                 }
@@ -1189,9 +1230,9 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                     }
                     Some(shown) => {
                         ui.label(lang.pick(
-                            "Compare this code with theirs over a channel you trust:",
-                            "Comparez ce code avec le sien par un canal sûr :",
-                            "Compara este código con el suyo por un canal seguro:",
+                            "Compare this code with theirs:",
+                            "Comparez ce code avec le sien :",
+                            "Compara este código con el suyo:",
                         ));
                         code(ui, shown);
                         if btn(
@@ -1258,8 +1299,8 @@ fn plan_group(
     lang: Lang,
 ) {
     group(ui, lang.pick("Plan", "Forfait", "Plan"), |ui| {
-        ui.label(RichText::new(&plan.name).strong());
-        ui.label(&plan.usage);
+        ui.label(RichText::new(plan.name_in(lang)).strong());
+        ui.label(plan.usage_in(lang));
         if plan.past_due {
             alert(
                 ui,
@@ -1285,18 +1326,19 @@ fn plan_group(
                     egui::vec2(text_width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
+                        let name = over.name_in(lang);
+                        let closes = over.closes_in(lang);
                         let line = match lang {
-                            Lang::En => format!(
-                                "{} is read-only. Its synced copy closes {}.",
-                                over.name, over.closes
-                            ),
+                            Lang::En => {
+                                format!("{} is read-only. Its synced copy closes {}.", name, closes)
+                            }
                             Lang::Fr => format!(
                                 "{} est en lecture seule. Sa copie synchronisée se ferme le {}.",
-                                over.name, over.closes
+                                name, closes
                             ),
                             Lang::Es => format!(
                                 "{} es de solo lectura. Su copia sincronizada cierra el {}.",
-                                over.name, over.closes
+                                name, closes
                             ),
                         };
                         ui.add(egui::Label::new(line).wrap());
@@ -1347,13 +1389,15 @@ fn signed_in_section(
     dialogs: &mut Dialogs,
     lang: Lang,
 ) {
-    group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
-        ui.add(egui::Label::new(&screen.server).selectable(true));
-    });
+    if ![DEFAULT_SERVER, ""].contains(&screen.server.trim()) {
+        group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
+            ui.add(egui::Label::new(&screen.server).selectable(true));
+        });
+    }
     if let Some(plan) = &view.plan {
         plan_group(ui, plan, actions, lang);
     }
-    reset_groups(ui, view, actions, lang);
+    reset_groups(ui, view, screen.busy, actions, lang);
     for warning in &view.alerts {
         alert(ui, &warning.text);
         if let Some(device) = warning.end_sessions
@@ -1464,13 +1508,18 @@ fn signed_in_section(
         ui,
         lang.pick("Devices", "Appareils", "Dispositivos"),
         |ui| {
-            for (index, device) in view.devices.iter().enumerate() {
+            let devices: Vec<_> = view
+                .devices
+                .iter()
+                .filter(|device| !device.removed)
+                .collect();
+            for (index, device) in devices.into_iter().enumerate() {
                 if index > 0 {
                     ui.separator();
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    let has_action = !device.this_device && !device.removed;
+                    let has_action = !device.this_device;
                     let label = if device.recovery {
                         lang.pick("Revoke", "Révoquer", "Revocar")
                     } else {
@@ -1484,8 +1533,7 @@ fn signed_in_section(
                     };
                     let text_width = (ui.available_width() - action_room).max(0.0);
                     crate::common::row_text(ui, text_width, |ui| {
-                        ui.label(RichText::new(device.title_in(lang)).strong());
-                        description(ui, &device.how);
+                        ui.label(RichText::new(device.name_in(lang)).strong());
                     });
                     if has_action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1507,12 +1555,7 @@ fn signed_in_section(
                 "Quitar un dispositivo",
             ),
             |ui| {
-                ui.label(lang.pick(
-                    "Once removed, it can\u{2019}t read anything written after.",
-                    "Une fois retiré, il ne pourra plus lire ce qui sera écrit ensuite.",
-                    "Una vez quitado, no podrá leer nada escrito después.",
-                ));
-                ui.label(RichText::new(&removal.label).strong());
+                ui.label(RichText::new(lang.message(&removal.label)).strong());
                 if !removal.with_it.is_empty() {
                     ui.label(lang.pick(
                         "Devices it approved go too. Keep any you recognize:",
@@ -1521,6 +1564,7 @@ fn signed_in_section(
                     ));
                     for (device, label, keepable) in &removal.with_it {
                         let mut keep = removal.keep.contains(device);
+                        let label = lang.message(label);
                         let text = match lang {
                             Lang::En => format!("Keep {label}"),
                             Lang::Fr => format!("Garder {label}"),
@@ -1612,6 +1656,7 @@ fn signed_in_section(
                 ));
                 for (device, label) in &replacement.devices {
                     let mut keep = replacement.keep.contains(device);
+                    let label = lang.message(label);
                     let text = match lang {
                         Lang::En => format!("Keep {label}"),
                         Lang::Fr => format!("Garder {label}"),
@@ -1683,11 +1728,7 @@ fn signed_in_section(
                 }
             }
             None => {
-                ui.label(lang.pick(
-                    KIT_WARNING,
-                    "Gardez cette trousse en lieu sûr. Elle peut déchiffrer vos espaces si vous perdez tous vos appareils.",
-                    "Guarda este kit en un lugar seguro. Puede descifrar tus espacios si pierdes todos tus dispositivos.",
-                ));
+                crate::common::message_label(ui, KIT_WARNING);
                 if view.offer_kit {
                     description(
                         ui,
@@ -1718,34 +1759,23 @@ fn signed_in_section(
             }
         },
     );
-    group(
-        ui,
-        lang.pick("Sign out", "Déconnexion", "Cerrar sesión"),
-        |ui| match &view.sign_out {
-            Some(confirm) => {
+    let sign_out_label = lang.pick("Sign out", "Se déconnecter", "Cerrar sesión");
+    match &view.sign_out {
+        Some(confirm) => {
+            action_card(ui, |ui| {
                 if confirm.last_device {
                     alert(
-                    ui,
-                    lang.pick(
-                        "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
-                        "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
-                        "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
-                    ),
-                );
+                        ui,
+                        lang.pick(
+                            "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                            "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
+                            "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
+                        ),
+                    );
                 }
-                ui.label(lang.pick(
-                "Sync stops on this computer. Your files stay as they are.",
-                "La synchronisation s'arrête sur cet ordinateur. Vos fichiers restent inchangés.",
-                "La sincronización se detiene en este equipo. Tus archivos permanecen intactos.",
-            ));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(
-                        ui,
-                        lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
-                        Variant::Destructive,
-                        true,
-                    ) {
+                    if btn(ui, sign_out_label, Variant::Destructive, true) {
                         actions.push(AccountAction::ConfirmSignOut);
                     }
                     if btn(
@@ -1757,28 +1787,21 @@ fn signed_in_section(
                         actions.push(AccountAction::CancelSignOut);
                     }
                 });
+            });
+        }
+        None => {
+            if lone_button(ui, sign_out_label, Variant::Destructive, true) {
+                actions.push(AccountAction::SignOut);
             }
-            None => {
-                if btn(
-                    ui,
-                    lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
-                    Variant::Destructive,
-                    true,
-                ) {
-                    actions.push(AccountAction::SignOut);
-                }
-            }
-        },
-    );
+        }
+    }
     let delete_confirm_id = ui.make_persistent_id("account-delete-account-confirm");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut delete_confirm = was_confirming;
     let delete_label = lang.pick("Delete account", "Supprimer le compte", "Eliminar cuenta");
-    group(ui, delete_label, |ui| {
-        if btn(ui, delete_label, Variant::Destructive, !screen.busy) {
-            delete_confirm = true;
-        }
-    });
+    if lone_button(ui, delete_label, Variant::Destructive, !screen.busy) {
+        delete_confirm = true;
+    }
     if delete_confirm {
         let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("account-delete-account"))
             .show(ui.ctx(), |ui| {

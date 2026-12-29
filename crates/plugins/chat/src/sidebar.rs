@@ -13,7 +13,7 @@ use crate::{State, reason};
 const NEW_CHAT: &str = "new-chat";
 const NEW_CHAT_DRAFT: &str = "new-chat-draft";
 pub(crate) const CHATS: &str = "chats";
-const CHAT_NAME: &str = "chat-name";
+const CHAT_NAME: &str = "chat-name:";
 
 const RENAME: &str = "rename:";
 const KEEP: &str = "keep:";
@@ -46,14 +46,10 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     }
     for chat in &chats {
         let item = view.item(list, &chat.id, &chat.title, None);
-        if state
-            .renaming
-            .as_ref()
-            .is_some_and(|(renaming, _)| renaming == &chat.id)
-        {
+        if state.renaming.as_ref() == Some(&chat.id) {
             view.name_field(
                 item,
-                CHAT_NAME,
+                &format!("{CHAT_NAME}{}", chat.id),
                 lang.pick("Chat name", "Nom du chat", "Nombre del chat"),
                 &chat.title,
             );
@@ -137,7 +133,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                     .and_then(|rest| rest.split_once(':'))
                     .map(|(id, revision)| (id.to_owned(), revision.to_owned()))
             };
-            if let Some(chat) = chosen(RENAME) {
+            if let Some((chat, _)) = chosen(RENAME) {
                 state.renaming = Some(chat);
             } else if let Some((chat, revision)) = chosen(KEEP) {
                 keep(state, &chat, &revision, Retention::Permanent);
@@ -147,18 +143,26 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 return false;
             }
         }
-        Event::Named(naming) if naming.node == CHAT_NAME => rename(state, &naming.name),
-        Event::Cancelled(node) if node == CHAT_NAME => state.renaming = None,
+        Event::Named(naming) if naming.node.starts_with(CHAT_NAME) => {
+            rename(state, &naming.node[CHAT_NAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(CHAT_NAME) => state.renaming = None,
         _ => return false,
     }
     true
 }
 
-fn rename(state: &mut State, title: &str) {
-    let Some((chat, revision)) = state.renaming.take() else {
+/// Give the chat `id` the name you typed in its row. Its file may have
+/// changed since, as when it answered meanwhile.
+fn rename(state: &mut State, id: &str, title: &str) {
+    if state.renaming.as_deref() == Some(id) {
+        state.renaming = None;
+    }
+    let chats = ai::chats().unwrap_or_default();
+    let Some(chat) = chats.iter().find(|chat| chat.id == id) else {
         return;
     };
-    state.sidebar_notice = ai::rename_chat(&chat, title, &revision)
+    state.sidebar_notice = ai::rename_chat(id, title, &chat.revision)
         .err()
         .map(|error| reason(&error));
 }

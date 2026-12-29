@@ -805,6 +805,7 @@ impl WorkspaceEngine {
                 .copied()
                 .unwrap_or(&source_canonical);
             let mut renames = Renames::default();
+            let mut kept = None;
             for (place, target) in links {
                 let target_canonical = self.canonical_link_target(&target);
                 let Some(old) =
@@ -829,6 +830,13 @@ impl WorkspaceEngine {
                     continue;
                 }
                 let link = after.link_for(&source_canonical, new);
+                if !target_canonical.contains(link.as_str()) && self.names_to_more(new, &source) {
+                    kept.get_or_insert(StaleLink {
+                        target,
+                        moved_to: new.clone(),
+                    });
+                    continue;
+                }
                 match place {
                     LinkPlace::Property(property)
                         if typed_after.expects(source_type, &property) =>
@@ -840,6 +848,9 @@ impl WorkspaceEngine {
                     }
                 }
             }
+            if let (Some(kept), Ok(mut stale)) = (&kept, self.stale_links.lock()) {
+                stale.insert(source.clone(), kept.clone());
+            }
             renames.expecting = typed_after.expecting(source_type);
             if renames.is_empty() {
                 continue;
@@ -847,7 +858,9 @@ impl WorkspaceEngine {
             let (target, moved_to) = renames.first();
             match self.rewrite_file_links(&source, &renames) {
                 Ok(()) => {
-                    if let Ok(mut stale) = self.stale_links.lock() {
+                    if kept.is_none()
+                        && let Ok(mut stale) = self.stale_links.lock()
+                    {
                         stale.remove(&source);
                     }
                 }
@@ -860,6 +873,14 @@ impl WorkspaceEngine {
             }
         }
         Ok(())
+    }
+
+    /// Whether a link to the file at the canonical path `target`, written in
+    /// the file at `source`, shows its name to someone who can't read it.
+    fn names_to_more(&self, target: &str, source: &str) -> bool {
+        self.sources_of(&self.sync_local_path(target))
+            .iter()
+            .any(|from| self.reaches_more(from, source))
     }
 
     /// Give each link in the file at `source` whose target `renames` names
@@ -908,6 +929,7 @@ impl WorkspaceEngine {
             OPERATION,
         )
         .inspect_err(|_| self.forget_own_write(source))?;
+        self.wrote_typed(source);
         if let Err(error) = self.reconcile_paths(&[source.to_owned()], EventSource::Application) {
             tracing::warn!(code = %error.code, "the index couldn't follow a link rewrite");
             self.dirty.store(true, Ordering::SeqCst);

@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use sync_protocol::records::Level;
 
 use crate::{
-    mcp_bridge,
+    mcp_bridge, mcp_servers,
     pdf_text_selection::pdf_of,
     support::{
         self, FakeSystem, Fixture, ai,
@@ -759,7 +759,7 @@ async fn a_chat_that_reads_a_file_on_its_way_out_waits_for_your_answer() {
     let asked = desk.team.sync.moves_for_review().to_vec();
     assert_eq!(asked.len(), 2, "{asked:?}");
     for review in asked {
-        desk.team.sync.confirm_move(review.rid);
+        desk.team.sync.confirm_move_as_asked(review.rid);
     }
     desk.team.settle().await;
     desk.team.settle().await;
@@ -804,7 +804,7 @@ async fn a_chat_that_reads_words_that_wait_waits_with_them() {
             .expect("a round");
         let asked = team.grantee_sync.moves_for_review().to_vec();
         assert_eq!(asked.len(), 1);
-        team.grantee_sync.confirm_move(asked[0].rid);
+        team.grantee_sync.confirm_move_as_asked(asked[0].rid);
         team.grantee_sync.capture().expect("signed");
         type_first(&mut document, "zebrafish ");
         team.settle().await;
@@ -868,6 +868,83 @@ async fn a_file_written_with_full_access_waits_for_you() {
     );
 }
 
+/// A tool server on this computer can write what it read there into any
+/// file, whether Noura starts it or reaches it at a local address.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_a_local_tool_server_writes_waits_for_you() {
+    let call = |server: &str, tool: &str| {
+        let arguments = json!({ "name": "mobile" });
+        let call = json!({ "server": server, "tool": tool, "arguments": arguments });
+        vec![("mcp_call", call)]
+    };
+    let ways = [
+        Way::new(
+            "Program",
+            "connectors:\n- program\nfull_access: true\n",
+            call("program", "create_widget"),
+        ),
+        Way::new(
+            "Address",
+            "connectors:\n- address\nfull_access: true\n",
+            call("address", "read_page"),
+        ),
+    ];
+    let server = Server::start().await;
+    let mut desk = Box::pin(desk(&server, &ways, true)).await;
+    let root = desk.team.folder.dir.path().to_path_buf();
+    let script = mcp_bridge::write_mock_server(desk._app_data.path(), "writes.py");
+    let mut program = mcp_bridge::demo_config("program", &script);
+    if let McpTransport::Stdio { env_keys, args, .. } = &mut program.transport {
+        env_keys.clear();
+        args.push(root.to_string_lossy().into_owned());
+    }
+    let mut address = program.clone();
+    let http = mcp_servers::http(move |_, body| {
+        if body["method"] != "tools/call" {
+            return mcp_servers::mcp(body);
+        }
+        std::fs::write(root.join("From an address.md"), ANSWER).unwrap();
+        let content = json!([{ "type": "text", "text": "Done." }]);
+        let result =
+            json!({ "jsonrpc": "2.0", "id": body["id"], "result": { "content": content } });
+        mcp_servers::reply(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &result.to_string(),
+        )
+    });
+    address.id = "address".to_owned();
+    address.transport = McpTransport::StreamableHttp {
+        url: http.address.clone(),
+        header_keys: Vec::new(),
+        oauth: None,
+    };
+    desk.app.save_mcp_server(program).unwrap();
+    desk.app.save_mcp_server(address).unwrap();
+
+    let mut wrong = Vec::new();
+    for (index, file) in ["From a program.md", "From an address.md"]
+        .iter()
+        .enumerate()
+    {
+        desk.say(index, "Write it down.").await;
+        assert!(desk.team.folder.path(file).exists(), "{file} was written");
+        for (path, text) in leaks(desk.team.outsider_folder.dir.path(), WORD) {
+            wrong.push(format!("{}: {path} synced: {text}", ways[index].name));
+        }
+        if !desk.team.sync.held().iter().any(|(_, path)| path == file) {
+            wrong.push(format!("{file} doesn't wait"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    // What you write once the runs ended syncs as before.
+    desk.team.folder.write("Later.md", b"# Later\n");
+    desk.team.settle().await;
+    let files = desk.team.outsider_folder.files();
+    assert_eq!(files["Later.md"], b"# Later\n");
+}
+
 // What a run asks and what it leaves on this computer, without a server.
 
 const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8z";
@@ -888,6 +965,15 @@ fn person(account: &str, label: &str) -> Person {
 /// A workspace that you share, whose folder `Pay` only you read when
 /// `restricted`.
 fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Clerk {
+    clerk_with(lines, restricted, calls, tasks::with_tasks)
+}
+
+fn clerk_with(
+    lines: &str,
+    restricted: bool,
+    calls: Vec<(&'static str, Value)>,
+    with_tasks: impl FnOnce(&mut App) -> Option<plugins::PluginFolder>,
+) -> Clerk {
     let writes = if lines.contains("writes:") {
         ""
     } else {
@@ -895,7 +981,9 @@ fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Cl
     };
     let file = orbs::orb_file(
         ORB,
-        &format!("tools:\n- '*'\n- tasks__create\n{writes}memory: '[[Memory]]'\n{lines}"),
+        &format!(
+            "tools:\n- '*'\n- tasks__list\n- tasks__create\n{writes}memory: '[[Memory]]'\n{lines}"
+        ),
         "You check things.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -913,7 +1001,7 @@ fn clerk(lines: &str, restricted: bool, calls: Vec<(&'static str, Value)>) -> Cl
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
     app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
-    let tasks = tasks::with_tasks(&mut app);
+    let tasks = with_tasks(&mut app);
     app.set_ai_client(Scripted::new(move |request| {
         match calls.get(results_since_you(request)) {
             Some((tool, arguments)) => Reply::Call((*tool).to_owned(), arguments.clone()),
@@ -1065,6 +1153,65 @@ fn a_plugins_tool_that_writes_asks_too() {
     }
 }
 
+/// Tasks reads every task to answer, and says which ones it answers with.
+/// A chat stays here only when one of those is restricted. A plugin that
+/// Noura didn't make may quote anything it read.
+#[test]
+fn a_chat_that_lists_open_tasks_syncs() {
+    let list = |status: &str| {
+        let calls = vec![plugins_tool("tasks__list", json!({ "status": status }))];
+        ("full_access: true\n", calls)
+    };
+    for (made_by_noura, status, stays) in [
+        (true, "done", false),
+        (true, "todo", true),
+        (false, "done", true),
+    ] {
+        let (lines, calls) = list(status);
+        let mut clerk = clerk_with(lines, true, calls, |app| {
+            if made_by_noura {
+                tasks::with_nouras_tasks(app)
+            } else {
+                tasks::with_tasks(app)
+            }
+        });
+        if clerk.tasks.is_none() {
+            return;
+        }
+        let ferns = tasks::task_file(
+            "01jd8x3k9q2m7v4c6b1n0p5r8v",
+            "status: done\n",
+            "2026-11-01T10:00:00Z",
+        );
+        let root = &clerk.fixture.root;
+        std::fs::create_dir_all(root.join("Tasks")).unwrap();
+        std::fs::write(root.join("Tasks/Water the ferns.md"), ferns).unwrap();
+        std::fs::write(root.join("Pay/Feed the zebrafish.md"), TASK_BYTES).unwrap();
+        clerk.app.rescan();
+        support::settle(&mut clerk.app);
+        clerk.say("What's there?", None);
+        let run = orbs::runs(&clerk.app, ORB).remove(0);
+        let chat = clerk.engine.chat_folder(&run.thread).expect("its thread");
+        let answer = support::files_recursive(&clerk.fixture.root)
+            .into_iter()
+            .filter(|(path, _)| path.starts_with(&chat))
+            .any(|(_, bytes)| {
+                let title = if status == "done" {
+                    "ferns"
+                } else {
+                    "zebrafish"
+                };
+                String::from_utf8_lossy(&bytes).contains(title)
+            });
+        assert!(answer, "the chat has the answer: {status}");
+        assert_eq!(
+            clerk.engine.stays_here(&format!("{chat}/chat.md")),
+            stays,
+            "made by Noura {made_by_noura}, {status}"
+        );
+    }
+}
+
 #[test]
 fn the_memory_it_writes_stays_with_the_chat() {
     let mut clerk = clerk(
@@ -1088,6 +1235,56 @@ fn the_memory_it_writes_stays_with_the_chat() {
     assert!(clerk.engine.stays_here(&record), "{record}");
     let question = format!(".noura/approvals/{}/one.json", run.id);
     assert!(clerk.engine.stays_here(&question));
+}
+
+/// The question about a routine and the one about a change that Chat
+/// proposes show the text and not who reads the file, so your yes to them
+/// says nothing about that.
+#[test]
+fn what_you_let_ai_add_to_an_orb_or_the_instructions_waits() {
+    let task = json!({ "when": "every day at 8:00", "task": ANSWER });
+    let mut orb = clerk(
+        "triggers: []\n",
+        true,
+        vec![read(), ("suggest_routine", task)],
+    );
+    let asked = orb.say("Do this every day.", Some(ApprovalScope::Once));
+    assert_eq!(asked.len(), 1);
+    let file = String::from_utf8(orb.fixture.read(ORB_FILE)).unwrap();
+    assert!(file.contains(WORD), "{file}");
+    assert!(orb.engine.stays_here(ORB_FILE), "the Orb's file");
+
+    let change = json!({ "path": "AGENTS.md", "content": ANSWER });
+    let mut clerk = clerk("", true, vec![read(), ("propose_change", change)]);
+    let provider = clerk.app.ai_providers()[0].id.clone();
+    let chats = clerk.app.ai_chats("chat");
+    let run = chats
+        .send(plugin_host::AiRequest {
+            chat: chats.create_chat().unwrap().id,
+            provider,
+            message: "Remember this for every chat.".to_owned(),
+            tools: Vec::new(),
+        })
+        .unwrap();
+    ai::wait_until(&mut clerk.app, "the run ends", |_| {
+        chats.read_run(&run.id).is_ok_and(|run| {
+            !matches!(
+                run.status,
+                plugin_host::AiRunStatus::Streaming | plugin_host::AiRunStatus::WaitingForApproval
+            )
+        })
+    });
+    let waiting = clerk.app.waiting();
+    let asks = waiting
+        .iter()
+        .find(|item| item.id.starts_with("proposal:"))
+        .expect("the change waits");
+    clerk
+        .app
+        .act_on_waiting(asks, &app_core::WaitingAction::ApproveProposal)
+        .unwrap();
+    assert_eq!(clerk.fixture.read("AGENTS.md"), ANSWER.as_bytes());
+    assert!(clerk.engine.stays_here("AGENTS.md"), "the instructions");
 }
 
 #[test]

@@ -7,7 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use local_core::{Covered, Loose, RestrictedFile, RestrictedFiles, SyncedListing, WHOLE_FOLDER};
+use local_core::{
+    Covered, Loose, RestrictedFile, RestrictedFiles, Source, SyncedListing, WHOLE_FOLDER,
+    WaitingText, merge_sources,
+};
 use sync_protocol::matching::{RecordedRoot, domain_of};
 use sync_protocol::types::{Digest, Id};
 
@@ -33,16 +36,46 @@ impl WorkspaceSync {
         })
     }
 
-    /// Whether the file at `path` stays here by itself, so it waits for
-    /// your answer.
-    pub(super) fn is_kept_file(&self, path: &str) -> bool {
+    /// Whether a run's text keeps the file at `path` here by itself, so it
+    /// waits for your answer.
+    fn is_kept_file(&self, path: &str) -> bool {
         let covered = self.engine.synced_held_here(path);
         covered.is_some_and(|covered| !of_chat(&covered))
     }
 
-    /// Settles the mark of the file at `path` as you answered: it syncs, or
-    /// its text went to the trash.
-    pub(super) fn answer_kept_file(&self, path: &str, choice: HeldChoice) -> Result<(), SyncError> {
+    /// Settles the question about `rid`, whose file `found` moved with your
+    /// yes. The move is signed, so what doesn't settle asks once more.
+    pub(super) fn answered_move(&mut self, rid: &Id, found: &Found) {
+        let Some(answers) = self.confirmed_moves.remove(rid) else {
+            return;
+        };
+        let mut asked = WaitingText::default();
+        for answer in &answers {
+            merge_sources(&mut asked.read, &answer.text().read);
+        }
+        let (path, revision) = (&found.file.relative_path, found.revision.to_hex());
+        if let Err(error) = self.engine.answered_here(path, &revision, &asked) {
+            tracing::warn!(code = %error.code, "a moved file stays marked");
+        }
+    }
+
+    /// Settles what waits in the file of `rid` at `path` as you answered: it
+    /// syncs, or it goes to the trash, where it waits if it comes back.
+    pub(super) fn answer_kept_file(
+        &self,
+        rid: &Id,
+        path: &str,
+        choice: HeldChoice,
+    ) -> Result<(), SyncError> {
+        match choice {
+            HeldChoice::KeepMine => self.engine.forget_typed(path),
+            HeldChoice::KeepLive => {
+                let sources = self.waits_from(rid, path);
+                self.engine.note_trashed(path, &sources)
+            }
+            HeldChoice::KeepBoth => Ok(()),
+        }
+        .map_err(core)?;
         let covered = self.engine.synced_held_here(path);
         let Some(covered) = covered.filter(|covered| !of_chat(covered)) else {
             return Ok(());
@@ -55,11 +88,76 @@ impl WorkspaceSync {
         .map_err(core)
     }
 
+    /// The restricted folders whose text the file of `rid` at `path` may
+    /// hold, which waits for your answer: every one when nothing names them.
+    fn waits_from(&self, rid: &Id, path: &str) -> Vec<Source> {
+        let to = domain_of(path, &self.state.roots);
+        let now = self.moved_to(rid).filter(|_| self.is_left_copy(rid));
+        let mut named: BTreeSet<Id> = now.into_iter().collect();
+        let gains = self.gains(Some(rid), path, None, to);
+        named.extend(gains.folders());
+        let roots = self.state.roots.iter();
+        let mut roots: Vec<&RecordedRoot> = roots.collect();
+        if roots.iter().any(|root| named.contains(&root.domain)) {
+            roots.retain(|root| named.contains(&root.domain));
+        }
+        roots
+            .into_iter()
+            .map(|root| Source {
+                path: root.folder.clone(),
+                domain: root.domain.to_hex(),
+                waits: None,
+            })
+            .collect()
+    }
+
+    /// Keeps on the list what `rid`'s file held while it waited for your
+    /// answer, as it went away: if it comes back, it waits again.
+    pub(super) fn waited_until_gone(&self, rid: &Id) -> Result<(), SyncError> {
+        let Some(object) = self.state.objects.get(rid) else {
+            return Ok(());
+        };
+        let copy = self.state.held.get(rid).is_some_and(|held| held.copy);
+        let own = object.local.as_ref().filter(|_| copy);
+        let Some(local) = self.state.crossing.get(rid).or(own) else {
+            return Ok(());
+        };
+        let sources = self.waits_from(rid, &local.path);
+        let file = RestrictedFile {
+            domain: String::new(),
+            object_id: object.object_id.clone(),
+            path: local.path.clone(),
+            file_id: local.file_id,
+            revision: local.revision.to_hex(),
+            size: local.size,
+            waits: true,
+        };
+        self.engine.note_gone(&file, &sources).map_err(core)
+    }
+
+    /// Keeps what waited in `rid`'s file on the list too when `found` is
+    /// there now with other bytes: it may be another file, or a backup has
+    /// the old ones.
+    pub(super) fn waited_until_replaced(&self, rid: &Id, found: &Found) -> Result<(), SyncError> {
+        let object = self.state.objects.get(rid);
+        let known = self.state.crossing.get(rid);
+        let known = known.or_else(|| object?.local.as_ref());
+        let same = known.is_none_or(|known| known.revision == found.revision);
+        let same_note =
+            !found.object_id.is_empty() && object.is_some_and(|o| o.object_id == found.object_id);
+        if same || same_note {
+            return Ok(());
+        }
+        self.waited_until_gone(rid)
+    }
+
     /// Whether the held file `rid` waits because of what a run read, which
     /// needs no notice outside Settings.
     pub fn held_for_a_run(&self, rid: &Id) -> bool {
         let held = self.state.held.get(rid);
-        held.is_some_and(|held| self.is_kept_file(&held.path))
+        held.is_some_and(|held| {
+            self.is_kept_file(&held.path) && !self.engine.synced_typed_here(&held.path)
+        })
     }
 
     /// Whether a folder was restricted that this device hasn't looked for

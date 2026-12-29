@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, atomic::Ordering};
 
-use local_core::WorkspaceEngine;
+use local_core::{ChatMessage, WorkspaceEngine};
 use plugin_host::{AiOrbRunStatus, AiOrbsHome, AiPlace, AiRun, AiRunRow, ServiceError};
 use workspace_format::orb::{self, OrbRun, RunStatus};
 
@@ -168,7 +168,7 @@ impl Ai {
                             .map(|titles| titles.of(record))
                             .unwrap_or_else(|| orbs::DEFAULT_ORB_TITLE.to_owned())
                     });
-                let location = self.run_location(&record.id).or_else(|| {
+                let location = self.location_of(record).or_else(|| {
                     let ours = match (&record.executor, here.as_str()) {
                         (None, _) => true,
                         (Some(executor), Some(here)) => executor == here,
@@ -221,9 +221,10 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| {
-                    let run = state.runs.get(id)?;
-                    Some((run.id.clone(), run.asking.clone()?))
+                .filter_map(|id| state.runs.get(id))
+                .flat_map(|run| {
+                    run.waiting_calls()
+                        .map(|call| (run.id.clone(), call.clone()))
                 })
                 .collect()
         };
@@ -267,7 +268,7 @@ impl Ai {
             .clone()
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| titles.of(record));
-        let location = self.run_location(&record.id).or_else(|| {
+        let location = self.location_of(record).or_else(|| {
             let ours = match (&record.executor, here.as_str()) {
                 (None, _) => true,
                 (Some(executor), Some(here)) => executor == here,
@@ -287,7 +288,11 @@ impl Ai {
             started: record.started.clone().unwrap_or_default(),
             finished: record.finished.clone(),
             changed_files: changed_files(record),
-            sources: sources_count(self.engine().ok().as_deref(), record),
+            sources: self
+                .engine()
+                .ok()
+                .and_then(|engine| self.chat_to_draw(&engine, &record.chat_id))
+                .map_or(0, |read| sources_count(&read.messages, &record.id)),
             duration: run_duration(record),
             undone: record.undo == Some(orb::UndoState::Undone),
         }
@@ -552,21 +557,11 @@ pub(super) fn run_duration(record: &OrbRun) -> String {
     copy::duration(seconds)
 }
 
-/// How many pages the run `record` searched or read, from its chat's
-/// messages.
-pub(super) fn sources_count(engine: Option<&WorkspaceEngine>, record: &OrbRun) -> u32 {
-    let Some(engine) = engine else {
-        return 0;
-    };
-    let Ok(read) = engine.read_chat(&record.chat_id) else {
-        return 0;
-    };
+/// How many pages the run `run` searched or read, as its chat's `messages`
+/// say.
+pub(super) fn sources_count(messages: &[ChatMessage], run: &str) -> u32 {
     let mut urls: Vec<String> = Vec::new();
-    for message in read
-        .messages
-        .iter()
-        .filter(|message| message.run_id == record.id)
-    {
+    for message in messages.iter().filter(|message| message.run_id == run) {
         if message.kind != local_core::ChatMessageKind::ToolResult {
             continue;
         }

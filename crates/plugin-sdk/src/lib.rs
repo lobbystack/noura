@@ -1,7 +1,7 @@
 //! The WIT interfaces plugins implement and the Rust library for plugin
 //! authors.
 //!
-//! `wit/plugin.wit` defines `noura:plugin@0.1.1`. A Rust plugin is a
+//! `wit/plugin.wit` defines `noura:plugin@0.1.2`. A Rust plugin is a
 //! `cdylib` crate built for `wasm32-wasip2` that implements [`Plugin`] and
 //! names its type once with [`export!`]. Each method of [`Plugin`] has a
 //! default, so a plugin writes only the ones for the capabilities its
@@ -51,13 +51,15 @@ wit_bindgen::generate!({
 #[doc(hidden)]
 pub mod __private {
     pub use crate::exports::noura::plugin::{
-        commands::Guest as Commands, config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
+        calendar_changes::Guest as CalendarChanges, commands::Guest as Commands,
+        config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
         kernel_events::Guest as KernelEvents, object_types::Guest as ObjectTypes,
         settings::Guest as Settings, tools::Guest as Tools, view::Guest as View,
     };
     pub use wit_bindgen::rt;
 }
 
+pub use exports::noura::plugin::calendar_changes::EntryChange;
 pub use exports::noura::plugin::commands::Command;
 pub use exports::noura::plugin::inbox::Section as InboxSection;
 pub use exports::noura::plugin::kernel_events::{
@@ -856,6 +858,21 @@ pub trait Plugin {
     /// app, by hand or through sync. Noura draws the plugin's views again
     /// afterwards.
     fn config_changed(_scope: config::Scope) {}
+
+    /// The node IDs of the entries in the calendar grid `node` of the page
+    /// `page` that you can move by drag or with the keyboard. Noura asks
+    /// after each time it draws the page. Needs `views`.
+    fn changeable_entries(_page: String, _node: String) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// You dropped an entry on another time or day, or moved its end. Write
+    /// it where it's kept, over the revision you last drew: another app may
+    /// have written it since. Noura draws the plugin's views afterwards, and
+    /// after an error says that the entry couldn't move. Needs `views`.
+    fn entry_changed(_page: String, _change: EntryChange) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Exports a type that implements [`Plugin`] as the plugin's component.
@@ -962,6 +979,21 @@ macro_rules! export {
             impl $crate::__private::ConfigEvents for __NouraExports {
                 fn config_changed(scope: $crate::config::Scope) {
                     <$ty as $crate::Plugin>::config_changed(scope)
+                }
+            }
+
+            impl $crate::__private::CalendarChanges for __NouraExports {
+                fn changeable(
+                    page: ::std::string::String,
+                    node: ::std::string::String,
+                ) -> ::std::vec::Vec<::std::string::String> {
+                    <$ty as $crate::Plugin>::changeable_entries(page, node)
+                }
+                fn changed(
+                    page: ::std::string::String,
+                    change: $crate::EntryChange,
+                ) -> ::std::result::Result<(), $crate::Error> {
+                    <$ty as $crate::Plugin>::entry_changed(page, change)
                 }
             }
 

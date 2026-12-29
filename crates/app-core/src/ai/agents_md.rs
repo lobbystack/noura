@@ -186,7 +186,8 @@ mod tests {
         std::fs::write(outside.join("AGENTS.md"), "Outside.").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, root.join("Clients/Acme")).unwrap();
-        let engine = WorkspaceEngine::create(&root).unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(&root, parent.path().join("App data")).unwrap();
 
         for folder in ["..", "../Elsewhere", "Clients/Acme", "/etc"] {
             let loaded = load(&engine, None, folder);

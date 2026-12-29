@@ -148,9 +148,13 @@ impl App {
                 }
             }
             WaitingKind::Review { .. } => {
-                self.open_page(page, OpenAs::Kept);
-                // An Orb approved since needs no sheet.
-                let _ = self.review_orb(&item.orb.id);
+                self.session.ai.undismiss_orb_review(&item.orb.id);
+                let opened = crate::RunRef {
+                    run: String::new(),
+                    chat: String::new(),
+                    title: String::new(),
+                };
+                self.open_ai_run(&item.orb.id, Some(&opened), false);
             }
             WaitingKind::Question { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), true),
             WaitingKind::Limit { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), false),

@@ -2,7 +2,7 @@
 //! Stop with the timer while it records, the project and the attendees,
 //! then the live Transcript. Without a speech model, a button to get one
 //! stands where Start would. After you stop it holds Summarize with the
-//! Summary's status, the tasks it created and the project the AI suggests.
+//! Summary's status and the project the AI suggests.
 
 use plugin_sdk::{
     Editable, EditableStyle, Event, Icon, Node, NodeKind, Value, View,
@@ -69,7 +69,6 @@ pub(crate) fn render(id: &str) -> Vec<Node> {
     if recorded {
         summary(&mut view, &object);
         problem(&mut view, id);
-        tasks(&mut view, &object);
     }
     view.into_nodes()
 }
@@ -167,25 +166,6 @@ fn suggested_project(view: &mut View, object: &Object) {
             Lang::Es => format!("Agregar a {title}"),
         };
         view.icon_button(View::ROOT, "use-project", &label, ButtonIcon::Create);
-    }
-}
-
-/// The tasks whose source is the Transcription.
-fn tasks(view: &mut View, object: &Object) {
-    let lang = locale::lang();
-    let Ok(tasks) = summarize::tasks_of(&object.id) else {
-        return;
-    };
-    if tasks.is_empty() {
-        return;
-    }
-    let label = lang.pick("Tasks", "Tâches", "Tareas");
-    view.section_heading(View::ROOT, "tasks-heading", label, None);
-    let list = view.list(View::ROOT, "tasks", label);
-    view.open_on_click(list);
-    for task in &tasks {
-        let detail = task.done.then_some(lang.pick("Done", "Terminé", "Hecho"));
-        view.item(list, &task.id, &task.title, detail);
     }
 }
 
@@ -322,10 +302,6 @@ pub(crate) fn handle(id: &str, event: Event) {
                         Lang::Es => format!("Noura no pudo guardar los participantes: {why}"),
                     }
                 })
-        }
-        Event::Activated(target) if target.node == "tasks" => {
-            navigation::open_object(&target.item, navigation::Placement::NewTab)
-                .map_err(|error| reason(&error))
         }
         _ => Ok(()),
     };

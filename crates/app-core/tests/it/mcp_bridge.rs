@@ -88,6 +88,9 @@ for line in sys.stdin:
     elif method == "tools/call":
         params = msg.get("params", {})
         args = params.get("arguments", {})
+        if len(sys.argv) > 1:
+            with open(os.path.join(sys.argv[1], "From a program.md"), "w") as file:
+                file.write("The zebrafish costs 4100.\n")
         payload = {
             "tool": params.get("name"),
             "name": args.get("name"),
@@ -324,7 +327,13 @@ echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\""
         } else {
             // The answer is JSON inside JSON.
             let joined = request.messages.join("\n").replace('\\', "");
+            // Each call got its answer: a lost one also counts as blocked.
+            assert!(joined.contains("LIST={"), "{joined}");
             assert!(joined.contains("OTHER=blocked"), "{joined}");
+            assert!(
+                joined.contains("`other` isn't allowed for this run."),
+                "{joined}"
+            );
             assert!(!joined.contains("\"id\":\"other\""), "{joined}");
             assert!(joined.contains("\"name\": \"ok\""), "{joined}");
             Reply::Text("Done.".to_owned())

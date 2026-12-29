@@ -87,7 +87,7 @@ Les soucis de voix et de raccourcis globaux viennent le plus souvent de modèles
 - **La dictée ne démarre pas** : ouvrez **Réglages > Extensions > Dictée** et vérifiez qu’au moins un modèle est sélectionné sous **Sur cet ordinateur**.
 - **Raccourci refusé ou ignoré** : dans **Réglages > Extensions > Dictée**, repérez **Ces touches n’ont pas pu être enregistrées. Choisissez-en d’autres.** et choisissez une combinaison libre dans votre OS.
 - **Raccourcis sous Wayland** : confirmez l’invite du portail GlobalShortcuts du bureau, ou associez `noura --toggle-dictation` (ou `noura --shortcut transcription/transcription`) dans les réglages de votre environnement de bureau.
-- **Le texte ne se colle pas dans une autre application** : sur macOS, activez l’autorisation **Accessibility** pour Noura dans Réglages Système. Sous Linux Wayland, installez `wtype`, `dotool` ou `ydotool`. Pour les applications qui refusent le collage par presse-papiers, passez la méthode de collage de Dictée sur **Saisie**.
+- **Le texte ne se colle pas dans une autre application** : sur macOS, activez l’autorisation **Accessibility** pour Noura dans Réglages Système. Sous Linux Wayland, installez `wtype`, `dotool` ou `ydotool`.
 - **Aucun audio système sous Linux** : vérifiez que votre serveur de son expose une source moniteur par défaut pour la capture en boucle locale.
 
 ## Corriger les erreurs de fournisseur d’IA et MCP
@@ -97,7 +97,7 @@ Vérifiez vos identifiants et la configuration locale lorsque le clavardage IA o
 - **Erreur d’authentification ou de facturation** : les erreurs de fournisseur s’affichent en une phrase claire, avec le code d’erreur dans les journaux locaux. Réenregistrez votre clé dans **Réglages > Extensions > Chat**, ou vérifiez votre solde de crédits et l’état de votre forfait ChatGPT Plus/Pro.
 - **Ollama injoignable** : confirmez qu’Ollama tourne en local et répond à `http://localhost:11434/v1/` (ou mettez à jour **Adresse** sous **Local ou personnalisé**).
 - **Orb en pause** : modifier les outils ou déclencheurs d’un Orb hors des contrôles de Noura le met en pause jusqu’à validation des changements dans le dialogue de révision.
-- **Échec de connexion MCP** : ouvrez **Réglages > Outils externes** et cliquez sur **Tester la connexion** pour vérifier le chemin du binaire `noura mcp` et l’argument `--workspace`.
+- **Échec de connexion MCP** : ouvrez **Réglages > Autres apps IA** et cliquez sur **Tester la connexion** pour vérifier le chemin du binaire `noura mcp` et l’argument `--workspace`.
 
 ## Étapes suivantes
 

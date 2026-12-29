@@ -674,3 +674,29 @@ fn a_state_holds_nothing_of_an_update_that_waits() {
     booted.receive(arrives, Instant::now());
     assert_eq!(booted.text().unwrap(), device.text().unwrap());
 }
+
+/// A snapshot whose check runs out of fuel counts as one that disagrees,
+/// and its writer pays for the check all the same.
+#[test]
+fn a_check_that_fails_costs_its_writer() {
+    let (mut holder, _, _, _) = note_with_a_delete();
+    let state = holder.state().unwrap();
+    let mut paid = Vec::new();
+    for fuel in (10..=24).map(|power| 1_u64 << power) {
+        let (mut other, _, _, _) = note_with_a_delete();
+        let now = Instant::now();
+        let before = other.check_balance(3, now);
+        other.limit_check_fuel(fuel);
+        let reported = other
+            .receive(snapshot(9, 3, 1, &[(1, 1), (2, 1)], &state), now)
+            .events;
+        if reported.contains(&Event::Disagrees { id: 9, writer: 3 }) {
+            paid.push((fuel, before - other.check_balance(3, now)));
+        }
+    }
+    // With the least fuel the check never starts, which costs nothing.
+    assert!(paid.iter().any(|(_, paid)| *paid > 0), "{paid:?}");
+    for (fuel, paid) in paid {
+        assert!(paid <= fuel as i64, "{paid} of {fuel}");
+    }
+}

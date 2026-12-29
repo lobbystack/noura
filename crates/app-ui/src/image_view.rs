@@ -239,7 +239,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
                         menu_choice = Some(MenuChoice::CopyPath);
                         ui.close();
                     }
-                    if ui.button(platform.reveal_label()).clicked() {
+                    if ui.button(platform.reveal_label_in(lang)).clicked() {
                         menu_choice = Some(MenuChoice::Reveal);
                         ui.close();
                     }

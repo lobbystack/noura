@@ -9,7 +9,7 @@
 //! Model picker lists the models asked last, then each provider's models
 //! under its name.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     path::PathBuf,
@@ -33,7 +33,6 @@ use support::{
 struct Opened {
     harness: Ui,
     root: PathBuf,
-    system: std::sync::Arc<FakeSystem>,
     /// The Anthropic provider's ID.
     claude: String,
     _folders: (tempfile::TempDir, tempfile::TempDir),
@@ -87,7 +86,6 @@ fn opened() -> Option<Opened> {
     Some(Opened {
         harness,
         root,
-        system,
         claude,
         _folders: (app_data, parent),
     })
@@ -408,8 +406,8 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     assert_eq!(meetings.model.as_deref(), Some("claude-opus-5-6"));
     assert_eq!(meetings.effort, Some(AiEffort::High));
 
-    // Its triggers read as plain words, while its file keeps them as
-    // they are.
+    // Its triggers read as plain words in Profile's Routines list, while its
+    // file keeps them as they are.
     let app = harness.state_mut().app_mut();
     app.update_orb(
         &meetings.id,
@@ -583,53 +581,36 @@ fn an_orb_another_account_widened_waits_until_review_and_approve() {
     wait_until(harness, |harness| orbs(harness) == ["Meetings, Review"]);
     assert!(harness.query_by_role(Role::AlertDialog).is_none());
 
-    // Its panel says why, with one action.
+    // The inline permission card inside its conversation shows why, lists
+    // the new capability, and lets you allow directly with no modal sheet.
     harness
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Meetings, Review")
         .click();
     settle(harness);
-    if harness
-        .query_by_role_and_label(Role::Complementary, "Meetings")
-        .is_none()
-    {
-        harness
-            .get_by_role_and_label(Role::Button, "Meetings")
-            .click();
-        settle(harness);
-    }
-    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
-    panel.get_by_label("Someone changed what it can do.");
-    panel.get_by_role_and_label(Role::Button, "Review").click();
-    settle(harness);
-
-    // The kernel's sheet lists what it may do, the new part marked, and
-    // starts on Keep paused.
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Dialog, "Meetings is paused")
-            .is_some()
-    });
-    let sheet = harness.get_by_role_and_label(Role::Dialog, "Meetings is paused");
-    sheet.get_by_label("Someone changed what it can do.");
-    sheet
-        .get_by_role_and_label(Role::List, "Changes")
-        .get_by_role_and_label(Role::ListItem, "Reach api.github.com");
     assert!(
         harness
-            .get_by_role_and_label(Role::Button, "Keep paused")
-            .is_focused()
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .is_none()
     );
+    let waits = harness
+        .get_by_role(Role::Log)
+        .get_by_role_and_label(Role::Group, "Allow Meetings to run?, Meetings");
+    waits.get_by_label("Someone changed what it can do.");
+    waits
+        .get_by_role_and_label(Role::List, "Changes")
+        .get_by_role_and_label(Role::ListItem, "Reach api.github.com");
+    waits.get_by_role_and_label(Role::Button, "Don't allow");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
+    waits.get_by_role_and_label(Role::Button, "Allow").click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness.query_by_role(Role::AlertDialog).is_none() && orbs(harness) == ["Meetings"]
+        harness.query_by_role(Role::Dialog).is_none()
+            && harness.query_by_role(Role::AlertDialog).is_none()
+            && orbs(harness) == ["Meetings"]
     });
-    // Yours, theirs, and the one Approve signed.
+    // Yours, theirs, and the one Allow signed.
     assert_eq!(grant_files(&opened.root, &created.id), 3);
 }
 
@@ -696,6 +677,11 @@ fn the_activity_list_shows_runs_newest_first_with_what_started_each_and_how_it_e
             .click();
         settle(harness);
     }
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Button, "Activity")
+        .click();
+    settle(harness);
     let shown = |harness: &Ui| -> Vec<(String, String)> {
         harness
             .query_by_role_and_label(Role::ListBox, "Runs")
@@ -971,8 +957,8 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    // The Orb keeps its model and its access in its panel, and its
-    // message box holds neither.
+    // The Orb keeps its model and its access directly in its side panel, and
+    // its message box holds neither.
     let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
     assert!(form.query_by_role(Role::ComboBox).is_none());
     wait_until(harness, |harness| {
@@ -1098,12 +1084,63 @@ fn new_chat_opens_clean_chat_chrome() {
     assert_eq!(draft.accesskit_node().is_selected(), Some(true));
 }
 
+/// A provider that calls `suggest_routine` once, then says "Done.".
+struct SuggestsRoutine;
+
+impl AiStreamer for SuggestsRoutine {
+    fn stream(
+        &self,
+        request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = app_core::ai_client::Result<AiProviderEventStream>> + Send + '_>>
+    {
+        let already_called = request
+            .messages
+            .iter()
+            .any(|message| message.role == "tool");
+        Box::pin(async move {
+            let events = if already_called {
+                vec![
+                    AiProviderStreamEvent::TextDelta("All set.".to_owned()),
+                    AiProviderStreamEvent::Completed {
+                        usage: None,
+                        stop_reason: None,
+                        tool_calls: Vec::new(),
+                    },
+                ]
+            } else {
+                vec![AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: Some(app_core::ai_client::AiStopReason::ToolCall {
+                        raw: "tool_use".to_owned(),
+                    }),
+                    tool_calls: vec![app_core::ai_client::AiToolCall {
+                        call_id: "call_routine_1".to_owned(),
+                        name: "suggest_routine".to_owned(),
+                        arguments: serde_json::json!({
+                            "title": "Morning check",
+                            "when": "weekdays at 9:00",
+                            "task": "List the tasks due today."
+                        }),
+                    }],
+                }]
+            };
+            let stream: AiProviderEventStream =
+                Box::pin(futures::stream::iter(events.into_iter().map(Ok)));
+            Ok(stream)
+        })
+    }
+}
+
 #[test]
 fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(std::sync::Arc::new(SuggestsRoutine));
     harness
         .state_mut()
         .app_mut()
@@ -1121,36 +1158,33 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
             .is_some()
     });
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
-    // What it should do comes first, right after its name.
+    // Profile shows About, Suggested ("Create a routine"), and Model/Access
+    // directly in the panel, with Routines hidden while empty.
     let name = panel.get_by_role_and_label(Role::TextInput, "Name");
-    let task = panel.get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO);
-    let model = panel.get_by_role_and_label(Role::ComboBox, "Model");
-    assert!(name.rect().bottom() <= task.rect().top());
-    assert!(task.rect().bottom() <= model.rect().top());
-    panel.get_by_role_and_label(Role::Heading, "Routines");
+    let about = panel.get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO);
+    assert!(name.rect().bottom() <= about.rect().top());
+    assert!(
+        panel
+            .query_by_role_and_label(Role::Heading, "Routines")
+            .is_none()
+    );
+    panel.get_by_role_and_label(Role::ComboBox, "Model");
+    panel.get_by_role_and_label(Role::ComboBox, "Access");
+    panel.get_by_role_and_label(Role::Heading, "Suggested");
+    panel.get_by_role_and_label(Role::Button, "Hide");
+    panel.get_by_role_and_label(Role::Button, "Close");
 
-    // With nothing to do, a routine says what's missing and isn't added.
-    add_routine(harness, "Weekdays at 9:00");
-    wait_until(harness, |harness| {
-        harness
-            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
-            .next()
-            .is_some()
-    });
-    assert!(orb_file(&opened.root, "Meetings").contains("triggers: []"));
-
-    // The answer clears it once you leave the field, before you try again.
-    support::orbs::write(harness, WHAT_TO_DO, "List the tasks due today.");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
+    // Clicking "Create a routine" starts a routine conversationally, even
+    // while About is empty.
+    panel
+        .get_by_role_and_label(Role::Button, "Create a routine")
         .click();
     wait_until(harness, |harness| {
         harness
-            .query_all_by_label_contains("Tell this Orb what to do before you add a routine.")
-            .next()
-            .is_none()
+            .query_by_role_and_label(Role::Button, "Allow")
+            .is_some()
     });
-    add_routine(harness, "Weekdays at 9:00");
+    harness.get_by_role_and_label(Role::Button, "Allow").click();
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::List, "Routines")
@@ -1158,61 +1192,80 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
                 list.query_all(By::new().role(Role::ListItem))
                     .filter_map(|node| node.accesskit_node().label())
                     .collect::<Vec<_>>()
-                    == ["Weekdays at 9:00"]
+                    == ["Morning check"]
             })
     });
-    let file = orb_file(&opened.root, "Meetings");
-    assert!(file.contains("- schedule 0 9 * * 1-5"), "{file}");
-    assert!(file.ends_with("---\nList the tasks due today.\n"), "{file}");
-
-    // You chose it here, so nothing waits for your review, and it runs
-    // when its time comes.
-    let app = harness.state_mut().app_mut();
-    assert!(app.orb_review().is_none());
-    assert_eq!(app.orbs().unwrap()[1].state, app_core::AiOrbState::Idle);
-    app.set_ai_client(std::sync::Arc::new(Answering));
-    let week = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 4);
-    opened.system.set_now(&week.to_string());
-    let harness = &mut opened.harness;
-    harness.state_mut().app_mut().check_orbs();
+    // Quiet centered milestone renders in the thread, Suggested disappears,
+    // and the Orb stays Idle with its About body untouched.
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::ListBox, "Runs")
-            .is_some_and(|list| {
-                list.query_all_by_label_contains("Schedule")
-                    .next()
-                    .is_some()
-            })
+            .query_by_role_and_label(Role::Label, "Created routine Morning check")
+            .is_some()
     });
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    assert!(
+        panel
+            .query_by_role_and_label(Role::Heading, "Suggested")
+            .is_none()
+    );
+    let file = orb_file(&opened.root, "Meetings");
+    assert!(file.contains("title: Morning check"), "{file}");
+    assert!(file.contains("trigger: schedule 0 9 * * 1-5"), "{file}");
+    assert!(file.contains("enabled: true"), "{file}");
+    assert!(file.ends_with("---\n"), "{file}");
 
-    // Its Remove button takes it away again.
-    harness
-        .get_by_role_and_label(Role::Button, "Remove Weekdays at 9:00")
+    // Toggling the routine switch off and back on signs silently.
+    panel
+        .get_by_role_and_label(Role::Switch, "Morning check")
         .click();
-    wait_until(harness, |harness| {
-        orb_file(&opened.root, "Meetings").contains("triggers: []")
-            && harness
-                .query_by_role_and_label(Role::List, "Routines")
-                .is_none()
+    wait_until(harness, |_| {
+        orb_file(&opened.root, "Meetings").contains("enabled: false")
     });
-}
-
-/// The field for what an Orb should do.
-const WHAT_TO_DO: &str = "What should this Orb do?";
-
-/// Choose `routine` from the open panel's Create a routine menu.
-fn add_routine(harness: &mut Ui, routine: &str) {
+    let harness = &mut opened.harness;
+    assert!(harness.state().app().orb_review().is_none());
     harness
         .get_by_role_and_label(Role::Complementary, "Meetings")
-        .get_by_role_and_label(Role::Button, "Create a routine")
+        .get_by_role_and_label(Role::Switch, "Morning check")
         .click();
-    settle(harness);
+    wait_until(harness, |_| {
+        orb_file(&opened.root, "Meetings").contains("enabled: true")
+    });
+
+    // Removing the routine hides Routines and brings Suggested back.
+    let harness = &mut opened.harness;
     harness
-        .get_by_role_and_label(Role::Menu, "Create a routine")
-        .get_by_role_and_label(Role::MenuItem, routine)
+        .get_by_role_and_label(Role::Button, "Remove Morning check")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::List, "Routines")
+            .is_none()
+            && harness
+                .query_by_role_and_label(Role::Heading, "Suggested")
+                .is_some()
+    });
+
+    // Hide dismisses Suggested, and Close `×` closes the side panel.
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Button, "Hide")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Heading, "Suggested")
+            .is_none()
+    });
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Button, "Close")
         .click();
     settle(harness);
+    assert_eq!(expanded(harness, "Meetings"), Some(false));
+    assert!(harness.query_by_role(Role::Complementary).is_none());
 }
+
+/// The field for what an Orb should do (About).
+const WHAT_TO_DO: &str = "Add a description";
 
 #[test]
 fn what_an_orb_should_do_never_overwrites_a_change_made_elsewhere() {
@@ -1526,6 +1579,284 @@ fn what_you_still_type_for_an_orb_is_saved_when_you_leave() {
                 wait_until(harness, |_| saved());
             }
             assert_eq!(orb_file(&opened.root, "Meetings"), other);
+        }
+    }
+}
+
+/// The name you type for an Orb in the sidebar goes to it when you open
+/// another page, whatever its file holds by then.
+#[test]
+fn an_orbs_name_you_still_type_in_the_sidebar_is_saved_when_you_leave_the_page() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    for name in ["Garden", "Meetings"] {
+        harness.state_mut().app_mut().create_orb(name).unwrap();
+    }
+    wait_until(harness, |harness| orbs(harness).len() == 2);
+    let id = id_of(&opened.root, "Garden");
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Garden")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    press_with(harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Water the plants".to_owned()));
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    let saved = |root: &std::path::Path| {
+        let file = root.join("Orbs/Water the plants/Water the plants.md");
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains(&id))
+    };
+    wait_until(harness, |_| saved(&opened.root));
+    assert!(harness.state().app().notice().is_none());
+}
+
+/// With one window, a name you still type in the sidebar, for an Orb or a new
+/// one, is saved however you leave.
+#[test]
+fn an_orbs_name_you_still_type_is_saved_however_you_leave() {
+    for renames in [true, false] {
+        for goes in own_object::ways_out() {
+            let Some(mut opened) = opened() else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            harness.state_mut().app_mut().create_orb("Garden").unwrap();
+            wait_until(harness, |harness| orbs(harness).len() == 1);
+            let id = id_of(&opened.root, "Garden");
+            if renames {
+                harness
+                    .get_by_role_and_label(Role::ListBox, "Orbs")
+                    .get_by_role_and_label(Role::ListBoxOption, "Garden")
+                    .click_secondary();
+                settle(harness);
+                harness
+                    .get_by_role_and_label(Role::MenuItem, "Rename")
+                    .click();
+            } else {
+                harness
+                    .query_all(By::new().role(Role::Button).label("New Orb"))
+                    .next()
+                    .unwrap()
+                    .click();
+            }
+            wait_until(harness, |harness| {
+                harness
+                    .query_by_role_and_label(Role::TextInput, "Orb name")
+                    .is_some()
+            });
+            settle(harness);
+            press_with(harness, Modifiers::COMMAND, Key::A);
+            harness.event(Event::Text("Water the plants".to_owned()));
+            settle(harness);
+            let file = opened
+                .root
+                .join("Orbs/Water the plants/Water the plants.md");
+            let what = if renames { "Rename" } else { "New Orb" };
+            own_object::go_with_a_name(harness, goes, what, || {
+                std::fs::read_to_string(&file).is_ok_and(|text| text.contains(&id) == renames)
+            });
+        }
+    }
+}
+
+/// Another app puts back exactly what the Orb should do from before you
+/// changed it. The field shows that, and going in and out changes nothing.
+#[test]
+fn instructions_another_app_put_back_show_and_stay() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().create_orb("Garden").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    choose_orb(harness, "Garden");
+    let write = |harness: &mut Ui, text: &str| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(text.to_owned()));
+        settle(harness);
+        press(harness, Key::Tab);
+        let ends = format!("---\n{text}\n");
+        wait_until(harness, |_| {
+            orb_file(&opened.root, "Garden").ends_with(&ends)
+        });
+        settle(harness);
+    };
+    let shows = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .value()
+    };
+    write(harness, "First.");
+    let first = orb_file(&opened.root, "Garden");
+    write(harness, "Second.");
+    std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &first).unwrap();
+    settle(harness);
+    wait_until(harness, |harness| {
+        shows(harness).as_deref() != Some("Second.")
+    });
+    assert_eq!(shows(harness).as_deref(), Some("First."));
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .click();
+    settle(harness);
+    press(harness, Key::Tab);
+    settle(harness);
+    assert_eq!(orb_file(&opened.root, "Garden"), first);
+}
+
+/// The page of an approved Orb named Garden, or of one that waits for review
+/// since another member's device widened it.
+fn garden(waits: bool) -> Option<Opened> {
+    let mut opened = opened()?;
+    let harness = &mut opened.harness;
+    harness.state_mut().app_mut().create_orb("Garden").unwrap();
+    wait_until(harness, |harness| orbs(harness) == ["Garden"]);
+    if waits {
+        let path = "Orbs/Garden/Garden.md";
+        let widened =
+            orb_file(&opened.root, "Garden").replace("network: []", "network:\n- api.github.com");
+        std::fs::write(opened.root.join(path), widened).unwrap();
+        let (grant, bytes) =
+            app_core::grants::testing::grant_from(&opened.root, path, 2, 9, [0xb2; 16]);
+        std::fs::write(opened.root.join(grant), bytes).unwrap();
+        harness.state_mut().app_mut().rescan();
+        wait_until(harness, |harness| orbs(harness) == ["Garden, Review"]);
+    }
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(
+            Role::ListBoxOption,
+            if waits { "Garden, Review" } else { "Garden" },
+        )
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+            .is_some()
+    });
+    settle(harness);
+    Some(opened)
+}
+
+/// What the field for what the Orb should do shows.
+fn instructions(harness: &Ui) -> Option<String> {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .value()
+}
+
+/// Go into that field and type `text` in place of what it holds, or nothing.
+fn type_instructions(harness: &mut Ui, text: Option<&str>) {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, WHAT_TO_DO)
+        .click();
+    settle(harness);
+    if let Some(text) = text {
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(text.to_owned()));
+        settle(harness);
+    }
+}
+
+/// You type what the Orb should do and change its file in another app: that
+/// change stays, and the notice holds your text. It's the same when the file
+/// changes while Noura stays in front, seen or not before you leave the field.
+#[test]
+fn instructions_you_still_type_wait_in_the_notice_when_another_app_changes_them() {
+    for waits in [false, true] {
+        for (behind, leaves) in [(true, false), (false, false), (false, true)] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            type_instructions(harness, Some("Mine."));
+            if behind {
+                harness.input_mut().focused = false;
+                settle(harness);
+            }
+            let theirs = orb_file(&opened.root, "Garden") + "Theirs.\n";
+            std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &theirs).unwrap();
+            if leaves {
+                press(harness, Key::Tab);
+            }
+            wait_until(harness, |harness| {
+                instructions(harness).as_deref() == Some("Theirs.")
+            });
+            settle(harness);
+            let case = format!("waits: {waits}, behind: {behind}, leaves: {leaves}");
+            assert_eq!(orb_file(&opened.root, "Garden"), theirs, "{case}");
+            let app = harness.state().app();
+            assert_eq!(app.notice_text(), Some("Mine."), "{case}");
+            let notice = app.notice().unwrap();
+            assert_eq!(notice.title, "Your text wasn't saved", "{case}");
+        }
+    }
+}
+
+/// Without a change to that text elsewhere, yours is saved, also when another
+/// app changed something else in the file.
+#[test]
+fn instructions_you_type_are_saved_unless_they_changed_elsewhere() {
+    for waits in [false, true] {
+        for recolored in [false, true] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            type_instructions(harness, Some("Mine."));
+            if recolored {
+                let file = orb_file(&opened.root, "Garden");
+                let file = file.replace("color: null", "color: green");
+                std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), file).unwrap();
+            }
+            press(harness, Key::Tab);
+            wait_until(harness, |_| {
+                orb_file(&opened.root, "Garden").ends_with("---\nMine.\n")
+            });
+            settle(harness);
+            let file = orb_file(&opened.root, "Garden");
+            assert_eq!(file.contains("color: green"), recolored, "{waits}");
+            assert_eq!(instructions(harness).as_deref(), Some("Mine."));
+            assert_eq!(harness.state().app().notice_text(), None);
+        }
+    }
+}
+
+/// Another app's change shows without a notice when you typed nothing, also
+/// with the keyboard in the field and Noura behind that app.
+#[test]
+fn instructions_another_app_changes_show_without_a_notice() {
+    for waits in [false, true] {
+        for inside in [false, true] {
+            let Some(mut opened) = garden(waits) else {
+                return;
+            };
+            let harness = &mut opened.harness;
+            if inside {
+                type_instructions(harness, None);
+                harness.input_mut().focused = false;
+                settle(harness);
+            }
+            let theirs = orb_file(&opened.root, "Garden") + "Theirs.\n";
+            std::fs::write(opened.root.join("Orbs/Garden/Garden.md"), &theirs).unwrap();
+            wait_until(harness, |harness| {
+                instructions(harness).as_deref() == Some("Theirs.")
+            });
+            press(harness, Key::Tab);
+            settle(harness);
+            assert_eq!(orb_file(&opened.root, "Garden"), theirs);
+            assert!(harness.state().app().notice().is_none());
         }
     }
 }

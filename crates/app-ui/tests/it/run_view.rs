@@ -1,8 +1,8 @@
 //! The run view through AccessKit (ticket 13): the run bar with the
 //! way back to its Orb, title, status word, location chip and Stop or Continue; steps in
-//! the Thread; Plan, Files with Undo run and Sources in the run panel; a
-//! finished run as a card in its Orb's Thread; and the run panel taking
-//! the Orb panel's place until you go back to the Orb.
+//! the Thread; Plan, Files with Undo run and Sources in the run panel;
+//! finished runs in Activity rather than in the Orb's Thread; and the run
+//! panel taking the Orb panel's place until you go back to the Orb.
 
 use std::sync::{
     Arc,
@@ -12,7 +12,7 @@ use std::sync::{
 use crate::support;
 
 use app_core::{
-    RunRef, ViewKind, ViewNode,
+    RunRef,
     web_client::{
         NativeSearch, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,
         WebFetchResponse, WebSearchRequest, WebSearchResponse, WebSearchResult,
@@ -338,7 +338,7 @@ fn undo_lives_in_files() {
 }
 
 #[test]
-fn finished_runs_become_cards() {
+fn finished_runs_stay_in_activity_not_in_the_conversation() {
     let Some(mut opened) = opened(Setup {
         provider: true,
         ..Setup::default()
@@ -374,50 +374,27 @@ fn finished_runs_become_cards() {
     settle(harness);
     support::kit::open_orb(harness, "Meetings");
     wait_until(harness, |harness| {
+        harness.query_by_label("Sent the follow-up.").is_some()
+    });
+    // The answer is in the conversation; the run is only in Activity.
+    assert!(
         harness
             .query_by_role_and_label(Role::Link, "Tidy the notes")
-            .is_some()
-    });
-    let card = harness.get_by_role_and_label(Role::Link, "Tidy the notes");
-    let description = card.accesskit_node().description().unwrap_or_default();
-    assert!(description.contains("Done"), "{description}");
-    assert!(description.contains("1 file"), "{description}");
-    assert!(description.contains("1 source"), "{description}");
-    // The card's detail shows how long the run took.
-    let frame = harness.state().app().plugin_frame();
-    let view = frame.page("plugin:orbs:orbs").unwrap().as_ref().unwrap();
-    fn find<'a>(node: &'a ViewNode, title: &str) -> Option<&'a ViewNode> {
-        if let ViewKind::LinkRow { title: shown, .. } = &node.kind
-            && shown == title
-        {
-            return Some(node);
-        }
-        node.children.iter().find_map(|child| find(child, title))
-    }
-    let node = find(view.root(), "Tidy the notes").expect("the card draws");
-    let ViewKind::LinkRow {
-        subtitle,
-        chip,
-        detail,
-        ..
-    } = &node.kind
-    else {
-        panic!("not a link row");
-    };
-    let subtitle = subtitle.clone().unwrap_or_default();
-    assert!(subtitle.contains("Done"), "{subtitle}");
-    assert!(subtitle.contains("1 file"), "{subtitle}");
-    assert!(subtitle.contains("1 source"), "{subtitle}");
-    assert_eq!(chip.as_deref(), Some(this_device()));
-    assert!(detail.is_some(), "the card says how long it took");
-
-    // A click opens the run view.
-    harness
-        .get_by_role_and_label(Role::Link, "Tidy the notes")
+            .is_none()
+    );
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    panel
+        .get_by_role_and_label(Role::Button, "Activity")
         .click();
     settle(harness);
-    wait_until(harness, |harness| has_text(harness, "Done"));
-    harness.get_by_role_and_label(Role::Complementary, "Run");
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    let runs = panel.get_by_role_and_label(Role::ListBox, "Runs");
+    runs.get_by_role_and_label(Role::ListBoxOption, "You")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        has_text(harness, "Done") && has_text(harness, "Tidy the notes")
+    });
 }
 
 #[test]
@@ -433,13 +410,10 @@ fn panel_switches() {
     settle(harness);
     start_and_open_run(harness, "Plan the week");
     wait_until(harness, |harness| has_text(harness, "Done"));
-    harness.get_by_role_and_label(Role::Complementary, "Run");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Complementary, "Plan the week")
-            .is_none()
-    );
-    // Parts with nothing to show hide, heading included.
+    harness.get_by_role_and_label(Role::Button, "Back to Chat");
+    // Parts with nothing to show hide, heading included, and so does the
+    // panel once it has none.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
     for heading in ["Plan", "Files", "Sources", "Browser"] {
         assert!(
             harness
@@ -490,11 +464,18 @@ fn activity_rows_open_the_run_view() {
     settle(harness);
     support::kit::open_orb(harness, "Meetings");
     let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    panel
+        .get_by_role_and_label(Role::Button, "Activity")
+        .click();
+    settle(harness);
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
     let runs = panel.get_by_role_and_label(Role::ListBox, "Runs");
     runs.get_by_role_and_label(Role::ListBoxOption, "You")
         .click();
     settle(harness);
-    wait_until(harness, |harness| has_text(harness, "Done"));
-    harness.get_by_role_and_label(Role::Complementary, "Run");
-    assert!(has_text(harness, "Tidy the notes"));
+    wait_until(harness, |harness| {
+        has_text(harness, "Done") && has_text(harness, "Tidy the notes")
+    });
+    // The run changed nothing, so no panel sits beside it, not the Orb's.
+    assert!(harness.query_by_role(Role::Complementary).is_none());
 }

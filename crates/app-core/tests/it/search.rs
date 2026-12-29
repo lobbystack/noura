@@ -263,7 +263,7 @@ fn a_folder_outside_the_workspace_is_refused() {
 }
 
 #[test]
-fn a_chat_and_its_messages_show_the_chat_s_title() {
+fn a_chat_its_messages_and_its_runs_show_the_chat_s_title() {
     let chat = "---\nid: chat_01jbcdefghjkmnpqrstvwxyz0a\ntype: chat\ntitle: Plan the relaunch\n\
                 retention: permanent\nretention_days: null\n\
                 created: 2026-09-02T12:00:00Z\nupdated: 2026-09-02T12:00:00Z\n---\n";
@@ -272,6 +272,18 @@ fn a_chat_and_its_messages_show_the_chat_s_title() {
                    status: completed\ncontent_type: text/markdown\n\
                    created: 2026-09-02T12:01:00Z\nupdated: 2026-09-02T12:01:00Z\n---\n\
                    What is left before the launch?\n";
+    // A run's record shows the chat's title too, or its own.
+    let run = |id: &str, title: &str, log: &str| {
+        format!(
+            "---\nid: orb-run_01jbcdefghjkmnpqrstvwxyz{id}\ntype: orb-run\n\
+             orb_id: orb_00000000000000000000000000\n\
+             chat_id: chat_01jbcdefghjkmnpqrstvwxyz0a\ntitle: {title}\nstarted_by: you\n\
+             status: succeeded\ncreated: 2026-09-02T12:01:00Z\n\
+             updated: 2026-09-02T12:01:00Z\n---\n{log}\n"
+        )
+    };
+    let untitled_run = run("0d", "null", "`read` the brochure");
+    let titled_run = run("0e", "Compare the printers", "`read` the quotes");
     // A chat whose title is blank keeps its file's name.
     let untitled = "---\nid: chat_01jbcdefghjkmnpqrstvwxyz0c\ntype: chat\ntitle: ' '\n\
                     retention: permanent\nretention_days: null\n\
@@ -284,6 +296,14 @@ fn a_chat_and_its_messages_show_the_chat_s_title() {
             message.as_bytes(),
         ),
         ("Chats/untitled--wxyz0c/chat.md", untitled.as_bytes()),
+        (
+            "Chats/plan--wxyz0f/Runs/2026-09-02/orb-run_01jbcdefghjkmnpqrstvwxyz0d.md",
+            untitled_run.as_bytes(),
+        ),
+        (
+            "Chats/plan--wxyz0f/Runs/2026-09-02/orb-run_01jbcdefghjkmnpqrstvwxyz0e.md",
+            titled_run.as_bytes(),
+        ),
     ]);
     let workspace = open(&fixture);
 
@@ -305,6 +325,8 @@ fn a_chat_and_its_messages_show_the_chat_s_title() {
     // The chat's folder names it, so its messages match too.
     assert_eq!(shown("relaunch"), [chat("chat"), chat("chat-message")]);
     assert_eq!(shown("before launch"), [chat("chat-message")]);
+    assert_eq!(shown("brochure"), [chat("orb-run")]);
+    assert_eq!(shown("quotes")[0].0, "Compare the printers");
     assert_eq!(
         shown("untitled"),
         [(

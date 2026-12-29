@@ -152,12 +152,6 @@ impl Workspace {
             .map_err(|error| AppError::from_change(error, relative_path))
     }
 
-    /// Whether deleted items go to the system trash, as far as Noura can
-    /// tell before it tries.
-    pub fn has_system_trash(&self) -> bool {
-        self.system().has_trash()
-    }
-
     /// Copy files and folders from elsewhere on the computer, given by
     /// absolute path, into `folder` (`""` is the top of the workspace). The
     /// sources stay where they are, and a taken name gets the next free

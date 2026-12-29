@@ -13,13 +13,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use local_core::{SyncedExpect, WorkspaceEngine};
+use local_core::{Source, SyncedExpect, WorkspaceEngine};
 use serde::{Deserialize, Serialize};
 use sync_protocol::crypto::hash;
-use sync_protocol::matching::{LiveObject, LiveState, LocalFile, Matched, match_files};
+use sync_protocol::matching::{LiveObject, LiveState, LocalFile, Matched, domain_of, match_files};
 use sync_protocol::types::{Digest, Id};
 
 use super::capture::{Found, object_id_of, text_id_of};
+use super::gains::Shown;
 use super::settle::{Bodies, Body, free_name};
 use super::state::{Held, Local, OpKey, State};
 use super::unread::Gone;
@@ -31,6 +32,8 @@ use sync_protocol::matching::HeldRoot;
 pub use sync_protocol::matching::MARKER;
 /// The listing of an archived review store.
 const ARCHIVE_INDEX: &str = "archive.json";
+/// Where an archive keeps versions you didn't choose and nothing else has.
+const ASIDE: &str = "aside";
 
 /// What you choose for a held local version (§15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +58,10 @@ pub struct Archived {
     pub file: String,
     /// The revision of the copy's bytes.
     pub revision: Digest,
+    /// The domain that the version belonged to, which nobody outside it
+    /// reads unasked once you restore it.
+    #[serde(default)]
+    pub domain: Option<Id>,
 }
 
 /// The local `.noura-domain` files under `root`, by the folder that holds
@@ -330,6 +337,7 @@ impl WorkspaceSync {
                             path: content.path.clone(),
                             file: format!("{}/{}/{file}", journal::ARCHIVE, replica.to_hex()),
                             revision: content.revision,
+                            domain: object.domain,
                         });
                     }
                 }
@@ -536,6 +544,7 @@ impl WorkspaceSync {
                 path: local.path,
                 revision: local.revision,
                 copy: false,
+                unread: false,
             },
         );
     }
@@ -572,6 +581,25 @@ impl WorkspaceSync {
                 &SyncedExpect::Absent,
             )
             .map_err(core)
+    }
+
+    /// Resolves a held version as [`Self::resolve_held`] does, when the
+    /// question about it said `shown`. Text of a restricted folder that came
+    /// into the file since needs an answer of its own, and so does another
+    /// folder that the file is in by now.
+    pub fn resolve_shown(
+        &mut self,
+        rid: Id,
+        choice: HeldChoice,
+        shown: &Shown,
+    ) -> Result<(), SyncError> {
+        if choice == HeldChoice::KeepMine
+            && self.held_copy_of_moved(&rid)
+            && !self.held_as_shown(&rid, shown)
+        {
+            return Ok(());
+        }
+        self.resolve_held(rid, choice)
     }
 
     /// Resolves a held local version (§15).
@@ -615,9 +643,10 @@ impl WorkspaceSync {
                 self.state.held.remove(&rid);
                 let kept = found.revision == held.revision;
                 self.in_domain(domain, |sync| sync.sign_file(rid, cleared, covers))?;
-                // A copy the file no longer matches stays in the store.
                 if kept {
                     self.journal.forget(&held_copy(&rid, &held.revision));
+                } else if let Err(error) = self.set_aside(&rid, &held) {
+                    tracing::warn!(%error, "a version you didn't choose stays in the store");
                 }
             }
             HeldChoice::KeepLive => {
@@ -632,10 +661,7 @@ impl WorkspaceSync {
                 // A file that sits where more people read than its object's
                 // readers gets its second version beside the synced one (§9).
                 let object = self.state.objects.get(&rid).and_then(|o| o.domain);
-                let outside = self.reaches_more(
-                    object,
-                    sync_protocol::matching::domain_of(&held.path, &self.state.roots),
-                );
+                let outside = self.reaches_more(object, domain_of(&held.path, &self.state.roots));
                 let synced = live.iter().find(|(_, content)| !content.delete);
                 let beside = match synced {
                     Some((_, content)) if outside => &content.path,
@@ -645,7 +671,7 @@ impl WorkspaceSync {
                 // The copy gets an ID of its own, so what the file holds now
                 // is asked about before that.
                 let found = self.found_on_disk(&held.path)?;
-                let to = sync_protocol::matching::domain_of(&copy, &self.state.roots);
+                let to = domain_of(&copy, &self.state.roots);
                 if self.clear(Some(rid), &found, to)?.is_none() {
                     return self.save();
                 }
@@ -776,6 +802,42 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// Lists the copy of `rid`'s held version for you to save or discard:
+    /// the file holds other text by now, so nothing else has it.
+    fn set_aside(&mut self, rid: &Id, held: &Held) -> Result<(), SyncError> {
+        self.journal.ensure_here()?;
+        let copy = held_copy(rid, &held.revision);
+        let Some(journals) = self.journal.dir().parent() else {
+            return Ok(());
+        };
+        let from = self.journal.dir().join(&copy);
+        if !from.exists() {
+            return Ok(());
+        }
+        let folder = format!("{}/{}", journal::ARCHIVE, self.state.replica.to_hex());
+        let item = Archived {
+            path: held.path.clone(),
+            file: format!("{folder}/{ASIDE}/{}", held.revision.to_hex()),
+            revision: held.revision,
+            domain: self.object_domain(rid),
+        };
+        let index = journals.join(&folder).join(ARCHIVE_INDEX);
+        let mut listed: Vec<Archived> = std::fs::read(&index)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        listed.push(item.clone());
+        let bytes =
+            serde_json::to_vec_pretty(&listed).map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let failed = |e| crate::sync::local_failure("Noura can't keep your earlier version.", e);
+        std::fs::create_dir_all(journals.join(&folder).join(ASIDE)).map_err(failed)?;
+        journal::durable_write(&index, &bytes)?;
+        std::fs::rename(&from, journals.join(&item.file)).map_err(failed)?;
+        self.journal.forget(&copy);
+        self.state.archived.push(item);
+        Ok(())
+    }
+
     /// The versions an earlier journal's review store kept.
     pub fn archived(&self) -> &[Archived] {
         &self.state.archived
@@ -804,6 +866,18 @@ impl WorkspaceSync {
             };
             let copy = free_name(path, &taken);
             let copied = new_identity(&copy, &bytes)?;
+            // Its folder may be somewhere else by now, or for other people.
+            let to = domain_of(&copy, &self.state.roots);
+            let from = item.domain.filter(|_| self.reaches_more(item.domain, to));
+            let from = from.map(|domain| Source {
+                path: item.path.clone(),
+                domain: domain.to_hex(),
+                waits: None,
+            });
+            if let Some(from) = from {
+                let noted = self.engine.note_brought(&copy, &copied, &[from]);
+                noted.map_err(core)?;
+            }
             self.engine
                 .write_synced(&copy, &copied, &SyncedExpect::Absent)
                 .map_err(core)?;

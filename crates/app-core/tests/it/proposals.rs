@@ -63,7 +63,7 @@ fn exercise_directly(app: &mut app_core::App, fixture: &Fixture) {
     );
     assert!(existing.is_none());
     let (kind, written) = engine
-        .apply_proposal_write(skill_path, skill_body, None)
+        .apply_proposal_write(skill_path, skill_body, None, &[])
         .unwrap();
     assert_eq!(
         kind,
@@ -85,15 +85,16 @@ fn exercise_directly(app: &mut app_core::App, fixture: &Fixture) {
 
     // 3. AGENTS.md proposal: atomic apply and stale-revision refusal.
     let (_, agents) = engine
-        .apply_proposal_write("AGENTS.md", "Keep answers short.\n", None)
+        .apply_proposal_write("AGENTS.md", "Keep answers short.\n", None, &[])
         .unwrap();
-    let stale = engine.apply_proposal_write("AGENTS.md", "Overwrite.\n", None);
+    let stale = engine.apply_proposal_write("AGENTS.md", "Overwrite.\n", None, &[]);
     assert_eq!(stale.unwrap_err().code, "file_changed");
     let (_, _) = engine
         .apply_proposal_write(
             "AGENTS.md",
             "Keep answers concise.\n",
             Some(&agents.revision),
+            &[],
         )
         .unwrap();
     assert_eq!(
@@ -104,12 +105,12 @@ fn exercise_directly(app: &mut app_core::App, fixture: &Fixture) {
     // 4. Orb proposal: refuses invalid Orb YAML, assigns ULID for valid Orb.
     assert!(
         engine
-            .apply_proposal_write("Orbs/Helper/Helper.md", "not frontmatter", None)
+            .apply_proposal_write("Orbs/Helper/Helper.md", "not frontmatter", None, &[])
             .is_err()
     );
     let orb_content = "---\ntype: orb\ntools:\n  - '*'\nreads: []\nwrites:\n  - '*'\ncode: true\n---\nHelp with notes.\n";
     let (_, orb_written) = engine
-        .apply_proposal_write("Orbs/Helper/Helper.md", orb_content, None)
+        .apply_proposal_write("Orbs/Helper/Helper.md", orb_content, None, &[])
         .unwrap();
     let orb_id = orb_written.object_id.expect("assigned orb ULID");
     assert!(workspace_format::valid_object_id(&orb_id, "orb"));

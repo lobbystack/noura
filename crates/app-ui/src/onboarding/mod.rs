@@ -30,6 +30,7 @@ use crate::{
         SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SUPPORTING_SIZE, Weight, control_radius,
         font, modal_frame, prefers_reduced_motion, surface_shadow,
     },
+    toasts,
 };
 
 /// The dialog's width, and its content's.
@@ -201,11 +202,12 @@ fn dialog(
     let arrived = part(turn.opened, ARRIVE);
     let turned = part(turn.since, TURN);
 
-    let roomy = window.height() >= ROOMY;
+    let high = toasts::height_for_dialog(&ctx, WIDTH).min(window.height());
+    let roomy = high >= ROOMY;
     let edge = if roomy { SPACE_32 } else { SPACE_12 };
     let inset = if roomy { SPACE_24 } else { SPACE_16 };
     let width = WIDTH.min(window.width() - edge * 2.0);
-    let tallest = window.height() - edge * 2.0;
+    let tallest = high - edge * 2.0;
     let known = turn.height > 0.0;
     let height = if known {
         let from = if turn.from > 0.0 {
@@ -222,6 +224,7 @@ fn dialog(
     let rise = (1.0 - arrived) * SPACE_12;
     let center = window.center() + vec2(0.0, rise);
     let rect = Rect::from_center_size(center, vec2(width, height.min(tallest)));
+    let rect = toasts::clear_of_cards(&ctx, rect);
 
     let mut action = None;
     let mut used = height;
@@ -363,33 +366,13 @@ impl Screen {
         ui.add_space(if self.roomy { SPACE_16 } else { SPACE_8 });
         heading(ui, &title(&Step::Start, &[], lang));
         ui.add_space(self.gap());
-        let new = option_row(
-            ui,
-            icons::NEW_FOLDER,
-            new_label(lang),
-            lang.pick(
-                "Start fresh in a folder of its own",
-                "Commencez à neuf, dans son propre dossier",
-                "Empieza de cero, en su propia carpeta",
-            ),
-            !self.busy,
-        );
+        let new = option_row(ui, icons::NEW_FOLDER, new_label(lang), !self.busy);
         self.start_on(&new);
         if new.clicked() {
             action = Some(Action::New);
         }
         ui.add_space(SPACE_8);
-        let open = option_row(
-            ui,
-            icons::FOLDER_OPEN,
-            open_label(lang),
-            lang.pick(
-                "Keep going with notes you already have",
-                "Continuez avec les notes que vous avez déjà",
-                "Sigue con las notas que ya tienes",
-            ),
-            !self.busy,
-        );
+        let open = option_row(ui, icons::FOLDER_OPEN, open_label(lang), !self.busy);
         if open.clicked() {
             action = Some(Action::OpenFolder);
         }
@@ -577,22 +560,18 @@ impl Screen {
         if self.header(ui, &title(&Step::Plugins { for_folder }, &[], lang)) {
             action = Some(Action::Back);
         }
-        ui.add_space(SPACE_4);
-        let line = if for_folder {
-            lang.pick(
+        if for_folder {
+            ui.add_space(SPACE_4);
+            let line = lang.pick(
                 "Noura adds a .noura folder. Your files stay as they are.",
                 "Noura ajoute un dossier .noura. Vos fichiers restent tels quels.",
                 "Noura agrega una carpeta .noura. Tus archivos quedan como están.",
-            )
+            );
+            centered_text(ui, line);
+            ui.add_space(if self.roomy { SPACE_16 } else { SPACE_12 });
         } else {
-            lang.pick(
-                "You can change these later in Settings.",
-                "Vous pourrez les changer plus tard dans les réglages.",
-                "Puedes cambiarlos más tarde en Ajustes.",
-            )
-        };
-        centered_text(ui, line);
-        ui.add_space(if self.roomy { SPACE_16 } else { SPACE_12 });
+            ui.add_space(self.gap());
+        }
         let said = problem.map_or(0.0, |why| {
             let width = ui.available_width() - ICON_SMALL - SPACE_8;
             let why = galley(ui, why, 13.0, Weight::Regular, width, true);
@@ -783,18 +762,16 @@ fn row_fill(response: &Response, enabled: bool, palette: &Palette) -> Option<Col
     }
 }
 
-/// A choice that leads on: an icon, its name, a line and a chevron, in a
-/// card of its own.
-fn option_row(ui: &mut Ui, icon: Icon, name: &str, line: &str, enabled: bool) -> Response {
+/// A choice that leads on: an icon, its name and a chevron, in a card of its
+/// own.
+fn option_row(ui: &mut Ui, icon: Icon, name: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let pad = SPACE_16;
     let x = pad + ICON + SPACE_12;
     let room = width - x - SPACE_12 - ICON_SMALL - pad;
     let title = galley(ui, name, BODY_SIZE + 1.0, Weight::Medium, room, false);
-    let detail = galley(ui, line, 13.0, Weight::Regular, room, true);
-    let text = title.size().y + SPACE_4 / 2.0 + detail.size().y;
-    let height = text + SPACE_12 * 2.0;
+    let height = title.size().y + SPACE_16 * 2.0;
     let sense = if enabled {
         Sense::click()
     } else {
@@ -802,8 +779,6 @@ fn option_row(ui: &mut Ui, icon: Icon, name: &str, line: &str, enabled: bool) ->
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_description(line));
     let painter = ui.painter();
     let corner = egui::CornerRadius::same(12);
     let dark = ui.visuals().dark_mode;
@@ -821,10 +796,8 @@ fn option_row(ui: &mut Ui, icon: Icon, name: &str, line: &str, enabled: bool) ->
     }
     leading_icon(painter, rect, pad, icon, &palette);
     let x = rect.left() + x;
-    let y = rect.center().y - text / 2.0;
-    let below = y + title.size().y + SPACE_4 / 2.0;
+    let y = rect.center().y - title.size().y / 2.0;
     painter.galley(pos2(x, y), title, palette.foreground);
-    painter.galley(pos2(x, below), detail, palette.muted_foreground);
     chevron(painter, rect, pad, &palette);
     response
 }

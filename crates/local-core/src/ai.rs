@@ -351,6 +351,15 @@ pub trait AiStreamer: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
         Box::pin(async { AiKeyCheck::Unknown })
     }
+
+    /// How many tokens the server of `provider` runs its model with, when
+    /// the server says. It may load the model to find out.
+    fn context_window<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+    ) -> Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>> {
+        Box::pin(async { None })
+    }
 }
 
 pub struct AiStreamOperation {

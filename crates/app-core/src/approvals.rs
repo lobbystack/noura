@@ -296,9 +296,10 @@ pub enum Reason {
     },
     /// Installing a plugin the AI built, or giving one more.
     Plugin(Box<PluginBuild>),
-    /// A routine the Orb suggests for itself: its schedule in words, and
-    /// the trigger that goes in its file.
+    /// A routine the Orb suggests for itself: its title, its schedule in
+    /// words, and the trigger that goes in its file.
     Routine {
+        title: String,
         words: String,
         trigger: String,
     },
@@ -537,7 +538,13 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::ShareText { path, .. } if !path.is_empty() => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Plugin(build) => build.action(),
-        Reason::Routine { words, .. } => format!("Add a routine: {words}"),
+        Reason::Routine { title, words, .. } => {
+            if title.is_empty() {
+                format!("Add a routine: {words}")
+            } else {
+                format!("Add a routine: {title} \u{b7} {words}")
+            }
+        }
         Reason::Server(call) => format!("Use {}: {}", call.name, call.tool),
         Reason::Undeclared
         | Reason::External

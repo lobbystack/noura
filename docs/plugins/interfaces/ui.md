@@ -37,7 +37,19 @@ A `host` node marks where Noura draws a part of its own. You choose the place; N
 
 Noura sends an `event` when you act in a view: `pressed` names a button, or a composer when you press its stop button, `selected` and `activated` name an item, a row, a card or an entry, `changed` carries an input's new value, the text you leave in an `editable`, or a pick from a `picker`, a `grouped-picker` or a `date-picker`, `submitted` carries every input in a form, or a composer's text and the choices inside it, `chosen` names a menu item, `moved`, `checked` and `named` come from drags, checkboxes and name fields, `cancelled` names a name field you left unchanged or a popover you closed, and `sorted` names a table column. After the plugin handles an event, Noura draws its views again.
 
-When a click leaves an `editable` and also does something else, such as selecting another item, the text comes first, also when the click is in another view, such as your sidebar. Still, put the object's stable ID in the node ID, such as `title:task_01jbcdefghjkmnpqrstvwxyz0a`, and save the text to the object that ID names. The text then lands in the right place whichever object your plugin shows by the time it arrives, and it also comes when the field goes away while someone types in it: you stop drawing it, they open another page, or they close the window. If you can't save it, draw the old text again and say why: a field named this way keeps what the person typed, so they can try again. Without a stable ID in its node ID, a field may stand for another object, so it goes back to the text you draw, and sends nothing when it goes away.
+When a click leaves an `editable` and also does something else, such as selecting another item, the text comes first, also when the click is in another view, such as your sidebar. Still, put the object's stable ID in the node ID, such as `title:task_01jbcdefghjkmnpqrstvwxyz0a`, and save the text to the object that ID names. The text then lands in the right place whichever object your plugin shows by the time it arrives, and it also comes when the field goes away while someone types in it: you stop drawing it, they open another page, or they close the window. If you can't save it, draw the old text again and say why: a field named this way keeps what the person typed, so they can try again. Without a stable ID in its node ID, a field may stand for another object, so it goes back to the text you draw once your plugin has the new one, and sends nothing when it goes away.
+
+A `name-field` stays open in every window until you stop drawing it. If someone is still typing a name in it then, you never get that name, and Noura offers it to them to copy. While you draw the field, you also get its `named` when they open another page. For that, Noura must know what the field names: something new when it starts empty, or an object when its node ID holds a stable ID, as in `rename:task_01jbcdefghjkmnpqrstvwxyz0a`. For something without a stable ID, such as a folder, end the node ID with a colon and the name the field starts from, as in `rename-list:Groceries`.
+
+An `editable` or a `name-field` that someone is typing in keeps their text, even if you draw another value there. Noura remembers the value the field showed when they began. Before it sends you the text, as `changed` or `named`, it draws the view one more time and looks at that field:
+
+- The value is still the one they typed over: you get the event.
+- The value is different: another app, device or window changed it meanwhile, so you never get the event. Noura shows that the text wasn't saved and offers to copy it.
+- The field is gone: you get a `changed` if the file of the object its node ID names is unchanged, and no event if the node ID names no object. You never get a `named`.
+
+So draw a view from what the files hold now, and expect an extra `render` before a text event. If your plugin takes more than three seconds to handle the text while its window closes or someone turns the plugin off, Noura stops waiting.
+
+Save the text as the person typed it, or trim the spaces at its ends. If your plugin rewrites more than that, and they type in the field again before it draws, Noura takes your version for a change made elsewhere: it says that the new text wasn't saved and offers to copy it.
 
 ## Example
 
@@ -134,5 +146,5 @@ export const view: ViewExports = {
 ## Notes
 
 - A view holds at most 10,000 nodes and nests at most 64 panels deep. A `virtual-list` holds up to 1,000,000 rows, which Noura fetches as they scroll into view; the [`view`](view.md) page shows one.
-- Noura moves nothing on its own: after a drag, the list or board shows the items where the plugin draws them next.
-- The [reference](../reference/noura-plugin-0.1.1.md#noura_plugin_ui_0_1_1) lists every node kind's fields.
+- Noura moves nothing on its own: after a drag, the list, board or calendar shows the items where the plugin draws them next. A calendar's entries move only in a plugin that exports [`calendar-changes`](calendar-changes.md).
+- The [reference](../reference/noura-plugin-0.1.2.md#noura_plugin_ui_0_1_2) lists every node kind's fields.

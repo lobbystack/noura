@@ -23,12 +23,14 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow};
+use plugin_host::{
+    EntryChange, Event, Grant, KernelEvent, NoSlowWork, ObjectTypes, View, VirtualRow,
+};
 
 use super::{
     InstallWait, Opening, PluginDownloads, PluginFrame, PluginInstall, PluginRow, Plugins,
 };
-use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
+use crate::{AppError, EntryMove, GlobalShortcut, Workspace, session::WindowKey};
 
 /// Something you ask of an installed plugin from Settings > Plugins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,10 +103,20 @@ pub(crate) enum ViewAt<'a> {
 pub(crate) enum PluginInput<'a> {
     /// `event` in the view at `at`, in the window `window`. An input value
     /// of the wrong form, such as a date that isn't `YYYY-MM-DD`, never
-    /// reaches the plugin.
+    /// reaches the plugin, nor does text typed `over` one that changed
+    /// since.
     Event {
         at: ViewAt<'a>,
         event: &'a Event,
+        over: Option<&'a str>,
+        window: WindowKey,
+    },
+    /// An entry you moved in a calendar grid of the rail page `page`, in the
+    /// window `window`.
+    EntryMoved {
+        page: &'a str,
+        moved: EntryMove,
+        change: EntryChange,
         window: WindowKey,
     },
     /// The palette command `id`, run in the window `window`.
@@ -322,6 +334,12 @@ impl PluginService {
         self.with(|plugins| plugins.set_shipped(folder, watch));
     }
 
+    /// Whether Noura makes the plugin `id` and installed the build that
+    /// runs.
+    pub(crate) fn is_noura_made(&self, id: &str) -> bool {
+        self.with(|plugins| plugins.is_noura_made(id))
+    }
+
     /// Run the plugins `workspace` enables that this device installed and
     /// approved, after stopping the ones another workspace ran.
     pub(crate) fn open_workspace(&self, workspace: Option<Arc<Workspace>>) {
@@ -358,10 +376,26 @@ impl PluginService {
     /// took it: for a command, whether one offers it.
     pub(crate) fn send(&self, input: PluginInput<'_>) -> bool {
         self.with(|plugins| match input {
-            PluginInput::Event { at, event, window } => plugins.event(at, event, window),
+            PluginInput::Event {
+                at,
+                event,
+                over,
+                window,
+            } => plugins.event(at, event, over, window),
+            PluginInput::EntryMoved {
+                page,
+                moved,
+                change,
+                window,
+            } => plugins.move_entry(page, moved, change, window),
             PluginInput::Command { id, window } => plugins.run_command(id, window),
             PluginInput::Kernel { plugin, event } => plugins.kernel_event(plugin, event),
         })
+    }
+
+    /// Have the window `window` show `opening` when it polls next.
+    pub(crate) fn tell(&self, window: WindowKey, opening: Opening) {
+        self.with(|plugins| plugins.tell(window, opening));
     }
 
     /// What the plugin that draws the view at `at` has been sent until now,

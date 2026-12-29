@@ -389,13 +389,20 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let before = draft.shown.clone();
     // The gap above an input in a column; in a row, such as a heading's
     // end, it would push the input sideways.
-    if !ui.layout().is_horizontal() {
+    // A checkbox in a popover is a row like the ones around it.
+    let row = kit.in_popover && matches!(value, InputValue::Checkbox(_));
+    if !ui.layout().is_horizontal() && !row {
         ui.add_space(SPACE_4);
     }
     match value {
         InputValue::Checkbox(_) => {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
-            if checkbox(ui, &mut checked, label.as_str()).changed() {
+            let gap = if row {
+                super::edit::CHIP_LEAD - CHECKBOX
+            } else {
+                spacing(ui.ctx()).gap_icon
+            };
+            if checkbox_spaced(ui, &mut checked, label.as_str(), gap).changed() {
                 draft.shown = InputValue::Checkbox(checked);
             }
         }
@@ -558,7 +565,8 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// ID.
 #[derive(Clone)]
 struct NameDraft {
-    /// The name the plugin drew the field with.
+    /// The name the plugin drew the field with when you began, whatever it
+    /// draws while you type.
     drawn: String,
     text: String,
     /// The field sent its name or its cancel since you last typed in it
@@ -567,6 +575,14 @@ struct NameDraft {
     /// The pass that drew the field last. A field that a pass left out
     /// went away, and starts afresh when it shows again.
     pass: u64,
+}
+
+impl NameDraft {
+    /// Whether you typed a new name that the plugin doesn't have.
+    fn is_unsent(&self) -> bool {
+        let name = self.text.trim();
+        !self.sent && !name.is_empty() && name != self.drawn.trim()
+    }
 }
 
 /// A name field: it takes the keyboard each time it appears, and leaving
@@ -595,10 +611,15 @@ fn name_field_layout(
     compact: bool,
 ) {
     let id = kit.id(&node.id);
+    let field_id = id.with("name");
     let pass = ui.ctx().cumulative_pass_nr();
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
     let held = ui
         .data(|data| data.get_temp::<NameDraft>(id))
-        .filter(|draft| draft.drawn == value && draft.pass.saturating_add(1) >= pass);
+        .filter(|draft| {
+            draft.pass.saturating_add(1) >= pass
+                && (draft.drawn == value || (focused && draft.is_unsent()))
+        });
     let appeared = held.is_none();
     let mut draft = held.unwrap_or_else(|| NameDraft {
         drawn: value.to_owned(),
@@ -610,7 +631,6 @@ fn name_field_layout(
     if !compact {
         ui.add_space(SPACE_4);
     }
-    let field_id = id.with("name");
     if appeared {
         // The cursor and the undo history of a field that went away, such
         // as one holding a name you cancelled, don't carry over.
@@ -646,7 +666,7 @@ fn name_field_layout(
     if response.changed() {
         draft.sent = false;
         kit.app
-            .set_plugin_name_draft(place.clone(), &node.id, value, &draft.text);
+            .set_plugin_name_draft(place.clone(), &node.id, &draft.drawn, &draft.text);
     }
     if response.lost_focus() && !draft.sent {
         draft.sent = true;
@@ -656,10 +676,12 @@ fn name_field_layout(
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         }
         let name = draft.text.trim();
-        let event = if escaped || name.is_empty() || name == value.trim() {
-            draft.text = value.to_owned();
+        let event = if escaped || name.is_empty() || name == draft.drawn.trim() {
+            value.clone_into(&mut draft.drawn);
+            value.clone_into(&mut draft.text);
             PluginEvent::Cancelled(node.id.clone())
         } else {
+            kit.overs.push((node.id.clone(), draft.drawn.clone()));
             // `app-core` keeps the name until the plugin answers, and
             // again while the field stays, as after a create that failed.
             PluginEvent::Named(PluginNaming {
@@ -672,17 +694,25 @@ fn name_field_layout(
     ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
+/// How wide a checkbox's box is.
+const CHECKBOX: f32 = 16.0;
+
 /// A Noura checkbox with its 16 px rounded box and label.
 pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+    let gap = spacing(ui.ctx()).gap_icon;
+    checkbox_spaced(ui, checked, label, gap)
+}
+
+/// [`checkbox`] with its label `gap` after its box.
+fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();
-    let gap = spacing(ui.ctx()).gap_icon;
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         font(ui.ctx(), BODY_SIZE, Weight::Regular),
         palette.foreground,
     );
-    let box_side = 16.0;
+    let box_side = CHECKBOX;
     let width = (box_side + gap + galley.size().x).min(ui.available_width());
     let height = ROW_HEIGHT.max(galley.size().y);
     let sense = if enabled {

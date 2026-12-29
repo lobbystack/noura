@@ -270,7 +270,7 @@ fn wait_for_you(pays: bool) {
                 .count()
                 >= 1
     });
-    // Waiting for you lists the same item.
+    // Waiting for you lists the same item on the Host test page.
     wait_until(&mut harness, |h| {
         h.query_by_role_and_label(Role::List, "Waiting for you")
             .is_some_and(|list| {

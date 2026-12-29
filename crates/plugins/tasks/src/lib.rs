@@ -93,6 +93,9 @@ struct State {
     panels: BTreeMap<String, String>,
     /// What each task's details say about its last change.
     panel_notices: BTreeMap<String, String>,
+    /// The task that didn't take the text you typed in it last, which the
+    /// page says while you're elsewhere.
+    unsaved: Option<String>,
     /// The revision of each task as the Inbox's Due today drew it.
     due_listed: BTreeMap<String, String>,
     /// What Due today says about the last change from it.
@@ -128,6 +131,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     listed: BTreeMap::new(),
     panels: BTreeMap::new(),
     panel_notices: BTreeMap::new(),
+    unsaved: None,
     due_listed: BTreeMap::new(),
     due_notice: None,
     renaming: None,
@@ -376,6 +380,17 @@ fn page() -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
     }
+    let unsaved = state.unsaved.as_ref();
+    let unsaved = unsaved.filter(|id| state.selected.as_ref() != Some(id));
+    if let Some(task) = unsaved.and_then(|id| all.iter().find(|task| task.id == *id)) {
+        let title = &task.title;
+        let msg = match lang {
+            Lang::En => format!("\u{201c}{title}\u{201d} wasn't saved."),
+            Lang::Fr => format!("«\u{a0}{title}\u{a0}» n'a pas été enregistré."),
+            Lang::Es => format!("«{title}» no se guardó."),
+        };
+        view.text(View::ROOT, "unsaved", &msg);
+    }
     if let Some(problem) = &state.rename_problem {
         view.text(View::ROOT, "rename-problem", problem);
     }
@@ -446,7 +461,7 @@ fn page() -> Vec<Node> {
             list_pane,
             "empty",
             lang.pick("No tasks here", "Aucune tâche ici", "No hay tareas aquí"),
-            Some(next_step(&state, lang)),
+            None,
             Some(Icon::Tasks),
         );
         return view.into_nodes();
@@ -517,30 +532,6 @@ fn page() -> Vec<Node> {
         view.text(list_pane, "more", &msg);
     }
     view.into_nodes()
-}
-
-/// What to do about a list with no tasks: the filters may hide them all,
-/// Completed fills by itself, and any other list waits for a task.
-fn next_step(state: &State, lang: Lang) -> &'static str {
-    if state.filters.active() {
-        lang.pick(
-            "Hide the filters to see every task in this view.",
-            "Masquez les filtres pour voir toutes les tâches de cette vue.",
-            "Oculta los filtros para ver todas las tareas de esta vista.",
-        )
-    } else if state.choice == Choice::Completed {
-        lang.pick(
-            "Check off a task to see it here.",
-            "Cochez une tâche pour la voir ici.",
-            "Marca una tarea para verla aquí.",
-        )
-    } else {
-        lang.pick(
-            "Add a task to get started.",
-            "Ajoutez une tâche pour commencer.",
-            "Agrega una tarea para empezar.",
-        )
-    }
 }
 
 /// What the node IDs of the page's task lists start with, before their
@@ -809,13 +800,18 @@ fn sidebar() -> Vec<Node> {
         let color = settings.color_for(name, &ordered_lists);
         let item = view.item(lists, &node, name, Some(&shown));
         view.color(item, color);
+        if state.choice == Choice::List(name.clone()) {
+            view.select(lists, &node);
+        }
         if state.renaming_list.as_deref() == Some(name.as_str()) {
             view.name_field(
                 item,
-                RENAME_LIST_NAME,
+                &format!("{RENAME_LIST_NAME}{name}"),
                 lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
                 name,
             );
+            // An item holds one thing, so the menu waits for the name.
+            continue;
         }
         let is_default = default_list == Some(name.as_str());
         let menu = view.menu(
@@ -859,9 +855,6 @@ fn sidebar() -> Vec<Node> {
             lang.pick("Delete", "Supprimer", "Eliminar"),
             true,
         );
-        if state.choice == Choice::List(name.clone()) {
-            view.select(lists, &node);
-        }
     }
     if state.naming_list {
         view.name_field(
@@ -929,8 +922,10 @@ fn handle(event: Event) {
             state.naming_list = false;
             state.list_problem = None;
         }
-        Event::Named(naming) if naming.node == RENAME_LIST_NAME => rename_list(&naming.name),
-        Event::Cancelled(node) if node == RENAME_LIST_NAME => {
+        Event::Named(naming) if naming.node.starts_with(RENAME_LIST_NAME) => {
+            rename_list(&naming.node[RENAME_LIST_NAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(RENAME_LIST_NAME) => {
             let mut state = state();
             state.renaming_list = None;
             state.list_problem = None;
@@ -943,8 +938,10 @@ fn handle(event: Event) {
             }
         }
         Event::Cancelled(node) if node == NEW_TASK_NAME => stop_adding(),
-        Event::Named(naming) if naming.node == menus::RENAME => menus::rename(&naming.name),
-        Event::Cancelled(node) if node == menus::RENAME => menus::stop_renaming(),
+        Event::Named(naming) if naming.node.starts_with(menus::RENAME) => {
+            menus::rename(&naming.node[menus::RENAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(menus::RENAME) => menus::stop_renaming(),
         Event::Chosen(node) if handle_list_menu(&node) => {}
         Event::Chosen(node) => menus::choose(&node),
         Event::Moved(moved) if moved.node == "views" => {
@@ -1075,10 +1072,8 @@ fn create_list(raw: &str) {
     }
 }
 
-fn rename_list(raw: &str) {
-    let Some(old) = state().renaming_list.clone() else {
-        return;
-    };
+fn rename_list(old: &str, raw: &str) {
+    let old = old.to_owned();
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == old {
         let mut state = state();
@@ -1160,6 +1155,8 @@ fn select(id: String) {
     if state.selected.as_deref() != Some(id.as_str()) {
         state.renaming_subtask = None;
     }
+    // Its details say why, beside your text.
+    state.unsaved.take_if(|unsaved| *unsaved == id);
     state.selected = Some(id);
 }
 

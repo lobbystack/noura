@@ -29,7 +29,7 @@ Comprueba la ruta del binario que configuras en el cliente:
 
 ## Configurar un cliente MCP
 
-Abre **Ajustes > Herramientas externas** en Noura para copiar una configuración prellenada para tu ejecutable instalado y ejecutar **Probar conexión**. La prueba lanza el comando exactamente como un cliente MCP e informa del nombre y la versión del servidor.
+Abre **Ajustes > Otras apps de IA** en Noura para copiar una configuración prellenada para tu ejecutable instalado y ejecutar **Probar conexión**. La prueba lanza el comando exactamente como un cliente MCP e informa del nombre y la versión del servidor.
 
 Para clientes como Claude Desktop o Cursor que leen un mapa JSON `mcpServers`, añade una entrada así:
 

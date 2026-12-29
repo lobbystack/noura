@@ -40,7 +40,7 @@ fn edited(version: usize, text: &str) -> SaveEvent<'_> {
 /// The text write `effects` holds, and nothing else.
 fn text_write(effects: Vec<SaveEffect>) -> RawSaveInput {
     match <[SaveEffect; 1]>::try_from(effects) {
-        Ok([SaveEffect::Write(Write::Text(input))]) => input,
+        Ok([SaveEffect::Write(Write::Text(input, _))]) => input,
         other => panic!("expected a text write, got {other:?}"),
     }
 }

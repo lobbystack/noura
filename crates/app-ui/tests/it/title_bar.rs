@@ -485,7 +485,11 @@ fn empty_parts_move_the_window() {
 /// Escape closes it, and choosing Note creates a new note.
 #[test]
 fn new_button_menu_opens_closes_on_escape_and_creates_note() {
-    let Window { mut harness, .. } = window(Platform::MacOs);
+    // `..` would delete the folder the note goes in.
+    let Window {
+        mut harness,
+        _folders,
+    } = window(Platform::MacOs);
     let new_btn = rect_of(&harness, Role::Button, "New");
     harness.get_by_role_and_label(Role::Button, "New").click();
     settle(&mut harness);

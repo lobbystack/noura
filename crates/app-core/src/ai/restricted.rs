@@ -171,6 +171,35 @@ impl Ai {
         self.take_restricted(engine, run, &sources)
     }
 
+    /// Whether `settled`, the answer of `target`, holds text of no file but
+    /// the ones whose paths it names: Noura's own Tasks and Projects answer
+    /// with whole objects, each with its path. Any other plugin may quote
+    /// all it read since it started.
+    fn names_its_files(&self, target: &Target, settled: &tools::Settled) -> bool {
+        let tools::Settled::Answered(answer) = settled else {
+            return false;
+        };
+        let list = match target.plugin.as_str() {
+            "tasks" => "tasks",
+            "projects" => "projects",
+            _ => return false,
+        };
+        let Ok(Value::Object(answer)) = serde_json::from_str(answer) else {
+            return false;
+        };
+        let has_path = |object: &Value| object["path"].is_string();
+        let named = match answer.get(list) {
+            Some(Value::Array(objects)) => answer.len() == 1 && objects.iter().all(has_path),
+            Some(_) => false,
+            None => has_path(&Value::Object(answer)),
+        };
+        named
+            && lock(&self.plugins)
+                .as_ref()
+                .and_then(crate::plugins::WeakPluginService::upgrade)
+                .is_some_and(|service| service.is_noura_made(&target.plugin))
+    }
+
     /// Note what the call `call` to `target` read, before the run `run`
     /// gets its answer `settled`.
     pub(super) fn take_answer(
@@ -207,7 +236,7 @@ impl Ai {
                 &settled.content(),
             ),
         );
-        if !own {
+        if !own && !self.names_its_files(target, &settled) {
             merge_sources(&mut sources, &engine.plugin_sources(&target.plugin));
         }
         match self.take_restricted(&engine, run, &sources) {
@@ -226,7 +255,8 @@ impl Ai {
     /// stay here when more people read them than read what the run read.
     /// That is for calls that never ask you: with Full access, an Orb's
     /// own memory, and a plugin's tool that you approved as one that only
-    /// reads. Any other write asked you first.
+    /// reads. The question about a routine doesn't say who reads the Orb's
+    /// file. Any other write asked you first.
     pub(super) fn hold_writes(
         &self,
         engine: &WorkspaceEngine,
@@ -258,7 +288,10 @@ impl Ai {
         };
         let reads =
             target.is_some_and(|target| target.plugin != KERNEL_PLUGIN_ID && target.read_only);
-        let unasked = self.mode_of(orb.as_ref()).full_access || reads || own_memory();
+        let routine = target.is_some_and(|target| {
+            target.plugin == KERNEL_PLUGIN_ID && target.tool == orbs::SUGGEST_ROUTINE
+        });
+        let unasked = self.mode_of(orb.as_ref()).full_access || reads || routine || own_memory();
         let sources = if unasked {
             self.run_sources(engine, run)
         } else {

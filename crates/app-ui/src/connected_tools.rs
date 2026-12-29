@@ -21,7 +21,7 @@ use crate::{
     icons,
     theme::{
         BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_0, SPACE_2, SPACE_4, SPACE_8, SPACE_12,
-        SPACE_16, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
+        SPACE_16, SPACE_48, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
     },
 };
 
@@ -475,14 +475,6 @@ fn remove_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
         ui.bounded_scope(builder, |ui| {
             ui.set_width(380.0);
             dialog_title(ui, &title);
-            description(
-                ui,
-                lang.pick(
-                    "Its saved keys are deleted too.",
-                    "Ses clés enregistrées sont aussi supprimées.",
-                    "También se eliminan sus claves guardadas.",
-                ),
-            );
             let pressed = dialog_footer(
                 ui,
                 vec![
@@ -582,7 +574,8 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
             ui.spacing_mut().item_spacing.y = SPACE_8;
             dialog_title(ui, title);
             ui.add_space(SPACE_4);
-            let room = (ui.ctx().content_rect().height() - 240.0).max(160.0);
+            let window = crate::toasts::height_for_dialog(ui.ctx(), DIALOG_WIDTH + SPACE_48);
+            let room = (window - 240.0).max(160.0);
             ScrollArea::vertical()
                 .max_height(room)
                 .auto_shrink([false, true])
@@ -769,7 +762,7 @@ fn fields(ui: &mut Ui, form: &mut Form, lang: Lang, did: &mut Did) {
 }
 
 /// The exact command Noura will run, one argument after the other with any
-/// key's name in its value's place, and what a program can do.
+/// key's name in its value's place.
 fn starts(ui: &mut Ui, parts: &[String], lang: Lang) {
     let palette = Palette::of(ui.ctx());
     let label = lang.pick("Noura will run", "Noura exécutera", "Noura ejecutará");
@@ -804,15 +797,6 @@ fn starts(ui: &mut Ui, parts: &[String], lang: Lang) {
                     Label::new(RichText::new(command).monospace().size(SUPPORTING_SIZE))
                         .selectable(true)
                         .wrap(),
-                );
-                ui.add_space(SPACE_4);
-                ui.label(
-                    RichText::new(lang.pick(
-                        "This program can open and change any of your files.",
-                        "Ce programme peut ouvrir et modifier tous vos fichiers.",
-                        "Este programa puede abrir y cambiar cualquiera de tus archivos.",
-                    ))
-                    .size(SUPPORTING_SIZE),
                 );
             });
     });

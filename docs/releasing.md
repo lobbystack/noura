@@ -135,13 +135,14 @@ If that server then fails to start, restore the backup by hand.
 
 1. Set the new version in `[workspace.package]` in `Cargo.toml`.
 2. Merge the change into `main`.
-3. Tag the merged commit on `main` and push the tag:
+3. [Walk through the app](#walk-through-the-app) on the merged commit, and fix what the walk finds.
+4. Tag the merged commit on `main` and push the tag:
 
    ```bash
    git tag v0.3.0 && git push origin v0.3.0
    ```
 
-4. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
+5. Approve the `release` deployment when GitHub asks. The workflow run page shows a **Review deployments** button.
 
 The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
@@ -164,6 +165,28 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 | `Noura-Linux.rpm`            | Fedora and openSUSE            |
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
+
+## Walk through the app
+
+Before you tag a version, open the finished app and look at everything a person can reach. Tests check what someone thought of. A walk finds the rest, such as an error beside a note, or a button that leads to the wrong page.
+
+Do the walk on a build of the commit you'll tag, in temporary workspaces:
+
+1. Open the app twice: once with an empty profile, as a new user, and once with a workspace full of notes, tasks, events, projects, chats and Orbs. Have two people do this, or two agents, one for each.
+2. In both, go through this list and take a picture of each screen:
+
+   - every page, and every page with nothing in it
+   - one file of every type, with the plugins on and off
+   - every button that leads somewhere
+   - a narrow window
+   - light and dark mode
+   - French
+
+3. Have someone who didn't do the walk look through all the pictures, not only the list of what was found.
+4. Fix what's wrong. If you want to leave something visible for a later version, show it to the person who decides on the release first.
+5. After the fixes, build the app again and look at each changed screen once more. Tag the version only after that.
+
+`cargo test -p app-ui --test it every_file_and_page::` opens every type of file and every empty page, with Noura's plugins on, off and not installed. It fails when an error shows. It can't tell whether a screen looks right, so it doesn't replace the walk.
 
 ## Publish to the Microsoft Store
 

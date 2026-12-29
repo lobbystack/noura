@@ -9,11 +9,11 @@ use plugin_sdk::{
     locale,
 };
 
-use crate::{State, look, reason};
+use crate::{PanelView, State, look, reason};
 
 const NEW_ORB: &str = "new-orb";
 const ORB_NAME: &str = "orb-new-name";
-const ORB_RENAME: &str = "orb-rename";
+const ORB_RENAME: &str = "orb-rename:";
 pub(crate) const ORBS: &str = "orbs";
 
 const ORB_MENU_SETTINGS: &str = "orb-menu-settings:";
@@ -46,14 +46,10 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                 if let Some((label, color)) = look::status(orb, failed(orb)) {
                     view.status(item, label, color);
                 }
-                if state
-                    .renaming_orb
-                    .as_ref()
-                    .is_some_and(|(renaming, _)| renaming == &orb.id)
-                {
+                if state.renaming_orb.as_ref() == Some(&orb.id) {
                     view.name_field(
                         item,
-                        ORB_RENAME,
+                        &format!("{ORB_RENAME}{}", orb.id),
                         lang.pick("Orb name", "Nom de l'Orb", "Nombre del Orb"),
                         &orb.title,
                     );
@@ -169,6 +165,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                     state.sidebar_notice = None;
                     state.run = None;
                     state.panel = true;
+                    state.panel_view = PanelView::Profile;
                 }
                 Err(error) => state.sidebar_notice = Some(reason(&error)),
             }
@@ -178,6 +175,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.orb = Some(target.item.clone());
             state.notice = None;
             state.panel_notice = None;
+            state.panel_view = PanelView::Profile;
             state.naming = false;
             state.renaming_orb = None;
             state.run = None;
@@ -192,12 +190,13 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 state.orb = Some(id.to_owned());
                 state.run = None;
                 state.panel = true;
+                state.panel_view = PanelView::Profile;
                 state.notice = None;
                 state.panel_notice = None;
                 state.sidebar_notice = None;
                 state.naming = false;
                 state.renaming_orb = None;
-            } else if let Some(orb) = chosen(ORB_MENU_RENAME) {
+            } else if let Some((orb, _)) = chosen(ORB_MENU_RENAME) {
                 state.renaming_orb = Some(orb);
                 state.naming = false;
             } else if let Some(id) = node.strip_prefix(ORB_MENU_RUN) {
@@ -238,8 +237,10 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 return false;
             }
         }
-        Event::Named(naming) if naming.node == ORB_RENAME => rename_orb(state, &naming.name),
-        Event::Cancelled(node) if node == ORB_RENAME => state.renaming_orb = None,
+        Event::Named(naming) if naming.node.starts_with(ORB_RENAME) => {
+            rename_orb(state, &naming.node[ORB_RENAME.len()..], &naming.name);
+        }
+        Event::Cancelled(node) if node.starts_with(ORB_RENAME) => state.renaming_orb = None,
         _ => return false,
     }
     true
@@ -251,10 +252,12 @@ pub(crate) fn start_new_orb(state: &mut State) {
     state.sidebar_notice = None;
 }
 
-fn rename_orb(state: &mut State, title: &str) {
-    let Some((id, revision)) = state.renaming_orb.take() else {
-        return;
-    };
+/// Give the Orb `id` the name you typed in its row. Its file may have changed
+/// since, as when you wrote its instructions meanwhile.
+fn rename_orb(state: &mut State, id: &str, title: &str) {
+    if state.renaming_orb.as_deref() == Some(id) {
+        state.renaming_orb = None;
+    }
     let trimmed = title.trim();
     if trimmed.is_empty() {
         return;
@@ -263,7 +266,11 @@ fn rename_orb(state: &mut State, title: &str) {
         title: Some(trimmed.to_owned()),
         ..crate::panel::no_changes()
     };
-    state.sidebar_notice = ai::update_orb(&id, &changes, &revision)
+    let orbs = look::custom_orbs().unwrap_or_default();
+    let Some(orb) = orbs.iter().find(|orb| orb.id == id) else {
+        return;
+    };
+    state.sidebar_notice = ai::update_orb(id, &changes, &orb.revision)
         .err()
         .map(|error| reason(&error));
 }

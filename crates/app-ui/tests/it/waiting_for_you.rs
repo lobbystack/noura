@@ -8,7 +8,7 @@ use crate::support::{
 use app_core::{
     AiToolDetail, AiToolPrompt, Platform, PluginAvatar, PluginColor, approvals::TextSpan,
 };
-use egui::{Theme, accesskit::Role};
+use egui::{Event, Key, Modifiers, PointerButton, Theme, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
 const QUERY: &str = "The safe's code is CANARY-7Q2X-SAFE-CODE";
@@ -197,6 +197,110 @@ fn rule_of_two_sheet() {
             );
         }
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    }
+}
+
+/// The sheet with a question that settled, and the next question.
+fn asked() -> (Ui, AiToolPrompt, (tempfile::TempDir, tempfile::TempDir)) {
+    let (mut harness, folders) = new_harness();
+    let first = search_prompt(None);
+    let mut next = first.clone();
+    next.call = format!("{}-next", first.call);
+    harness.state_mut().app_mut().show_ai_prompt(first);
+    settle(&mut harness);
+    wait_for_sheet(&mut harness, &title());
+    harness.run_steps(3);
+    (harness, next, folders)
+}
+
+/// The call the sheet asks about.
+fn asks(harness: &Ui) -> Option<String> {
+    let prompt = harness.state().app().approval_sheet();
+    prompt.map(|prompt| prompt.call)
+}
+
+/// A click that began on one question and ends on the next answers
+/// neither, and so does one that begins as the next has just come.
+#[test]
+fn a_click_answers_the_question_it_began_on() {
+    let (mut harness, next, _folders) = asked();
+    let at = harness
+        .get_by_role_and_label(Role::Button, "Allow")
+        .rect()
+        .center();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(at));
+    harness.event(button(true));
+    harness.step();
+    harness.state_mut().app_mut().show_ai_prompt(next.clone());
+    // egui takes a press of more than 0.8 seconds for no click.
+    harness.run_steps(2);
+    harness.event(button(false));
+    harness.step();
+    assert_eq!(asks(&harness), Some(next.call.clone()));
+
+    let mut third = next.clone();
+    third.call = format!("{}-next", next.call);
+    harness.state_mut().app_mut().show_ai_prompt(third.clone());
+    harness.step();
+    harness.event(button(true));
+    harness.run_steps(2);
+    harness.event(button(false));
+    harness.step();
+    assert_eq!(asks(&harness), Some(third.call));
+
+    harness.event(button(true));
+    harness.event(button(false));
+    harness.step();
+    assert_eq!(asks(&harness), None);
+}
+
+/// A key you still hold from one question doesn't answer the next, and
+/// neither does a second press right after it came.
+#[test]
+fn a_held_key_answers_one_question() {
+    for key in [Key::Enter, Key::Space, Key::Escape] {
+        let (mut harness, next, _folders) = asked();
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        // Deny has the keyboard. egui marks each press but the first of a
+        // key that's down as a repeat.
+        harness.event(event(true));
+        harness.step();
+        assert_eq!(asks(&harness), None, "{key:?}");
+        harness.state_mut().app_mut().show_ai_prompt(next.clone());
+        for _ in 0..6 {
+            harness.event(event(true));
+        }
+        harness.step();
+        assert_eq!(asks(&harness), Some(next.call.clone()), "{key:?} held");
+
+        let mut third = next.clone();
+        third.call = format!("{}-next", next.call);
+        harness.event(event(false));
+        harness.step();
+        harness.state_mut().app_mut().show_ai_prompt(third.clone());
+        harness.step();
+        harness.event(event(true));
+        harness.event(event(false));
+        harness.step();
+        assert_eq!(asks(&harness), Some(third.call), "{key:?} at once");
+
+        harness.run_steps(3);
+        harness.event(event(true));
+        harness.event(event(false));
+        harness.step();
+        assert_eq!(asks(&harness), None, "{key:?} later");
     }
 }
 

@@ -567,22 +567,22 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     }
     assert!(made[1].1.contains("due: 2026-11-20"));
 
-    // The panel shows the Summary's status, the tasks by their source
-    // and the project the AI suggests.
+    // The panel shows the Summary's status and the project the AI suggests.
+    // The tasks are in Tasks, not in the note.
     let shown = panel(&mut kit.app, tab, "use-project");
-    for expected in [
-        "Summary added",
-        "[Summarize]",
-        "- Book the room",
-        "- Send the notes",
-        "[Add to Garden]",
-    ] {
+    for expected in ["Summary added", "[Summarize]", "[Add to Garden]"] {
         assert!(
             shown.contains(&expected.to_owned()),
             "{expected}: {shown:?}"
         );
     }
     assert!(!shown.contains(&"[Start]".to_owned()));
+    assert!(
+        !shown
+            .iter()
+            .any(|text| text.contains("Book the room") || text.contains("Send the notes")),
+        "{shown:?}"
+    );
 
     // One click puts the Transcription in Garden's folder.
     kit.app.send_plugin_event(
@@ -882,18 +882,12 @@ fn the_attendees_you_name_become_the_assignees_of_the_tasks_the_ai_finds() {
     }
     assert!(made[0].1.contains("due: 2026-11-20"), "{}", made[0].1);
 
-    // The panel lists them by their clean titles.
-    let shown = panel(&mut kit.app, tab, "tasks");
-    for expected in [
-        "- Book the venue",
-        "- Order the chairs",
-        "- Write the launch post",
-    ] {
-        assert!(
-            shown.contains(&expected.to_owned()),
-            "{expected}: {shown:?}"
-        );
-    }
+    // They're in Tasks, not in the note.
+    let shown = panel(&mut kit.app, tab, "summary-status");
+    assert!(
+        !shown.iter().any(|text| text.contains("Book the venue")),
+        "{shown:?}"
+    );
 }
 
 #[test]

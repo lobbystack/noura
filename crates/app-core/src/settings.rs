@@ -217,7 +217,7 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::AI => lang.pick("AI providers", "Fournisseurs IA", "Proveedores de IA"),
         settings_section::SPEECH => lang.pick("Speech models", "Modèles vocaux", "Modelos de voz"),
         settings_section::AI_TOOLS => {
-            lang.pick("External tools", "Outils externes", "Herramientas externas")
+            lang.pick("Other AI apps", "Autres apps IA", "Otras apps de IA")
         }
         _ => return None,
     })
@@ -232,11 +232,6 @@ pub fn about_link_title_in(title: &str, lang: crate::i18n::Lang) -> &str {
             "Report a problem",
             "Signaler un problème",
             "Informar de un problema",
-        ),
-        "Report by email" => lang.pick(
-            "Report by email",
-            "Signaler par courriel",
-            "Informar por correo",
         ),
         "Privacy policy" => lang.pick(
             "Privacy policy",
@@ -286,7 +281,10 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
             "ai providers models api keys openai anthropic gemini chatgpt plan web search internet \
              orbs skills agents stop"
         }
-        settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
+        settings_section::AI_TOOLS => {
+            "mcp claude cursor assistant model context protocol external tools outils externes \
+             herramientas externas"
+        }
         settings_section::SYNC => {
             "encryption recovery conflicts join devices invitations roles sharing access members people \
              delete synced copy server remove"
@@ -389,7 +387,7 @@ impl AboutLink {
 }
 
 /// The About section's links, in the order it lists them.
-pub const ABOUT_LINKS: [AboutLink; 7] = [
+pub const ABOUT_LINKS: [AboutLink; 6] = [
     AboutLink {
         title: "Website",
         url: "https://noura.app/",
@@ -398,14 +396,10 @@ pub const ABOUT_LINKS: [AboutLink; 7] = [
         title: "Source code",
         url: "https://github.com/lobbystack/noura",
     },
-    AboutLink {
-        title: "Report a problem",
-        url: "https://github.com/lobbystack/noura/issues",
-    },
     // The message starts with a subject alone. Anything about you, your
     // computer or your files is yours to type.
     AboutLink {
-        title: "Report by email",
+        title: "Report a problem",
         url: "mailto:hello@noura.app?subject=Problem%20with%20Noura",
     },
     AboutLink {

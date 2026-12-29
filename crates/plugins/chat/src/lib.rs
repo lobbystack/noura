@@ -52,12 +52,10 @@ struct State {
     unsent: BTreeMap<String, String>,
     /// Why the last action in the thread failed.
     notice: Option<String>,
-    /// The chat being renamed in the sidebar and its revision.
-    renaming: Option<(String, String)>,
+    /// The chat being renamed in the sidebar, by stable ID.
+    renaming: Option<String>,
     /// Why the last sidebar action failed.
     sidebar_notice: Option<String>,
-    /// Choices of the pending question, by button node ID.
-    choices: BTreeMap<String, String>,
     /// The run opened in the run view, if any.
     run: Option<String>,
     /// The run whose page is open and which has a message of yours waiting,
@@ -76,7 +74,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     notice: None,
     renaming: None,
     sidebar_notice: None,
-    choices: BTreeMap::new(),
     run: None,
     follows: None,
 });

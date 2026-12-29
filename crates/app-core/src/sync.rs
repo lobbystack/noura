@@ -121,6 +121,11 @@ impl SyncError {
         }
     }
 
+    /// Whether the device already waited out [`SILENCE`] for the server.
+    pub(crate) fn waited_out(&self) -> bool {
+        matches!(self, Self::Network(what) if what == NO_ANSWER || what == WENT_SILENT)
+    }
+
     /// The server's error code, for a refusal.
     pub fn code(&self) -> Option<&str> {
         match self {
@@ -188,6 +193,10 @@ pub struct SyncClient {
 /// before the device gives the connection up. After sleep or a change of
 /// network nothing tells a device that its connection is gone.
 const SILENCE: std::time::Duration = std::time::Duration::from_secs(20);
+/// What a request says that got no answer in that time.
+const NO_ANSWER: &str = "the server didn't answer in time";
+/// What an answer says that stopped for that time.
+const WENT_SILENT: &str = "the connection went silent";
 /// The slowest upload a request waits for, in bytes a second.
 const SLOWEST_UPLOAD: u64 = 4 * 1024;
 
@@ -197,15 +206,24 @@ pub(crate) async fn next_piece(
 ) -> Result<Option<impl std::ops::Deref<Target = [u8]> + use<>>, SyncError> {
     match tokio::time::timeout(SILENCE, response.chunk()).await {
         Ok(piece) => piece.map_err(network),
-        Err(_) => Err(network("the connection went silent")),
+        Err(_) => Err(network(WENT_SILENT)),
     }
 }
 
 /// How many times one request waits out `rate_limited` before it reports it.
-const RATE_RETRIES: u32 = 8;
+pub(crate) const RATE_RETRIES: u32 = 8;
 /// The longest wait a request sits out. A longer one, such as the expiry of
 /// a pending approval request, reaches the caller.
 const LONGEST_RATE_WAIT: u64 = 60;
+
+/// What came of one push.
+#[derive(Debug)]
+pub(crate) enum Pushed {
+    /// The server took it.
+    Taken(PushResponse),
+    /// The device is over a rate limit for this long.
+    Wait(std::time::Duration),
+}
 
 /// How long to wait before sending a request again that `error` refused,
 /// when it says to wait out a rate limit (§26).
@@ -227,9 +245,8 @@ impl SyncClient {
             token: token.to_owned(),
             generation: 0,
         };
-        let limits: LimitsResponse = client
-            .call(reqwest::Method::GET, "/v2/limits", None)
-            .await?;
+        let limits: LimitsResponse =
+            Box::pin(client.call(reqwest::Method::GET, "/v2/limits", None)).await?;
         if limits.protocol != sync_protocol::PROTOCOL_VERSION {
             return Err(SyncError::ProtocolUnsupported(limits.protocol));
         }
@@ -262,7 +279,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<T, SyncError> {
-        let bytes = self.send(method, path, body).await?;
+        let bytes = Box::pin(self.send(method, path, body)).await?;
         T::from_bytes(&bytes).map_err(network)
     }
 
@@ -273,7 +290,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<(), SyncError> {
-        self.send(method, path, body).await.map(|_| ())
+        Box::pin(self.send(method, path, body)).await.map(|_| ())
     }
 
     async fn send(
@@ -282,7 +299,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, SyncError> {
-        self.send_and_wait(method, path, body, 0).await
+        Box::pin(self.send_and_wait(method, path, body, 0)).await
     }
 
     /// [`Self::send`] for a request the server may hold for `held` seconds.
@@ -296,18 +313,8 @@ impl SyncClient {
         let sent = body.as_ref().map_or(0, Vec::len);
         let mut retries = 0;
         loop {
-            let mut request = self
-                .http
-                .request(method.clone(), format!("{}{path}", self.base));
-            if !self.token.is_empty() {
-                request = request.bearer_auth(&self.token);
-            }
-            if let Some(body) = &body {
-                request = request
-                    .header("content-type", MEDIA_TYPE)
-                    .body(body.clone());
-            }
-            match self.exchange(request, sent, held).await? {
+            let request = self.request(method.clone(), path, body.clone());
+            match Box::pin(self.exchange(request, sent, held)).await? {
                 Ok(bytes) => return Ok(bytes),
                 Err((error, status)) => {
                     if retries < RATE_RETRIES
@@ -327,6 +334,23 @@ impl SyncClient {
         }
     }
 
+    /// A request of this session with `body`.
+    fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> reqwest::RequestBuilder {
+        let mut request = self.http.request(method, format!("{}{path}", self.base));
+        if !self.token.is_empty() {
+            request = request.bearer_auth(&self.token);
+        }
+        match body {
+            Some(body) => request.header("content-type", MEDIA_TYPE).body(body),
+            None => request,
+        }
+    }
+
     /// One request's bytes, or its §26 refusal with the HTTP status.
     async fn exchange(
         &mut self,
@@ -334,7 +358,7 @@ impl SyncClient {
         sent: usize,
         held: u32,
     ) -> Result<Result<Vec<u8>, (ErrorBody, u16)>, SyncError> {
-        let mut response = self.answer(request, sent, held).await?;
+        let mut response = Box::pin(self.answer(request, sent, held)).await?;
         let status = response.status();
         if let Some(generation) = response
             .headers()
@@ -344,7 +368,7 @@ impl SyncClient {
         {
             self.generation = generation;
         }
-        let bytes = self.body(&mut response).await?;
+        let bytes = Box::pin(self.body(&mut response)).await?;
         if !status.is_success() {
             let error = ErrorBody::from_bytes(&bytes).map_err(network)?;
             return Ok(Err((error, status.as_u16())));
@@ -363,11 +387,14 @@ impl SyncClient {
     ) -> Result<reqwest::Response, SyncError> {
         let upload = std::time::Duration::from_secs(sent as u64 / SLOWEST_UPLOAD);
         let limit = SILENCE + upload + std::time::Duration::from_secs(held.into());
-        match tokio::time::timeout(limit, request.send()).await {
+        // Box the reqwest/hyper future onto the heap so callers don't carry
+        // hyper's large connection state machine on small stacks (1 MiB on
+        // Windows, 2 MiB on Linux).
+        match Box::pin(tokio::time::timeout(limit, Box::pin(request.send()))).await {
             Ok(response) => response.map_err(network),
             Err(_) => {
                 self.forget_connections();
-                Err(network("the server didn't answer in time"))
+                Err(network(NO_ANSWER))
             }
         }
     }
@@ -379,7 +406,7 @@ impl SyncClient {
     ) -> Result<Vec<u8>, SyncError> {
         let mut bytes = Vec::new();
         loop {
-            match next_piece(response).await {
+            match Box::pin(next_piece(response)).await {
                 Ok(Some(piece)) => bytes.extend_from_slice(&piece),
                 Ok(None) => return Ok(bytes),
                 Err(error) => {
@@ -417,6 +444,36 @@ impl SyncClient {
         self.call(reqwest::Method::POST, &path, Some(body)).await
     }
 
+    /// [`Self::push`] for records other people may no longer get by the time
+    /// a rate limit ends: it says how long to wait instead of sending the
+    /// same bytes again, so the caller looks first (§15).
+    pub(crate) async fn push_once(
+        &mut self,
+        workspace: Id,
+        records: Vec<RecordRef>,
+    ) -> Result<Pushed, SyncError> {
+        let body = PushRequest {
+            records: List(records),
+        }
+        .to_bytes();
+        let path = format!("/v2/workspaces/{}/ops", workspace.to_base64url());
+        let sent = body.len();
+        let request = self.request(reqwest::Method::POST, &path, Some(body));
+        match Box::pin(self.exchange(request, sent, 0)).await? {
+            Ok(bytes) => PushResponse::from_bytes(&bytes)
+                .map(Pushed::Taken)
+                .map_err(network),
+            Err((error, status)) => match rate_wait(&error) {
+                Some(wait) => Ok(Pushed::Wait(wait)),
+                None => Err(SyncError::Refused {
+                    code: error.code.0,
+                    status,
+                    detail: error.detail.map(|d| d.0),
+                }),
+            },
+        }
+    }
+
     /// `POST /v2/workspaces/{w}/pull`.
     pub async fn pull(
         &mut self,
@@ -430,9 +487,9 @@ impl SyncClient {
         }
         .to_bytes();
         let path = format!("/v2/workspaces/{}/pull", workspace.to_base64url());
-        let bytes = self
-            .send_and_wait(reqwest::Method::POST, &path, Some(body), wait_seconds)
-            .await?;
+        let bytes =
+            Box::pin(self.send_and_wait(reqwest::Method::POST, &path, Some(body), wait_seconds))
+                .await?;
         PullResponse::from_bytes(&bytes).map_err(network)
     }
 
@@ -1374,19 +1431,31 @@ impl SyncService {
             if !entry.restricted || !snapshot.can_read(&device, domain) {
                 continue;
             }
-            let loaded = self
-                .load_keys(remote.workspace, *domain, &remote.policy, recipient, true)
-                .await;
-            let (epochs, keys, _) = match loaded {
-                Ok(loaded) => loaded,
-                Err(SyncError::KeyMissing) => continue,
-                Err(error) => return Err(error),
-            };
-            if let Some(epoch) = epochs.latest().map(|e| e.record.body.epoch)
-                && let Some(key) = keys.get(&epoch)
-            {
-                remote.restricted.insert(*domain, (epoch, key.clone()));
-            }
+            self.load_restricted_key(remote, *domain, recipient).await?;
+        }
+        Ok(())
+    }
+
+    /// Loads the current key of the restricted `domain`. One whose envelope
+    /// hasn't arrived changes nothing.
+    pub(crate) async fn load_restricted_key(
+        &mut self,
+        remote: &mut RemoteWorkspace,
+        domain: Id,
+        recipient: &DeviceKeys,
+    ) -> Result<(), SyncError> {
+        let loaded = self
+            .load_keys(remote.workspace, domain, &remote.policy, recipient, true)
+            .await;
+        let (epochs, keys, _) = match loaded {
+            Ok(loaded) => loaded,
+            Err(SyncError::KeyMissing) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if let Some(epoch) = epochs.latest().map(|e| e.record.body.epoch)
+            && let Some(key) = keys.get(&epoch)
+        {
+            remote.restricted.insert(domain, (epoch, key.clone()));
         }
         Ok(())
     }

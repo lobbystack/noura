@@ -115,7 +115,7 @@ pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
             )
         }
         WaitingKind::Question { text, .. } => first_sentence(text),
-        WaitingKind::Review { reason } => crate::format_in!(
+        WaitingKind::Review { reason, .. } => crate::format_in!(
             lang,
             "Paused. {reason}",
             "En pause. {reason}",
@@ -174,6 +174,98 @@ pub fn finished_notice(finished: &FinishedRun, lang: Lang) -> Option<OrbNotice> 
             run: finished.run.clone(),
         },
     })
+}
+
+/// Chats and custom Orbs that finished a turn while not open in a focused
+/// window, kept in memory only so old history never shows unread dots or
+/// stale unread dividers.
+#[derive(Debug, Default)]
+pub(crate) struct UnreadFinished {
+    chats: std::collections::BTreeSet<String>,
+    orbs: std::collections::BTreeSet<String>,
+    /// Target ID (chat or Orb) -> first unread message ID recorded while the
+    /// conversation was not on screen. Preserves the earliest unread boundary
+    /// across multiple consecutive background runs.
+    unread_from: std::collections::HashMap<String, String>,
+    /// Target ID currently open on screen, showing its `——— Unread ———`
+    /// divider until the user replies or switches away.
+    viewing_unread: std::collections::HashMap<String, String>,
+}
+
+impl UnreadFinished {
+    pub(crate) fn mark(&mut self, page_id: &str, id: String, first_unread: Option<String>) -> bool {
+        let mut changed = match page_id {
+            crate::rail::CHAT_PAGE => self.chats.insert(id.clone()),
+            crate::rail::ORBS_PAGE => self.orbs.insert(id.clone()),
+            _ => false,
+        };
+        if let Some(message_id) = first_unread
+            && !self.unread_from.contains_key(&id)
+        {
+            self.unread_from.insert(id, message_id);
+            changed = true;
+        }
+        changed
+    }
+
+    /// Reconcile with the currently visible conversation targets: clear blue
+    /// sidebar dots for open targets, promote their `unread_from` boundary to
+    /// `viewing_unread` so the thread divider stays visible while reading, and
+    /// drop `viewing_unread` for conversations the user navigated away from.
+    pub(crate) fn sync_visible(&mut self, visible: &[&str]) -> bool {
+        let mut changed = false;
+        self.viewing_unread.retain(|id, _| {
+            let keep = visible.contains(&id.as_str());
+            if !keep {
+                changed = true;
+            }
+            keep
+        });
+        for &id in visible {
+            changed |= self.chats.remove(id);
+            changed |= self.orbs.remove(id);
+            if let Some(boundary) = self.unread_from.remove(id) {
+                self.viewing_unread.insert(id.to_owned(), boundary);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Clear both the blue badge and any unread divider for `id` (e.g. when
+    /// the user sends a reply in `id`).
+    pub(crate) fn clear_all(&mut self, id: &str) -> bool {
+        let chat = self.chats.remove(id);
+        let orb = self.orbs.remove(id);
+        let pending = self.unread_from.remove(id).is_some();
+        let viewing = self.viewing_unread.remove(id).is_some();
+        chat || orb || pending || viewing
+    }
+
+    /// The first unread message ID for `id` to place the `——— Unread ———`
+    /// divider above, if any.
+    pub(crate) fn divider(&self, id: &str) -> Option<String> {
+        self.viewing_unread
+            .get(id)
+            .or_else(|| self.unread_from.get(id))
+            .cloned()
+    }
+
+    pub(crate) fn contains(&self, page_id: &str, id: &str) -> bool {
+        match page_id {
+            crate::rail::CHAT_PAGE => self.chats.contains(id),
+            crate::rail::ORBS_PAGE => self.orbs.contains(id),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn any_on(&self, page_id: &str) -> bool {
+        match page_id {
+            crate::rail::CHAT_PAGE => !self.chats.is_empty(),
+            crate::rail::ORBS_PAGE => !self.orbs.is_empty(),
+            _ => false,
+        }
+    }
 }
 
 /// What notifications already went out, so each thing notifies once.

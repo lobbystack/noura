@@ -1,6 +1,8 @@
-//! The Orb's side panel: avatar and editable name, what the Orb should
-//! do, Review or problem banner, Model, Effort, Runs on / Ask before changes / Full access
-//! and Routines, which Noura draws, Activity, and Suggested.
+//! The Orb's right side panel: Close button, centered avatar, editable
+//! name, Activity pill, and Profile / Activity sub-views. Profile shows
+//! About, Routines (kernel-drawn when non-empty), contextual Suggested
+//! (Create a routine when empty), and Model, Effort, and kernel-drawn
+//! Runs on / Access / Connected tools (ADR 0009).
 
 use std::{
     collections::HashSet,
@@ -15,9 +17,16 @@ use plugin_sdk::{
     objects,
 };
 
-use crate::{State, look, page, reason};
+use crate::{PanelView, State, look, page, reason};
 
 const PANEL: &str = "orb-panel";
+const CLOSE_BTN: &str = "orb-panel-close";
+const ACTIVITY_PILL: &str = "orb-panel-activity";
+const ROUTINES_HOST: &str = "orb-routines";
+const CAPABILITIES_HOST: &str = "orb-capabilities";
+const SUGGESTED_HEADING: &str = "orb-suggested-heading";
+const SUGGESTED_HIDE: &str = "orb-suggested-hide";
+const SUGGESTED_CREATE_ROUTINE: &str = "orb-suggest-create-routine";
 /// What the ID of an Orb's name field starts with, before the Orb's own.
 const NAME: &str = "orb-name:";
 const INSTRUCTIONS: &str = "orb-instructions:";
@@ -25,13 +34,12 @@ const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
 /// The choice that leaves the effort to the provider.
 const ANY_EFFORT: &str = "default";
-const SHOW_ALL: &str = "orb-suggestions-more";
-const START_SUGGESTION: &str = "suggestion-start:";
-const HIDE_SUGGESTION: &str = "suggestion-hide:";
-const REVIEW: &str = "orb-review";
+const ALL_RUNS: &str = "orb-runs-all";
 
 const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
+/// The most runs Activity lists, well under the nodes a page can hold.
+const MOST_RUNS: u32 = 5_000;
 const RECENT_MODELS: usize = 5;
 
 pub(crate) fn no_changes() -> OrbChanges {
@@ -152,6 +160,7 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
 pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
     let lang = locale::lang();
     let panel = view.side_panel(PANEL, &orb.title, WIDTH);
+    view.button(panel, CLOSE_BTN, lang.pick("Close", "Fermer", "Cerrar"));
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
     view.editable(
         panel,
@@ -161,13 +170,17 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
         EditableStyle::Title,
         false,
     );
-    draw_instructions(view, panel, orb);
-    if orb.state == OrbState::Review {
-        if let Some(reason) = &orb.problem {
-            view.text(panel, "orb-review-reason", reason);
-        }
-        view.button(panel, REVIEW, lang.pick("Review", "Vérifier", "Revisar"));
-    } else if let Some(problem) = &orb.problem {
+    view.pill(
+        panel,
+        ACTIVITY_PILL,
+        lang.pick("Activity", "Activité", "Actividad"),
+        None,
+        state.panel_view == PanelView::Activity,
+    );
+    // The inline card in the conversation says why an Orb waits for Review.
+    if orb.state != OrbState::Review
+        && let Some(problem) = &orb.problem
+    {
         let text = match lang {
             Lang::En => format!("Noura can't run it: {problem}."),
             Lang::Fr => format!("Noura ne peut pas l'exécuter : {problem}."),
@@ -175,6 +188,77 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
         };
         view.text(panel, "orb-problem", &text);
     }
+    if let Some(notice) = &state.panel_notice {
+        view.text(panel, "panel-notice", notice);
+    }
+    match state.panel_view {
+        PanelView::Profile => draw_profile(view, state, panel, orb),
+        PanelView::Activity => draw_activity(view, state, panel, orb),
+    }
+}
+
+fn draw_profile(view: &mut View, state: &State, panel: u32, orb: &Orb) {
+    let lang = locale::lang();
+    let file = objects::get(&orb.id);
+    view.section_heading(
+        panel,
+        "orb-about",
+        lang.pick("About", "À propos", "Acerca de"),
+        None,
+    );
+    match &file {
+        Ok(file) => {
+            view.editable(
+                panel,
+                &instructions_node(&orb.id, &file.body),
+                lang.pick(
+                    "Add a description",
+                    "Ajouter une description",
+                    "Añadir una descripción",
+                ),
+                file.body.trim(),
+                EditableStyle::Body,
+                false,
+            );
+        }
+        Err(error) => {
+            view.text(panel, "instructions-problem", &reason(error));
+        }
+    }
+    // Kernel-drawn Routines section (hidden automatically when empty).
+    view.orb_capabilities(panel, ROUTINES_HOST, &orb.id);
+    // Contextual Suggested section: offers Create a routine until this Orb
+    // has at least one routine (enabled or disabled) or legacy trigger.
+    let has_routines = !orb.triggers.is_empty()
+        || file.as_ref().is_ok_and(|object| {
+            serde_json::from_str::<serde_json::Value>(&object.properties)
+                .ok()
+                .and_then(|props| props["routines"].as_array().map(|list| !list.is_empty()))
+                .unwrap_or(false)
+        });
+    if !has_routines && !state.suggested_hidden.contains(&orb.id) {
+        let heading = view.section_heading(
+            panel,
+            SUGGESTED_HEADING,
+            lang.pick("Suggested", "Suggestions", "Sugerencias"),
+            None,
+        );
+        view.button(
+            heading,
+            SUGGESTED_HIDE,
+            lang.pick("Hide", "Masquer", "Ocultar"),
+        );
+        view.button(
+            panel,
+            SUGGESTED_CREATE_ROUTINE,
+            lang.pick("Create a routine", "Créer une routine", "Crear una rutina"),
+        );
+    }
+    draw_settings(view, panel, orb);
+}
+
+fn draw_settings(view: &mut View, panel: u32, orb: &Orb) {
+    let lang = locale::lang();
     let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
     let chosen = chosen_model(orb, &providers, &mut models);
@@ -224,35 +308,7 @@ pub(crate) fn draw(view: &mut View, state: &mut State, orb: &Orb) {
             );
         }
     }
-    view.orb_capabilities(panel, "orb-capabilities", &orb.id);
-    if let Some(notice) = &state.panel_notice {
-        view.text(panel, "panel-notice", notice);
-    }
-    draw_activity(view, panel, orb);
-    draw_suggestions(view, state, panel);
-}
-
-/// What the Orb should do, its file's body, to edit in place.
-fn draw_instructions(view: &mut View, panel: u32, orb: &Orb) {
-    let file = match objects::get(&orb.id) {
-        Ok(file) => file,
-        Err(error) => {
-            view.text(panel, "instructions-problem", &reason(&error));
-            return;
-        }
-    };
-    view.editable(
-        panel,
-        &instructions_node(&orb.id, &file.body),
-        locale::lang().pick(
-            "What should this Orb do?",
-            "Que doit faire cet Orb ?",
-            "¿Qué debe hacer este Orb?",
-        ),
-        file.body.trim(),
-        EditableStyle::Body,
-        false,
-    );
+    view.orb_capabilities(panel, CAPABILITIES_HOST, &orb.id);
 }
 
 /// The ID of the field for what the Orb `id` should do, holding `body`. It
@@ -264,93 +320,82 @@ fn instructions_node(id: &str, body: &str) -> String {
     format!("{INSTRUCTIONS}{id}:{:016x}", text.finish())
 }
 
-fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
+fn draw_activity(view: &mut View, state: &State, panel: u32, orb: &Orb) {
     let lang = locale::lang();
-    let Ok(home) = ai::home() else {
-        return;
-    };
-    let all = if state.suggestion_open {
-        ai::suggestions().unwrap_or_default()
+    let shown = if state.all_runs.as_ref() == Some(&orb.id) {
+        MOST_RUNS
     } else {
-        home.suggested
+        RUNS_SHOWN
     };
-    if all.is_empty() {
+    // One more says whether there are others to show.
+    let mut runs = ai::orb_runs(&orb.id, shown + 1).unwrap_or_default();
+    let more = runs.len() > shown as usize && shown == RUNS_SHOWN;
+    runs.truncate(shown as usize);
+    if runs.is_empty() {
+        view.text(
+            panel,
+            "activity-empty",
+            lang.pick("No activity yet.", "Aucune activité.", "Sin actividad."),
+        );
         return;
     }
-    let count = u32::try_from(all.len()).ok();
-    let section = view.section(
+    let now = clock::now().instant;
+    let list = view.list(
         panel,
-        "orb-suggested",
-        lang.pick("Suggested", "Suggestions", "Sugerencias"),
-        count,
-        None,
+        "orb-runs",
+        lang.pick("Runs", "Exécutions", "Ejecuciones"),
     );
-    for suggestion in &all {
-        view.text(
-            section,
-            &format!("suggestion-title-{}", suggestion.id),
-            &suggestion.title,
-        );
-        view.text(
-            section,
-            &format!("suggestion-reason-{}", suggestion.id),
-            &suggestion.reason,
-        );
-        view.button(
-            section,
-            &format!("{START_SUGGESTION}{}", suggestion.id),
-            lang.pick("Start", "Démarrer", "Iniciar"),
-        );
-        view.button(
-            section,
-            &format!("{HIDE_SUGGESTION}{}", suggestion.id),
-            lang.pick("Hide", "Masquer", "Ocultar"),
-        );
+    view.open_on_click(list);
+    for run in &runs {
+        let started = match run.started_by {
+            OrbStart::You => lang.pick("You", "Vous", "Tú"),
+            OrbStart::Schedule => lang.pick("Schedule", "Horaire", "Horario"),
+            OrbStart::Event => lang.pick("Event", "Événement", "Evento"),
+        };
+        let status = look::run_status(run.status, run.quiet);
+        let detail = match look::ago_in(&run.started, &now, lang) {
+            Some(ago) => format!("{status} · {ago}"),
+            None => status.to_owned(),
+        };
+        view.item(list, &run.id, started, Some(&detail));
     }
-    if home.suggested_more && !state.suggestion_open {
+    if more {
         view.button(
-            section,
-            SHOW_ALL,
+            panel,
+            ALL_RUNS,
             lang.pick("Show all", "Tout afficher", "Ver todo"),
         );
     }
 }
 
-fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
-    let lang = locale::lang();
-    let runs = ai::orb_runs(&orb.id, RUNS_SHOWN).unwrap_or_default();
-    if !runs.is_empty() {
-        view.section_heading(
-            panel,
-            "activity",
-            lang.pick("Activity", "Activité", "Actividad"),
-            None,
-        );
-        let now = clock::now().instant;
-        let list = view.list(
-            panel,
-            "orb-runs",
-            lang.pick("Runs", "Exécutions", "Ejecuciones"),
-        );
-        view.open_on_click(list);
-        for run in &runs {
-            let started = match run.started_by {
-                OrbStart::You => lang.pick("You", "Vous", "Tú"),
-                OrbStart::Schedule => lang.pick("Schedule", "Horaire", "Horario"),
-                OrbStart::Event => lang.pick("Event", "Événement", "Evento"),
-            };
-            let status = look::run_status(run.status, run.quiet);
-            let detail = match look::ago_in(&run.started, &now, lang) {
-                Some(ago) => format!("{status} · {ago}"),
-                None => status.to_owned(),
-            };
-            view.item(list, &run.id, started, Some(&detail));
-        }
-    }
-}
-
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
+        Event::Pressed(node) if node == CLOSE_BTN => {
+            state.panel = false;
+            state.panel_view = PanelView::Profile;
+            state.panel_notice = None;
+        }
+        Event::Pressed(node) if node == ACTIVITY_PILL => {
+            state.panel_view = if state.panel_view == PanelView::Activity {
+                PanelView::Profile
+            } else {
+                PanelView::Activity
+            };
+            state.panel_notice = None;
+        }
+        Event::Pressed(node) if node == SUGGESTED_HIDE => {
+            if let Some(orb) = state.orb.clone() {
+                state.suggested_hidden.insert(orb);
+            }
+        }
+        Event::Pressed(node) if node == SUGGESTED_CREATE_ROUTINE => {
+            let prompt = locale::lang().pick(
+                "Help me create a routine.",
+                "Aide-moi à créer une routine.",
+                "Ayúdame a crear una rutina.",
+            );
+            page::send(state, prompt.to_owned());
+        }
         Event::Changed(field) if field.node == MODEL => {
             if let Value::Choice(Some(id)) = field.value
                 && let Some((provider, model)) = look::model_named(&id)
@@ -394,27 +439,12 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                     .map(|error| reason(&error));
             }
         }
-        Event::Pressed(node) if node == REVIEW => {
-            if let Ok(orbs) = look::custom_orbs()
-                && let Some(orb) = page::open_orb(state, &orbs)
-            {
-                state.panel_notice = ai::review_orb(&orb.id).err().map(|error| reason(&error));
-            }
-        }
         Event::Activated(target) if target.node == "orb-runs" => {
             state.run = Some(target.item);
             state.notice = None;
             state.panel_notice = None;
         }
-        Event::Pressed(node) if node == SHOW_ALL => state.suggestion_open = true,
-        Event::Pressed(node) if node.starts_with(START_SUGGESTION) => {
-            start_suggestion(state, &node[START_SUGGESTION.len()..]);
-        }
-        Event::Pressed(node) if node.starts_with(HIDE_SUGGESTION) => {
-            state.panel_notice = ai::hide_suggestion(&node[HIDE_SUGGESTION.len()..])
-                .err()
-                .map(|error| reason(&error));
-        }
+        Event::Pressed(node) if node == ALL_RUNS => state.all_runs = state.orb.clone(),
         _ => {}
     }
 }
@@ -488,17 +518,4 @@ fn note_write(state: &mut State, orb: &Orb, written: Result<Orb, plugin_sdk::Err
         ),
         Err(error) => Some(reason(&error)),
     };
-}
-
-pub(crate) fn start_suggestion(state: &mut State, id: &str) {
-    state.panel_notice = None;
-    match ai::start_suggestion(id) {
-        Ok(run) => {
-            state.orb = None;
-            state.panel = false;
-            state.runs.insert(run.chat.clone(), run.id.clone());
-            state.run = Some(run.id);
-        }
-        Err(error) => state.panel_notice = Some(reason(&error)),
-    }
 }

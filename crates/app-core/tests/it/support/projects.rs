@@ -157,7 +157,7 @@ pub fn switch_tab(app: &mut App, tab: &str) {
     );
 }
 
-/// Open the name field with the page header's New project and name the
+/// Open the name field with the sidebar's New project and name the
 /// new project `name`, as Enter does.
 pub fn name_new_project(app: &mut App, name: &str) {
     send(app, PluginEvent::Pressed("new-project".to_owned()));

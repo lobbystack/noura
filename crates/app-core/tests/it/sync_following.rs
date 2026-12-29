@@ -15,7 +15,7 @@ use sync_store::Backend;
 use sync_support::{Folder, Pair, pair};
 
 /// Tells `folder`'s engine that `paths` changed, as the native watcher does.
-fn heard(folder: &Folder, paths: &[&str]) {
+pub fn heard(folder: &Folder, paths: &[&str]) {
     let root = folder.engine.root().to_path_buf();
     folder
         .engine
@@ -28,9 +28,19 @@ fn heard(folder: &Folder, paths: &[&str]) {
 
 /// Both devices follow their engines, and each took its first walk.
 async fn following<B: Backend>(pair: &mut Pair<B>) {
-    pair.sync_a.follow_changes();
-    pair.sync_b.follow_changes();
+    for sync in [&mut pair.sync_a, &mut pair.sync_b] {
+        sync.follow_changes();
+        sync.set_second_look(Duration::ZERO);
+    }
     both(pair).await;
+}
+
+/// Notes that stay, so the ones a test deletes are fewer than half and wait
+/// only for the second look.
+fn others_stay<B: Backend>(pair: &Pair<B>) {
+    for n in 0..5 {
+        pair.a.write(&format!("Stay/N{n}.md"), b"# Stays\n");
+    }
 }
 
 async fn both<B: Backend>(pair: &mut Pair<B>) {
@@ -68,9 +78,11 @@ async fn a_round_with_no_news_walks_nothing() {
 async fn a_deleted_file_and_a_new_one_each_take_a_walk() {
     let mut pair = pair().await;
     pair.a.write("Other.md", b"# Other\n");
+    others_stay(&pair);
     following(&mut pair).await;
     let walks = pair.sync_a.walks();
     std::fs::remove_file(pair.a.path("Other.md")).unwrap();
+    a_moment();
     heard(&pair.a, &["Other.md"]);
     both(&mut pair).await;
     assert!(!pair.b.files().contains_key("Other.md"));
@@ -124,6 +136,7 @@ async fn a_removed_folder_takes_a_walk() {
     let mut pair = pair().await;
     pair.a.write("Trip/One.md", b"# One\n");
     pair.a.write("Trip/Two.md", b"# Two\n");
+    others_stay(&pair);
     following(&mut pair).await;
     assert!(pair.b.files().contains_key("Trip/One.md"));
     std::fs::remove_dir_all(pair.a.path("Trip")).unwrap();
@@ -331,6 +344,24 @@ async fn a_note_renamed_as_sync_writes_it_stays_one_note() {
     moved_whole(&mut pair, rid, "# Plan one two\n").await;
 }
 
+/// The same when more words arrive before the next look at the files, as
+/// they do while someone goes on typing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_renamed_as_sync_writes_it_takes_each_word_once() {
+    let mut pair = pair().await;
+    let (rid, _mine, mut theirs) = typing(&mut pair).await;
+    they_type(&mut pair, &mut theirs, 6, " one").await;
+    let engine = pair.a.engine.clone();
+    WorkspaceSync::after_next_write(move || {
+        engine.move_file("Plan.md", "Moved.md").expect("a rename");
+    });
+    let _ = pair.sync_a.pull(&mut pair.service, 0).await;
+    assert!(pair.a.files().contains_key("Moved.md"), "renamed");
+    they_type(&mut pair, &mut theirs, 10, " two").await;
+    let _ = pair.sync_a.pull(&mut pair.service, 0).await;
+    moved_whole(&mut pair, rid, "# Plan one two\n").await;
+}
+
 /// A delete that follows the words takes the note away on both devices. One
 /// that lands as sync writes them didn't see them, so the note comes back
 /// and asks.
@@ -338,6 +369,7 @@ async fn a_note_renamed_as_sync_writes_it_stays_one_note() {
 async fn a_note_deleted_as_sync_writes_it_asks_and_one_deleted_later_goes_away() {
     for during in [true, false] {
         let mut pair = pair().await;
+        others_stay(&pair);
         let (_, _mine, mut theirs) = typing(&mut pair).await;
         they_type(&mut pair, &mut theirs, 6, " one").await;
         let path = pair.a.path("Plan.md");
@@ -360,4 +392,134 @@ async fn a_note_deleted_as_sync_writes_it_asks_and_one_deleted_later_goes_away()
         }
         assert_eq!(pair.sync_a.status().conflicts, usize::from(during));
     }
+}
+
+/// Four folders with a file each, in the order a walk reads them, which is
+/// up to the file system. The third one holds a note.
+async fn folders_in_order<B: Backend>(pair: &mut Pair<B>) -> Vec<String> {
+    for folder in ["North", "East", "South", "West"] {
+        pair.a.write(&format!("{folder}/Keep.md"), b"# Keep\n");
+    }
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = order.clone();
+    pair.a.engine.on_listed(move |path| {
+        if let Some(folder) = path.strip_suffix("/Keep.md") {
+            seen.lock().unwrap().push(folder.to_owned());
+        }
+    });
+    pair.a.engine.synced_listing().expect("a walk");
+    pair.a.engine.on_listed(|_| {});
+    let order = order.lock().unwrap().clone();
+    assert_eq!(order.len(), 4);
+    pair.a.write(&format!("{}/Note.md", order[2]), b"# Note\n");
+    following(pair).await;
+    order
+}
+
+/// You move a note while sync walks the workspace, from a folder the walk
+/// hasn't read yet to one it has: it sees the note nowhere, and the note is
+/// still there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_moved_during_a_walk_isnt_deleted() {
+    for folder_too in [false, true] {
+        let mut pair = pair().await;
+        let order = folders_in_order(&mut pair).await;
+        let old = format!("{}/Note.md", order[2]);
+        let rid = pair.sync_a.rid_at(&old).expect("the note");
+        let (from, to, now) = if folder_too {
+            let to = format!("{}/{}", order[0], order[2]);
+            (order[2].clone(), to.clone(), format!("{to}/Note.md"))
+        } else {
+            let to = format!("{}/Note.md", order[0]);
+            (old.clone(), to.clone(), to)
+        };
+        let (from, to) = (pair.a.path(&from), pair.a.path(&to));
+        let between = format!("{}/Keep.md", order[1]);
+        let mut left = true;
+        pair.a.engine.on_listed(move |path| {
+            if path == between && std::mem::take(&mut left) {
+                std::fs::rename(&from, &to).expect("a move");
+            }
+        });
+        pair.sync_a.set_walk_every(Duration::ZERO);
+        pair.sync_a.capture().expect("a look");
+        assert_eq!(pair.sync_a.rid_at(&now), Some(rid), "{now}: the same note");
+        both(&mut pair).await;
+        for folder in [&pair.a, &pair.b] {
+            let files = folder.files();
+            assert_eq!(files[&now], b"# Note\n");
+            assert!(!files.contains_key(&old), "{old}");
+        }
+    }
+}
+
+/// A note that goes back and forth during every walk is never where the
+/// walk looks. Sync stops looking after a few walks and settles nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_that_keeps_moving_waits_for_a_later_round() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut pair = pair().await;
+    let order = folders_in_order(&mut pair).await;
+    let note = format!("{}/Note.md", order[2]);
+    let rid = pair.sync_a.rid_at(&note).expect("the note");
+    let home = pair.a.path(&note);
+    let away = pair.a.path(&format!("{}/Note.md", order[0]));
+    let still = std::sync::Arc::new(AtomicBool::new(false));
+    let stops = still.clone();
+    let (leaves, returns) = (
+        format!("{}/Keep.md", order[1]),
+        format!("{}/Keep.md", order[3]),
+    );
+    pair.a.engine.on_listed(move |path| {
+        if stops.load(Ordering::SeqCst) {
+            return;
+        }
+        if path == leaves {
+            std::fs::rename(&home, &away).expect("away");
+        } else if path == returns {
+            std::fs::rename(&away, &home).expect("and back");
+        }
+    });
+    pair.sync_a.set_walk_every(Duration::ZERO);
+    for _ in 0..2 {
+        let walks = pair.sync_a.walks();
+        assert_eq!(pair.sync_a.capture().expect("a look"), 0, "nothing to send");
+        assert_eq!(pair.sync_a.walks(), walks + 3, "it stops looking");
+        assert_eq!(pair.sync_a.rid_at(&note), Some(rid));
+    }
+    // It really goes, and the next round says so.
+    still.store(true, Ordering::SeqCst);
+    std::fs::remove_file(pair.a.path(&note)).unwrap();
+    both(&mut pair).await;
+    assert!(!pair.b.files().contains_key(&note));
+}
+
+/// Several files that go at once cost one walk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_deleted_files_take_one_walk() {
+    let mut pair = pair().await;
+    let names = ["One.md", "Two.md", "Trip/Three.md"];
+    for name in names {
+        pair.a.write(name, format!("# {name}\n").as_bytes());
+    }
+    others_stay(&pair);
+    following(&mut pair).await;
+    let walks = pair.sync_a.walks();
+    for name in names {
+        std::fs::remove_file(pair.a.path(name)).unwrap();
+    }
+    a_moment();
+    heard(&pair.a, &names);
+    both(&mut pair).await;
+    both(&mut pair).await;
+    for name in names {
+        assert!(!pair.b.files().contains_key(name), "{name}");
+    }
+    assert_eq!(pair.sync_a.walks(), walks + 1);
+}
+
+/// Long enough for a change before it to be older than a walk after it,
+/// whatever steps the file system's clock takes.
+fn a_moment() {
+    std::thread::sleep(Duration::from_millis(40));
 }

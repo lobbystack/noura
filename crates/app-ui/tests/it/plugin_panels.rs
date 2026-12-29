@@ -18,7 +18,7 @@ const RECIPE: &str = "---\nid: recipe_01jbcdefghjkmnpqrstvwxyz0a\ntype: recipe\n
                       updated: 2026-10-20T10:00:00Z\n---\nLayer and chill.\n";
 
 const MANIFEST: &str = "id = \"recipes\"\nname = \"Recipes\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n\n\
                         [[capabilities]]\nname = \"views\"\n";
 
@@ -108,7 +108,7 @@ const READING: &str = "---\nid: reading_01jbcdefghjkmnpqrstvwxyz0a\ntype: readin
                        Handsome, clever and rich.\n";
 
 const READINGS: &str = "id = \"readings\"\nname = \"Readings\"\nversion = \"0.1.0\"\n\
-                        interface-version = \"0.1.1\"\nentry = \"plugin.wasm\"\n\
+                        interface-version = \"0.1.2\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n";
 
 /// Write `text` after `marker` in the shape plugin's `component`.
@@ -287,9 +287,9 @@ fn a_press_that_fails_stays_out_of_the_note() {
     }
 }
 
-/// None of Noura's own types narrows its object's note, whether its plugin
-/// adds a button to the header, puts its controls above the text, or shows
-/// nothing.
+/// None of Noura's own types narrows its object's note or moves its name or
+/// its toolbar, whether its plugin adds a button to the header, puts its
+/// controls above the text, or shows nothing.
 #[test]
 fn no_type_of_nouras_plugins_puts_anything_beside_its_note() {
     const TIMES: &str = "created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n";
@@ -334,6 +334,13 @@ fn no_type_of_nouras_plugins_puts_anything_beside_its_note() {
         );
         std::fs::write(garden.join(format!("The {name}.md")), text).unwrap();
     }
+    // A first heading that says the name hides the name.
+    std::fs::write(garden.join("Same.md"), "# Same\n").unwrap();
+    let alike = format!(
+        "---\nid: project_01jbcdefghjkmnpqrstvwxyz0z\ntype: project\nstatus: active\n{TIMES}---\n\
+         # Alike\n"
+    );
+    std::fs::write(garden.join("Alike.md"), alike).unwrap();
     let shipped = [
         plugins::TASKS,
         plugins::CALENDAR,
@@ -348,13 +355,117 @@ fn no_type_of_nouras_plugins_puts_anything_beside_its_note() {
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
     let plain = open(&mut harness, "Plain");
+    let toolbar = |harness: &Ui| harness.get_by_role(Role::Toolbar).rect();
+    let line_of = |harness: &Ui| {
+        let name = harness.get_by_role_and_label(Role::TextInput, "File name");
+        name.rect().y_range()
+    };
+    let (place, line) = (toolbar(&harness), line_of(&harness));
     let mut panels = Vec::new();
     for (name, ..) in &types {
         let opened = open(&mut harness, &format!("The {name}"));
+        assert_eq!(toolbar(&harness), place, "{name}");
+        assert_eq!(line_of(&harness), line, "{name}");
         assert_eq!(opened.text.x_range(), plain.text.x_range(), "{name}");
         if opened.panel.is_some() || opened.flashed {
             panels.push(*name);
         }
     }
     assert_eq!(panels, ["transcription"]);
+
+    open(&mut harness, "Same");
+    let place = toolbar(&harness);
+    open(&mut harness, "Alike");
+    let button = harness
+        .get_by_role_and_label(Role::Button, "Open project")
+        .rect();
+    assert_eq!(toolbar(&harness), place);
+    assert!(place.bottom() < button.top(), "{place:?} {button:?}");
+}
+
+/// From top to bottom, a note holds its name, the toolbar, the find bar,
+/// what's wrong with its file, its plugin's panel and its text. The keyboard
+/// goes the same way, and nothing below the toolbar moves it.
+#[test]
+fn a_panel_sits_between_the_bars_and_the_text() {
+    let Some((mut harness, folders)) = readings("press", false) else {
+        return;
+    };
+    let toolbar = |harness: &Ui| harness.get_by_role(Role::Toolbar).rect();
+    let plain = open(&mut harness, "Plain");
+    let place = toolbar(&harness);
+    open(&mut harness, "Emma");
+    assert_eq!(toolbar(&harness), place);
+    let panel = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Group, "Properties")
+            .rect()
+    };
+    let text = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Document, "Note text")
+            .rect()
+    };
+    let name = harness
+        .get_by_role_and_label(Role::TextInput, "File name")
+        .rect();
+    assert!(name.bottom() <= place.top(), "{name:?} {place:?}");
+    let without = panel(&harness);
+    assert!(place.bottom() < without.top(), "{place:?} {without:?}");
+    // The panel starts where the text of an ordinary note does.
+    assert!((without.top() - plain.text.top()).abs() < 1.0);
+    assert!(without.bottom() <= text(&harness).top());
+
+    harness
+        .get_by_role_and_label(Role::TextInput, "File name")
+        .focus();
+    harness.run_steps(4);
+    let mut order = Vec::new();
+    while order.last().is_none_or(|last| last != "Note text") && order.len() < 60 {
+        support::press(&mut harness, egui::Key::Tab);
+        let focused = harness
+            .query_all(egui_kittest::kittest::by())
+            .find(|node| node.is_focused())
+            .map(|node| node.accesskit_node().label().unwrap_or_default());
+        order.extend(focused);
+    }
+    let at = |label: &str| {
+        order
+            .iter()
+            .position(|focused| focused == label)
+            .unwrap_or_else(|| panic!("{label}: {order:?}"))
+    };
+    assert!(at("Bold") < at("Find"), "{order:?}");
+    assert!(at("Find") < at("Fail"), "{order:?}");
+    assert!(at("Fail") < at("Note text"), "{order:?}");
+
+    harness.get_by_role_and_label(Role::Button, "Find").click();
+    harness.run_steps(8);
+    let find = harness
+        .get_by_role_and_label(Role::TextInput, "Find in note")
+        .rect();
+    assert_eq!(toolbar(&harness), place);
+    assert!(place.bottom() < find.top(), "{place:?} {find:?}");
+    assert!(find.bottom() < panel(&harness).top(), "{find:?}");
+
+    // Its file goes away while you write in the note.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Note text")
+        .focus();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("Typed. ".to_owned()));
+    harness.run_steps(2);
+    std::fs::remove_file(folders.1.path().join("Garden/Emma.md")).unwrap();
+    let deleted = "This file was deleted";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Alert, deleted)
+            .is_some()
+    });
+    let alert = harness.get_by_role_and_label(Role::Alert, deleted).rect();
+    assert_eq!(toolbar(&harness), place);
+    assert!(find.bottom() < alert.top(), "{find:?} {alert:?}");
+    let shows = harness.query_by_role_and_label(Role::Group, "Properties");
+    let below = shows.map_or_else(|| text(&harness), |panel| panel.rect());
+    assert!(alert.bottom() <= below.top(), "{alert:?} {below:?}");
 }

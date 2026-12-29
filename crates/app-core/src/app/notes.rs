@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{App, Change, Job, plugins::TYPING_TIMEOUT};
+use super::{
+    App, Change, Job,
+    plugins::{AGAIN_TIMEOUT, Sent, TYPING_TIMEOUT},
+};
 use crate::{
     AppError, TabId,
     files::remap,
@@ -17,7 +20,6 @@ use crate::{
         ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
         opens_in_editor,
     },
-    plugins::Asked,
 };
 
 /// How long the notes may take to save when the app ends without asking,
@@ -57,7 +59,7 @@ pub(super) struct Leaving {
     prompt: Option<(TabId, UnsavedPrompt)>,
     /// What plugins have to answer before they saved what you still typed in
     /// their fields. Nothing closes until they do, or until `typing_until`.
-    typing: Vec<Asked>,
+    typing: Vec<Sent>,
     /// When this leave stops waiting for plugins, from the first time it
     /// does.
     typing_until: Option<Instant>,
@@ -116,6 +118,9 @@ impl App {
         let Some(session) = self.notes.sessions.get_mut(&tab) else {
             return;
         };
+        if let Some(workspace) = &self.workspace {
+            session.types_here(workspace.engine());
+        }
         let effects = session.step(SaveEvent::Edited { version, text }, at);
         if has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
             self.session
@@ -135,8 +140,10 @@ impl App {
         let Some(bridge) = self.text_bridge() else {
             return;
         };
-        if let Some(session) = self.notes.sessions.get(&tab)
+        if let Some(workspace) = &self.workspace
+            && let Some(session) = self.notes.sessions.get(&tab)
             && session.may_enter_text_mode()
+            && !session.typed_for_fewer(workspace.engine())
         {
             bridge.open_from(session.relative_path(), session.loaded_file().as_bytes());
         }
@@ -144,13 +151,30 @@ impl App {
 
     /// The document of the note in `tab`, once it arrived, caught up with
     /// `shown`, the editor's text. The editor takes the note's edits from
-    /// here on, and the note's file follows the document.
+    /// here on, and the note's file follows the document. The window calls
+    /// this each time it shows the note.
     pub fn take_note_document(
         &mut self,
         tab: TabId,
         shown: &str,
     ) -> Option<Box<dyn editor_core::text_mode::CollabDocument>> {
+        let document = self.arrived_document(tab, shown);
+        if document.is_none()
+            && let Some(session) = self.notes.sessions.get_mut(&tab)
+        {
+            session.note_compared();
+        }
+        document
+    }
+
+    fn arrived_document(
+        &mut self,
+        tab: TabId,
+        shown: &str,
+    ) -> Option<Box<dyn editor_core::text_mode::CollabDocument>> {
         let bridge = self.text_bridge()?;
+        let engine = self.workspace.as_deref()?.shared_engine();
+        let closing = self.unsaved_prompt().is_some();
         let session = self.notes.sessions.get_mut(&tab)?;
         if session.text_mode().is_some() {
             return None;
@@ -162,9 +186,34 @@ impl App {
         if session.is_saving() {
             return None;
         }
+        // You're answering which version to keep.
+        if session.is_comparing() || (closing && session.conflict().is_some()) {
+            return None;
+        }
+        if !bridge.is_ready(session.relative_path()) {
+            return None;
+        }
+        // What you typed waits for your answer in the file.
+        if session.typed_for_fewer(&engine) {
+            return None;
+        }
         let base = session.loaded_text().to_owned();
+        // Sync hasn't read the file you saved, so the document would take
+        // what the save brought back out again.
+        if bridge.is_ahead(session.relative_path(), &base) && session.holds_its_save(&engine) {
+            return None;
+        }
         let document =
             bridge.take_document(session.relative_path(), &base, session.loaded_file())?;
+        // The document merges both versions, so each stays in the history.
+        if let Some((mine, file)) = session.versions()
+            && let Err(error) = engine.keep_raw_versions(session.relative_path(), &mine, &file)
+        {
+            tracing::warn!(code = %error.code, "the versions of a note weren't kept");
+            bridge.close(document.rid);
+            return None;
+        }
+        session.types_here(&engine);
         let effects = session.step(SaveEvent::DocumentArrived(document.rid), Instant::now());
         if has(&effects, |effect| {
             matches!(effect, SaveEffect::CloseDocument(_))
@@ -370,6 +419,7 @@ impl App {
         if let Some(leaving) = &mut self.leaving {
             typing.append(&mut leaving.typing);
         }
+        typing.extend(self.late.take().into_iter().flat_map(|(sent, _)| sent));
         // A note's text, then its property edits: two writes at most, and
         // a write that failed before gets one more try.
         let mut started: HashMap<TabId, u8> = HashMap::new();
@@ -599,10 +649,8 @@ impl App {
         let path = session.relative_path().to_owned();
         for effect in self.run_note_effects(tab, effects) {
             match effect {
-                SaveEffect::Restored => self.show_own_change(&[crate::files::TreeEdit::Added(
-                    &path,
-                    crate::EntryKind::File,
-                )]),
+                SaveEffect::Restored => self
+                    .show_change(&[crate::files::TreeEdit::Added(&path, crate::EntryKind::File)]),
                 SaveEffect::CheckFile => self.check_note_files(&[tab]),
                 _ => {}
             }
@@ -709,7 +757,7 @@ impl App {
     /// that any window asked for. A client keeps polling the window
     /// meanwhile, even while it draws no frame, as when it is minimized.
     pub fn is_leaving(&self) -> bool {
-        self.leaving.is_some() || self.session.departure().is_some()
+        self.leaving.is_some() || self.late.is_some() || self.session.departure().is_some()
     }
 
     /// Try the failed saves again, and close once they succeed.
@@ -820,15 +868,27 @@ impl App {
         if leaving.typing.is_empty() {
             return;
         }
-        if !self.plugins_answered(&leaving.typing) {
+        let answered = self.plugins_answered(&leaving.typing);
+        if !answered {
             let late = |until| Instant::now() >= until;
             if !leaving.typing_until.is_none_or(late) {
                 return;
             }
-            tracing::warn!("a plugin didn't take what you typed before its window went");
         }
         if let Some(leaving) = &mut self.leaving {
-            leaving.typing.clear();
+            let sent = std::mem::take(&mut leaving.typing);
+            #[cfg(feature = "test-hooks")]
+            if let Some(until) = leaving.typing_until {
+                let left = until.saturating_duration_since(Instant::now());
+                let over = Instant::now().saturating_duration_since(until);
+                self.typing_waits
+                    .push((TYPING_TIMEOUT + over).saturating_sub(left));
+            }
+            if !answered && !self.stayed {
+                self.keep_editing();
+                self.show_not_taken(&sent);
+                return;
+            }
         }
         self.advance_leaving();
         self.note_text_held();
@@ -841,13 +901,24 @@ impl App {
             return false;
         }
         // Sending takes answers, which must not end the leave meanwhile.
-        let waiting = self
-            .leaving
-            .as_mut()
-            .map(|leaving| std::mem::take(&mut leaving.typing));
+        let late = self.late.take();
+        let waiting = self.leaving.as_mut().map(|leaving| {
+            if let Some((_, until)) = &late {
+                leaving.typing_until = Some(*until);
+            }
+            std::mem::take(&mut leaving.typing)
+        });
         let mut asked = waiting.unwrap_or_default();
+        asked.extend(late.into_iter().flat_map(|(sent, _)| sent));
         asked.extend(self.send_all_typing());
         asked.retain(|asked| !self.plugins_answered(std::slice::from_ref(asked)));
+        // It stays only once.
+        let stayed = self.stayed;
+        let limit = if stayed {
+            AGAIN_TIMEOUT
+        } else {
+            TYPING_TIMEOUT
+        };
         let Some(leaving) = &mut self.leaving else {
             return false;
         };
@@ -855,7 +926,11 @@ impl App {
             return false;
         }
         let now = Instant::now();
-        if now >= *leaving.typing_until.get_or_insert(now + TYPING_TIMEOUT) {
+        if now >= *leaving.typing_until.get_or_insert(now + limit) {
+            if !stayed {
+                self.keep_editing();
+                self.show_not_taken(&asked);
+            }
             return false;
         }
         leaving.typing = asked;
@@ -907,7 +982,13 @@ impl App {
             let (round, then, asking) = (*round, then.clone(), prompt.is_some());
             if current.map(|(current, _)| current) != Some(round) {
                 // It went ahead, or a window kept editing.
-                self.leaving = None;
+                if let Some(leaving) = self.leaving.take()
+                    && let Some(until) = leaving.typing_until
+                    && !leaving.typing.is_empty()
+                {
+                    self.stayed = false;
+                    self.late = Some((leaving.typing, until));
+                }
                 self.listeners.emit(Change::Note);
                 return true;
             }
@@ -965,6 +1046,10 @@ impl App {
             if let Leave::Depart { round, .. } = action {
                 self.session.set_ready(self.key, round, false);
             }
+            return;
+        }
+        if self.leaving.is_none() {
+            // Text that wasn't saved keeps the window open.
             return;
         }
         let mut failed: Option<(TabId, String, SaveProblem)> = None;
@@ -1092,6 +1177,10 @@ impl App {
         };
         let mut effects = VecDeque::from(effects);
         let mut left = Vec::new();
+        let typed_in = |app: &Self| {
+            let session = app.notes.sessions.get(&tab);
+            session.map_or_else(Vec::new, |session| session.typed_in().to_vec())
+        };
         while let Some(effect) = effects.pop_front() {
             let event = match effect {
                 SaveEffect::Write(write) => {
@@ -1105,10 +1194,11 @@ impl App {
                     SaveEvent::Read(why, engine.read_raw_markdown(session.relative_path()))
                 }
                 SaveEffect::Restore(input) => {
-                    SaveEvent::Restored(engine.restore_raw_markdown(input))
+                    SaveEvent::Restored(engine.restore_typed_markdown(input, &typed_in(self)))
                 }
                 SaveEffect::Resolve(choice, input) => {
-                    SaveEvent::Resolved(choice, engine.resolve_raw_conflict(input))
+                    let resolved = engine.resolve_typed_conflict(input, &typed_in(self));
+                    SaveEvent::Resolved(choice, resolved)
                 }
                 SaveEffect::CloseDocument(rid) => {
                     if let Some(bridge) = self.text_bridge() {
@@ -1323,6 +1413,7 @@ impl App {
         let waits = |leaving: &Leaving| !leaving.typing.is_empty();
         let has_text = !self.notes.sessions.is_empty()
             || self.holds_typing()
+            || self.late.is_some()
             || self.leaving.as_ref().is_some_and(waits);
         self.session.set_has_text(self.key, has_text);
     }

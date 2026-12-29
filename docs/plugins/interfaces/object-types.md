@@ -12,7 +12,7 @@ Objects of a plugin's types open in Noura's note editor. The plugin draws the pr
 
 ## Layout
 
-Noura draws the panel under the note's name, as wide as the text and with no box around it. When it's taller than half the note, it scrolls.
+Noura draws the panel under the formatting toolbar, as wide as the text and with no box around it. When it's taller than half the note, it scrolls.
 
 - A panel that holds one button and nothing else shows as a button in the note's header, as **Open task** does.
 - A button that comes first is the panel's main button. The others are smaller.

@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "account-web"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "chromiumoxide",
  "futures-util",
@@ -344,7 +344,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "aho-corasick",
  "app-core",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "app-ui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "app-core",
  "avif-decode",
@@ -933,7 +933,7 @@ dependencies = [
  "getrandom 0.4.3",
  "serde",
  "tokio",
- "zbus 6.3.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -1856,7 +1856,7 @@ dependencies = [
 
 [[package]]
 name = "calendar-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "jiff",
  "plugin-sdk",
@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "chat-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
  "serde_json",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "collab-sandbox"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3222,7 +3222,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "app-core",
  "app-ui",
@@ -3241,6 +3241,7 @@ dependencies = [
  "futures",
  "global-hotkey",
  "interprocess",
+ "local-core",
  "logroller",
  "minisign",
  "muda",
@@ -3282,7 +3283,7 @@ checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 
 [[package]]
 name = "dictation-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "language-names",
  "natural",
@@ -3552,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "editor-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "arborium",
  "comrak",
@@ -3568,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "editor-egui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "atomic-write-file",
  "comrak",
@@ -4119,12 +4120,11 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "field-offset"
-version = "0.3.6"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
- "rustc_version",
 ]
 
 [[package]]
@@ -5002,11 +5002,11 @@ dependencies = [
 
 [[package]]
 name = "graph-layout"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "graph-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
  "serde_json",
@@ -5368,7 +5368,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hello-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -6415,7 +6415,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kit-host"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "app-core",
  "plugin-host",
@@ -6424,7 +6424,7 @@ dependencies = [
 
 [[package]]
 name = "kit-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "jiff",
  "plugin-sdk",
@@ -6491,7 +6491,7 @@ dependencies = [
 
 [[package]]
 name = "language-names"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "isolang",
  "plugin-sdk",
@@ -6575,9 +6575,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.189"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libloading"
@@ -6687,7 +6687,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "live-tests"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "app-core",
  "app-ui",
@@ -6700,6 +6700,7 @@ dependencies = [
  "image",
  "jiff",
  "local-core",
+ "plugin-host",
  "reqwest 0.13.4",
  "rusqlite",
  "serde_json",
@@ -6718,7 +6719,7 @@ dependencies = [
 
 [[package]]
 name = "local-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "atomic-write-file",
  "atomicwrites",
@@ -7000,7 +7001,7 @@ dependencies = [
 
 [[package]]
 name = "misbehave-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -7320,7 +7321,7 @@ dependencies = [
 
 [[package]]
 name = "noura-mcp"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "app-core",
  "lexopt",
@@ -8199,7 +8200,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "orb-runtime"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -8244,7 +8245,7 @@ dependencies = [
 
 [[package]]
 name = "orbs-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
  "serde_json",
@@ -8739,7 +8740,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plugin-host"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "jiff",
@@ -8767,7 +8768,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-sdk"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -8955,7 +8956,7 @@ dependencies = [
 
 [[package]]
 name = "probe-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -9044,7 +9045,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "projects-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "jiff",
  "plugin-sdk",
@@ -9465,7 +9466,7 @@ dependencies = [
 
 [[package]]
 name = "reading-list-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
  "serde_json",
@@ -9482,7 +9483,7 @@ dependencies = [
 
 [[package]]
 name = "recipes-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
  "serde_json",
@@ -10719,7 +10720,7 @@ dependencies = [
 
 [[package]]
 name = "shape-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -10992,7 +10993,7 @@ dependencies = [
 
 [[package]]
 name = "speech"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "arboard",
  "atomic-write-file",
@@ -11026,7 +11027,7 @@ dependencies = [
 
 [[package]]
 name = "spell-check"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -11493,7 +11494,7 @@ dependencies = [
 
 [[package]]
 name = "sync-key-envelope"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "hpke",
@@ -11529,7 +11530,7 @@ dependencies = [
 
 [[package]]
 name = "sync-server"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "askama",
  "async-trait",
@@ -11574,7 +11575,7 @@ dependencies = [
 
 [[package]]
 name = "sync-store"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "hashlink 0.11.1",
  "serde",
@@ -11588,7 +11589,7 @@ dependencies = [
 
 [[package]]
 name = "sync-store-postgres"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64 0.22.1",
  "sqlx",
@@ -11600,7 +11601,7 @@ dependencies = [
 
 [[package]]
 name = "sync-store-sqlite"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "sqlx",
  "sync-protocol",
@@ -11712,7 +11713,7 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tasks-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "jiff",
  "plugin-sdk",
@@ -11802,7 +11803,7 @@ dependencies = [
 
 [[package]]
 name = "ticker-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -12294,7 +12295,7 @@ dependencies = [
 
 [[package]]
 name = "transcription-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "jiff",
  "language-names",
@@ -12667,7 +12668,7 @@ checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
 name = "uses-files-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "plugin-sdk",
 ]
@@ -14043,6 +14044,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-native-keyring-store"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14184,6 +14191,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -14643,7 +14659,7 @@ dependencies = [
 
 [[package]]
 name = "workspace-format"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "croner",
@@ -15072,9 +15088,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.3.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b4aae740b23927ceabed962431abab2cdefb9f7f885e5bbab062da09bf580e4"
+checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -15083,18 +15099,17 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix 1.1.6",
  "serde",
  "serde_repr",
- "socket2",
  "tokio",
  "uds_windows",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "winnow 1.0.4",
- "zbus_macros 6.3.0",
+ "zbus_macros 6.9.0",
  "zbus_utils",
  "zcheapstr",
+ "zocket",
  "zruntime",
 ]
 
@@ -15150,9 +15165,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.3.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37c9dd4beaf145c16fcb2902862f50da86e54aed13dd368ddf64a1d17e6b8529"
+checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -15173,9 +15188,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.1.0"
+version = "6.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af55e52da295311b368c45bcae221f020e28e97a2420360170ce389218e76ec7"
+checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -15198,9 +15213,9 @@ dependencies = [
 
 [[package]]
 name = "zcheapstr"
-version = "1.1.0"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1afec51604565183aeb5c54c20aeab286120d4e4460f7f76e3e8bb8c0d99473"
+checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
 dependencies = [
  "serde",
 ]
@@ -15355,10 +15370,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
-name = "zruntime"
-version = "0.2.3"
+name = "zocket"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce6a55d4f521760475a30f7b96779508fe8c40dc834478709454dd1d5f0ebc72"
+checksum = "17f93525a9098423fbb5e6106aec63a65c00ef72ead7e25b8c494b68ba6ce66c"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
 dependencies = [
  "futures-core",
  "futures-io",

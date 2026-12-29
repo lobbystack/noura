@@ -432,9 +432,9 @@ fn hit(result: SearchResult) -> SearchHit {
     }
 }
 
-/// The folder a hit shows: the one that holds the file, or for a chat and
-/// its messages the one that holds the chat's own folder, whose name
-/// repeats the chat's title.
+/// The folder a hit shows: the one that holds the file, or for a chat, its
+/// messages and its runs the one that holds the chat's own folder, whose
+/// name repeats the chat's title. An Orb's runs go by their Orb's folder.
 fn shown_folder<'a>(relative_path: &'a str, object_type: Option<&str>) -> &'a str {
     let folder = parent_of(relative_path).unwrap_or("");
     let chat_folder = match object_type {
@@ -443,6 +443,10 @@ fn shown_folder<'a>(relative_path: &'a str, object_type: Option<&str>) -> &'a st
         Some("chat-message") => parent_of(folder)
             .and_then(|messages| messages.strip_suffix("/messages"))
             .filter(|chat| !chat.is_empty()),
+        // The record of a run sits there under `Runs/<date>/`.
+        Some("orb-run") => parent_of(folder)
+            .and_then(|runs| runs.strip_suffix("/Runs"))
+            .filter(|owner| !owner.is_empty()),
         _ => None,
     };
     match chat_folder {

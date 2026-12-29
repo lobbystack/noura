@@ -28,6 +28,9 @@ pub struct Palette {
     pub accent: Color32,
     pub brand: Color32,
     pub brand_soft: Color32,
+    /// Dedicated fill behind selected text (stronger than `brand_soft` so
+    /// selections read clearly on both page and code block surfaces).
+    pub selection_fill: Color32,
     pub destructive: Color32,
     pub border: Color32,
     pub input: Color32,
@@ -80,6 +83,7 @@ impl Palette {
             accent: hex_rgb(0xf0f0f5),
             brand: hex_rgb(0x6663d8),
             brand_soft: hex_rgba(0x6663d8, 0.10),
+            selection_fill: hex_rgba(0x6663d8, 0.24),
             destructive: hex_rgb(0xd92d20),
             border: hex_rgba(0x211d1d, 0.08),
             input: hex_rgba(0x211d1d, 0.10),
@@ -109,6 +113,7 @@ impl Palette {
             accent: hex_rgb(0x1d1d23),
             brand: hex_rgb(0x9391fe),
             brand_soft: hex_rgba(0x9391fe, 0.14),
+            selection_fill: hex_rgba(0x9391fe, 0.34),
             destructive: hex_rgb(0xff6b6b),
             border: hex_rgba(0xffffff, 0.08),
             input: hex_rgba(0xffffff, 0.10),
@@ -272,6 +277,17 @@ pub fn surface_shadow(dark: bool) -> Shadow {
     }
 }
 
+/// Drop shadow for the cards in the window's corner, stronger in dark mode so
+/// elevation reads against deep backgrounds.
+pub fn toast_shadow(dark: bool) -> Shadow {
+    Shadow {
+        offset: [0, 4],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 96 } else { 26 }),
+    }
+}
+
 /// Elevated surface card frame with hairline border, 16 px padding, and soft shadow.
 pub fn card_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
@@ -282,6 +298,18 @@ pub fn card_frame(ctx: &egui::Context) -> Frame {
         .corner_radius(card_radius())
         .inner_margin(margin(SPACE_16))
         .shadow(surface_shadow(dark))
+}
+
+/// Corner card frame for the window's corner, with card surface, hairline border, 16 px padding, and soft shadow.
+pub fn toast_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    let dark = ctx.theme() == Theme::Dark;
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
+        .inner_margin(margin(SPACE_16))
+        .shadow(toast_shadow(dark))
 }
 
 /// Modal container frame with popover surface, hairline border, and adaptive modal shadow.
@@ -621,6 +649,7 @@ fn editor_theme(dark_mode: bool, palette: Palette) -> editor_egui::EditorTheme {
         border: palette.border,
         brand: palette.brand,
         brand_soft: palette.brand_soft,
+        selection_bg: palette.selection_fill,
         destructive: palette.destructive,
     }
 }
@@ -692,7 +721,7 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
     visuals.code_bg_color = palette.muted;
     visuals.error_fg_color = palette.destructive;
     visuals.hyperlink_color = palette.brand;
-    visuals.selection.bg_fill = palette.brand_soft;
+    visuals.selection.bg_fill = palette.selection_fill;
     visuals.selection.stroke = Stroke::new(HAIRLINE, palette.foreground);
 
     visuals.text_edit_bg_color = Some(palette.control);
@@ -852,13 +881,38 @@ mod tests {
             Color32::from_rgba_unmultiplied(255, 255, 255, 26)
         );
         assert_eq!(Palette::light().brand_soft.a(), 26);
+        assert_eq!(Palette::light().selection_fill.a(), 61);
         assert_eq!(Palette::light().border.a(), 20);
         assert_eq!(Palette::light().sidebar_border.a(), 18);
         assert_eq!(Palette::light().input.a(), 26);
         assert_eq!(Palette::dark().brand_soft.a(), 36);
+        assert_eq!(Palette::dark().selection_fill.a(), 87);
         assert_eq!(Palette::dark().border.a(), 20);
         assert_eq!(Palette::dark().sidebar_border.a(), 18);
         assert_eq!(Palette::dark().input.a(), 26);
+    }
+
+    #[test]
+    fn selection_fill_is_wired_without_changing_brand_soft() {
+        let light = Palette::light();
+        let dark = Palette::dark();
+        assert_eq!(
+            style(light, Visuals::light()).visuals.selection.bg_fill,
+            light.selection_fill
+        );
+        assert_eq!(
+            style(dark, Visuals::dark()).visuals.selection.bg_fill,
+            dark.selection_fill
+        );
+        assert_eq!(
+            editor_theme(false, light).selection_bg,
+            light.selection_fill
+        );
+        assert_eq!(editor_theme(true, dark).selection_bg, dark.selection_fill);
+        assert_eq!(editor_theme(false, light).brand_soft, light.brand_soft);
+        assert_eq!(editor_theme(true, dark).brand_soft, dark.brand_soft);
+        assert!(light.selection_fill.a() > light.brand_soft.a());
+        assert!(dark.selection_fill.a() > dark.brand_soft.a());
     }
 
     #[test]

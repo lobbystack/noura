@@ -22,7 +22,8 @@ use std::{
 };
 
 use local_core::{
-    CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, WorkspaceEngine,
+    CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, Source, WorkspaceEngine,
+    merge_sources,
 };
 
 use crate::{AppError, TabId, files::is_markdown};
@@ -86,6 +87,8 @@ pub struct NoteConflict {
     /// The part of `file` the editor would show.
     shown: String,
     reviewing: bool,
+    /// Whether a window showed you the review since it opened.
+    compared: bool,
     confirming: Option<ConflictChoice>,
     /// Why the version you chose didn't go in.
     problem: Option<String>,
@@ -183,7 +186,17 @@ pub struct NoteSession {
     /// when Noura last read the file, for Restore.
     uses_crlf: bool,
     has_bom: bool,
+    /// The restricted folders the note was in while you typed what isn't on
+    /// disk yet.
+    typed_in: Vec<Source>,
+    /// The file as it was when the note last looked whether it's the one
+    /// it saved, and the answer.
+    looked: Option<(FileLook, bool)>,
 }
+
+/// What tells a note that its file is the one it looked at: the file's size
+/// and time, and the revision the note had.
+type FileLook = (u64, Option<std::time::SystemTime>, String);
 
 impl NoteSession {
     /// Read the Markdown, plain-text or code file at `relative_path`.
@@ -217,6 +230,8 @@ impl NoteSession {
             attach: true,
             uses_crlf: read.uses_crlf,
             has_bom: read.has_bom,
+            typed_in: Vec::new(),
+            looked: None,
         };
         session.lay_out();
         session
@@ -430,6 +445,61 @@ impl NoteSession {
         &self.base
     }
 
+    /// Whether the file on disk is the one the note last read or saved. It
+    /// reads the file again only once its size or time changed.
+    pub(crate) fn holds_its_save(&mut self, engine: &WorkspaceEngine) -> bool {
+        let Ok(metadata) = std::fs::metadata(engine.root().join(&self.relative_path)) else {
+            return false;
+        };
+        let now = (
+            metadata.len(),
+            metadata.modified().ok(),
+            self.revision.clone(),
+        );
+        if let Some((look, same)) = &self.looked
+            && *look == now
+        {
+            return *same;
+        }
+        let same = engine
+            .read_raw_markdown(&self.relative_path)
+            .is_ok_and(|file| file.body == self.base);
+        self.looked = Some((now, same));
+        same
+    }
+
+    /// Remembers which restricted folder the note is in, before an edit. The
+    /// folder can become one while the note stays where it is, so each edit
+    /// looks.
+    pub(crate) fn types_here(&mut self, engine: &WorkspaceEngine) {
+        if !self.is_unsaved() && self.text_mode.is_none() {
+            self.typed_in.clear();
+        }
+        if let Some(domain) = engine.domain_at(&self.relative_path) {
+            let here = Source {
+                path: self.relative_path.clone(),
+                domain,
+                waits: None,
+            };
+            merge_sources(&mut self.typed_in, &[here]);
+        }
+    }
+
+    /// Whether what you typed and haven't saved was for fewer people than
+    /// read the note where it is now (sync-v2.md §9).
+    pub(crate) fn typed_for_fewer(&self, engine: &WorkspaceEngine) -> bool {
+        self.is_unsaved()
+            && self
+                .typed_in
+                .iter()
+                .any(|source| engine.reaches_more(source, &self.relative_path))
+    }
+
+    /// The restricted folders what you typed is for.
+    pub(crate) fn typed_in(&self) -> &[Source] {
+        &self.typed_in
+    }
+
     /// Why the name field kept the old name, until the next rename.
     pub fn name_problem(&self) -> Option<&str> {
         self.name_problem.as_deref()
@@ -534,8 +604,8 @@ impl NoteSession {
 #[derive(Debug, Clone)]
 pub enum Write {
     /// The file's whole new text, merged with outside edits made since
-    /// `base_revision`.
-    Text(RawSaveInput),
+    /// `base_revision`, and the restricted folders it was typed in.
+    Text(RawSaveInput, Vec<Source>),
 }
 
 /// What a write did.
@@ -549,7 +619,9 @@ impl Write {
     /// the write failed.
     pub(crate) fn run(self, engine: &WorkspaceEngine) -> Written {
         match self {
-            Self::Text(input) => Written::Text(engine.save_raw_markdown(input)),
+            Self::Text(input, typed_in) => {
+                Written::Text(engine.save_typed_markdown(input, &typed_in))
+            }
         }
     }
 }

@@ -80,7 +80,16 @@ pub enum WaitingKind {
     /// A question from `noura__ask`, with the answers it offers.
     Question { text: String, choices: Vec<String> },
     /// The Orb waits for review, for this reason.
-    Review { reason: String },
+    Review {
+        reason: String,
+        /// Capability additions/removals to display inline (empty when
+        /// `key_unavailable` is true or nothing changed).
+        changes: Vec<crate::grants::CapabilityChange>,
+        /// True when this device's credential store could not be read
+        /// (`Pause::KeyUnavailable`), so the card offers `Try again` instead
+        /// of `Allow` / `Don't allow`.
+        key_unavailable: bool,
+    },
     /// The run reached the budget `limit`: where it stopped and what
     /// Continue gives it, in your language.
     /// With `no_provider`, no provider is connected to continue with.
@@ -109,10 +118,21 @@ impl WaitingItem {
         match &self.kind {
             WaitingKind::Approval { action, .. } => lang.action(action).into_owned(),
             WaitingKind::Question { text, .. } => text.clone(),
-            WaitingKind::Review { .. } => match lang {
+            WaitingKind::Review {
+                key_unavailable: true,
+                ..
+            } => match lang {
                 crate::i18n::Lang::En => format!("{} is paused", self.orb.name),
                 crate::i18n::Lang::Fr => format!("{} est en pause", self.orb.name),
                 crate::i18n::Lang::Es => format!("{} está en pausa", self.orb.name),
+            },
+            WaitingKind::Review {
+                key_unavailable: false,
+                ..
+            } => match lang {
+                crate::i18n::Lang::En => format!("Allow {} to run?", self.orb.name),
+                crate::i18n::Lang::Fr => format!("Autoriser {} à fonctionner ?", self.orb.name),
+                crate::i18n::Lang::Es => format!("¿Permitir que {} se ejecute?", self.orb.name),
             },
             WaitingKind::Limit { .. } => self
                 .run
@@ -156,7 +176,7 @@ impl WaitingItem {
                 parts.push(crate::inbox::ago_in(self.since, now, lang));
                 parts.join(" \u{b7} ")
             }
-            WaitingKind::Review { reason } => reason.clone(),
+            WaitingKind::Review { reason, .. } => reason.clone(),
             WaitingKind::Limit {
                 no_provider: true, ..
             } => lang
@@ -272,21 +292,59 @@ impl Ai {
             });
         }
         if let Ok(engine) = self.orb_engine() {
+            let lang = self.lang();
+            let providers = self.providers().unwrap_or_default();
+            let provider = |id: &str| {
+                providers
+                    .iter()
+                    .find(|provider| provider.id == id)
+                    .map_or_else(|| id.to_owned(), |provider| provider.name.clone())
+            };
+            let plugin_name = |plugin: &str| self.plugin_display_name(plugin);
             for listed in orbs_listed
                 .iter()
                 .filter(|orb| orb.state == AiOrbState::Review)
             {
-                let since = engine
-                    .read_object(&listed.id)
-                    .ok()
+                if self.is_review_dismissed(&listed.id, &listed.revision) {
+                    continue;
+                }
+                let object = engine.read_object(&listed.id).ok();
+                let since = object
+                    .as_ref()
                     .map_or(now, |object| parsed(object.updated.as_deref(), now));
+                let parsed_orb = object
+                    .as_ref()
+                    .and_then(|object| orb::read_orb(object).ok());
+                let pause = parsed_orb
+                    .as_ref()
+                    .and_then(|orb| self.grants.check(&engine, orb, now).err());
+                let key_unavailable = pause == Some(crate::grants::Pause::KeyUnavailable);
+                let changes = match (key_unavailable, parsed_orb.as_ref()) {
+                    (false, Some(orb)) => {
+                        let allowed = self.grants.allowed(&engine, orb);
+                        crate::grants::capability_changes(
+                            &orb.capabilities(),
+                            allowed.as_ref(),
+                            &provider,
+                            &plugin_name,
+                            lang,
+                        )
+                    }
+                    _ => Vec::new(),
+                };
+                let reason = match (pause, parsed_orb.as_ref()) {
+                    (Some(pause), Some(orb)) => self.pause_words(&engine, orb, pause),
+                    _ => listed.problem.clone().unwrap_or_default(),
+                };
                 items.push(WaitingItem {
                     id: format!("review:{}", listed.id),
                     orb: OrbBadge::of(listed),
                     run: None,
                     since,
                     kind: WaitingKind::Review {
-                        reason: listed.problem.clone().unwrap_or_default(),
+                        reason,
+                        changes,
+                        key_unavailable,
                     },
                 });
             }

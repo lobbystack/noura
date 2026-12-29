@@ -15,6 +15,9 @@ pub struct EditorTheme {
     pub border: Color32,
     pub brand: Color32,
     pub brand_soft: Color32,
+    /// Fill painted behind selected text (stronger than `brand_soft` so
+    /// selections read clearly on both page and code block surfaces).
+    pub selection_bg: Color32,
     pub destructive: Color32,
 }
 
@@ -36,6 +39,7 @@ impl EditorTheme {
             border: Color32::from_rgba_unmultiplied_const(0x21, 0x1d, 0x1d, 20),
             brand: Color32::from_rgb(0x66, 0x63, 0xd8),
             brand_soft: Color32::from_rgba_unmultiplied_const(0x66, 0x63, 0xd8, 26),
+            selection_bg: Color32::from_rgba_unmultiplied_const(0x66, 0x63, 0xd8, 61),
             destructive: Color32::from_rgb(0xd9, 0x2d, 0x20),
         }
     }
@@ -51,6 +55,7 @@ impl EditorTheme {
             border: Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
             brand: Color32::from_rgb(0x93, 0x91, 0xfe),
             brand_soft: Color32::from_rgba_unmultiplied_const(0x93, 0x91, 0xfe, 36),
+            selection_bg: Color32::from_rgba_unmultiplied_const(0x93, 0x91, 0xfe, 87),
             destructive: Color32::from_rgb(0xff, 0x6b, 0x6b),
         }
     }
@@ -131,9 +136,15 @@ impl Theme {
         self.editor.brand
     }
 
-    /// Soft brand wash (text selection, active completion rows).
+    /// Soft brand wash (active completion rows, toolbar toggles).
     pub fn accent_soft(&self) -> Color32 {
         self.editor.brand_soft
+    }
+
+    /// Dedicated text-selection highlight fill (distinct from `accent_soft`
+    /// so selections stay crisp on page and code block surfaces).
+    pub fn selection_bg(&self) -> Color32 {
+        self.editor.selection_bg
     }
 
     /// Muted surface fill (code blocks, table headers, inline code pills).
@@ -476,7 +487,7 @@ impl Theme {
             window_fill: self.neutral_bg_secondary(),
             extreme_bg_color: self.neutral_bg(),
             selection: style::Selection {
-                bg_fill: self.accent_soft(),
+                bg_fill: self.selection_bg(),
                 stroke: Stroke::new(1.0_f32, self.neutral_fg()),
             },
             hyperlink_color: self.accent(),
@@ -558,6 +569,33 @@ mod tests {
                     (*g as i32 - t as i32).abs() <= 2,
                     "{label}: composite {got:?} != target {:?}",
                     [target.r(), target.g(), target.b()]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn selection_bg_is_distinct_from_brand_soft_and_preserves_text_contrast() {
+        for (label, mode) in [("light", Mode::Light), ("dark", Mode::Dark)] {
+            let theme = Theme::default(mode);
+            let sel = theme.selection_bg();
+            let soft = theme.accent_soft();
+            assert!(
+                sel.a() > soft.a(),
+                "{label}: selection_bg alpha {} should exceed brand_soft alpha {}",
+                sel.a(),
+                soft.a()
+            );
+            assert_eq!(theme.base_visuals().selection.bg_fill, sel);
+            for (surface_name, surface) in [
+                ("background", theme.neutral_bg()),
+                ("code_block", theme.muted()),
+            ] {
+                let blended = over(sel, surface);
+                let blended_color = Color32::from_rgb(blended[0], blended[1], blended[2]);
+                assert!(
+                    contrast_ratio(theme.neutral_fg(), blended_color).passes_normal_text(),
+                    "{label}/{surface_name}: foreground text contrast dropped below 4.5:1 over {blended_color:?}"
                 );
             }
         }

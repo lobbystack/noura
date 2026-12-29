@@ -8,6 +8,7 @@ use crate::sync_support;
 use std::time::Duration;
 
 use app_core::sync::invitations::InvitationBook;
+use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::{SkipWhy, WorkspaceSync};
 use app_core::sync::{SyncError, SyncService};
 use sync_protocol::codec::Decode;
@@ -45,6 +46,31 @@ impl Team {
                 .round(&mut self.outsider.service, 0)
                 .await
                 .expect("a round");
+        }
+    }
+
+    /// The grantee syncs through `engine`, a window's, from now on.
+    pub fn grantee_on(self, engine: std::sync::Arc<local_core::WorkspaceEngine>) -> Self {
+        let Self {
+            grantee,
+            grantee_sync,
+            grantee_folder,
+            ..
+        } = self;
+        drop(grantee_sync);
+        let mut grantee_sync = WorkspaceSync::open(
+            engine,
+            grantee.credentials.clone(),
+            grantee.secrets(),
+            &grantee_folder.registry,
+        )
+        .expect("the journal opens");
+        grantee_sync.set_rotation_wait(Duration::ZERO);
+        Self {
+            grantee,
+            grantee_sync,
+            grantee_folder,
+            ..self
         }
     }
 
@@ -272,7 +298,7 @@ async fn a_file_leaving_a_restricted_folder_waits_for_review_with_the_count() {
         "nothing reached the wider audience"
     );
 
-    team.sync.confirm_move(reviews[0].rid);
+    team.sync.confirm_move_as_asked(reviews[0].rid);
     team.settle().await;
     assert!(team.sync.moves_for_review().is_empty());
     assert_eq!(
@@ -866,7 +892,8 @@ async fn an_object_with_no_cover_to_name_waits_for_you() {
         .await
         .expect("pulled");
     let moved = team.grantee_sync.rid_at("Rates.md").expect("mapped");
-    team.grantee_sync.confirm_move(moved);
+    team.grantee_sync.capture().expect("captured");
+    team.grantee_sync.confirm_move_as_asked(moved);
     team.grantee_sync.capture().expect("captured");
     assert_eq!(team.grantee_sync.status().pending, 0, "it signed nothing");
     assert_eq!(team.grantee_sync.status().held, 1);
@@ -953,7 +980,8 @@ async fn deleting_a_domain_keeps_the_files_and_holds_them_for_review() {
     team.settle().await;
     assert!(!team.outsider_folder.files().contains_key("Pay/New.md"));
 
-    team.sync.confirm_held("Pay").expect("confirmed");
+    let people = team.sync.held_files()[0].readers.clone();
+    team.sync.confirm_held("Pay", &people).expect("confirmed");
     team.settle().await;
     assert!(team.outsider_folder.files().contains_key("Pay/Salaries.md"));
     assert_eq!(team.sync.status().held_roots, 0);
@@ -964,6 +992,390 @@ async fn deleting_a_domain_keeps_the_files_and_holds_them_for_review() {
         .delete_domain(&mut team.owner.service, domain)
         .await;
     assert!(matches!(refused, Err(SyncError::Check(_))));
+}
+
+/// The owner restricts `Secret` to themselves. Returns what an AI run that
+/// read it took in.
+async fn a_run_reads_a_secret(team: &mut Team) -> Vec<local_core::Source> {
+    team.folder.write("Secret/Key.md", b"key\n");
+    team.settle().await;
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Secret", &[])
+        .await
+        .expect("restricted");
+    team.settle().await;
+    let sources = team.folder.engine.sources_of("Secret/Key.md");
+    assert_eq!(sources.len(), 1);
+    sources
+}
+
+/// An AI run that read `sources` writes in the owner's file at `path`.
+fn a_run_writes(team: &Team, path: &str, sources: &[local_core::Source]) {
+    let marked = team.folder.engine.keep_file_here(path, sources);
+    marked.expect("marked");
+    team.folder.write(path, b"a run read the key\n");
+}
+
+/// A folder waits for your answer, and an AI run writes what it read
+/// elsewhere in one of its files. The number of people for the folder leaves
+/// that text out, so your yes does too, and the file asks by itself.
+#[tokio::test]
+async fn a_yes_for_a_folder_leaves_out_a_file_a_run_wrote_in() {
+    for deleted in [true, false] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let sources = a_run_reads_a_secret(&mut team).await;
+        let domain = team.restrict(Level::Write).await;
+        team.folder.write("Pay/Plain.md", b"plain\n");
+        team.folder.write("Pay/Run.md", b"before\n");
+        team.settle().await;
+        if deleted {
+            team.sync
+                .delete_domain(&mut team.owner.service, domain)
+                .await
+                .expect("deleted");
+        } else {
+            // A device of the grantee deletes the marker, and the owner can
+            // still write to the folder.
+            let mut roots = team.sync.domain_roots().iter();
+            let root = roots.find(|root| root.domain == domain).expect("a root");
+            let marker = root.rid;
+            team.grantee_sync.sign_delete_of(marker).expect("signed");
+        }
+        team.settle().await;
+        assert_eq!(team.sync.status().held_roots, 1, "deleted {deleted}");
+        team.folder.write("Pay/Plain.md", b"plain, edited\n");
+        a_run_writes(&team, "Pay/Run.md", &sources);
+        let held = team.sync.held_files();
+        assert!(held.iter().all(|file| file.people == 1), "the outsider");
+
+        let people = held[0].readers.clone();
+        team.sync.confirm_held("Pay", &people).expect("confirmed");
+        team.settle().await;
+        let read = |team: &Team, path: &str| team.outsider_folder.files().get(path).cloned();
+        let plain = read(&team, "Pay/Plain.md").expect("you said yes");
+        assert_eq!(plain, b"plain, edited\n", "deleted {deleted}");
+        assert_eq!(read(&team, "Pay/Run.md"), None, "deleted {deleted}");
+        if deleted {
+            // Sync knows it as a new file by now.
+            let asks = team.sync.held();
+            assert_eq!(asks.len(), 1, "it asks by itself");
+            let yes = team.sync.resolve_held(asks[0].0, HeldChoice::KeepMine);
+            yes.expect("yes");
+        } else {
+            let asks = team.sync.moves_for_review().to_vec();
+            assert_eq!(asks.len(), 1, "it asks by itself");
+            assert_eq!(asks[0].people, 2, "the grantee can't read the key either");
+            team.sync.confirm_move_as_asked(asks[0].rid);
+        }
+        team.settle().await;
+        let run = read(&team, "Pay/Run.md").expect("you said yes");
+        assert_eq!(run, b"a run read the key\n");
+    }
+}
+
+/// The version you didn't keep in a restricted folder comes back after the
+/// folder got another name, so its old place is where everyone reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_version_of_a_restricted_file_asks() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    let note = |text: &str| {
+        let id = "note_01hzy3v7q2w4k8m6n0p5r9s1t3";
+        format!("---\nid: {id}\ntype: note\n---\n{text}\n").into_bytes()
+    };
+    team.folder.write("Pay/Deal.md", &note("# Deal"));
+    team.settle().await;
+    team.folder.write("Pay/Deal.md", &note("# Ana's deal"));
+    team.grantee_folder
+        .write("Pay/Deal.md", &note("# Ben's deal"));
+    team.sync
+        .round(&mut team.owner.service, 0)
+        .await
+        .expect("a round");
+    team.settle().await;
+    assert_eq!(team.grantee_sync.status().conflicts, 1);
+    drop(team.grantee_sync);
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    let kept = sync.archived().iter();
+    let at = kept
+        .enumerate()
+        .find(|(_, kept)| kept.path == "Pay/Deal.md");
+    let at = at.expect("the other version").0;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    sync.set_rotation_wait(Duration::ZERO);
+    team.grantee_sync = sync;
+    team.settle().await;
+    team.grantee_sync
+        .resolve_archived(at, true)
+        .expect("restored");
+    team.settle().await;
+    team.settle().await;
+    let reads = |team: &Team| {
+        let files = team.outsider_folder.files();
+        let mut files = files.values();
+        files.any(|bytes| String::from_utf8_lossy(bytes).contains("deal"))
+    };
+    assert!(!reads(&team), "unasked");
+    let held = team.grantee_sync.held();
+    let brought = held.iter().filter(|(_, path)| path.starts_with("Pay/"));
+    let brought: Vec<_> = brought.collect();
+    assert_eq!(brought.len(), 1, "it asks: {held:?}");
+    let yes = team
+        .grantee_sync
+        .resolve_held(brought[0].0, HeldChoice::KeepMine);
+    yes.expect("yes");
+    team.settle().await;
+    assert!(reads(&team), "you said yes");
+}
+
+/// You rename a restricted folder offline, and others write meanwhile. What
+/// arrives before your rename goes out still names the old folder, and that
+/// puts no file of yours outside it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_folder_renamed_offline_asks_nothing() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    team.grantee_sync.capture().expect("signed");
+    team.grantee_folder
+        .write("Deals/Deal.md", b"# Ben's deal\n");
+    team.grantee_sync.capture().expect("signed");
+    team.folder.write("Pay/Costs.md", b"# Costs of the deal\n");
+    team.folder.write("Plan.md", b"# Ana's plan\n");
+    for _ in 0..2 {
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    for round in 0..4 {
+        team.grantee_sync
+            .round(&mut team.grantee.service, 0)
+            .await
+            .expect("a round");
+        assert_eq!(team.grantee_sync.held(), [], "round {round}");
+        assert_eq!(team.grantee_sync.status().held_roots, 0, "round {round}");
+        assert_eq!(team.grantee_sync.domain_roots()[0].folder, "Deals");
+        team.sync
+            .round(&mut team.owner.service, 0)
+            .await
+            .expect("a round");
+    }
+    team.settle().await;
+    let mine = team.folder.files().get("Deals/Deal.md").cloned();
+    assert_eq!(mine.as_deref(), Some(&b"# Ben's deal\n"[..]));
+    let outside = team.outsider_folder.files();
+    assert!(!outside.keys().any(|path| path.ends_with("Deal.md")));
+    assert!(!outside.keys().any(|path| path.ends_with("Costs.md")));
+}
+
+/// Two people rename the same restricted folder at once. Neither name wins
+/// by itself, and nothing in it reaches anyone else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_folder_two_people_rename_stays_with_its_readers() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    rename(&team.grantee_folder, "Pay", "Deals");
+    team.grantee_folder
+        .write("Deals/Deal.md", b"# Ben's deal\n");
+    team.grantee_sync.capture().expect("signed");
+    rename(&team.folder, "Pay", "Wages");
+    team.folder
+        .write("Wages/Costs.md", b"# Costs of the deal\n");
+    team.settle().await;
+    team.settle().await;
+    let outside = team.outsider_folder.files();
+    let deal = |bytes: &Vec<u8>| String::from_utf8_lossy(bytes).contains("deal");
+    assert!(!outside.values().any(deal), "{:?}", outside.keys());
+    let ben = team.grantee_folder.files();
+    assert!(ben.values().any(|bytes| bytes == b"# Ben's deal\n"));
+}
+
+/// You kept the restricted file as you had edited it since, so the version
+/// that waited is listed apart. It still belongs to its folder, also after
+/// the folder got another name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restricted_version_set_aside_asks_when_you_restore_it() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Deal.md", b"# Deal\n");
+    team.settle().await;
+    drop(team.grantee_sync);
+    crate::sync_rebuild::lose_journal(&team.grantee_folder, team.grantee.id());
+    team.grantee_folder.write("Pay/Deal.md", b"# Ben's deal\n");
+    team.grantee_folder.reopen();
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    sync.round(&mut team.grantee.service, 0)
+        .await
+        .expect("a round");
+    let held = sync.held();
+    let waits = held.iter().find(|(_, path)| path == "Pay/Deal.md");
+    let rid = waits.expect("the file is held").0;
+    team.grantee_folder.write("Pay/Deal.md", b"# Mine\n");
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(sync.archived().len(), 1);
+    rename(&team.grantee_folder, "Pay", "Deals");
+    sync.set_rotation_wait(Duration::ZERO);
+    team.grantee_sync = sync;
+    team.settle().await;
+    team.grantee_sync
+        .resolve_archived(0, true)
+        .expect("restored");
+    team.settle().await;
+    team.settle().await;
+    let files = team.outsider_folder.files();
+    let mut files = files.values();
+    let reads = files.any(|bytes| String::from_utf8_lossy(bytes).contains("Ben's deal"));
+    assert!(!reads, "unasked");
+    let held = team.grantee_sync.held();
+    assert!(
+        held.iter().any(|(_, path)| path.starts_with("Pay/")),
+        "it asks: {held:?}"
+    );
+}
+
+/// The workspace's folder goes away before you keep your version of a held
+/// file. Nothing takes the folder's place, and the version that waited is
+/// still there once it's back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg(not(windows))]
+async fn a_version_that_waits_stays_while_the_workspaces_folder_is_away() {
+    use crate::sync_folder_gone::{bring_back, nothing_at, take_away};
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.folder.write("Deal.md", b"# Deal\n");
+    team.settle().await;
+    drop(team.grantee_sync);
+    crate::sync_rebuild::lose_journal(&team.grantee_folder, team.grantee.id());
+    team.grantee_folder.write("Deal.md", b"# Ben's deal\n");
+    team.grantee_folder.reopen();
+    let mut sync = WorkspaceSync::rebuild(
+        &mut team.grantee.service,
+        team.grantee_folder.engine.clone(),
+        &mut team.grantee_folder.registry,
+    )
+    .await
+    .expect("rebuilt");
+    sync.round(&mut team.grantee.service, 0)
+        .await
+        .expect("a round");
+    let held = sync.held();
+    let waits = held.iter().find(|(_, path)| path == "Deal.md");
+    let rid = waits.expect("the file is held").0;
+    team.grantee_folder.write("Deal.md", b"# Mine\n");
+    take_away(&team.grantee_folder);
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect_err("the folder is gone");
+    nothing_at(team.grantee_folder.dir.path());
+    bring_back(&team.grantee_folder);
+    sync.resolve_held(rid, HeldChoice::KeepMine)
+        .expect("you choose");
+    assert_eq!(sync.archived().len(), 1);
+    sync.resolve_archived(0, true).expect("restored");
+    let files = team.grantee_folder.files();
+    assert_eq!(files.get("Deal.md").unwrap(), b"# Mine\n");
+    assert!(files.values().any(|bytes| bytes == b"# Ben's deal\n"));
+}
+
+/// You move a file out of a folder, and an AI run wrote in it what it read
+/// in another one, which other people read. The question counts everyone who
+/// gains, and your yes about the first folder leaves the run's text out.
+#[tokio::test]
+async fn a_yes_for_one_folder_leaves_out_text_of_another() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    team.folder.write("Secret/Key.md", b"key\n");
+    team.settle().await;
+    let outsider = Access {
+        account: team.outsider_account(),
+        level: Level::Read,
+    };
+    team.sync
+        .restrict_folder(&mut team.owner.service, "Secret", &[outsider])
+        .await
+        .expect("restricted");
+    team.settle().await;
+    let sources = team.folder.engine.sources_of("Secret/Key.md");
+    team.restrict(Level::Write).await;
+    team.folder.write("Pay/Run.md", b"before\n");
+    team.settle().await;
+    rename(&team.folder, "Pay/Run.md", "Run.md");
+    a_run_writes(&team, "Run.md", &sources);
+    team.settle().await;
+    let read = |folder: &Folder| {
+        let bytes = folder.files().remove("Run.md");
+        bytes.is_some_and(|bytes| bytes == b"a run read the key\n")
+    };
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the move asks");
+    assert_eq!(asks[0].people, 2, "the outsider, and the grantee too");
+    team.sync.confirm_move_as_asked(asks[0].rid);
+    team.settle().await;
+    assert!(
+        !read(&team.grantee_folder),
+        "the grantee can't read the key"
+    );
+    assert!(!read(&team.outsider_folder));
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the run's text asks on its own");
+    team.sync.confirm_move_as_asked(asks[0].rid);
+    team.settle().await;
+    assert!(read(&team.grantee_folder), "you said yes to both");
+    assert!(read(&team.outsider_folder));
+    assert_eq!(team.sync.moves_for_review().len(), 0);
+    assert_eq!(team.sync.status().held, 0);
+}
+
+/// You restrict a folder for more people than read what an AI run wrote in
+/// one of its files, so the file's move asks. After your yes, neither the
+/// file nor what you write there later asks again.
+#[tokio::test]
+async fn a_yes_for_a_move_into_a_restricted_folder_holds() {
+    let server = Server::start().await;
+    let mut team = team(&server).await;
+    let sources = a_run_reads_a_secret(&mut team).await;
+    team.folder.write("Pay/Run.md", b"before\n");
+    team.settle().await;
+    a_run_writes(&team, "Pay/Run.md", &sources);
+    let domain = team.restrict(Level::Write).await;
+    let read = |team: &Team| team.grantee_folder.files().get("Pay/Run.md").cloned();
+    assert_ne!(read(&team).as_deref(), Some(&b"a run read the key\n"[..]));
+    let asks = team.sync.moves_for_review().to_vec();
+    assert_eq!(asks.len(), 1, "the move asks");
+    assert_eq!(asks[0].target, Some(domain));
+    assert_eq!(asks[0].people, 1, "the grantee");
+    team.sync.confirm_move_as_asked(asks[0].rid);
+    team.settle().await;
+    assert_eq!(read(&team).expect("you said yes"), b"a run read the key\n");
+
+    team.folder.write("Pay/Run.md", b"yours\n");
+    team.settle().await;
+    assert_eq!(team.sync.moves_for_review().len(), 0);
+    assert_eq!(team.sync.status().held, 0, "it doesn't ask again");
+    assert_eq!(read(&team).expect("it syncs"), b"yours\n");
+    assert!(!team.outsider_folder.files().contains_key("Pay/Run.md"));
 }
 
 /// A device approved after a domain was restricted
@@ -1729,5 +2141,127 @@ async fn an_attachment_moved_into_the_folder_on_its_way_up_stays_there() {
                 .expect("a push");
         }
         arrives_only_in_pay(&mut team, &bytes).await;
+    }
+}
+
+/// The owner's app quits and starts again.
+fn restart_owner(team: &mut Team) {
+    team.sync.lose_saves();
+    team.sync = WorkspaceSync::open(
+        team.folder.engine.clone(),
+        team.owner.credentials.clone(),
+        team.owner.secrets(),
+        &team.folder.registry,
+    )
+    .expect("the journal opens");
+}
+
+/// You restrict a folder and take it back before its files moved, also when
+/// you quit in between. Their moves can't finish any more, and nothing waits
+/// behind them.
+#[tokio::test]
+async fn a_restriction_taken_back_at_once_holds_up_nothing() {
+    for (restarts, first_moved) in [(false, false), (true, false), (false, true)] {
+        let case = format!("restarts {restarts}, first moved {first_moved}");
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        team.folder.write("Pay/One.md", b"one\n");
+        team.folder.write("Pay/Two.md", b"two\n");
+        team.settle().await;
+        let domain = team
+            .sync
+            .restrict_folder(&mut team.owner.service, "Pay", &[])
+            .await
+            .expect("restricted");
+        if first_moved {
+            let service = &mut team.owner.service;
+            team.sync.round(service, 0).await.expect("a round");
+            team.folder.write("Pay/Late.md", b"late\n");
+            rename(&team.folder, "Plan.md", "Pay/Plan.md");
+            team.sync.capture().expect("signed");
+        }
+        team.sync
+            .delete_domain(&mut team.owner.service, domain)
+            .await
+            .expect("taken back");
+        if restarts {
+            restart_owner(&mut team);
+        }
+        team.folder.write("Later.md", b"later\n");
+        team.settle().await;
+        let outside = team.outsider_folder.files();
+        assert!(outside.contains_key("Later.md"), "{case}: it goes out");
+
+        // The files wait for you, as after any restriction you take back.
+        assert_eq!(team.sync.status().held_roots, 1, "{case}");
+        team.folder.write("Pay/One.md", b"one, later\n");
+        team.settle().await;
+        let outside = team.outsider_folder.files();
+        assert_ne!(
+            outside.get("Pay/One.md").map(Vec::as_slice),
+            Some(&b"one, later\n"[..]),
+            "{case}"
+        );
+
+        let people = team.sync.held_files()[0].readers.clone();
+        team.sync.confirm_held("Pay", &people).expect("confirmed");
+        team.settle().await;
+        team.settle().await;
+        assert_eq!(team.sync.status().pending, 0, "{case}");
+        let mine = team.folder.files();
+        let outside = team.outsider_folder.files();
+        assert_eq!(
+            outside.get("Pay/One.md").unwrap(),
+            b"one, later\n",
+            "{case}"
+        );
+        let names = |files: &std::collections::BTreeMap<String, Vec<u8>>| {
+            let names = files.keys().filter(|name| !name.starts_with('.'));
+            names.cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(names(&mine), names(&outside), "{case}");
+    }
+}
+
+/// Someone takes the folder from you and gives it back while your app is
+/// open and hasn't looked. It opens again without a restart, with what you
+/// wrote meanwhile.
+#[tokio::test]
+async fn a_folder_you_got_back_opens_without_a_restart() {
+    for wrote in [false, true] {
+        let server = Server::start().await;
+        let mut team = team(&server).await;
+        let domain = team.restrict(Level::Write).await;
+        team.folder.write("Pay/One.md", b"one\n");
+        team.settle().await;
+        let grantee = team.grantee_account();
+        let owner = team.owner.credentials.account;
+        let list = |back: bool| {
+            let mut list = vec![Access {
+                account: owner,
+                level: Level::Manage,
+            }];
+            list.extend(back.then_some(Access {
+                account: grantee,
+                level: Level::Write,
+            }));
+            list
+        };
+        for back in [false, true] {
+            team.sync
+                .set_access(&mut team.owner.service, domain, &list(back))
+                .await
+                .expect("changed");
+        }
+        if wrote {
+            team.grantee_folder.write("Pay/Mine.md", b"mine\n");
+        }
+        team.folder.write("Pay/Back.md", b"back\n");
+        team.settle().await;
+        team.settle().await;
+        assert!(team.grantee_folder.files().contains_key("Pay/Back.md"));
+        assert_eq!(team.folder.files().contains_key("Pay/Mine.md"), wrote);
+        assert!(!team.outsider_folder.files().contains_key("Pay/Mine.md"));
+        assert_eq!(team.grantee_sync.status().pending, 0);
     }
 }

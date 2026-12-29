@@ -385,6 +385,7 @@ impl SyncService {
                 return Ok(pushed);
             }
             let mut heads = due.clone();
+            self.load_new_readers_keys(remote, &chains, &heads).await?;
             let mut records = self.change_records(remote, &chains, &heads)?;
             // Too large: step the first lagging account's head back one
             // card-adding link at a time until the push fits.
@@ -424,15 +425,40 @@ impl SyncService {
         }
     }
 
-    /// The records of an `account_heads` change recording `heads`, signed
-    /// by this device, then a current-epoch envelope for every card it
-    /// brings into the workspace domain when the device reads it.
-    fn change_records(
+    /// Loads the current key of each restricted domain into which a change
+    /// recording `heads` brings cards. `remote` stays open for as long as
+    /// the account is connected, so a folder restricted or rotated since has
+    /// no key there, or an earlier epoch's.
+    async fn load_new_readers_keys(
+        &mut self,
+        remote: &mut RemoteWorkspace,
+        chains: &AccountChains,
+        heads: &BTreeMap<Id, AccountHead>,
+    ) -> Result<(), SyncError> {
+        let (_, next) = self.heads_change(remote, chains, heads)?;
+        let recipient = self.credentials.keys.clone();
+        let device = recipient.device();
+        let before = remote.policy.head_snapshot();
+        let domains: Vec<Id> = next
+            .new_readers
+            .keys()
+            .filter(|domain| **domain != remote.domain && before.can_read(&device, domain))
+            .copied()
+            .collect();
+        for domain in domains {
+            self.load_restricted_key(remote, domain, &recipient).await?;
+        }
+        Ok(())
+    }
+
+    /// The `account_heads` change recording `heads`, signed by this device,
+    /// with the policy after it.
+    fn heads_change(
         &self,
         remote: &RemoteWorkspace,
         chains: &AccountChains,
         heads: &BTreeMap<Id, AccountHead>,
-    ) -> Result<Vec<RecordRef>, SyncError> {
+    ) -> Result<(Signed<PolicyChange>, Snapshot), SyncError> {
         let keys = &self.credentials.keys;
         let (revision, previous) = remote.policy.head();
         let change = Signed::sign(
@@ -447,11 +473,24 @@ impl SyncService {
             },
             keys.signing(),
         );
-        let before = remote.policy.head_snapshot();
         let next = remote
             .policy
             .check(&change, chains)
             .map_err(|e| SyncError::Check(e.client_code()))?;
+        Ok((change, next))
+    }
+
+    /// The records of [`Self::heads_change`]: the change, then a
+    /// current-epoch envelope for every card it brings into a domain the
+    /// device reads.
+    fn change_records(
+        &self,
+        remote: &RemoteWorkspace,
+        chains: &AccountChains,
+        heads: &BTreeMap<Id, AccountHead>,
+    ) -> Result<Vec<RecordRef>, SyncError> {
+        let (change, next) = self.heads_change(remote, chains, heads)?;
+        let before = remote.policy.head_snapshot();
         let mut records = vec![RecordRef::Policy(change)];
         records.extend(
             self.envelopes_for(remote, before, &next)?

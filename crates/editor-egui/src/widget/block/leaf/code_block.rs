@@ -97,10 +97,16 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        ui.painter().rect(
+        // Paint the opaque fill beneath `selection_shape` so selected text
+        // inside code blocks shows its highlight; keep the hairline border above.
+        self.block_bg_shapes.push(egui::Shape::rect_filled(
             rect,
             egui::CornerRadius::same(8),
             theme.muted(),
+        ));
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(8),
             Stroke::new(1_f32, theme.border()),
             egui::epaint::StrokeKind::Inside,
         );
@@ -215,10 +221,16 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        ui.painter().rect(
+        // Paint the opaque fill beneath `selection_shape` so selected text
+        // inside code blocks shows its highlight; keep the hairline border above.
+        self.block_bg_shapes.push(egui::Shape::rect_filled(
             rect,
             egui::CornerRadius::same(8),
             theme.muted(),
+        ));
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(8),
             Stroke::new(1_f32, theme.border()),
             egui::epaint::StrokeKind::Inside,
         );

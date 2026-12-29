@@ -31,6 +31,7 @@ use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge, section_card},
     icons,
     plugins::status_badge,
+    presses::Presses,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
@@ -1237,6 +1238,23 @@ pub(crate) fn alert(ui: &mut Ui, message: &str) {
 pub(crate) struct ToolPromptView {
     /// The run and the call the sheet asked about last frame.
     asking: Option<(String, String)>,
+    presses: Option<Presses>,
+}
+
+impl ToolPromptView {
+    /// Whether a key that goes down now answers the question that `app`
+    /// asks on the sheet.
+    pub(crate) fn counts_key(&self, ctx: &egui::Context, app: &App) -> bool {
+        app.approval_sheet().is_some_and(|prompt| {
+            self.presses
+                .is_some_and(|presses| presses.count_key(ctx, question(&prompt)))
+        })
+    }
+}
+
+/// The ID of the question `prompt` asks.
+fn question(prompt: &app_core::AiToolPrompt) -> Id {
+    Id::unique(("ai-question", &prompt.run, &prompt.call))
 }
 
 /// The tallest the sheet draws a call's details before they scroll.
@@ -1255,11 +1273,12 @@ const SHEET_AVATAR: f32 = 32.0;
 /// call's fields by their labels for people. Deny leads, focused, and
 /// Escape or a click outside the sheet denies. Allow allows this call
 /// once, and its menu allows it for the run, for an hour, for today or,
-/// when the Orb's file can hold it, always.
+/// when the Orb's file can hold it, always. A press meant for the question
+/// before this one answers nothing, as [`Presses`] says.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
     let lang = app.lang();
     let Some(prompt) = app.approval_sheet() else {
-        view.asking = None;
+        *view = ToolPromptView::default();
         return;
     };
     let asking = (prompt.run.clone(), prompt.call.clone());
@@ -1274,14 +1293,23 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         ui.bounded_scope(builder, |ui| {
             let inset = crate::theme::spacing(ui.ctx()).inset_page;
             ui.set_width(SHEET_WIDTH - inset * 2.0);
-            answer = sheet(ui, &prompt, opened, lang);
+            // Each question has its own buttons and its own menu.
+            ui.push_id(question(&prompt), |ui| {
+                answer = sheet(ui, &prompt, opened, lang);
+            });
         });
     });
     if answer.is_none() && crate::common::clicked_outside(&modal) {
         answer = Some(None);
     }
-    if let Some(scope) = answer {
-        // The call runs or stops as you answered either way; app-core logs
+    // The sheet covers the window, so only its question can change.
+    let presses = Presses::show(view.presses, ui.ctx(), question(&prompt));
+    view.presses = Some(presses);
+    if let Some(scope) = answer
+        && presses.count()
+    {
+        // The call runs or stops as you answered either way, unless nothing
+        // waits for it anymore, which app-core shows a notice about. It logs
         // an approval it couldn't keep for later calls.
         let _ = app.answer_ai_approval(&prompt, scope);
     }
@@ -1874,185 +1902,6 @@ fn allow_button(
 }
 
 /// What the Orb review sheet remembers between frames.
-#[derive(Default)]
-pub(crate) struct OrbReviewView {
-    /// The Orb the sheet showed last frame.
-    showing: Option<String>,
-}
-
-/// The title of the sheet that asks whether an Orb may run again.
-pub(crate) fn orb_review_title_in(title: &str, lang: Lang) -> String {
-    match lang {
-        Lang::En => format!("{title} is paused"),
-        Lang::Fr => format!("{title} est en pause"),
-        Lang::Es => format!("{title} está en pausa"),
-    }
-}
-
-/// The sheet that shows why an Orb waits for review and what changed in
-/// what it may do: the Orb's avatar beside "{Orb} is paused" and the
-/// reason, then a list of each change, a plus before each addition and a
-/// minus before each removal. It starts on Keep paused, and Escape or a
-/// click outside it keeps the Orb paused. Approve signs a grant on this
-/// device.
-pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
-    let lang = app.lang();
-    let Some(review) = app.orb_review() else {
-        view.showing = None;
-        return;
-    };
-    let opened = view.showing.as_deref() != Some(review.orb_id.as_str());
-    view.showing = Some(review.orb_id.clone());
-    let title = orb_review_title_in(&review.title, lang);
-    let mut answer = None;
-    let modal = crate::common::dialog(ui.ctx(), Id::unique("orb-review")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(&title);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(SHEET_WIDTH);
-            let badge = app_core::OrbBadge::new(
-                &review.orb_id,
-                &review.title,
-                review.avatar.as_deref(),
-                review.color.as_deref(),
-            );
-            review_header(ui, &badge, &title, &review.because);
-            if !review.changes.is_empty() {
-                ui.add_space(SPACE_12);
-                changes(ui, &review.changes, lang);
-            }
-            let pressed = crate::common::dialog_footer(
-                ui,
-                vec![
-                    Btn::new(lang.pick("Keep paused", "Garder en pause", "Mantener en pausa")),
-                    Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
-                        .variant(Variant::Default),
-                ],
-            );
-            if opened {
-                pressed[0].request_focus();
-            }
-            if pressed[0].clicked() {
-                answer = Some(false);
-            }
-            if pressed[1].clicked() {
-                answer = Some(true);
-            }
-        });
-    });
-    if answer.is_none() && crate::common::clicked_outside(&modal) {
-        answer = Some(false);
-    }
-    if let Some(approve) = answer {
-        // A review that no longer applies, as when the Orb went, just
-        // closes.
-        let _ = app.answer_orb_review(&review.orb_id, approve);
-    }
-}
-
-/// The review sheet's top: the Orb's avatar, then `title` over `under`.
-fn review_header(ui: &mut Ui, orb: &app_core::OrbBadge, title: &str, under: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = SPACE_12;
-        let (rect, _) = ui.allocate_exact_size(vec2(SHEET_AVATAR, SHEET_AVATAR), Sense::hover());
-        if ui.is_rect_visible(rect) {
-            crate::plugin_view::paint_avatar(
-                ui,
-                rect.center(),
-                SHEET_AVATAR / 2.0,
-                &orb.avatar,
-                Some(&orb.name),
-            );
-        }
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_4;
-            crate::common::dialog_title(ui, title);
-            if !under.trim().is_empty() {
-                crate::common::muted(ui, under);
-            }
-        });
-    });
-}
-
-/// What changed in what an Orb may do, as a bordered list: a plus before
-/// each addition, a minus before each removal.
-fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange], lang: Lang) {
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::List)
-        .accessibility_label(lang.pick("Changes", "Modifications", "Cambios"));
-    ui.bounded_scope(builder, |ui| {
-        section_card(ui.ctx())
-            .inner_margin(margin_xy(SPACE_16, SPACE_4))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                egui::ScrollArea::vertical()
-                    .id_salt("orb-review-changes")
-                    .max_height(TOOL_INPUT_HEIGHT)
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = SPACE_0;
-                        for (index, change) in changes.iter().enumerate() {
-                            if index > 0 {
-                                row_line(ui);
-                            }
-                            change_row(ui, change, lang);
-                        }
-                    });
-            });
-    });
-}
-
-/// The height of a change's line.
-const CHANGE_ROW: f32 = 44.0;
-
-/// One change: its sign and its words, as a list item.
-fn change_row(ui: &mut Ui, change: &app_core::grants::CapabilityChange, lang: Lang) {
-    let palette = Palette::of(ui.ctx());
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), CHANGE_ROW), Sense::hover());
-    let spoken = if change.added {
-        change.words.clone()
-    } else {
-        let words = &change.words;
-        match lang {
-            Lang::En => format!("Remove: {words}"),
-            Lang::Fr => format!("Retirer : {words}"),
-            Lang::Es => format!("Quitar: {words}"),
-        }
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(Role::ListItem, true, &spoken));
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let sign =
-            Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), vec2(14.0, 14.0));
-        let mid = sign.center();
-        let stroke = Stroke::new(1.3, palette.muted_foreground);
-        painter.line_segment(
-            [pos2(sign.left(), mid.y), pos2(sign.right(), mid.y)],
-            stroke,
-        );
-        if change.added {
-            painter.line_segment(
-                [pos2(mid.x, sign.top()), pos2(mid.x, sign.bottom())],
-                stroke,
-            );
-        }
-        let words = painter.layout_no_wrap(
-            change.words.clone(),
-            font(ui.ctx(), BODY_SIZE, Weight::Regular),
-            palette.foreground,
-        );
-        painter.galley(
-            pos2(
-                sign.right() + SPACE_12,
-                rect.center().y - words.size().y / 2.0,
-            ),
-            words,
-            palette.foreground,
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

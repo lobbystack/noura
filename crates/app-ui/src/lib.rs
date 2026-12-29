@@ -36,6 +36,7 @@ mod pdf_view;
 mod platform_metrics;
 mod plugin_view;
 mod plugins;
+mod presses;
 mod preview;
 mod rail;
 pub mod recording_canvas;
@@ -48,6 +49,7 @@ mod side_panel;
 mod speech;
 mod tab_bar;
 pub mod theme;
+mod toasts;
 mod tree;
 mod updates;
 mod waiting;
@@ -101,7 +103,6 @@ pub struct NouraUi {
     tool_prompt: ai::ToolPromptView,
     /// The workspace whose options menu is open in the switcher.
     switcher_options: Option<String>,
-    orb_review: ai::OrbReviewView,
     tab_bar: tab_bar::TabBarView,
     side_panel: side_panel::SidePanelView,
     palette: palette::PaletteView,
@@ -151,7 +152,6 @@ impl NouraUi {
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
             switcher_options: None,
-            orb_review: ai::OrbReviewView::default(),
             tab_bar: tab_bar::TabBarView::default(),
             side_panel: side_panel::SidePanelView::default(),
             palette: palette::PaletteView::default(),
@@ -497,6 +497,9 @@ impl NouraUi {
                 onboarding::flow::show_over_workspace(self, ui);
             }
         }
+        if !matches!(self.app.screen(), Screen::Loading) {
+            toasts::show(self, ui);
+        }
         // What waits for you sends no notification while a window you work
         // in shows it.
         if ui
@@ -516,7 +519,6 @@ impl NouraUi {
                 window_controls::show(ui, self.window, controls);
             }
         }
-        updates::restart_offer(ui, &mut self.app);
         let pass = plugin_view::Pass {
             window: self.window,
             frame: &self.plugin_frame,
@@ -531,7 +533,6 @@ impl NouraUi {
         );
         plugins::install_dialog(ui, &mut self.app, &mut self.plugin_install);
         ai::tool_prompt(ui, &mut self.app, &mut self.tool_prompt);
-        ai::orb_review(ui, &mut self.app, &mut self.orb_review);
         palette::show(ui, &mut self.app, &mut self.palette);
         share::dialog(ui, &mut self.app);
         note::unsaved_prompt(ui, &mut self.app);
@@ -539,8 +540,14 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
-        plugin_view::end_pass(ui.ctx(), self.window, &mut self.app);
-        plugin_view::close_left_popovers(ui.ctx(), self.window, &mut self.popovers, &mut self.app);
+        let views = plugin_view::end_pass(ui.ctx(), self.window, &mut self.app);
+        plugin_view::close_left_popovers(
+            ui.ctx(),
+            self.window,
+            &mut self.popovers,
+            &views,
+            &mut self.app,
+        );
         escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());
     }
@@ -609,6 +616,14 @@ impl NouraUi {
                 continue;
             }
             if escape::pressed(&event) {
+                let held = matches!(event, Event::Key { repeat: true, .. });
+                if !escape_kept
+                    && self.app.layers().first() == Some(&Layer::ToolPrompt)
+                    && (held || !self.tool_prompt.counts_key(&ctx, &self.app))
+                {
+                    // It was meant for what showed before this question.
+                    continue;
+                }
                 match (!escape_kept).then(|| self.app.escape()).flatten() {
                     Some(layer) => self.escaped(layer),
                     None => kept.push(event),
@@ -626,12 +641,12 @@ impl NouraUi {
                 _ => None,
             };
             // No command can take the Edit menu's Undo, so it goes here to
-            // the box you checked last, unless you're typing.
+            // what you did last, unless you're typing.
             if press.is_some_and(|press| undoes(&press, platform))
                 && !matches!(focus, Some(Area::Writing | Area::Note))
-                && self.app.can_undo_tick()
+                && self.app.can_undo()
             {
-                self.app.undo_tick();
+                self.app.undo();
                 continue;
             }
             let before = self.app.palette().map(|palette| palette.scope);

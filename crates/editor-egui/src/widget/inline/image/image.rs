@@ -347,6 +347,7 @@ impl<'ast> MdEdit {
                 url: url.to_string(),
                 wikilink: false,
                 new_tab: false,
+                from: None,
             }
         } else {
             Event::Select {
@@ -367,6 +368,7 @@ impl<'ast> MdEdit {
                     url: url.to_string(),
                     wikilink: false,
                     new_tab: true,
+                    from: None,
                 });
             } else {
                 self.request_focus(ui.ctx(), id);

@@ -20,7 +20,6 @@ use sync_protocol::types::Id;
 use super::WorkspaceSync;
 use super::capture::{SkipWhy, Skipped};
 use super::copies::file_name;
-use super::moves::MoveReview;
 use super::state::Local;
 
 /// Leave to count a file as gone.
@@ -59,13 +58,15 @@ pub(super) struct Look {
     unread: BTreeMap<Id, String>,
     /// Those of them that had no file ID, which would tell them later.
     no_id: BTreeSet<Id>,
+    /// The files that may have moved while the walk looked for them.
+    moving: BTreeSet<Id>,
 }
 
 impl Look {
     /// Leave to count `rid`'s file as gone, unless something unread may be
-    /// it.
+    /// it or it moved while the walk looked.
     pub(super) fn gone(&self, rid: &Id) -> Option<Gone> {
-        (!self.hidden.contains(rid)).then_some(Gone(()))
+        (!self.hidden.contains(rid) && !self.moving.contains(rid)).then_some(Gone(()))
     }
 
     /// Whether what sits at `path` says nothing about `rid`, whose own place
@@ -174,7 +175,10 @@ impl WorkspaceSync {
         listing: &SyncedListing,
         skipped: &[Skipped],
     ) -> Look {
-        let mut look = Look::default();
+        let mut look = Look {
+            moving: std::mem::take(&mut self.finding.moving),
+            ..Look::default()
+        };
         if before.objects.is_empty() && before.crossing.is_empty() {
             self.state.seen_unread.clear();
             self.state.missing.clear();
@@ -258,12 +262,10 @@ impl WorkspaceSync {
                 let mut waits = known;
                 waits.path.clone_from(&path);
                 self.state.crossing.insert(*rid, waits);
-                self.reviews.push(MoveReview {
-                    rid: *rid,
-                    path,
-                    target,
-                    people: self.audience_gain(from, target),
-                });
+                let gains = self.gains(Some(rid), &path, None, target);
+                if let Some(shown) = gains.question(&[]) {
+                    self.ask_about_move(*rid, &path, target, shown);
+                }
             }
         }
     }

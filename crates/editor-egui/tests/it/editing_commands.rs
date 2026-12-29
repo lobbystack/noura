@@ -605,3 +605,73 @@ fn editor_theme_overrides_follow_live_appearance_without_clobbering_visuals() {
     assert_eq!(ctx.get_lb_theme().neutral_bg(), dark.background);
     assert_eq!(ctx.get_lb_theme().muted(), dark.muted);
 }
+
+#[test]
+fn selection_highlight_paints_above_fenced_and_indented_code_block_backgrounds() {
+    use editor_egui::palette::ThemeExt as _;
+    use egui::Shape;
+
+    fn flatten_rects(shape: &Shape, out: &mut Vec<egui::Color32>) {
+        match shape {
+            Shape::Rect(rect) => out.push(rect.fill),
+            Shape::Vec(shapes) => {
+                for inner in shapes {
+                    flatten_rects(inner, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for (label, markdown, select_needle) in [
+        (
+            "fenced",
+            "Intro paragraph.\n\n```sh\necho hello world\n```\n",
+            "hello world",
+        ),
+        (
+            "indented",
+            "Intro paragraph.\n\n    echo indented world\n",
+            "indented world",
+        ),
+    ] {
+        let ctx = egui::Context::default();
+        editor_egui::register_font_system(&ctx, editor_egui::fonts::default_font_database());
+        ctx.set_theme(egui::Theme::Dark);
+        let theme = ctx.get_lb_theme();
+        let mut editor = Editor::new(&ctx, markdown, MdConfig::default());
+        let start = markdown.find(select_needle).expect("needle in markdown");
+        let end = start + select_needle.len();
+        editor.edit.renderer.buffer.current.selection = (Grapheme(start), Grapheme(end));
+        let mut output = egui::FullOutput::default();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(640.0, 480.0),
+                )),
+                ..Default::default()
+            };
+            output = ctx.run_ui(input, |ui| {
+                editor.show(ui);
+            });
+            output.textures_delta.clear();
+        }
+        let mut fills = Vec::new();
+        for clipped in &output.shapes {
+            flatten_rects(&clipped.shape, &mut fills);
+        }
+        let bg_idx = fills
+            .iter()
+            .position(|fill| *fill == theme.muted())
+            .unwrap_or_else(|| panic!("{label}: expected opaque code block bg fill in {fills:?}"));
+        let sel_idx = fills
+            .iter()
+            .position(|fill| *fill == theme.selection_bg())
+            .unwrap_or_else(|| panic!("{label}: expected selection_bg fill in {fills:?}"));
+        assert!(
+            bg_idx < sel_idx,
+            "{label}: code block background ({bg_idx}) must paint before selection highlight ({sel_idx})"
+        );
+    }
+}

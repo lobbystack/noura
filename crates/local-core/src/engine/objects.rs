@@ -618,8 +618,8 @@ impl WorkspaceEngine {
             .parent()
             .map_or(Ok(()), |parent| create_folders(parent, "object_move"))
             .and_then(|()| {
-                std::fs::rename(&source, &destination_path)
-                    .map_err(|error| CoreError::io(error, "object_move", Some(destination)))
+                let paths = [old.as_str(), destination];
+                self.rename_waiting(&source, &destination_path, paths, "object_move")
             });
         if let Err(error) = moved {
             self.forget_own_write(&old);
@@ -759,6 +759,7 @@ impl WorkspaceEngine {
                 self.unlog_change(logged);
             },
         )?;
+        self.wrote_typed(&object.relative_path);
         // The file names the object and the parser reads the body's line
         // breaks as LF. Index and return what the file now says, so a
         // client's next save starts from it instead of conflicting with it.
@@ -1061,6 +1062,48 @@ fn check_schema(object: &mut WorkspaceObject, schemas: &ObjectTypeRegistry) -> R
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    /// Noura needs a time there, so it reads one that isn't text as
+    /// unknown. The change sets `updated`, as every change does, and nothing
+    /// sets `created` again.
+    #[test]
+    fn changing_a_property_keeps_a_created_that_isnt_text() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let id = "event_01jbcdefghjkmnpqrstvwxyz1a";
+        std::fs::write(
+            workspace.path().join("Rowing.md"),
+            format!("---\nid: {id}\ntype: event\ncreated: 20261001\nupdated: 3\n---\nAt six.\n"),
+        )
+        .unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let read = engine.read_object(id).unwrap();
+        assert_eq!((&read.created, &read.updated), (&None, &None));
+        let patch = |revision: String, start: &str| ObjectPatch {
+            title: None,
+            body: None,
+            properties: BTreeMap::from([("start".into(), start.into())]),
+            remove_properties: Vec::new(),
+            expected_revision: revision,
+        };
+
+        let once = engine
+            .update_object_checked(id, patch(read.revision, "2026-10-21"), &Default::default())
+            .unwrap();
+        let twice = engine
+            .update_object_at("Rowing.md", patch(once.revision, "2026-10-22"))
+            .unwrap();
+        assert_eq!(twice.value.created, None);
+        let updated = twice.value.updated.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join("Rowing.md")).unwrap(),
+            format!(
+                "---\nid: {id}\ntype: event\nstart: 2026-10-22\ncreated: 20261001\n\
+                 updated: {updated}\n---\nAt six.\n"
+            )
+        );
+    }
 
     #[test]
     fn a_task_keeps_its_properties_as_written_without_a_plugins_schema() {

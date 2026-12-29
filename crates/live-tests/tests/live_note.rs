@@ -10,6 +10,8 @@ mod support;
 #[path = "../../app-core/tests/it/sync_support/mod.rs"]
 mod sync_support;
 
+#[path = "live_note/chats.rs"]
+mod chats;
 #[path = "live_note/film.rs"]
 mod film;
 #[path = "live_note/link.rs"]
@@ -18,6 +20,8 @@ mod link;
 mod loss;
 #[path = "live_note/mixed.rs"]
 mod mixed;
+#[path = "live_note/restricted.rs"]
+mod restricted;
 #[path = "live_note/smooth.rs"]
 mod smooth;
 
@@ -48,7 +52,7 @@ const WAIT: Duration = Duration::from_secs(60);
 
 /// One computer: its window and the account behind it.
 struct Computer {
-    harness: Ui,
+    harness: Box<Ui>,
     account: Arc<LiveAccount>,
     folder: PathBuf,
 }
@@ -118,10 +122,10 @@ impl Computer {
             app.set_members_backend(backend.clone());
             app.set_folder_sync_backend(backend);
         };
-        let mut harness = match film::theme() {
+        let mut harness = Box::new(match film::theme() {
             Some(theme) => film::window(app_data, theme, register),
             None => harness_for(app_data, Platform::Windows, register),
-        };
+        });
         harness.run_steps(3);
         Self {
             harness,

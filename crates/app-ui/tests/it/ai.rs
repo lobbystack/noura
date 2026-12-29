@@ -5,7 +5,7 @@
 //! provider form labels each field and hides the key, and each model's
 //! switch turns it on and off.
 
-use crate::support;
+use crate::{own_object, support};
 use std::{
     future::Future,
     pin::Pin,
@@ -22,14 +22,14 @@ use app_core::{
         AiToolCall, ResolvedAiStreamRequest, Result,
     },
 };
-use egui::{Key, accesskit::Role};
+use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::{Ui, focused, open_page},
     plugins::{self, CHAT, ORBS, TRANSCRIPTION},
-    press, set_up_provider, settle, wait_until,
+    press, press_with, set_up_provider, settle, wait_until,
 };
 
 /// The chat message box.
@@ -388,11 +388,9 @@ fn an_unsent_message_stays_in_its_chat_and_a_new_chat_keeps_its_own_once_it_star
     assert_eq!(written(harness), "Which pots?");
 }
 
-#[test]
-fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
-    let Some(mut opened) = opened() else {
-        return;
-    };
+/// A workspace with one chat, whose answer you stopped, and the chat's title.
+fn chatted() -> Option<(Opened, String)> {
+    let mut opened = opened()?;
     let harness = &mut opened.harness;
     send(harness, "When do seeds sprout?");
     wait_until(harness, |harness| {
@@ -412,8 +410,51 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
                 .is_some()
             && !labels_of(harness, chats()).is_empty()
     });
-    let title = labels_of(harness, chats());
+    let mut title = labels_of(harness, chats());
     assert_eq!(title.len(), 1, "{title:?}");
+    let title = title.remove(0);
+    Some((opened, title))
+}
+
+/// With one window, a chat's name you still type is saved however you leave.
+#[test]
+fn a_chats_name_you_still_type_is_saved_however_you_leave() {
+    for goes in own_object::ways_out() {
+        let Some((mut opened, title)) = chatted() else {
+            return;
+        };
+        let folder = opened._folders.1.path().join("Garden");
+        let harness = &mut opened.harness;
+        harness
+            .get_by_role_and_label(Role::ListBox, "Chats")
+            .get_by_role_and_label(Role::ListBoxOption, &title)
+            .click_secondary();
+        settle(harness);
+        harness
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Rename")
+            .click();
+        settle(harness);
+        press_with(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text("Sowing dates".to_owned()));
+        settle(harness);
+        own_object::go_with_a_name(harness, goes, "chat", || {
+            own_object::contents(&folder).iter().any(|(path, text)| {
+                path.to_string_lossy().contains("Sowing dates")
+                    || String::from_utf8_lossy(text).contains("Sowing dates")
+            })
+        });
+    }
+}
+
+#[test]
+fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
+    let Some((mut opened, title)) = chatted() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let chats = || (Role::ListBox, "Chats");
+    let title = [title];
 
     // Sidebar rows omit the trailing More actions button; right-click opens the menu.
     harness
@@ -449,7 +490,33 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         labels_of(harness, chats()) == [renamed.clone()]
     });
 
-    // Remove after 30 days, from a right-click, says so over the thread.
+    // A name you still type is saved as you open another page.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Chat options")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Chat name")
+        .type_text(" again");
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Files").click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Link, "Chat").click();
+    let renamed = format!("{renamed} again");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(chats().0, chats().1)
+            .is_some()
+            && labels_of(harness, chats()) == [renamed.clone()]
+    });
+
+    // Remove after 30 days, from a right-click.
     harness
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
@@ -469,11 +536,20 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
+    // The menu then offers only to keep it.
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
+        .click_secondary();
+    settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+            .get_by_label("Chat options")
+            .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
+            .accesskit_node()
+            .is_disabled()
     });
+    press(harness, Key::Escape);
 
     // New chat opens an empty thread, and selecting the renamed chat brings it back.
     harness
@@ -489,9 +565,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        harness
-            .query_by_label("This chat moves to the trash 30 days after it started.")
-            .is_some()
+        all_labels(harness).contains(&"Stopped.".to_owned())
     });
 }
 
@@ -2123,7 +2197,7 @@ impl AiStreamer for Stopped {
 }
 
 #[test]
-fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
+fn a_model_that_isn_t_running_is_named_and_your_next_message_asks_it() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -2131,29 +2205,123 @@ fn a_model_that_isn_t_running_is_named_and_try_again_asks_it_once_it_runs() {
     let harness = &mut opened.harness;
     harness.state_mut().app_mut().set_ai_client(model.clone());
     send(harness, "When do beans sprout?");
-    wait_until(harness, |harness| {
+    let said = "Ollama isn't running on this computer, so start it before your next message.";
+    let said_once = |harness: &Ui| {
+        let labels = all_labels(harness);
+        labels.iter().filter(|label| label.contains(said)).count() == 1
+    };
+    wait_until(harness, said_once);
+    assert!(
         harness
             .query_by_role_and_label(Role::Button, "Try again")
-            .is_some()
-    });
-    let said = "Ollama isn't running on this computer, so start it and try again.";
-    let labels = all_labels(harness);
-    assert_eq!(
-        labels.iter().filter(|label| label.contains(said)).count(),
-        1,
-        "{labels:?}"
+            .is_none()
     );
 
     model.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try again")
-        .click();
+    send(harness, "And now?");
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"In April.".to_owned())
-            && harness
-                .query_by_role_and_label(Role::Button, "Try again")
-                .is_none()
     });
+    // The failed answer is history now, so it only says what happened.
+    let past = "Ollama wasn't running on this computer.";
+    let labels = all_labels(harness);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|label| label.contains("Ollama"))
+            .count(),
+        1,
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label.contains(past)),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("before your next message")),
+        "{labels:?}"
+    );
+}
+
+/// A model that refuses with `code` until switched to work.
+struct Refuses {
+    code: &'static str,
+    working: AtomicBool,
+}
+
+impl AiStreamer for Refuses {
+    fn stream(
+        &self,
+        _: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let working = self.working.load(Ordering::SeqCst);
+        let code = self.code;
+        Box::pin(async move {
+            if !working {
+                return Err(app_core::ai_client::CoreError::new(
+                    code,
+                    app_core::ai_client::ErrorCategory::Provider,
+                    "The provider refused the request",
+                    "ai_stream",
+                ));
+            }
+            let events = vec![
+                Ok(AiProviderStreamEvent::TextDelta("In April.".to_owned())),
+                Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                }),
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// The answer that just failed says what to do and links to Manage usage;
+/// once another answer follows, it only says what happened.
+#[test]
+fn a_live_failed_message_keeps_its_next_step_and_link_but_history_only_says_what_happened() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let model = Arc::new(Refuses {
+        code: "provider_plan_limit",
+        working: AtomicBool::new(false),
+    });
+    harness.state_mut().app_mut().set_ai_client(model.clone());
+    send(harness, "Plan the beds.");
+    let live = "Noura used its share of your ChatGPT plan, so check Manage usage below.";
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&live.to_owned())
+    });
+    harness.get_by_role_and_label(Role::Link, "Manage usage");
+
+    model.working.store(true, Ordering::SeqCst);
+    send(harness, "And now?");
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"In April.".to_owned())
+    });
+    let labels = all_labels(harness);
+    assert!(
+        labels.contains(&"Noura used its share of your ChatGPT plan.".to_owned()),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains("Manage usage") || label.contains("below")),
+        "{labels:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Manage usage")
+            .is_none()
+    );
 }
 
 #[test]

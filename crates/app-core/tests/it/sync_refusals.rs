@@ -10,6 +10,7 @@ use app_core::sync::members::MemberChange;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::text::Entered;
 use app_core::sync::workspace::{SkipWhy, WorkspaceSync};
+use editor_core::text_mode::{CollabDocument as _, Utf16Splice};
 use sync_protocol::codec::{Bytes, Encode, Text};
 use sync_protocol::messages::{ErrorBody, PushFailureDetail};
 use sync_protocol::records::Role;
@@ -484,4 +485,39 @@ async fn a_delete_that_lost_every_cover_waits_for_your_choice() {
     both_rounds(&mut pair).await;
     assert_eq!(pair.sync_b.status().conflicts, 0);
     assert!(!pair.b.path(PLAN).exists());
+}
+
+/// A save that sync goes on after puts no words in the file that this device
+/// can't sign, and says they aren't on disk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_a_viewer_typed_count_as_not_saved() {
+    let mut team = Team::start().await;
+    let (_, document) = team.ben_sync.open_text(PLAN).expect("the note opens");
+    let mut document = document.expect("the document");
+    team.ben_round().await;
+    let mut type_first = |words: &str| {
+        let splice = Utf16Splice {
+            start: 0,
+            removed: 0,
+            inserted: words.into(),
+        };
+        document.edit(vec![splice], true);
+    };
+    type_first("signed ");
+    assert!(team.ben_sync.sign_typing(), "an editor's words are saved");
+    assert_eq!(team.ben_folder.files()[PLAN], b"signed # Plan\n");
+
+    team.ana_round().await;
+    team.set_ben(Role::Viewer).await;
+    team.ben_round().await;
+    assert!(team.ben_sync.sign_typing(), "nothing new waits");
+    type_first("held ");
+    assert!(!team.ben_sync.sign_typing(), "a viewer signs nothing");
+    assert_eq!(team.ben_folder.files()[PLAN], b"signed # Plan\n");
+
+    // The window learns what the file has, so it saves the rest itself.
+    team.ben_round().await;
+    let left = team.ben_sync.take_left_notes();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].body, "signed # Plan\n");
 }

@@ -86,6 +86,11 @@ impl Known {
         &self.list.files
     }
 
+    /// Each domain with its folder.
+    pub(super) fn folders(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.list.folders.iter()
+    }
+
     pub(super) fn folder(&self, domain: &str) -> Option<String> {
         self.list.folders.get(domain).cloned()
     }
@@ -124,7 +129,7 @@ impl WorkspaceEngine {
         let written = serde_json::to_vec(&now.list)
             .map_err(|error| error.to_string())
             .and_then(|bytes| {
-                create_folders(&self.root.join(".noura"), OPERATION)
+                create_folders_in(&self.root, &self.root.join(".noura"), OPERATION)
                     .and_then(|()| {
                         atomic_write(&self.root, Path::new(KEPT_FILE), &bytes, OPERATION)
                     })

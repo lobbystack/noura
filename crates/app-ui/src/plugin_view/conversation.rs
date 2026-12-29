@@ -12,9 +12,9 @@ use app_core::{Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKi
 use std::{borrow::Cow, sync::Arc};
 
 use egui::{
-    Align, Color32, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Pos2, Rect,
-    RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
-    pos2, scroll_area, text::LayoutJob, vec2,
+    Align, Align2, Color32, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers,
+    Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
+    accesskit::Role, pos2, scroll_area, text::LayoutJob, vec2,
 };
 
 mod footer;
@@ -85,6 +85,8 @@ struct Held {
     end: f32,
     /// Whether it kept to its end last frame.
     kept: bool,
+    /// The waiting item IDs shown inline last frame.
+    waiting_ids: Vec<String>,
 }
 
 /// The part of `page`, the room inside the page's 24-point margins, that a
@@ -136,9 +138,35 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         .accessibility_label(label);
     let mut log = ui.new_child(builder);
     log.set_node_bounds(rect);
+    let (waiting_scope, inline_waiting, answered, unread_divider) = match kit.place {
+        super::Place::Page(page @ (app_core::CHAT_PAGE | app_core::ORBS_PAGE))
+            if node.id == "conversation" =>
+        {
+            let scope = kit.app.waiting_scope(page);
+            let (items, answered, unread_divider) = match &scope {
+                app_core::WaitingScope::In(to) => (
+                    crate::waiting::inline_items(kit.app, &scope),
+                    kit.app.answered_choices(to),
+                    kit.app.unread_divider(to),
+                ),
+                app_core::WaitingScope::All => (Vec::new(), Vec::new(), None),
+            };
+            (Some(scope), items, answered, unread_divider)
+        }
+        _ => (None, Vec::new(), Vec::new(), None),
+    };
+    if let Some(scope) = &waiting_scope {
+        crate::waiting::note_drawn(ui, scope);
+    }
+    let waiting_ids: Vec<String> = inline_waiting.iter().map(|item| item.id.clone()).collect();
+    let new_waiting = waiting_ids.iter().any(|id| !held.waiting_ids.contains(id));
+    if new_waiting && held.kept {
+        held.to_end = true;
+    }
     let empty = body
         .iter()
-        .all(|child| matches!(child.kind, ViewKind::Empty { .. }));
+        .all(|child| matches!(child.kind, ViewKind::Empty { .. }))
+        && inline_waiting.is_empty();
     if empty && composer.is_none() {
         let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + column, rect.bottom()));
         let mut column_ui = log.new_child(
@@ -217,6 +245,7 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
                 &mut log,
                 node,
                 body,
+                (&inline_waiting, &answered, unread_divider.as_deref()),
                 (messages, left, column),
                 &mut held,
                 kit,
@@ -225,6 +254,7 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
     }
     kit.quiet = quiet;
     held.first = first(body);
+    held.waiting_ids = waiting_ids;
     ui.data_mut(|data| data.insert_temp(held_id, held));
 }
 
@@ -244,6 +274,11 @@ fn messages_area(
     ui: &mut Ui,
     node: &ViewNode,
     body: &[ViewNode],
+    (inline_waiting, answered, unread_divider): (
+        &[app_core::WaitingItem],
+        &[app_core::AnsweredChoice],
+        Option<&str>,
+    ),
     (area, left, column): (Rect, f32, f32),
     held: &mut Held,
     kit: &mut Kit,
@@ -306,7 +341,18 @@ fn messages_area(
             |ui| {
                 ui.set_width(column);
                 ui.spacing_mut().item_spacing.y = ROWS;
-                draw_rows(ui, body, &mut rows, &mut held.leaving, kit);
+                draw_rows(
+                    ui,
+                    body,
+                    answered,
+                    unread_divider,
+                    &mut rows,
+                    &mut held.leaving,
+                    kit,
+                );
+                if !inline_waiting.is_empty() {
+                    crate::waiting::inline_list(ui, kit.app, inline_waiting);
+                }
             },
         );
         ui.add_space(SPACE_24 + shift);
@@ -490,7 +536,7 @@ fn blocks(ui: &mut Ui, nodes: &[ViewNode], id: Id, kit: &mut Kit) {
     let motion = kit.motion;
     let space = ui.spacing().item_spacing.y;
     rows.begin(ui, space, groups(nodes).map(|group| group[0].id.as_str()));
-    draw_rows(ui, nodes, &mut rows, &mut None, kit);
+    draw_rows(ui, nodes, &[], None, &mut rows, &mut None, kit);
     kit.motion = Motion {
         moves: kit.motion.moves,
         ..motion
@@ -546,11 +592,45 @@ impl Skips {
     }
 }
 
+/// Subtle `——— Unread ———` divider rendered before the first message that
+/// arrived while this conversation was not open.
+fn unread_divider_row(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
+    let palette = Palette::of(ui.ctx());
+    let label = lang.pick("Unread", "Non lus", "No leídos");
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+        palette.muted_foreground,
+    );
+    let text_rect = Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size());
+    let y = rect.center().y;
+    let stroke = Stroke::new(HAIRLINE, palette.border);
+    let left_end = (text_rect.left() - SPACE_12).max(rect.left());
+    let right_start = (text_rect.right() + SPACE_12).min(rect.right());
+    if left_end > rect.left() {
+        painter.hline(rect.left()..=left_end, y, stroke);
+    }
+    if right_start < rect.right() {
+        painter.hline(right_start..=rect.right(), y, stroke);
+    }
+    painter.galley(text_rect.min, galley, palette.muted_foreground);
+}
+
 /// `nodes` top to bottom, with more room around your messages and each run
 /// of buttons on one row.
 fn draw_rows(
     ui: &mut Ui,
     nodes: &[ViewNode],
+    answered: &[app_core::AnsweredChoice],
+    unread_divider: Option<&str>,
     rows: &mut Rows,
     leaving: &mut Option<Leaving>,
     kit: &mut Kit,
@@ -573,8 +653,32 @@ fn draw_rows(
         .map(|node| node.id.as_str());
     let skips = skips(ui);
     let mut last: Option<&ViewNode> = None;
+    let mut drew_unread = false;
     for group in groups(nodes) {
         let node = &group[0];
+        if !drew_unread && unread_divider.is_some_and(|id| group.iter().any(|item| item.id == id)) {
+            unread_divider_row(ui);
+            drew_unread = true;
+        }
+        if group.len() == 1
+            && matches!(
+                node.kind,
+                ViewKind::Message {
+                    author: MessageAuthor::You,
+                    ..
+                }
+            )
+            && answered.iter().any(|item| item.user_message_id == node.id)
+        {
+            continue;
+        }
+        let settled_choice = if group.len() == 1 && matches!(node.kind, ViewKind::Markdown(_)) {
+            node.id
+                .strip_suffix("-question")
+                .and_then(|ask_id| answered.iter().find(|item| item.ask_message_id == ask_id))
+        } else {
+            None
+        };
         let is_message = matches!(node.kind, ViewKind::Message { .. });
         let gone = leaving.as_mut().is_some_and(|leaving| {
             leaving.after.as_deref() == last.map(|last| last.id.as_str())
@@ -617,6 +721,8 @@ fn draw_rows(
             kit.motion.grows = false;
             if let Some(size) = skipped {
                 ui.allocate_space(size);
+            } else if let Some(choice) = settled_choice {
+                crate::waiting::answered_choice_card(ui, choice, ui.available_width());
             } else if let [node] = group {
                 super::node(ui, node, kit);
                 if yours(node) {
@@ -1026,6 +1132,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 });
             });
+        crate::toasts::keep_off(ui.ctx(), frame.response.rect);
         draft.menu(ui, text_id, frame.response.rect, kit);
         if focused {
             ui.painter().rect_stroke(
@@ -1042,7 +1149,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if send {
         let mut fields = vec![Field {
             node: node.id.clone(),
-            value: InputValue::Multiline(draft.send(ui.ctx())),
+            value: InputValue::Multiline(draft.send(ui.ctx(), kit.app)),
         }];
         let mut whole = true;
         form::inputs(ui, node, kit, &mut fields, &mut whole);
@@ -1510,6 +1617,8 @@ mod tests {
                 place: Place::Page("chat"),
                 app: &mut app,
                 events: Vec::new(),
+                overs: Vec::new(),
+                moves: Vec::new(),
                 link_to_confirm: None,
                 entered: false,
                 depth: 0,

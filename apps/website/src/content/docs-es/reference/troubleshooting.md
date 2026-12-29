@@ -87,7 +87,7 @@ Los fallos de voz y atajos globales suelen deberse a modelos ausentes, permisos 
 - **El dictado no arranca**: abre **Ajustes > Complementos > Dictado** y comprueba que al menos un modelo aparezca seleccionado bajo **En este equipo**.
 - **Atajo rechazado o ignorado**: en **Ajustes > Complementos > Dictado**, busca **Estas teclas no se pudieron registrar. Elige otras.** y elige una combinación que no use ya tu sistema operativo.
 - **Atajos en Wayland**: acepta el aviso del portal GlobalShortcuts del escritorio, o asigna `noura --toggle-dictation` (o `noura --shortcut transcription/transcription`) en los ajustes de atajos del entorno.
-- **El texto no se pega en otra aplicación**: en macOS, activa el permiso **Accessibility** para Noura en Ajustes del Sistema. En Linux Wayland, instala `wtype`, `dotool` o `ydotool`. Para aplicaciones que bloquean el portapapeles, cambia el método de pegado a **Escritura**.
+- **El texto no se pega en otra aplicación**: en macOS, activa el permiso **Accessibility** para Noura en Ajustes del Sistema. En Linux Wayland, instala `wtype`, `dotool` o `ydotool`.
 - **Sin audio del sistema en Linux**: comprueba que tu servidor de sonido exponga una fuente de monitor predeterminada para captura en bucle (*loopback*).
 
 ## Corregir errores de proveedores de IA y MCP
@@ -97,7 +97,7 @@ Revisa credenciales y configuración local cuando el chat de IA o herramientas e
 - **Error de autenticación o facturación**: los errores del proveedor se muestran en una frase clara y el código técnico queda en los registros locales. Vuelve a guardar tu clave en **Ajustes > Complementos > Chat**, o comprueba tu saldo y estado del plan ChatGPT Plus/Pro.
 - **Ollama inaccesible**: confirma que Ollama está en ejecución en local y acepta peticiones en `http://localhost:11434/v1/` (o actualiza **Dirección** bajo **Local o personalizado**).
 - **Orb en pausa**: editar fuera de Noura las herramientas o disparadores permitidos de un Orb lo pausa hasta que apruebes el cambio en el cuadro de revisión.
-- **Fallo de conexión MCP**: abre **Ajustes > Herramientas externas** y pulsa **Probar conexión** para verificar la ruta del binario `noura mcp` y el argumento `--workspace`.
+- **Fallo de conexión MCP**: abre **Ajustes > Otras apps de IA** y pulsa **Probar conexión** para verificar la ruta del binario `noura mcp` y el argumento `--workspace`.
 
 ## Siguientes pasos
 

@@ -2,7 +2,7 @@
 //! it, the deadline and memory cap of each call, and calls into its
 //! exports. [`crate::RunningPlugin`] starts a new store after a call fails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,7 @@ mod bindings {
 }
 
 use bindings::Plugin;
+pub use bindings::exports::noura::plugin::calendar_changes::EntryChange;
 pub use bindings::exports::noura::plugin::commands::Command;
 pub use bindings::exports::noura::plugin::inbox::Section as InboxSection;
 pub use bindings::exports::noura::plugin::kernel_events::{
@@ -43,9 +44,10 @@ pub use bindings::exports::noura::plugin::tools::{
 };
 pub use bindings::exports::noura::plugin::view::Page;
 use bindings::exports::noura::plugin::{
-    commands as commands_export, config_events as config_events_export, inbox as inbox_export,
-    kernel_events as events_export, object_types as types_export, settings as settings_export,
-    tools as tools_export, view as view_export,
+    calendar_changes as calendar_changes_export, commands as commands_export,
+    config_events as config_events_export, inbox as inbox_export, kernel_events as events_export,
+    object_types as types_export, settings as settings_export, tools as tools_export,
+    view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
     Attachment as AiAttachment, AttachmentKind as AiAttachmentKind, ChangeKind as AiChangeKind,
@@ -1710,6 +1712,16 @@ fn wit_error(error: ServiceError) -> types::Error {
     }
 }
 
+/// Why the plugin says it couldn't do what you did, as Noura tells apart.
+fn service_error(error: types::Error) -> ServiceError {
+    match error {
+        types::Error::NotFound(what) => ServiceError::NotFound(what),
+        types::Error::RevisionConflict(id) => ServiceError::RevisionConflict(id),
+        types::Error::IdentityConflict(id) => ServiceError::IdentityConflict(id),
+        other => ServiceError::Failed(format!("{other:?}")),
+    }
+}
+
 /// A refused or failed network request as the plugin sees it. The web
 /// access boundary's messages hold no raw system details.
 fn network_error(error: CoreError) -> types::Error {
@@ -1730,6 +1742,7 @@ fn network_error(error: CoreError) -> types::Error {
 struct Exports {
     events: Option<events_export::Guest>,
     config_events: Option<config_events_export::Guest>,
+    calendar_changes: Option<calendar_changes_export::Guest>,
     view: Option<view_export::Guest>,
     object_types: Option<types_export::Guest>,
     commands: Option<commands_export::Guest>,
@@ -1918,56 +1931,63 @@ impl PluginInstance {
             Ok(Exports {
                 events: export!(
                     events_export,
-                    "noura:plugin/kernel-events@0.1.1",
+                    "noura:plugin/kernel-events@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 config_events: export!(
                     config_events_export,
-                    "noura:plugin/config-events@0.1.1",
+                    "noura:plugin/config-events@0.1.2",
+                    &pre,
+                    store,
+                    &instance
+                ),
+                calendar_changes: export!(
+                    calendar_changes_export,
+                    "noura:plugin/calendar-changes@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 view: export!(
                     view_export,
-                    "noura:plugin/view@0.1.1",
+                    "noura:plugin/view@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 object_types: export!(
                     types_export,
-                    "noura:plugin/object-types@0.1.1",
+                    "noura:plugin/object-types@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 commands: export!(
                     commands_export,
-                    "noura:plugin/commands@0.1.1",
+                    "noura:plugin/commands@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 inbox: export!(
                     inbox_export,
-                    "noura:plugin/inbox@0.1.1",
+                    "noura:plugin/inbox@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 settings: export!(
                     settings_export,
-                    "noura:plugin/settings@0.1.1",
+                    "noura:plugin/settings@0.1.2",
                     &pre,
                     store,
                     &instance
                 ),
                 tools: export!(
                     tools_export,
-                    "noura:plugin/tools@0.1.1",
+                    "noura:plugin/tools@0.1.2",
                     &pre,
                     store,
                     &instance
@@ -2025,7 +2045,61 @@ impl PluginInstance {
             icons: std::mem::take(&mut state.icons),
             graph: state.graph.take(),
             redraw_after: state.redraw_after.take(),
+            changeable: HashSet::new(),
         })
+    }
+
+    /// The entries you can move in the calendar grids among `nodes`, which
+    /// the plugin drew on its page `page`, by node ID. A plugin that
+    /// doesn't export `calendar-changes` has none.
+    pub(crate) fn changeable_entries(
+        &mut self,
+        page: &str,
+        nodes: &[Node],
+    ) -> Result<HashSet<String>, PluginError> {
+        let Some(changes) = self.exports.calendar_changes.clone() else {
+            return Ok(HashSet::new());
+        };
+        let mut entries = HashSet::new();
+        for grid in nodes {
+            if !matches!(grid.kind, NodeKind::Calendar(_)) {
+                continue;
+            }
+            let named = changes
+                .call_changeable(&mut self.store, page, &grid.id)
+                .map_err(|error| self.failed(&error))?;
+            // A name of another grid's entry counts for none.
+            let named: HashSet<String> = named.into_iter().collect();
+            entries.extend(
+                grid.children
+                    .iter()
+                    .filter_map(|&child| nodes.get(child as usize))
+                    .filter(|entry| named.contains(&entry.id))
+                    .map(|entry| entry.id.clone()),
+            );
+        }
+        Ok(entries)
+    }
+
+    /// Tell the plugin you moved an entry of a calendar grid on its page
+    /// `page`. The inner error is the plugin's own answer.
+    pub(crate) fn change_entry(
+        &mut self,
+        page: &str,
+        change: &EntryChange,
+    ) -> Result<Result<(), ServiceError>, PluginError> {
+        self.needs("views")?;
+        let changes = self
+            .exports
+            .calendar_changes
+            .clone()
+            .ok_or(PluginError::NotExported {
+                interface: "noura:plugin/calendar-changes",
+            })?;
+        changes
+            .call_changed(&mut self.store, page, change)
+            .map(|answer| answer.map_err(service_error))
+            .map_err(|error| self.failed(&error))
     }
 
     /// Fails unless the plugin holds `capability`.

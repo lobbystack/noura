@@ -116,6 +116,7 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed a new ignore list.
         let _changes = self.hold_changes();
         let guard = self.write_lock("manifest_update")?;
+        self.ensure_there()?;
         let current_bytes = self.read_manifest_bytes()?;
         let mut manifest = parse_workspace_manifest(&current_bytes, "manifest_update")?;
         let edited = input
@@ -247,7 +248,9 @@ impl WorkspaceEngine {
     /// and notify listeners with the same event an application mutation
     /// emits, so runtimes re-sync from the authoritative file. An
     /// unreadable or invalid file keeps the last known-good snapshot — a
-    /// hand edit can be caught mid-save — until a later event resyncs.
+    /// hand edit can be caught mid-save — until a later event resyncs. So
+    /// does the file of another workspace that took this one's place: with
+    /// its ID, its files would count as this workspace's.
     fn apply_external_manifest(&self) -> Result<()> {
         // Serialize with manifest_update: the file must not change under a
         // read-modify-write while the watcher is adopting it.
@@ -261,7 +264,7 @@ impl WorkspaceEngine {
                 .manifest
                 .write()
                 .unwrap_or_else(|error| error.into_inner());
-            if *current == manifest {
+            if *current == manifest || current.id != manifest.id {
                 return Ok(());
             }
             let ignore_changed = current.ignore != manifest.ignore;
@@ -583,6 +586,34 @@ mod tests {
                 .iter()
                 .any(|event| event.event_type == "workspace:manifest-updated")
         );
+    }
+
+    #[test]
+    fn another_workspace_in_its_place_is_neither_taken_over_nor_changed() {
+        let workspace = tempdir().unwrap();
+        let other = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        drop(WorkspaceEngine::create_with_app_data(other.path(), app_data.path()).unwrap());
+        let before = engine.manifest();
+        let manifest_path = engine.root().join(WORKSPACE_MANIFEST_PATH);
+        std::fs::copy(other.path().join(WORKSPACE_MANIFEST_PATH), &manifest_path).unwrap();
+        let theirs = std::fs::read(&manifest_path).unwrap();
+
+        engine
+            .process_external_changes(vec![manifest_path.clone()])
+            .unwrap();
+        let error = engine
+            .manifest_update(ManifestUpdateInput {
+                enabled_plugins: Some(Vec::new()),
+                ..Default::default()
+            })
+            .unwrap_err();
+
+        assert_eq!(error.code, "workspace_folder_missing");
+        assert_eq!(engine.manifest(), before);
+        assert_eq!(std::fs::read(&manifest_path).unwrap(), theirs);
     }
 
     #[test]

@@ -319,7 +319,7 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     let mut lines = Vec::new();
     if has("bash") {
         lines.push(
-            "- Use `bash` to run scripts and CLIs (including browser CLIs). To look through the workspace, use `read`, `list` and `search`: a command may wait for the person's approval, and those don't.",
+            "- Use `bash` for scripts and CLIs (including browser CLIs); use `read`, `list` and `search` for workspace files: they don't wait for approval.",
         );
     } else if has("list") || has("search") {
         lines.push("- Use `list` and `search` to browse and find workspace files.");
@@ -331,12 +331,17 @@ fn guidelines_section(tools: &[AiToolDefinition]) -> String {
     }
     if has("install_plugin") {
         lines.push(
-            "- When the person asks for something they'll come back to and use, such as a tracker, a timer, a board, a calculator or a dashboard, build a plugin, even if they don't say plugin: follow `noura-docs://plugins/README.md`, then install it with `install_plugin`. Content they need once, such as a packing list, a plan, a summary or a checklist, is a note, and things to do are tasks. When it could be either, such as a reading list, ask once which one they want, or write the note and offer the plugin in one short sentence.",
+            "- For recurring interactive tools (tracker, timer, board, calculator, dashboard), build a plugin via `noura-docs://plugins/README.md` and `install_plugin`. One-off content (plan, summary, checklist) is a note; to-dos are tasks. When ambiguous (e.g., reading list), ask once or write a note and offer a plugin briefly.",
+        );
+    }
+    if has("suggest_routine") {
+        lines.push(
+            "- For a new routine, clarify task/schedule via `ask` (short choices), then call `suggest_routine`.",
         );
     }
     if has("write") || has("bash") {
         lines.push(
-            "- To add to or change what a plugin shows, follow \"Add to what a plugin shows\" in `noura-docs://plugins/README.md`. After any change, read it back before you say it's done, and never invent the items of a list the person will keep.",
+            "- To change a plugin's files, follow \"Add to what a plugin shows\" in `noura-docs://plugins/README.md`; read back changes before finishing, and never invent items.",
         );
     }
     lines.push(

@@ -21,12 +21,13 @@ use sync_protocol::types::{Digest, Id};
 use super::super::{SyncError, SyncService, random};
 use super::capture::Found;
 use super::cleared::Cleared;
+use super::moves::unread;
 use super::rebuild::{HeldChoice, new_identity};
 use super::settle::{Bodies, Body};
 use super::state::{Content as Carried, Local, Object, OpKey, StateInfo};
 use super::traces::Trace;
 use super::unread::Gone;
-use super::{WorkspaceSync, carried, core, journal};
+use super::{WorkspaceSync, carried, core};
 
 /// The restricted domains a file may have left for a place this device can't
 /// tell.
@@ -143,6 +144,13 @@ impl WorkspaceSync {
         }
     }
 
+    /// The restricted domain that `rid` moved to, as far as this device
+    /// knows.
+    pub(super) fn moved_to(&self, rid: &Id) -> Option<Id> {
+        let now = self.became(rid).filter(|now| now != rid)?;
+        self.object_domain(&now)
+    }
+
     /// The object in another domain that `object` became, for a delete
     /// 0.7.1 recorded without its reason: by the frontmatter ID or the
     /// bytes, or by the name of a file that is still mapped to it.
@@ -234,13 +242,20 @@ impl WorkspaceSync {
         // Bytes that everyone who reads `to` could read already.
         let bytes = [Trace::bytes(&found.revision)];
         let public = self.state.objects.with_any(&bytes).any(|(id, object)| {
-            holds(object) && !narrower(object.domain) && self.became(id) == Some(*id)
+            speaks
+                && had_version(object, &found.revision)
+                && !narrower(object.domain)
+                && self.became(id) == Some(*id)
         });
         if public {
             return None;
         }
         if listed.is_some() {
             return Some(listed);
+        }
+        // A copy of a file that waits for your answer waits too.
+        if let Some(from) = self.like_a_waiting_file(rid, found, speaks, &mut narrower) {
+            return Some(Some(from));
         }
         if let Some(rid) = rid.filter(|rid| self.parted(rid)) {
             return self.became(rid).map(|now| self.object_domain(&now));
@@ -294,11 +309,44 @@ impl WorkspaceSync {
             })
     }
 
+    /// The narrower domain that text in `found` came from, when another file
+    /// that waits for your answer at this look has its bytes or its ID.
+    fn like_a_waiting_file(
+        &self,
+        rid: Option<&Id>,
+        found: &Found,
+        speaks: bool,
+        narrower: &mut impl FnMut(Option<Id>) -> bool,
+    ) -> Option<Id> {
+        let bytes = speaks.then(|| Trace::bytes(&found.revision));
+        let id = (!found.text_id.is_empty()).then(|| Trace::id(&found.text_id));
+        let traces = bytes.into_iter().chain(id);
+        let files = traces.filter_map(|trace| self.waiting_now.get(&trace));
+        let mut files = files.flatten().filter(|(other, _)| Some(other) != rid);
+        files.find_map(|(_, from)| narrower(Some(*from)).then_some(*from))
+    }
+
+    /// Remembers what `found`, the file of `rid`, looks like while it waits
+    /// for your answer. Its text came from one of `domains`.
+    pub(super) fn waits_now(&mut self, rid: Id, found: &Found, domains: &[Id]) {
+        let from = domains.iter().map(|domain| (rid, *domain));
+        let mut traces = vec![Trace::bytes(&found.revision)];
+        if !found.text_id.is_empty() {
+            traces.push(Trace::id(&found.text_id));
+        }
+        for trace in traces {
+            self.waiting_now
+                .entry(trace)
+                .or_default()
+                .extend(from.clone());
+        }
+    }
+
     /// Whether everyone who reads `to` has a file with `revision`.
     pub(super) fn synced_for(&self, revision: &Digest, to: Option<Id>) -> bool {
         let bytes = [Trace::bytes(revision)];
         self.state.objects.with_any(&bytes).any(|(id, object)| {
-            holds_revision(object, revision)
+            had_version(object, revision)
                 && !self.reaches_more(object.domain, to)
                 && self.became(id) == Some(*id)
         })
@@ -340,14 +388,25 @@ impl WorkspaceSync {
             self.skipped_now.push(left);
             return Ok(true);
         }
-        let waits = rid.is_some_and(|rid| self.is_left_copy(&rid))
-            || self.is_kept_file(&found.file.relative_path);
-        if !waits && self.left_narrower(rid.as_ref(), found, to).is_none() {
+        let path = &found.file.relative_path;
+        self.engine.follow_waiting(path).map_err(core)?;
+        let copy = rid.is_some_and(|rid| self.is_left_copy(&rid));
+        let gains = self.gains(rid.as_ref(), path, Some(found), to);
+        if !copy && gains.is_empty() {
             return Ok(false);
         }
-        match rid {
-            Some(rid) => self.hold_mapped(rid, found)?,
+        let rid = match rid {
+            Some(rid) => {
+                self.hold_mapped(rid, found)?;
+                rid
+            }
             None => self.hold_unmapped(found, to)?,
+        };
+        if !copy
+            && gains.only_unread()
+            && let Some(held) = self.state.held.get_mut(&rid)
+        {
+            held.unread = true;
         }
         Ok(true)
     }
@@ -541,7 +600,10 @@ impl WorkspaceSync {
     /// one that holds a version sync already carried goes to the trash, and
     /// any other one waits for your choice. Returns those whose file it
     /// didn't find.
-    pub(super) fn set_copies_aside(&mut self, listing: &mut SyncedListing) -> Vec<Id> {
+    pub(super) fn set_copies_aside(
+        &mut self,
+        listing: &mut SyncedListing,
+    ) -> Result<Vec<Id>, SyncError> {
         let mut missing = Vec::new();
         let deleted = |object: &Object| {
             let mut contents = object.states.values().filter_map(|s| s.content.as_ref());
@@ -587,6 +649,7 @@ impl WorkspaceSync {
                 *other != rid && o.local.as_ref().is_some_and(|l| l.path == local.path)
             };
             if follows.is_none() && self.state.objects.iter().any(taken) {
+                self.waited_until_gone(&rid)?;
                 self.forget_copy(&rid, Gone::by_sync());
                 continue;
             }
@@ -651,15 +714,25 @@ impl WorkspaceSync {
                 let held = self.state.held.get(&rid);
                 if held.is_none_or(|held| held.path != path) {
                     self.hold_copy(rid, &found);
+                } else {
+                    // It goes on waiting as what it is now.
+                    self.waited_until_replaced(&rid, &found)?;
+                    if let Some(object) = self.state.objects.get_mut(&rid) {
+                        object.local = Some(found.local());
+                    }
                 }
+                let roots = self.state.roots.iter().map(|root| root.domain);
+                let domains: Vec<Id> = roots.collect();
+                self.waits_now(rid, &found, &domains);
                 listing.files.retain(|file| file.relative_path != path);
             }
         }
-        missing
+        Ok(missing)
     }
 
     /// Holds `found` as `rid`'s left copy for your choice.
     pub(super) fn hold_copy(&mut self, rid: Id, found: &Found) {
+        let unread = self.state.held.get(&rid).is_some_and(|held| held.unread);
         self.end_hold(&rid);
         if let Some(object) = self.state.objects.get_mut(&rid) {
             object.local = Some(found.local());
@@ -667,6 +740,7 @@ impl WorkspaceSync {
         self.hold_file(rid, found.local());
         if let Some(held) = self.state.held.get_mut(&rid) {
             held.copy = true;
+            held.unread = unread;
         }
     }
 
@@ -688,12 +762,12 @@ impl WorkspaceSync {
     }
 
     /// Holds a file no object maps, under an object of its own that nothing
-    /// was signed for.
+    /// was signed for, and returns that object.
     pub(super) fn hold_unmapped(
         &mut self,
         found: &Found,
         domain: Option<Id>,
-    ) -> Result<(), SyncError> {
+    ) -> Result<Id, SyncError> {
         let rid = random(Id::random())?;
         self.state.objects.insert(
             rid,
@@ -704,7 +778,7 @@ impl WorkspaceSync {
             },
         );
         self.hold_copy(rid, found);
-        Ok(())
+        Ok(rid)
     }
 
     /// Every live version, or none when the workspace has no restricted
@@ -771,7 +845,7 @@ impl WorkspaceSync {
     /// that everyone who reads its folder can read.
     pub(super) fn resolve_copy(&mut self, rid: Id, choice: HeldChoice) -> Result<(), SyncError> {
         let path = self.state.held[&rid].path.clone();
-        self.answer_kept_file(&path, choice)?;
+        self.answer_kept_file(&rid, &path, choice)?;
         if self.signed_away(&rid).is_none() && !self.state.objects[&rid].states.is_empty() {
             return self.resolve_standing(rid, &path, choice);
         }
@@ -847,6 +921,19 @@ impl WorkspaceSync {
             HeldChoice::KeepMine => {
                 let found = self.found_on_disk(path)?;
                 self.end_hold(&rid);
+                // You moved the file to another domain while it waited, so
+                // your answer is about that one's readers.
+                let to = domain_of(path, &self.state.roots);
+                if to != domain && !self.awaits_move(&rid) && !self.stayed(path, to) {
+                    let gains = self.gains(Some(&rid), path, Some(&found), to);
+                    self.confirmed_moves
+                        .insert(rid, gains.questions().collect());
+                    if let Some(object) = self.state.objects.get_mut(&rid) {
+                        object.local = Some(unread(found.local()));
+                    }
+                    self.finding.walk_again();
+                    return self.save();
+                }
                 let cleared = Cleared::by_your_answer(&found, domain);
                 self.in_domain(domain, |sync| {
                     let covers = covers(sync);
@@ -881,6 +968,17 @@ impl WorkspaceSync {
 }
 
 impl WorkspaceSync {
+    /// Whether a file of `domain` was at `path`, so the file there never
+    /// left: only its synced version moved.
+    fn stayed(&self, path: &str, domain: Option<Id>) -> bool {
+        let trace = [Trace::path(path)];
+        let mut there = self.state.objects.with_any(&trace);
+        there.any(|(_, object)| {
+            object.domain == domain
+                && last_path(object).is_some_and(|(at, _)| fold(at) == fold(path))
+        })
+    }
+
     /// Gives `rid`, whose own file is out of the way, its synced version: a
     /// note's from its document, and any other one with the next round, as
     /// the file took the place of the version this device had.
@@ -959,7 +1057,7 @@ impl WorkspaceSync {
                 ..
             } = &payload.kind
             {
-                let downloads = self.journal.dir().join(journal::DOWNLOADS);
+                let downloads = self.journal.downloads()?;
                 let path = service
                     .client()
                     .download_blob(self.state.workspace, blob, Some(revision), &downloads)
@@ -1056,8 +1154,16 @@ fn says_something(found: &Found) -> bool {
     found.file.size > 0 && found.bytes.as_ref().is_none_or(speaks)
 }
 
-/// Whether `revision` is one that a state of `object` named, so sync
-/// already carried those bytes.
+/// Whether sync carried the bytes of `revision` as a version of `object`. A
+/// delete also names the file that was there, whose bytes may never have
+/// gone out.
+fn had_version(object: &Object, revision: &Digest) -> bool {
+    let mut contents = object.states.values().filter_map(|s| s.content.as_ref());
+    contents.any(|content| !content.delete && content.revision == *revision)
+}
+
+/// Whether `revision` is one that a state of `object` named: a version of
+/// it, or the file that a delete took away.
 fn holds_revision(object: &Object, revision: &Digest) -> bool {
     object
         .states

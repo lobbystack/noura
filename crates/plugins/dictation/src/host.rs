@@ -63,7 +63,7 @@ pub(crate) trait Host {
     fn read(&self, id: &str) -> Option<Recording>;
     fn forget(&self, id: &str);
     /// Paste `text` into the focused app. The error is in words for you.
-    fn paste(&self, text: &str, method: Method) -> Result<(), String>;
+    fn paste(&self, text: &str) -> Result<(), String>;
     fn copy(&self, text: &str);
     fn remember(&self, text: &str);
     fn last_dictation(&self) -> Option<String>;
@@ -156,9 +156,9 @@ impl Host for Kernel {
         let _ = speech::forget(id);
     }
 
-    fn paste(&self, text: &str, method: Method) -> Result<(), String> {
+    fn paste(&self, text: &str) -> Result<(), String> {
         let lang = locale::lang();
-        paste::paste(text, method).map_err(|error| match error {
+        paste::paste(text, Method::Clipboard).map_err(|error| match error {
             Error::Failed(message) => message,
             Error::CapabilityNotDeclared(_) => lang
                 .pick(

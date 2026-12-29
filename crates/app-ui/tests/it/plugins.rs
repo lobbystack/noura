@@ -74,6 +74,36 @@ fn labels(node: &egui_kittest::Node<'_>) -> Vec<String> {
 }
 
 #[test]
+fn install_cards_have_one_plain_label_per_action() {
+    let mut opened = opened(|_, _| {});
+    let harness = &mut opened.harness;
+    open_plugins_page(harness);
+    let settings = dialog(harness, "Settings");
+    for heading in ["Install from a folder", "Install from GitHub"] {
+        assert!(
+            settings
+                .query_by_role_and_label(Role::Group, heading)
+                .is_none(),
+            "{heading}"
+        );
+        assert!(
+            settings.query_all_by_label(heading).next().is_none(),
+            "{heading}"
+        );
+    }
+    assert!(
+        settings
+            .query_all_by_label("Choose a folder with plugin.toml. Noura reloads new builds.")
+            .next()
+            .is_none()
+    );
+    settings.get_by_label("Choose a folder with a plugin in it.");
+    settings.get_by_role_and_label(Role::Button, "Install from folder\u{2026}");
+    settings.get_by_role_and_label(Role::Button, "Install from GitHub\u{2026}");
+    settings.get_by_role_and_label(Role::TextInput, "Release address");
+}
+
+#[test]
 fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
     let Some(hello) = plugins::built("hello_plugin") else {
         return;
@@ -230,7 +260,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
 fn a_plugin_for_a_later_noura_asks_you_to_update() {
     let mut opened = opened(|_, _| {});
     let manifest = HELLO_MANIFEST.replace(
-        "interface-version = \"0.1.1\"",
+        "interface-version = \"0.1.2\"",
         "interface-version = \"9.0.0\"",
     );
     assert_ne!(manifest, HELLO_MANIFEST);

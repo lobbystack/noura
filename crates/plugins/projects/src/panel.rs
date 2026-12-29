@@ -118,8 +118,8 @@ fn task_status_color(status: &str) -> Color {
     }
 }
 
-/// The full-page workspace for `project`: a calm header with New project,
-/// view switcher (`Board` | `List` | `Files`), status picker, `More` menu
+/// The full-page workspace for `project`: a calm header with the view
+/// switcher (`Board` | `List` | `Files`), status picker, `More` menu
 /// and `Add task`, followed by the active tab's content.
 pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     let lang = locale::lang();
@@ -156,7 +156,6 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         lang.pick("Add task", "Ajouter une tâche", "Agregar tarea"),
         ButtonIcon::Create,
     );
-    crate::new_project_button(&mut view, heading);
     view.choice_input(
         heading,
         "project-view",
@@ -197,7 +196,6 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
         true,
     );
-    crate::new_project_field(&mut view);
 
     let mut state = state();
     let remembered = state.panels.entry(project.id.clone()).or_default();
@@ -729,9 +727,9 @@ fn delete_confirmation(view: &mut View) {
         ask,
         "delete-warning",
         lang.pick(
-            "The project file moves to the trash. Its tasks stay where they are.",
-            "Le fichier du projet ira à la corbeille. Ses tâches resteront en place.",
-            "El archivo del proyecto se moverá a la papelera. Sus tareas permanecerán donde están.",
+            "Its tasks stay.",
+            "Ses tâches restent.",
+            "Sus tareas se conservan.",
         ),
     );
     view.button(

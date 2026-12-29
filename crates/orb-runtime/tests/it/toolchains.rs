@@ -391,10 +391,10 @@ async fn each_platform_starts_its_tools() {
         );
         if *tool == Tool::ComponentizeQjs {
             // componentize-qjs 0.6.2 accepts --help rather than --version.
-            let output = std::process::Command::new(&installed.executable)
-                .arg("--help")
-                .output()
-                .unwrap();
+            let output = finished(
+                tool.name(),
+                std::process::Command::new(&installed.executable).arg("--help"),
+            );
             assert!(output.status.success(), "{tool}: {output:?}");
             let help = format!(
                 "{}{}",
@@ -410,57 +410,136 @@ async fn each_platform_starts_its_tools() {
         assert!(printed.contains(&toolchain.version), "{tool}: {printed}");
     }
     let chrome = run.ensure(Tool::Chrome).await.unwrap();
-    // The browser controller's flags keep Chrome out of the keychain.
-    let page = std::process::Command::new(&chrome.executable)
-        .args([
-            "--headless",
-            "--disable-gpu",
-            "--no-first-run",
-            &format!(
-                "--user-data-dir={}",
-                app_data.path().join("chrome-profile").display()
-            ),
-        ])
-        .args(orb_runtime::browser::CREDENTIAL_STORE_ARGS)
-        .args(["--dump-dom", "data:text/html,<p>noura-headless</p>"])
-        .output()
-        .unwrap();
+    // Emulated Chrome on Windows on Arm hangs now and then, so it gets a
+    // second try with a new profile.
+    let page = [
+        app_data.path().join("chrome-profile"),
+        app_data.path().join("chrome-profile-2"),
+    ]
+    .iter()
+    .find_map(|profile| {
+        let page = output_within(
+            // The browser controller's flags keep Chrome out of the keychain.
+            std::process::Command::new(&chrome.executable)
+                .args(["--headless", "--disable-gpu", "--no-first-run"])
+                .arg(format!("--user-data-dir={}", profile.display()))
+                .args(orb_runtime::browser::CREDENTIAL_STORE_ARGS)
+                .args(["--dump-dom", "data:text/html,<p>noura-headless</p>"]),
+            TOOL_WAIT,
+        );
+        if page.is_none() {
+            println!("headless Chrome hung for {TOOL_WAIT:?}");
+        }
+        page
+    })
+    .expect("headless Chrome hung twice");
     let dom = String::from_utf8_lossy(&page.stdout);
     println!("headless Chrome: {dom}");
     assert!(dom.contains("noura-headless"), "{page:?}");
     if platform.is_windows() {
         let python = run.ensure(Tool::Python).await.unwrap();
-        let pip = std::process::Command::new(&python.executable)
-            .args(["-m", "pip", "--version"])
-            .output()
-            .unwrap();
+        let pip = finished(
+            "pip",
+            std::process::Command::new(&python.executable).args(["-m", "pip", "--version"]),
+        );
         println!("pip: {}", String::from_utf8_lossy(&pip.stdout));
         assert!(pip.status.success(), "{pip:?}");
     }
     println!("used: {:?}", run.used());
 }
 
+/// The longest that a tool may take to answer. They take seconds, also under
+/// emulation.
+const TOOL_WAIT: Duration = Duration::from_secs(60);
+
+/// What `command` prints until it ends. The test fails, naming `tool`, when
+/// it takes longer than [`TOOL_WAIT`].
+fn finished(tool: &str, command: &mut std::process::Command) -> std::process::Output {
+    output_within(command, TOOL_WAIT).unwrap_or_else(|| panic!("{tool} hung for {TOOL_WAIT:?}"))
+}
+
+/// What `command` prints until it ends, or nothing when it takes longer than
+/// `wait`: it's then killed with every process it started.
+fn output_within(
+    command: &mut std::process::Command,
+    wait: Duration,
+) -> Option<std::process::Output> {
+    use std::process::Stdio;
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let root = child.id();
+    let (sender, ended) = std::sync::mpsc::channel();
+    // It reads both pipes. A process that survives the kill below can hold
+    // them open, so nothing waits for this thread.
+    std::thread::spawn(move || {
+        let _ = sender.send(child.wait_with_output());
+    });
+    if let Ok(output) = ended.recv_timeout(wait) {
+        return Some(output.unwrap());
+    }
+    let tree = crate::sites::process_tree(root);
+    let system = sysinfo::System::new_all();
+    for pid in tree {
+        if let Some(process) = system.process(sysinfo::Pid::from_u32(pid)) {
+            process.kill();
+        }
+    }
+    None
+}
+
+/// A tool that hangs is killed with the processes it started, which here
+/// hold its output open.
+#[cfg(unix)]
+#[test]
+fn a_tool_that_hangs_is_killed_with_its_children() {
+    let folder = tempfile::tempdir().unwrap();
+    let child = folder.path().join("child");
+    let script = format!("sleep 600 & echo $! > '{}'; wait", child.display());
+    let started = std::time::Instant::now();
+    let output = output_within(
+        std::process::Command::new("/bin/sh").args(["-c", &script]),
+        Duration::from_secs(2),
+    );
+    assert!(output.is_none());
+    assert!(started.elapsed() < Duration::from_secs(30));
+    let child: u32 = std::fs::read_to_string(child)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let gone = std::time::Instant::now() + Duration::from_secs(10);
+    // The process that takes it over reaps it.
+    while crate::sites::memory_of(&[child]).1 > 0 {
+        assert!(std::time::Instant::now() < gone, "the child still runs");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// What a toolchain prints for its version. Chrome on Windows prints
 /// nothing, so its file version stands in.
 fn version_of(tool: Tool, executable: &std::path::Path) -> String {
     if tool == Tool::Chrome && cfg!(windows) {
-        let output = std::process::Command::new("powershell")
-            .args([
+        let output = finished(
+            "powershell",
+            std::process::Command::new("powershell").args([
                 "-NoProfile",
                 "-Command",
                 &format!(
                     "(Get-Item -LiteralPath '{}').VersionInfo.ProductVersion",
                     executable.display()
                 ),
-            ])
-            .output()
-            .unwrap();
+            ]),
+        );
         return String::from_utf8_lossy(&output.stdout).trim().to_owned();
     }
-    let output = std::process::Command::new(executable)
-        .arg("--version")
-        .output()
-        .unwrap();
+    let output = finished(
+        tool.name(),
+        std::process::Command::new(executable).arg("--version"),
+    );
     assert!(output.status.success(), "{tool}: {output:?}");
     format!(
         "{}{}",
