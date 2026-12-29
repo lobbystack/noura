@@ -146,6 +146,7 @@ impl WorkspaceObjects for ObjectStore {
                 self.refuse_trusted([path.as_str()], &path)?;
                 Some(path)
             }
+            None if object.title.trim().is_empty() => None,
             None => {
                 // Without a path, pick the workspace's folder for this type:
                 // reuse an existing localized or English folder if present,
@@ -697,5 +698,25 @@ mod tests {
             .unwrap();
         assert_eq!(created2.path.as_str(), "Tâches/Milk.md");
         assert!(!dir2.path().join("Tasks").exists());
+    }
+
+    #[test]
+    fn create_without_path_still_requires_a_non_empty_title() {
+        let ([dir, _app_data], objects) = store();
+        let fr_store = objects.with_locale(Some(Arc::new(FixedLocale("fr-CA"))));
+        for blank in ["", "   "] {
+            let error = fr_store
+                .create(NewObject {
+                    object_type: "task".into(),
+                    title: blank.into(),
+                    path: None,
+                    body: String::new(),
+                    properties: serde_json::Map::new(),
+                })
+                .unwrap_err();
+            assert_eq!(error, ServiceError::Failed("A title is required.".into()));
+        }
+        assert!(!dir.path().join("Tâches").exists());
+        assert!(!dir.path().join("Tasks").exists());
     }
 }
