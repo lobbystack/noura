@@ -19,7 +19,9 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::{LARGE_TITLE_SIZE, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin};
+use crate::theme::{
+    BODY_SIZE, LARGE_TITLE_SIZE, Palette, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin,
+};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub(crate) struct AccountView {
     kit_secret: String,
     /// The invitation link being pasted.
     invitation_link: String,
+    /// When the sign-in link was copied, for brief button feedback.
+    sign_in_link_copied_at: Option<f64>,
 }
 
 impl AccountView {
@@ -125,7 +129,11 @@ pub(crate) fn export_kit(app: &mut App, folder: &Path) {
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialogs: &mut Dialogs) {
     let lang = app.lang();
     let screen = app.account();
+    if !matches!(screen.phase, AccountPhase::SigningIn { .. }) {
+        view.sign_in_link_copied_at = None;
+    }
     let mut actions = Vec::new();
+    let mut open_url: Option<String> = None;
     if let Some(problem) = &screen.problem
         && problem != SIGN_IN_AGAIN
     {
@@ -142,7 +150,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
     }
     match &screen.phase {
         AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions, lang),
-        AccountPhase::SigningIn { user_code } => {
+        AccountPhase::SigningIn {
+            user_code,
+            verification_uri,
+        } => {
             group(
                 ui,
                 lang.pick("Signing in", "Connexion", "Iniciando sesión"),
@@ -153,14 +164,67 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                         "Confirma este código en tu navegador:",
                     ));
                     code(ui, user_code);
-                    if btn(
-                        ui,
-                        lang.pick("Cancel", "Annuler", "Cancelar"),
-                        Variant::Ghost,
-                        true,
-                    ) {
-                        actions.push(AccountAction::CancelSignIn);
+                    if !verification_uri.is_empty() {
+                        let palette = Palette::of(ui.ctx());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(verification_uri)
+                                    .size(BODY_SIZE)
+                                    .color(palette.muted_foreground),
+                            )
+                            .selectable(true)
+                            .wrap(),
+                        );
                     }
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if !verification_uri.is_empty() {
+                            if btn(
+                                ui,
+                                lang.pick(
+                                    "Open browser",
+                                    "Ouvrir le navigateur",
+                                    "Abrir navegador",
+                                ),
+                                Variant::Default,
+                                true,
+                            ) {
+                                open_url = Some(verification_uri.clone());
+                            }
+                            let now = ui.ctx().input(|input| input.time);
+                            let remaining = view
+                                .sign_in_link_copied_at
+                                .map(|copied_at| 2.0 - (now - copied_at))
+                                .filter(|left| *left > 0.0);
+                            if let Some(left) = remaining {
+                                ui.ctx()
+                                    .request_repaint_after(std::time::Duration::from_secs_f64(
+                                        left,
+                                    ));
+                            } else {
+                                view.sign_in_link_copied_at = None;
+                            }
+                            let copy_label = if remaining.is_some() {
+                                lang.pick("Copied", "Copié", "Copiado")
+                            } else {
+                                lang.pick("Copy link", "Copier le lien", "Copiar enlace")
+                            };
+                            if btn(ui, copy_label, Variant::Outline, true) {
+                                ui.ctx().copy_text(verification_uri.clone());
+                                view.sign_in_link_copied_at = Some(now);
+                                ui.ctx()
+                                    .request_repaint_after(std::time::Duration::from_secs(2));
+                            }
+                        }
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelSignIn);
+                        }
+                    });
                 },
             );
         }
@@ -480,6 +544,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
     }
     if screen.phase == AccountPhase::SignedOut {
         recover_with_kit(ui, &screen, view, &mut actions, dialogs, lang);
+    }
+    if let Some(url) = open_url {
+        app.open_link(&url);
     }
     for action in actions {
         app.account_action(action);

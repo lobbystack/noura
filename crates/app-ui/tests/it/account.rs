@@ -1509,3 +1509,91 @@ fn the_account_reads_in_french_and_spanish() {
         }
     }
 }
+
+/// The browser sign-in screen shows the code and device URL, opens the
+/// browser on demand, copies the link, and names every widget cleanly.
+#[test]
+fn signing_in_shows_link_with_open_browser_and_copy_link() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    let uri = "https://sync.noura.app/device";
+    account.show(AccountScreen {
+        server: "https://sync.noura.app".into(),
+        phase: AccountPhase::SigningIn {
+            user_code: "ABCD-1234".into(),
+            verification_uri: uri.into(),
+        },
+        ..AccountScreen::default()
+    });
+    let system = support::FakeSystem::new(app_core::Platform::current());
+    let app = App::launch_with(app_data.path(), system.clone());
+    app.set_account_backend(account.clone());
+    let mut harness = support::settings_window(
+        app,
+        Some(settings_section::SYNC_ACCOUNT),
+        FakePicker::default(),
+    );
+
+    harness.get_by_role_and_label(Role::Group, "Signing in");
+    harness.get_by_label("Confirm this code in your browser:");
+    harness.get_by_label("ABCD-1234");
+    harness.get_by_label(uri);
+    assert!(harness.unnamed_widgets().is_empty());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Open browser")
+        .click();
+    harness.run();
+    assert!(
+        system
+            .calls()
+            .iter()
+            .any(|call| call == &format!("browse {uri}")),
+        "expected Open browser to launch {uri}, got {:?}",
+        system.calls()
+    );
+
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::Fr);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Ouvrir le navigateur");
+    harness.get_by_role_and_label(Role::Button, "Copier le lien");
+
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::Es);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Abrir navegador");
+    harness.get_by_role_and_label(Role::Button, "Copiar enlace");
+
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::En);
+    harness.run();
+
+    harness
+        .get_by_role_and_label(Role::Button, "Copy link")
+        .click();
+    harness.step();
+    assert!(
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == uri))
+    );
+    harness.step();
+    harness.get_by_role_and_label(Role::Button, "Copied");
+    assert!(harness.unnamed_widgets().is_empty());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::CancelSignIn]);
+}

@@ -37,7 +37,7 @@ fn approve_sign_in(
         || AccountBackend::screen(live),
         |s| matches!(s.phase, AccountPhase::SigningIn { .. }),
     );
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime

@@ -3020,6 +3020,7 @@ impl Driver {
         let open = self.open_browser.clone();
         let grant = DeviceSignIn::start(&self.server, &move |url| open(url)).await?;
         let user_code = grant.user_code().to_owned();
+        let verification_uri = grant.verification_uri().to_owned();
         self.sign_in = Some(PendingSignIn {
             next_poll: Instant::now() + Duration::from_secs(grant.interval()),
             grant,
@@ -3028,7 +3029,10 @@ impl Driver {
         self.shared.update(|screen| {
             screen.busy = false;
             screen.can_retry = false;
-            screen.phase = AccountPhase::SigningIn { user_code };
+            screen.phase = AccountPhase::SigningIn {
+                user_code,
+                verification_uri,
+            };
         });
         Ok(())
     }
