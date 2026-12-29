@@ -427,6 +427,11 @@ impl LiveAccount {
         let (says, saved) = channel();
         let spawned = std::thread::Builder::new()
             .name("noura-sync-account".into())
+            // Debug builds stack several nested async sync/TLS/SQLite frames
+            // on this single-threaded tokio runtime; 4 MiB of virtual stack
+            // avoids overflowing Linux's 2 MiB default while demand-paging
+            // keeps physical memory unchanged.
+            .stack_size(4 * 1024 * 1024)
             .spawn(move || driver.run(receiver, says));
         if spawned.is_err() {
             shared.update(|screen| {
@@ -1029,7 +1034,7 @@ impl Driver {
             dropped: false,
         };
         let mut says = Some(says);
-        work.run(self.resume());
+        work.run(Box::pin(self.resume()));
         loop {
             if work.is_leaving() {
                 self.last_turn(&mut work, &mut says);
@@ -1052,42 +1057,44 @@ impl Driver {
             };
             match actions.recv_timeout(wait) {
                 Ok(Message::Account(action)) => {
-                    work.run(self.handle(action));
+                    work.run(Box::pin(self.handle(action)));
                 }
                 Ok(Message::Folder(action)) => {
-                    work.run(async {
-                        self.folder
-                            .act(action, self.service.as_mut(), &self.app_data)
-                            .await;
+                    work.run(Box::pin(async {
+                        Box::pin(
+                            self.folder
+                                .act(action, self.service.as_mut(), &self.app_data),
+                        )
+                        .await;
                         if self.folder.take_session_ended() {
                             self.session_ended();
                         }
                         if self.folder.take_reset_wanted() {
-                            self.handle(AccountAction::StartReset).await;
+                            Box::pin(self.handle(AccountAction::StartReset)).await;
                         }
                         // What you answered goes out in the next round, rather
                         // than at the minute's pull.
                         self.shared.interrupt.notify_one();
-                    });
+                    }));
                 }
                 Ok(Message::Share(number, action)) => {
                     self.sharing.reaching = self.reconnect.is_some();
-                    work.run(self.sharing.act(
+                    work.run(Box::pin(self.sharing.act(
                         action,
                         self.service.as_mut(),
                         &mut self.folder,
                         &self.app_data,
-                    ));
+                    )));
                     self.shared.show_share(number, self.sharing.screen.clone());
                 }
                 Ok(Message::Members(action)) => {
                     self.membership.reaching = self.reconnect.is_some();
-                    work.run(self.membership.act(
+                    work.run(Box::pin(self.membership.act(
                         action,
                         self.service.as_mut(),
                         &mut self.folder,
                         &self.app_data,
-                    ));
+                    )));
                     self.shared.show_members(self.membership.screen.clone());
                 }
                 #[cfg(feature = "test-hooks")]
@@ -1097,10 +1104,10 @@ impl Driver {
                     self.last_refresh = None;
                     self.refreshing = Refreshing::Idle;
                     self.last_part = None;
-                    work.run(self.tick());
+                    work.run(Box::pin(self.tick()));
                     while !matches!(self.refreshing, Refreshing::Idle) && !work.dropped {
                         self.last_part = None;
-                        work.run(self.tick());
+                        work.run(Box::pin(self.tick()));
                     }
                     let _ = done.send(());
                 }
@@ -1119,11 +1126,11 @@ impl Driver {
                 Err(RecvTimeoutError::Timeout) | Ok(Message::TextWork) => {
                     // One part at a time, the account's or the section's.
                     let asked = (self.membership.waits() || !self.members_last)
-                        && work.run(self.members_part()).unwrap_or_default();
+                        && work.run(Box::pin(self.members_part())).unwrap_or_default();
                     let part = self.last_part;
-                    work.run(self.tick());
+                    work.run(Box::pin(self.tick()));
                     if !asked && self.last_part == part {
-                        work.run(self.members_part());
+                        work.run(Box::pin(self.members_part()));
                     }
                     self.shared.show_members(self.membership.screen.clone());
                     self.folder
@@ -1140,14 +1147,14 @@ impl Driver {
                         && self.download.is_none()
                         && !self.membership.waits();
                     let until = long.then(|| self.next_part());
-                    work.run(self.folder.round(
+                    work.run(Box::pin(self.folder.round(
                         self.service.as_mut(),
                         &self.store,
                         &self.app_data,
                         until,
                         &self.shared.interrupt,
                         &self.shared.text,
-                    ));
+                    )));
                     if self.folder.take_session_ended() {
                         self.session_ended();
                     }
@@ -1955,7 +1962,7 @@ impl Driver {
     async fn handle(&mut self, action: AccountAction) {
         self.shared.update(|screen| screen.problem = None);
         self.settle_workspaces().await;
-        if let Err(error) = self.carry_out(action).await {
+        if let Err(error) = Box::pin(self.carry_out(action)).await {
             self.fail(&error);
         }
     }

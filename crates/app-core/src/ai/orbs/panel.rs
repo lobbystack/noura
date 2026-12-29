@@ -487,7 +487,13 @@ impl Ai {
                     || title.chars().count() > orb::MAX_ROUTINE_TITLE_CHARS
                 {
                     return Err(ServiceError::Failed(
-                        "Give the routine a short title.".to_owned(),
+                        self.lang()
+                            .pick(
+                                "Give the routine a short title.",
+                                "Donnez un titre court à la routine.",
+                                "Ponle un título corto a la rutina.",
+                            )
+                            .to_owned(),
                     ));
                 }
                 let task = task
@@ -591,8 +597,17 @@ impl Ai {
                 trigger,
                 task,
             } => {
-                let parsed = orb::Trigger::parse(trigger)
-                    .map_err(|_| ServiceError::Failed("Noura can't read that trigger.".into()))?;
+                let parsed = orb::Trigger::parse(trigger).map_err(|_| {
+                    ServiceError::Failed(
+                        self.lang()
+                            .pick(
+                                "Noura can't read that trigger.",
+                                "Noura ne peut pas lire ce déclencheur.",
+                                "Noura no puede leer ese disparador.",
+                            )
+                            .to_owned(),
+                    )
+                })?;
                 let mut routines = orb.routines.clone();
                 routines.push(orb::Routine {
                     id: local_core::new_object_id("routine"),

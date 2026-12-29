@@ -174,7 +174,7 @@ mod mac {
         time::Duration,
     };
 
-    use dispatch2::{DispatchQueue, DispatchTime};
+    use dispatch2::DispatchQueue;
     use eframe::egui::{Context, ThemePreference, ViewportId};
     use objc2::{
         ClassType, MainThreadMarker,
@@ -355,15 +355,18 @@ mod mac {
 
     fn request_zoom_repaints(ctx: &Context, viewport: ViewportId) {
         ctx.request_repaint_of(viewport);
-        // Schedule a real delayed follow-up on the main queue rather than
-        // calling `request_repaint_after_for` in the same turn, which egui
-        // coalesces into the immediate `0ns` repaint above.
-        if let Ok(when) = DispatchTime::try_from(ZOOM_SETTLE_REPAINT) {
-            let ctx = ctx.clone();
-            let _ = DispatchQueue::main().after(when, move || {
+        // Schedule a delayed follow-up off the current frame rather than
+        // calling `request_repaint_after_for` in the same turn (which egui
+        // coalesces into the immediate `0ns` repaint above), and without
+        // `DispatchQueue::after` so the binary does not import
+        // `_dispatch_after_f`.
+        let ctx = ctx.clone();
+        let _ = std::thread::Builder::new()
+            .name("noura-zoom-repaint".into())
+            .spawn(move || {
+                std::thread::sleep(ZOOM_SETTLE_REPAINT);
                 ctx.request_repaint_of(viewport);
             });
-        }
     }
 
     pub fn double_click(ctx: &Context, viewport: ViewportId) {
@@ -433,7 +436,7 @@ mod mac {
 
         use eframe::egui::{Context, ViewportId};
 
-        use super::{Action, DispatchTime, ZOOM_SETTLE_REPAINT, action, request_zoom_repaints};
+        use super::{Action, action, request_zoom_repaints};
 
         #[test]
         fn a_double_click_does_what_system_settings_says() {
@@ -469,7 +472,6 @@ mod mac {
                     .any(|(id, delay)| *id == viewport && *delay == Duration::ZERO),
                 "expected immediate repaint for target viewport: {seen:?}"
             );
-            assert!(DispatchTime::try_from(ZOOM_SETTLE_REPAINT).is_ok());
         }
     }
 }

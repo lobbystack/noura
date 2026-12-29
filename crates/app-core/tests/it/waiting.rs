@@ -203,7 +203,7 @@ fn one_list_from_every_source() {
         [
             "Read Notes/Secret.md",
             "Which month?",
-            "Books is paused",
+            "Allow Books to run?",
             "Read forever."
         ]
     );

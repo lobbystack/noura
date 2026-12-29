@@ -19,7 +19,7 @@ use crate::{
     plugin_view::access,
     theme::{
         BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
-        SUPPORTING_SIZE, Weight, control_sm_radius, font, margin_xy,
+        SUPPORTING_SIZE, Weight, control_sm_radius, font, margin_xy, spacing,
     },
 };
 
@@ -270,7 +270,7 @@ fn routine_row(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> Option<Capabili
 
                 let title_resp = ui
                     .with_layout(Layout::top_down(egui::Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.spacing_mut().item_spacing.y = spacing(ui.ctx()).gap_tight;
                         let title_color = if routine.enabled {
                             palette.foreground
                         } else {

@@ -544,7 +544,7 @@ impl WorkspaceSync {
     ) -> Result<Id, SyncError> {
         self.refuse_halted()?;
         if self.remote.is_none() {
-            self.connect(service).await?;
+            Box::pin(self.connect(service)).await?;
         }
         if !marker_allowed(folder, &self.state.roots) {
             return Err(SyncError::Invalid(
@@ -555,9 +555,7 @@ impl WorkspaceSync {
         let path =
             SyncPath::new(marker_path.clone()).map_err(|e| crate::sync::bad_path(e.name()))?;
         let mut remote = self.remote.take().ok_or(SyncError::KeyMissing)?;
-        let committed = self
-            .push_new_domain(service, &mut remote, path, grants)
-            .await;
+        let committed = Box::pin(self.push_new_domain(service, &mut remote, path, grants)).await;
         self.adopt(remote)?;
         let (domain, frame, runtime, object, marker_rid, entry) = committed?;
         self.state.log.domain_entries.extend(entry);

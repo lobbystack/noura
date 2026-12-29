@@ -245,9 +245,8 @@ impl SyncClient {
             token: token.to_owned(),
             generation: 0,
         };
-        let limits: LimitsResponse = client
-            .call(reqwest::Method::GET, "/v2/limits", None)
-            .await?;
+        let limits: LimitsResponse =
+            Box::pin(client.call(reqwest::Method::GET, "/v2/limits", None)).await?;
         if limits.protocol != sync_protocol::PROTOCOL_VERSION {
             return Err(SyncError::ProtocolUnsupported(limits.protocol));
         }
@@ -280,7 +279,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<T, SyncError> {
-        let bytes = self.send(method, path, body).await?;
+        let bytes = Box::pin(self.send(method, path, body)).await?;
         T::from_bytes(&bytes).map_err(network)
     }
 
@@ -291,7 +290,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<(), SyncError> {
-        self.send(method, path, body).await.map(|_| ())
+        Box::pin(self.send(method, path, body)).await.map(|_| ())
     }
 
     async fn send(
@@ -300,7 +299,7 @@ impl SyncClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, SyncError> {
-        self.send_and_wait(method, path, body, 0).await
+        Box::pin(self.send_and_wait(method, path, body, 0)).await
     }
 
     /// [`Self::send`] for a request the server may hold for `held` seconds.
@@ -315,7 +314,7 @@ impl SyncClient {
         let mut retries = 0;
         loop {
             let request = self.request(method.clone(), path, body.clone());
-            match self.exchange(request, sent, held).await? {
+            match Box::pin(self.exchange(request, sent, held)).await? {
                 Ok(bytes) => return Ok(bytes),
                 Err((error, status)) => {
                     if retries < RATE_RETRIES
@@ -359,7 +358,7 @@ impl SyncClient {
         sent: usize,
         held: u32,
     ) -> Result<Result<Vec<u8>, (ErrorBody, u16)>, SyncError> {
-        let mut response = self.answer(request, sent, held).await?;
+        let mut response = Box::pin(self.answer(request, sent, held)).await?;
         let status = response.status();
         if let Some(generation) = response
             .headers()
@@ -369,7 +368,7 @@ impl SyncClient {
         {
             self.generation = generation;
         }
-        let bytes = self.body(&mut response).await?;
+        let bytes = Box::pin(self.body(&mut response)).await?;
         if !status.is_success() {
             let error = ErrorBody::from_bytes(&bytes).map_err(network)?;
             return Ok(Err((error, status.as_u16())));
@@ -388,7 +387,10 @@ impl SyncClient {
     ) -> Result<reqwest::Response, SyncError> {
         let upload = std::time::Duration::from_secs(sent as u64 / SLOWEST_UPLOAD);
         let limit = SILENCE + upload + std::time::Duration::from_secs(held.into());
-        match tokio::time::timeout(limit, request.send()).await {
+        // Box the reqwest/hyper future onto the heap so callers don't carry
+        // hyper's large connection state machine on small stacks (1 MiB on
+        // Windows, 2 MiB on Linux).
+        match Box::pin(tokio::time::timeout(limit, Box::pin(request.send()))).await {
             Ok(response) => response.map_err(network),
             Err(_) => {
                 self.forget_connections();
@@ -404,7 +406,7 @@ impl SyncClient {
     ) -> Result<Vec<u8>, SyncError> {
         let mut bytes = Vec::new();
         loop {
-            match next_piece(response).await {
+            match Box::pin(next_piece(response)).await {
                 Ok(Some(piece)) => bytes.extend_from_slice(&piece),
                 Ok(None) => return Ok(bytes),
                 Err(error) => {
@@ -457,7 +459,7 @@ impl SyncClient {
         let path = format!("/v2/workspaces/{}/ops", workspace.to_base64url());
         let sent = body.len();
         let request = self.request(reqwest::Method::POST, &path, Some(body));
-        match self.exchange(request, sent, 0).await? {
+        match Box::pin(self.exchange(request, sent, 0)).await? {
             Ok(bytes) => PushResponse::from_bytes(&bytes)
                 .map(Pushed::Taken)
                 .map_err(network),
@@ -485,9 +487,9 @@ impl SyncClient {
         }
         .to_bytes();
         let path = format!("/v2/workspaces/{}/pull", workspace.to_base64url());
-        let bytes = self
-            .send_and_wait(reqwest::Method::POST, &path, Some(body), wait_seconds)
-            .await?;
+        let bytes =
+            Box::pin(self.send_and_wait(reqwest::Method::POST, &path, Some(body), wait_seconds))
+                .await?;
         PullResponse::from_bytes(&bytes).map_err(network)
     }
 
