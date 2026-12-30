@@ -374,6 +374,7 @@ const SAME_EVERYWHERE: &[&str] = &[
     "Noura couldn't name its program",
     "Noura recovery kit",
     "Ollama",
+    "LM Studio",
     "Window Class",
     "%Y-%m-%d",
     "HEAD returned no Upload-Offset",

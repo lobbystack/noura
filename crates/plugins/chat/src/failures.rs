@@ -377,6 +377,7 @@ pub(crate) fn provider_name<'a>(
         .find(|provider| provider.id == id)
         .map(|provider| match provider.kind.as_str() {
             "ollama" if code == Some(NOT_RUNNING) => "Ollama",
+            "lm_studio" if code == Some(NOT_RUNNING) => "LM Studio",
             _ => provider.name.as_str(),
         })
 }
@@ -565,11 +566,12 @@ mod tests {
         );
     }
 
-    /// Ollama goes by its own name, whatever you called the provider.
+    /// Ollama and LM Studio go by their own names, whatever you called the provider.
     #[test]
     fn a_program_that_isn_t_running_goes_by_its_name() {
         let providers = [
             ("own", "ollama", "My models"),
+            ("lm_custom", "lm_studio", "My studio"),
             ("lm", "openai", "LM Studio"),
         ]
         .map(|(id, kind, name)| ai::Provider {
@@ -580,6 +582,7 @@ mod tests {
         });
         for (id, start) in [
             (Some("own"), "Ollama"),
+            (Some("lm_custom"), "LM Studio"),
             (Some("lm"), "LM Studio"),
             (None, "The program that runs the model"),
         ] {

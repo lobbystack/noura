@@ -2,13 +2,20 @@
 
 use super::*;
 
+/// The provider kind for LM Studio's local OpenAI-compatible server.
+pub const LM_STUDIO_KIND: &str = "lm_studio";
+
+/// Where LM Studio listens by default, with its OpenAI-compatible `/v1/` path.
+pub const LM_STUDIO_DEFAULT_ENDPOINT: &str = "http://localhost:1234/v1/";
+
 /// The provider kinds Noura offers, each with the name Settings shows, in
 /// the order it lists them. Each is one that `genai` connects to.
-pub const AI_PROVIDER_KINDS: [(&str, &str); 13] = [
+pub const AI_PROVIDER_KINDS: [(&str, &str); 14] = [
     ("openai", "OpenAI"),
     ("anthropic", "Anthropic"),
     ("gemini", "Google Gemini"),
     ("ollama", "Ollama"),
+    (LM_STUDIO_KIND, "LM Studio"),
     ("groq", "Groq"),
     ("deepseek", "DeepSeek"),
     ("xai", "xAI"),
@@ -124,11 +131,51 @@ pub(super) fn retire_models(providers: &mut [AiProviderConfig], today: jiff::civ
     moved
 }
 
-/// Whether `kind` names a provider client `genai` can send requests
-/// through, such as `openai` or `anthropic`. A saved provider must have
-/// one, or be the ChatGPT sign-in.
+/// Whether `kind` names a provider client Noura can send requests
+/// through, such as `openai`, `anthropic` or `lm_studio`. A saved provider
+/// must have one, or be the ChatGPT sign-in.
 pub fn is_provider_kind(kind: &str) -> bool {
-    AdapterKind::from_lower_str(kind).is_some()
+    kind == LM_STUDIO_KIND || AdapterKind::from_lower_str(kind).is_some()
+}
+
+/// Normalize an LM Studio base address so both `http://localhost:1234` and
+/// `http://localhost:1234/v1` end in `/v1/`. An empty or missing address
+/// uses [`LM_STUDIO_DEFAULT_ENDPOINT`].
+pub fn normalize_lm_studio_endpoint(endpoint: Option<&str>, operation: &str) -> Result<String> {
+    let Some(trimmed) = endpoint.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(LM_STUDIO_DEFAULT_ENDPOINT.to_owned());
+    };
+    let mut url = url::Url::parse(trimmed).map_err(|_| {
+        CoreError::validation(
+            "endpoint_invalid",
+            "The provider endpoint must be a valid URL",
+            operation,
+        )
+    })?;
+    if !matches!(url.scheme(), "https" | "http") || url.host().is_none() {
+        return Err(CoreError::validation(
+            "endpoint_invalid",
+            "Provider endpoints use HTTP or HTTPS",
+            operation,
+        ));
+    }
+    let path = url.path().trim_end_matches('/');
+    let normalized = if path.ends_with("/v1") {
+        format!("{path}/")
+    } else if path.is_empty() {
+        "/v1/".to_owned()
+    } else {
+        format!("{path}/v1/")
+    };
+    url.set_path(&normalized);
+    Ok(url.into())
+}
+
+/// Normalize an LM Studio endpoint and enforce HTTPS or loopback-only HTTP.
+pub fn validate_lm_studio_endpoint(endpoint: Option<&str>, operation: &str) -> Result<String> {
+    let normalized = normalize_lm_studio_endpoint(endpoint, operation)?;
+    ensure_secure_url(&normalized, operation)?;
+    Ok(normalized)
 }
 
 /// A model a request names in place of its provider's own: as a
@@ -218,6 +265,10 @@ pub(super) fn ensure_secure_endpoint(provider: &AiProviderConfig, operation: &st
     let Some(endpoint) = &provider.endpoint else {
         return Ok(());
     };
+    ensure_secure_url(endpoint, operation)
+}
+
+pub(super) fn ensure_secure_url(endpoint: &str, operation: &str) -> Result<()> {
     let url = url::Url::parse(endpoint).map_err(|_| {
         CoreError::validation(
             "endpoint_invalid",

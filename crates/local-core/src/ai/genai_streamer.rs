@@ -41,6 +41,128 @@ impl AiStreamer for GenAiStreamer {
             ollama_stream::context_window(provider).await
         })
     }
+
+    fn list_models<'a>(
+        &'a self,
+        provider: &'a AiProviderConfig,
+        key: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>>> + Send + 'a>> {
+        Box::pin(async move {
+            if provider.kind != LM_STUDIO_KIND {
+                return Ok(Vec::new());
+            }
+            list_lm_studio_models(provider, key).await
+        })
+    }
+}
+
+/// Cap on an LM Studio `/v1/models` response body so a misbehaving server
+/// cannot exhaust memory.
+const MAX_MODELS_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const MODELS_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const MODELS_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn list_lm_studio_models(
+    provider: &AiProviderConfig,
+    key: Option<&str>,
+) -> Result<Vec<String>> {
+    let endpoint = validate_lm_studio_endpoint(provider.endpoint.as_deref(), "ai_list_models")?;
+    let base = url::Url::parse(&endpoint).map_err(|_| {
+        CoreError::validation(
+            "endpoint_invalid",
+            "The provider endpoint must be a valid URL",
+            "ai_list_models",
+        )
+    })?;
+    let models_url = base.join("models").map_err(|_| {
+        CoreError::validation(
+            "endpoint_invalid",
+            "The provider endpoint must be a valid URL",
+            "ai_list_models",
+        )
+    })?;
+    let http = reqwest::Client::builder()
+        .connect_timeout(MODELS_CONNECT_TIMEOUT)
+        .timeout(MODELS_REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| failures::failure_error(failures::PROVIDER_UNREACHABLE, "ai_list_models"))?;
+    let mut request = http.get(models_url);
+    if let Some(token) = key.map(str::trim).filter(|value| !value.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    let mut response = request.send().await.map_err(|error| {
+        failures::of_reqwest(&error).into_error(LM_STUDIO_KIND, "ai_list_models")
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        let mut error_bytes = Vec::new();
+        while let Ok(Some(chunk)) = response.chunk().await {
+            let remaining = 8192usize.saturating_sub(error_bytes.len());
+            if remaining == 0 {
+                break;
+            }
+            error_bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+        }
+        let body = String::from_utf8_lossy(&error_bytes);
+        return Err(
+            failures::ProviderFailure::from_http(status.as_u16(), &body, None)
+                .into_error(LM_STUDIO_KIND, "ai_list_models"),
+        );
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        failures::of_reqwest(&error).into_error(LM_STUDIO_KIND, "ai_list_models")
+    })? {
+        if bytes.len() + chunk.len() > MAX_MODELS_RESPONSE_BYTES {
+            return Err(CoreError::new(
+                "provider_response_too_large",
+                ErrorCategory::Provider,
+                "The AI provider returned too many models",
+                "ai_list_models",
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    parse_openai_models(&bytes)
+}
+
+/// Extract validated, unique model IDs from an OpenAI-compatible `/v1/models`
+/// JSON response (`{"data": [{"id": "..."}]}`).
+fn parse_openai_models(bytes: &[u8]) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct ModelsResponse {
+        #[serde(default)]
+        data: Vec<ModelEntry>,
+    }
+    #[derive(Deserialize)]
+    struct ModelEntry {
+        #[serde(default)]
+        id: String,
+    }
+    let parsed: ModelsResponse = serde_json::from_slice(bytes).map_err(|_| {
+        CoreError::new(
+            "provider_response_invalid",
+            ErrorCategory::Parse,
+            "The AI provider returned an unreadable model list",
+            "ai_list_models",
+        )
+    })?;
+    let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in parsed.data {
+        let id = entry.id.trim();
+        if validate_model(id, "ai_list_models").is_err() {
+            continue;
+        }
+        if seen.insert(id.to_owned()) {
+            models.push(id.to_owned());
+            if models.len() >= MAX_MODEL_CHOICES {
+                break;
+            }
+        }
+    }
+    Ok(models)
 }
 
 impl GenAiStreamer {
@@ -151,10 +273,10 @@ pub(super) fn chat_messages(
 }
 
 /// Whether a request to `provider` goes nowhere without a key: a hosted
-/// provider at its own address. Ollama and a server you named may take
-/// none.
+/// provider at its own address. Ollama, LM Studio, and a server you named
+/// may take none.
 fn needs_key(provider: &AiProviderConfig) -> bool {
-    provider.endpoint.is_none() && provider.kind != "ollama"
+    provider.endpoint.is_none() && !matches!(provider.kind.as_str(), "ollama" | LM_STUDIO_KIND)
 }
 
 fn provider_client(
@@ -164,6 +286,8 @@ fn provider_client(
 ) -> Result<Client> {
     let adapter = if at_openai(provider) {
         Some(AdapterKind::OpenAIResp)
+    } else if provider.kind == LM_STUDIO_KIND {
+        Some(AdapterKind::OpenAI)
     } else {
         AdapterKind::from_lower_str(&provider.kind)
     };
@@ -174,16 +298,39 @@ fn provider_client(
             operation,
         )
     })?;
-    let endpoint = provider.endpoint.clone();
+    let endpoint = if provider.kind == LM_STUDIO_KIND {
+        Some(validate_lm_studio_endpoint(
+            provider.endpoint.as_deref(),
+            operation,
+        )?)
+    } else {
+        provider.endpoint.clone()
+    };
+    let keyless_openai_url = if credential.is_none() && adapter == AdapterKind::OpenAI {
+        endpoint.as_deref().and_then(|base| {
+            let mut url = url::Url::parse(base).ok()?;
+            if !url.path().ends_with('/') {
+                url.set_path(&format!("{}/", url.path()));
+            }
+            url.join("chat/completions").ok().map(String::from)
+        })
+    } else {
+        None
+    };
     let credential = credential.map(str::to_owned);
     let resolver = ServiceTargetResolver::from_resolver_fn(move |target: ServiceTarget| {
         let model = ModelIden::new(adapter, target.model.model_name);
         let endpoint = endpoint
             .as_ref()
             .map_or(target.endpoint, |value| Endpoint::from_owned(value.clone()));
-        let auth = credential
-            .as_ref()
-            .map_or(AuthData::None, |value| AuthData::from_single(value.clone()));
+        let auth = match (&credential, &keyless_openai_url) {
+            (Some(value), _) => AuthData::from_single(value.clone()),
+            (None, Some(url)) => AuthData::RequestOverride {
+                url: url.clone(),
+                headers: genai::Headers::default(),
+            },
+            (None, None) => AuthData::None,
+        };
         Ok(ServiceTarget {
             endpoint,
             auth,

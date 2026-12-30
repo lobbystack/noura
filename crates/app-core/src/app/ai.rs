@@ -67,6 +67,31 @@ impl App {
         self.session.ai.check_saved_key(id);
     }
 
+    /// Ask an LM Studio server at `endpoint` (with optional `key`) for its
+    /// available models off this thread. [`Self::lm_studio_models`] reports
+    /// the current state.
+    pub fn fetch_lm_studio_models(&mut self, endpoint: &str, key: Option<&str>) {
+        self.session.ai.fetch_lm_studio_models(endpoint, key);
+        self.ai_changed();
+    }
+
+    /// The last LM Studio setup-form model probe, if any.
+    pub fn lm_studio_models(&self) -> Option<crate::LmStudioModelsState> {
+        self.session.ai.lm_studio_models()
+    }
+
+    /// Clear the setup-form LM Studio model probe.
+    pub fn clear_lm_studio_models(&mut self) {
+        self.session.ai.clear_lm_studio_models();
+        self.ai_changed();
+    }
+
+    /// Refresh the live model list of a saved local provider (such as LM
+    /// Studio) off this thread.
+    pub fn refresh_ai_provider_models(&mut self, id: &str) {
+        self.session.ai.refresh_provider_models(id);
+    }
+
     /// How Continue with ChatGPT stands: signed in, waiting for the
     /// browser, or why the last try didn't work.
     pub fn chatgpt_status(&self) -> ChatGptStatus {
@@ -173,7 +198,12 @@ impl App {
     /// An endpoint must use HTTPS unless it points at this computer.
     /// Returns the provider's ID.
     pub fn save_ai_provider(&mut self, input: AiProviderInput) -> Result<String, AppError> {
+        let is_lm_studio = input.kind.trim() == local_core::LM_STUDIO_KIND;
         let saved = self.session.ai.save_provider(input);
+        if is_lm_studio && let Ok(id) = &saved {
+            self.session.ai.refresh_local_models_if_due();
+            let _ = id;
+        }
         self.ai_changed();
         saved
     }
@@ -502,6 +532,7 @@ impl App {
                 .iter()
                 .any(|row| row.running && row.uses_ai())
         });
+        self.session.ai.refresh_local_models_if_due();
         let version = self.session.ai.version();
         if version == self.ai_seen {
             return false;

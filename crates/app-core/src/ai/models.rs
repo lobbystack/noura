@@ -164,6 +164,17 @@ pub(crate) fn offered(
     provider: &AiProviderConfig,
     now: Timestamp,
 ) -> Vec<Offered> {
+    offered_with_discovered(list, provider, &[], now)
+}
+
+/// As [`offered`], also including models discovered dynamically from a local
+/// server such as LM Studio.
+pub(crate) fn offered_with_discovered(
+    list: &ModelList,
+    provider: &AiProviderConfig,
+    discovered: &[String],
+    now: Timestamp,
+) -> Vec<Offered> {
     let kind = provider.kind.as_str();
     let shown = |id: &str, at_first: bool| {
         id == provider.model
@@ -188,7 +199,13 @@ pub(crate) fn offered(
             .then(|| list.entry(kind, None))
             .flatten()
     }) else {
-        return vec![named(&provider.model, None, None, true)];
+        let mut offered = vec![named(&provider.model, None, None, true)];
+        for id in discovered {
+            if !offered.iter().any(|existing| existing.id == *id) {
+                offered.push(named(id, None, None, true));
+            }
+        }
+        return offered;
     };
     let at_first = shown_at_first(list, entry.models, now);
     let own = entry.models.iter().find(|model| model.id == provider.model);
@@ -431,9 +448,22 @@ pub(crate) type Used = (Option<String>, String);
 /// provider, each one's own model first. One that a chat or an Orb uses, in
 /// `used`, is there even while its provider hides it or the `list` doesn't
 /// have it anymore, so a picker can name it and set its effort.
+#[cfg(test)]
 pub(crate) fn models(
     list: &ModelList,
     providers: &[AiProviderConfig],
+    used: &[Used],
+    now: Timestamp,
+) -> Vec<Listed> {
+    models_with_discovered(list, providers, &HashMap::new(), used, now)
+}
+
+/// As [`models`], also including models discovered dynamically from local
+/// servers (such as LM Studio), keyed by provider ID.
+pub(crate) fn models_with_discovered(
+    list: &ModelList,
+    providers: &[AiProviderConfig],
+    discovered: &HashMap<String, Vec<String>>,
     used: &[Used],
     now: Timestamp,
 ) -> Vec<Listed> {
@@ -450,7 +480,11 @@ pub(crate) fn models(
             })
             .map(|(_, model)| model.as_str())
             .collect();
-        let mut offered = offered(list, provider, now);
+        let extra = discovered
+            .get(&provider.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let mut offered = offered_with_discovered(list, provider, extra, now);
         offered.retain(|model| model.shown || used.contains(&model.id.as_str()));
         for id in used {
             if !offered.iter().any(|model| model.id == id) {

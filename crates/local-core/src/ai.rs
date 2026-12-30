@@ -43,7 +43,10 @@ use validation::*;
 
 pub use genai_streamer::GenAiStreamer;
 pub use key_check::AiKeyCheck;
-pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, is_provider_kind, replacement_model};
+pub use providers::{
+    AI_PROVIDER_KINDS, LM_STUDIO_DEFAULT_ENDPOINT, LM_STUDIO_KIND, RETIRED_MODELS,
+    is_provider_kind, normalize_lm_studio_endpoint, replacement_model, validate_lm_studio_endpoint,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -360,6 +363,16 @@ pub trait AiStreamer: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>> {
         Box::pin(async { None })
     }
+
+    /// The model IDs the server of `provider` lists, such as LM Studio's
+    /// OpenAI-compatible `/v1/models` endpoint.
+    fn list_models<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+        _key: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>>> + Send + 'a>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 pub struct AiStreamOperation {
@@ -587,9 +600,15 @@ impl AiFoundation {
         Ok(self.credentials.get_optional(reference)?.is_some())
     }
 
-    pub fn save_provider(&self, provider: AiProviderConfig) -> Result<()> {
+    pub fn save_provider(&self, mut provider: AiProviderConfig) -> Result<()> {
         validate_provider(&provider, "ai_provider_save")?;
         ensure_secure_endpoint(&provider, "ai_provider_save")?;
+        if provider.kind == LM_STUDIO_KIND {
+            provider.endpoint = Some(validate_lm_studio_endpoint(
+                provider.endpoint.as_deref(),
+                "ai_provider_save",
+            )?);
+        }
         // A stream must use either the provider configuration it started
         // with or the replacement, never a snapshot raced with an update.
         let _gate = self
@@ -1217,7 +1236,7 @@ mod tests {
     #[test]
     fn every_offered_provider_kind_is_one_genai_connects_to() {
         for (kind, name) in AI_PROVIDER_KINDS {
-            assert!(AdapterKind::from_lower_str(kind).is_some(), "{kind}");
+            assert!(is_provider_kind(kind), "{kind}");
             assert!(!name.is_empty());
         }
     }

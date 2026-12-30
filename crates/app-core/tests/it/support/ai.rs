@@ -122,6 +122,8 @@ pub struct FakeProvider {
     pub key_check: Mutex<Option<local_core::AiKeyCheck>>,
     /// The context window its server reports, and how often Noura asked.
     pub window: Mutex<(Option<u32>, usize)>,
+    /// The models `list_models` returns, when a test configures them.
+    pub listed_models: Mutex<Option<local_core::Result<Vec<String>>>>,
 }
 
 /// Records that Noura dropped a stream it hadn't finished, as when a
@@ -209,6 +211,18 @@ impl AiStreamer for FakeProvider {
         window.1 += 1;
         let reported = window.0;
         Box::pin(async move { reported })
+    }
+
+    fn list_models<'a>(
+        &'a self,
+        _provider: &'a local_core::AiProviderConfig,
+        _key: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = local_core::Result<Vec<String>>> + Send + 'a>> {
+        let result = match self.listed_models.lock().unwrap().clone() {
+            Some(result) => result,
+            None => Ok(Vec::new()),
+        };
+        Box::pin(async move { result })
     }
 
     fn check_key<'a>(

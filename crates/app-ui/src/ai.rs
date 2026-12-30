@@ -12,7 +12,8 @@ use std::collections::{BTreeSet, HashMap};
 use app_core::i18n::Lang;
 use app_core::{
     AiKeyState, AiKeyTryState, AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow,
-    App, ChatGptStatus, approvals::ApprovalScope,
+    App, ChatGptStatus, LM_STUDIO_DEFAULT_ENDPOINT, LM_STUDIO_KIND, LmStudioModelsStatus,
+    approvals::ApprovalScope,
 };
 use egui::{
     Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
@@ -91,8 +92,14 @@ fn cached_providers<'a>(app: &App, slot: &'a mut Option<CachedProviders>) -> &'a
     slot.as_ref().expect("provider cache was populated")
 }
 
+/// The default LM Studio address shown in the Address field before saving.
+const LM_STUDIO_DISPLAY_DEFAULT: &str = "http://localhost:1234/v1";
+
 /// One provider's models as the Models list last read them.
 struct Listed {
+    /// The `app.ai_version()` when they were read, so live-refreshed local
+    /// models update even when the saved provider row is unchanged.
+    version: u64,
     /// The provider's row they were read for.
     row: AiProviderRow,
     models: Vec<AiProviderModel>,
@@ -128,14 +135,25 @@ fn shown_choices<'a>(choices: &'a [AiProviderChoice], query: &str) -> Vec<&'a Ai
         .collect()
 }
 
+/// The local or custom server kind chosen in the setup form.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum CustomServer {
+    #[default]
+    Ollama,
+    LmStudio,
+    OpenAiCompatible,
+}
+
 /// Local or custom's fields: only what such a provider needs.
 #[derive(Default)]
 struct CustomForm {
-    /// A server that speaks OpenAI's interface rather than Ollama.
-    compatible: bool,
+    server: CustomServer,
     address: String,
     model: String,
     key: Zeroizing<String>,
+    /// The address and key last queried on LM Studio so selecting LM Studio
+    /// probes once without repeating every frame.
+    probed: Option<(String, String)>,
 }
 
 /// A change to one provider, by its ID.
@@ -164,6 +182,7 @@ enum ModelChange {
         provider: String,
         on: bool,
     },
+    Refresh(String),
 }
 
 /// A part's title, such as Providers, with the space under it.
@@ -489,10 +508,12 @@ fn providers(
         "Local ou personnalisé",
         "Local o personalizado",
     );
-    // The search also finds Local or custom, by its name or by one set up
-    // there.
+    // The search also finds Local or custom, by its name, built-in local
+    // server options, or any provider set up there.
     let query = view.search.trim().to_lowercase();
     let custom_found = custom_label.to_lowercase().contains(&query)
+        || "ollama".contains(&query)
+        || "lm studio".contains(&query)
         || custom_rows
             .iter()
             .any(|row| row.name.to_lowercase().contains(&query));
@@ -658,7 +679,12 @@ fn providers(
             app.drop_ai_key_try();
         }
         view.key = Zeroizing::new(String::new());
+        let closing_custom = view.open == Some(OpenRow::Custom) && row == OpenRow::Custom;
         view.open = (view.open.as_ref() != Some(&row)).then_some(row);
+        if closing_custom {
+            view.custom.probed = None;
+            app.clear_lm_studio_models();
+        }
     }
 
     if let Some(change) = change {
@@ -852,7 +878,10 @@ fn listed<'a>(
     app: &App,
     row: &AiProviderRow,
 ) -> &'a Listed {
-    let stale = cache.get(&row.id).is_none_or(|listed| listed.row != *row);
+    let version = app.ai_version();
+    let stale = cache
+        .get(&row.id)
+        .is_none_or(|listed| listed.version != version || listed.row != *row);
     if stale {
         let models = app.ai_provider_models(&row.id);
         let folded = models
@@ -862,6 +891,7 @@ fn listed<'a>(
         cache.insert(
             row.id.clone(),
             Listed {
+                version,
                 row: row.clone(),
                 models,
                 folded,
@@ -930,7 +960,8 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
                     }
                     if let Some(more) = more {
                         let id = row.id.clone();
-                        more_menu(ui, &more, &mut change, id, lang);
+                        let can_refresh = row.kind == LM_STUDIO_KIND;
+                        more_menu(ui, &more, &mut change, id, can_refresh, lang);
                     }
                     if open {
                         if let Some(chosen) = model_rows(ui, &matching, lang) {
@@ -976,17 +1007,22 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             app.set_ai_models_enabled(&provider, &ids, on)
         }
+        ModelChange::Refresh(provider) => {
+            app.refresh_ai_provider_models(&provider);
+            Ok(())
+        }
     };
     view.models_problem = result.err().map(|error| error.message);
 }
 
-/// The menu More opens on a provider's row in Models: Turn all on and
-/// Turn all off.
+/// The menu More opens on a provider's row in Models: Turn all on, Turn all
+/// off, and for local servers with a live model list, Refresh models.
 fn more_menu(
     ui: &mut Ui,
     more: &egui::Response,
     change: &mut Option<ModelChange>,
     provider: String,
+    can_refresh: bool,
     lang: Lang,
 ) {
     egui::Popup::menu(more)
@@ -996,6 +1032,24 @@ fn more_menu(
         .show(|ui| {
             ui.set_width(160.0);
             ui.spacing_mut().item_spacing.y = 0.0;
+            if can_refresh
+                && crate::common::menu_item(
+                    ui,
+                    None,
+                    lang.pick(
+                        "Refresh models",
+                        "Actualiser les modèles",
+                        "Actualizar modelos",
+                    ),
+                    None,
+                    false,
+                    true,
+                )
+                .clicked()
+            {
+                *change = Some(ModelChange::Refresh(provider.clone()));
+                ui.close();
+            }
             for (text, on) in [
                 (
                     lang.pick("Turn all on", "Tout activer", "Activar todos"),
@@ -1088,8 +1142,8 @@ fn model_rows(ui: &mut Ui, models: &[&AiProviderModel], lang: Lang) -> Option<(S
     switched
 }
 
-/// Local or custom's form: Ollama or a server that speaks OpenAI's
-/// interface, its address, its model and, for the latter, its key.
+/// Local or custom's form: Ollama, LM Studio, or a server that speaks
+/// OpenAI's interface, with its address, its model and optional key.
 /// Returns whether it saved.
 fn custom_form(
     ui: &mut Ui,
@@ -1116,7 +1170,7 @@ fn custom_form(
             })
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_8;
-                let mut compatible = form.compatible;
+                let mut server = form.server;
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
                     .accessibility_label(lang.pick("Server", "Serveur", "Servidor"));
@@ -1124,9 +1178,10 @@ fn custom_form(
                     crate::common::segmented(
                         ui,
                         &[
-                            (false, "Ollama"),
+                            (CustomServer::Ollama, "Ollama"),
+                            (CustomServer::LmStudio, "LM Studio"),
                             (
-                                true,
+                                CustomServer::OpenAiCompatible,
                                 lang.pick(
                                     "OpenAI-compatible",
                                     "Compatible OpenAI",
@@ -1134,20 +1189,44 @@ fn custom_form(
                                 ),
                             ),
                         ],
-                        &mut compatible,
+                        &mut server,
                     );
                 });
-                form.compatible = compatible;
+                if server != form.server {
+                    let was_lm_studio = form.server == CustomServer::LmStudio;
+                    form.server = server;
+                    if server == CustomServer::LmStudio {
+                        if form.address.trim().is_empty() {
+                            form.address = LM_STUDIO_DISPLAY_DEFAULT.to_owned();
+                        }
+                        form.probed = None;
+                    } else if was_lm_studio {
+                        let trimmed = form.address.trim();
+                        if trimmed == LM_STUDIO_DISPLAY_DEFAULT
+                            || trimmed == LM_STUDIO_DEFAULT_ENDPOINT
+                        {
+                            form.address.clear();
+                        }
+                        form.probed = None;
+                        app.clear_lm_studio_models();
+                    }
+                }
+
                 let address_label = lang.pick("Address", "Adresse", "Dirección");
                 crate::common::field_label(ui, address_label);
-                let hint = if form.compatible { "https://" } else { "" };
-                ui.add(
-                    TextEdit::singleline(&mut form.address)
-                        .hint_text(hint)
-                        .desired_width(f32::INFINITY),
-                )
-                .accessible_name(address_label);
-                if !form.compatible {
+                let hint = match form.server {
+                    CustomServer::Ollama => "",
+                    CustomServer::LmStudio => LM_STUDIO_DISPLAY_DEFAULT,
+                    CustomServer::OpenAiCompatible => "https://",
+                };
+                let address_response = ui
+                    .add(
+                        TextEdit::singleline(&mut form.address)
+                            .hint_text(hint)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .accessible_name(address_label);
+                if form.server == CustomServer::Ollama {
                     crate::common::description(
                         ui,
                         lang.pick(
@@ -1157,23 +1236,156 @@ fn custom_form(
                         ),
                     );
                 }
+
+                let mut trigger_lm_probe = false;
+                if form.server == CustomServer::LmStudio {
+                    let current_pair = (form.address.clone(), (*form.key).clone());
+                    if form.probed.is_none()
+                        || (address_response.lost_focus()
+                            && form.probed.as_ref() != Some(&current_pair))
+                    {
+                        trigger_lm_probe = true;
+                    }
+                }
+
                 let model_label = lang.pick("Model", "Modèle", "Modelo");
-                crate::common::field_label(ui, model_label);
-                ui.add(TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY))
-                    .accessible_name(model_label);
-                if form.compatible {
+                if form.server == CustomServer::LmStudio {
+                    let lm_state = app.lm_studio_models();
+                    let loading = matches!(
+                        lm_state.as_ref().map(|state| &state.status),
+                        Some(LmStudioModelsStatus::Loading)
+                    );
+                    ui.horizontal(|ui| {
+                        crate::common::field_label(ui, model_label);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if Btn::new(lang.pick("Refresh", "Actualiser", "Actualizar"))
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .enabled(!loading)
+                                .show(ui)
+                                .clicked()
+                            {
+                                trigger_lm_probe = true;
+                            }
+                        });
+                    });
+                    match lm_state.as_ref().map(|state| &state.status) {
+                        Some(LmStudioModelsStatus::Loaded(models)) if !models.is_empty() => {
+                            if form.model.trim().is_empty()
+                                || !models.iter().any(|model| model == form.model.trim())
+                            {
+                                form.model = models[0].clone();
+                            }
+                            let trigger = crate::common::dropdown(ui, &form.model, model_label);
+                            let menu_width = trigger.rect.width().max(220.0);
+                            egui::Popup::menu(&trigger)
+                                .frame(crate::common::menu_frame(ui.ctx()))
+                                .align(egui::RectAlign::BOTTOM_START)
+                                .gap(SPACE_4)
+                                .width(menu_width)
+                                .show(|ui| {
+                                    ui.set_width((menu_width - SPACE_8).max(160.0));
+                                    ui.spacing_mut().item_spacing.y = SPACE_0;
+                                    egui::ScrollArea::vertical()
+                                        .max_height(240.0)
+                                        .show(ui, |ui| {
+                                            for model in models {
+                                                if crate::common::menu_item(
+                                                    ui,
+                                                    None,
+                                                    model,
+                                                    None,
+                                                    model == &form.model,
+                                                    true,
+                                                )
+                                                .clicked()
+                                                {
+                                                    form.model = model.clone();
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                });
+                        }
+                        status => {
+                            ui.add(
+                                TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY),
+                            )
+                            .accessible_name(model_label);
+                            match status {
+                                Some(LmStudioModelsStatus::Loading) => {
+                                    crate::common::muted(
+                                        ui,
+                                        lang.pick(
+                                            "Loading models\u{2026}",
+                                            "Chargement des modèles\u{2026}",
+                                            "Cargando modelos\u{2026}",
+                                        ),
+                                    );
+                                }
+                                Some(LmStudioModelsStatus::Loaded(_)) => {
+                                    crate::common::muted(
+                                        ui,
+                                        lang.pick(
+                                            "No models loaded in LM Studio.",
+                                            "Aucun modèle chargé dans LM Studio.",
+                                            "No hay modelos cargados en LM Studio.",
+                                        ),
+                                    );
+                                }
+                                Some(LmStudioModelsStatus::Failed(reason)) => {
+                                    crate::common::muted(ui, &lang.message(reason));
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                } else {
+                    crate::common::field_label(ui, model_label);
+                    ui.add(TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY))
+                        .accessible_name(model_label);
+                }
+
+                if matches!(
+                    form.server,
+                    CustomServer::LmStudio | CustomServer::OpenAiCompatible
+                ) {
                     let api_key_label = lang.pick("API key", "Clé API", "Clave de API");
                     crate::common::field_label(ui, api_key_label);
-                    ui.add(
-                        TextEdit::singleline(&mut *form.key)
-                            .password(true)
-                            .hint_text("sk-...")
-                            .desired_width(f32::INFINITY),
-                    )
-                    .accessible_name(api_key_label);
+                    let key_hint = if form.server == CustomServer::LmStudio {
+                        lang.pick("Optional", "Facultatif", "Opcional")
+                    } else {
+                        "sk-..."
+                    };
+                    let key_response = ui
+                        .add(
+                            TextEdit::singleline(&mut *form.key)
+                                .password(true)
+                                .hint_text(key_hint)
+                                .desired_width(f32::INFINITY),
+                        )
+                        .accessible_name(api_key_label);
+                    if form.server == CustomServer::LmStudio && key_response.lost_focus() {
+                        let current_pair = (form.address.clone(), (*form.key).clone());
+                        if form.probed.as_ref() != Some(&current_pair) {
+                            trigger_lm_probe = true;
+                        }
+                    }
                 }
+
+                if trigger_lm_probe && form.server == CustomServer::LmStudio {
+                    let probe_address = match form.address.trim() {
+                        "" => LM_STUDIO_DISPLAY_DEFAULT,
+                        other => other,
+                    };
+                    let probe_key = (!form.key.trim().is_empty()).then_some(form.key.as_str());
+                    form.probed = Some((form.address.clone(), (*form.key).clone()));
+                    app.fetch_lm_studio_models(probe_address, probe_key);
+                }
+
                 let ready = !form.model.trim().is_empty()
-                    && (!form.compatible || !form.address.trim().is_empty());
+                    && (form.server != CustomServer::OpenAiCompatible
+                        || !form.address.trim().is_empty());
                 if Btn::new(lang.pick(
                     "Save provider",
                     "Enregistrer le fournisseur",
@@ -1184,20 +1396,21 @@ fn custom_form(
                 .show(ui)
                 .clicked()
                 {
-                    let (kind, name) = if form.compatible {
-                        (
+                    let (kind, name) = match form.server {
+                        CustomServer::Ollama => ("ollama", "Ollama"),
+                        CustomServer::LmStudio => (LM_STUDIO_KIND, "LM Studio"),
+                        CustomServer::OpenAiCompatible => (
                             "openai",
                             lang.pick("Custom", "Personnalisé", "Personalizado"),
-                        )
-                    } else {
-                        ("ollama", "Ollama")
+                        ),
                     };
                     let address = form.address.trim();
-                    let endpoint = match address {
-                        "" => Some("http://localhost:11434/v1/".to_owned()),
-                        address => Some(address.to_owned()),
+                    let endpoint = match (form.server, address) {
+                        (CustomServer::Ollama, "") => Some("http://localhost:11434/v1/".to_owned()),
+                        (CustomServer::LmStudio, "") => Some(LM_STUDIO_DEFAULT_ENDPOINT.to_owned()),
+                        (_, address) => Some(address.to_owned()),
                     };
-                    let key = (form.compatible && !form.key.trim().is_empty())
+                    let key = (form.server != CustomServer::Ollama && !form.key.trim().is_empty())
                         .then(|| (*form.key).clone());
                     let has_key = key.is_some();
                     let result = app.save_ai_provider(AiProviderInput {

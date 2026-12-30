@@ -44,6 +44,8 @@ struct Waiting {
     /// What it says about a key: that it works, unless a test says
     /// otherwise.
     key: std::sync::Mutex<Option<AiKeyCheck>>,
+    /// What it lists for LM Studio `/v1/models`.
+    models: std::sync::Mutex<Option<Result<Vec<String>>>>,
 }
 
 struct Dropped(Arc<AtomicBool>);
@@ -62,6 +64,18 @@ impl AiStreamer for Waiting {
     ) -> Pin<Box<dyn Future<Output = AiKeyCheck> + Send + 'a>> {
         let said = self.key.lock().unwrap().unwrap_or(AiKeyCheck::Accepted);
         Box::pin(async move { said })
+    }
+
+    fn list_models<'a>(
+        &'a self,
+        _provider: &'a AiProviderConfig,
+        _key: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>>> + Send + 'a>> {
+        let result = match self.models.lock().unwrap().clone() {
+            Some(result) => result,
+            None => Ok(Vec::new()),
+        };
+        Box::pin(async move { result })
     }
 
     fn stream(
@@ -1037,6 +1051,116 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
         )
     );
     assert!(custom.has_key);
+}
+
+#[test]
+fn lm_studio_appears_next_to_ollama_with_default_address_and_listed_models() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    *opened.provider.models.lock().unwrap() = Some(Ok(vec![
+        "qwen2.5-7b-instruct".into(),
+        "llama-3.2-3b-instruct".into(),
+    ]));
+    let harness = &mut opened.harness;
+
+    // Searching "LM Studio" surfaces Local or custom.
+    search(harness, "LM Studio");
+    assert!(lists(harness, "Local or custom"));
+    assert!(harness.query_by_label("No providers").is_none());
+
+    click_in(
+        harness,
+        (Role::Group, "Local or custom"),
+        Role::Button,
+        "Local or custom",
+    );
+    let form = || "Add a local or custom provider";
+    // Ollama, LM Studio, and OpenAI-compatible appear together in Server.
+    harness
+        .get_by_role_and_label(Role::Form, form())
+        .get_by_role_and_label(Role::RadioButton, "Ollama");
+    harness
+        .get_by_role_and_label(Role::Form, form())
+        .get_by_role_and_label(Role::RadioButton, "LM Studio");
+    harness
+        .get_by_role_and_label(Role::Form, form())
+        .get_by_role_and_label(Role::RadioButton, "OpenAI-compatible");
+
+    click_in(
+        harness,
+        (Role::Form, form()),
+        Role::RadioButton,
+        "LM Studio",
+    );
+    // Default address is filled in automatically.
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Form, form())
+            .get_by_role_and_label(Role::TextInput, "Address")
+            .value()
+            .as_deref(),
+        Some("http://localhost:1234/v1")
+    );
+
+    // Wait for LM Studio's models to load into the Model picker.
+    wait_until(harness, |harness| {
+        harness
+            .get_by_role_and_label(Role::Form, form())
+            .query_by_role_and_label(Role::ComboBox, "Model")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Form, form())
+            .get_by_role_and_label(Role::ComboBox, "Model")
+            .value()
+            .as_deref(),
+        Some("qwen2.5-7b-instruct")
+    );
+
+    // Open the Model dropdown and pick the second listed model.
+    click_in(harness, (Role::Form, form()), Role::ComboBox, "Model");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "llama-3.2-3b-instruct")
+        .click();
+    settle(harness);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Form, form())
+            .get_by_role_and_label(Role::ComboBox, "Model")
+            .value()
+            .as_deref(),
+        Some("llama-3.2-3b-instruct")
+    );
+
+    // Save without an API key.
+    click_in(harness, (Role::Form, form()), Role::Button, "Save provider");
+    let lm = harness
+        .state()
+        .app()
+        .ai_providers()
+        .into_iter()
+        .find(|row| row.kind == app_core::LM_STUDIO_KIND)
+        .expect("LM Studio provider is saved");
+    assert_eq!(lm.name, "LM Studio");
+    assert_eq!(lm.model, "llama-3.2-3b-instruct");
+    assert_eq!(
+        lm.endpoint.as_deref(),
+        Some(app_core::LM_STUDIO_DEFAULT_ENDPOINT)
+    );
+    assert!(!lm.has_key);
+
+    // Models section shows LM Studio with both discovered models listed.
+    let lm_models = (Role::Group, "LM Studio models");
+    click_in(harness, lm_models, Role::Button, "LM Studio");
+    for model in ["llama-3.2-3b-instruct", "qwen2.5-7b-instruct"] {
+        harness
+            .get_by_role_and_label(lm_models.0, lm_models.1)
+            .get_by_role_and_label(Role::Switch, model);
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
 /// Neuralwatt connected, with Settings open on the Orbs page.
