@@ -432,6 +432,7 @@ fn account_signing_in_prompt_matches_web_device_flow_in_each_language() {
             AccountScreen {
                 phase: AccountPhase::SigningIn {
                     user_code: "ABCD-EFGH".into(),
+                    verification_uri: "https://sync.noura.app/device".into(),
                 },
                 ..AccountScreen::default()
             }
