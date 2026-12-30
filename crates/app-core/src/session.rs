@@ -688,6 +688,18 @@ impl Session {
         wake(waiting);
     }
 
+    /// Stop the session's background workers that hold the workspace engine
+    /// or upgrade the session and wait for them, so the workspace's index
+    /// closes before the last window finishes dropping.
+    pub(crate) fn finish_background(&self) {
+        let watch = self.lock().watch.take();
+        if let Some(watch) = watch {
+            watch.finish();
+        }
+        self.gallery_previews.finish();
+        self.ai.finish_background();
+    }
+
     /// Whether a window still shows this session.
     pub(crate) fn any_window_open(&self) -> bool {
         self.lock()

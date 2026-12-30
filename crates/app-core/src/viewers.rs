@@ -436,6 +436,7 @@ pub(crate) struct ImageSession {
     wake: Arc<dyn Fn() + Send + Sync>,
     sender: Sender<ImageRead>,
     answers: Receiver<ImageRead>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ImageSession {
@@ -460,6 +461,7 @@ impl ImageSession {
             wake,
             sender,
             answers,
+            thread: None,
         };
         session.read(None);
         session
@@ -476,6 +478,11 @@ impl ImageSession {
     /// Read the image on another thread, unless its version is still
     /// `known`.
     fn read(&mut self, known: Option<Stamp>) {
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
         self.busy = true;
         let engine = self.engine.clone();
         let path = self.view.path.clone();
@@ -501,16 +508,20 @@ impl ImageSession {
                     };
                     ImageRead::Read { stamp, bytes }
                 };
+                drop(engine);
                 if sender.send(read).is_ok() {
                     wake();
                 }
             });
-        if let Err(error) = spawned {
-            tracing::error!(%error, "could not start an image read");
-            self.busy = false;
-            self.view.state = ImageState::Failed {
-                message: "Noura couldn't open this image.".to_owned(),
-            };
+        match spawned {
+            Ok(thread) => self.thread = Some(thread),
+            Err(error) => {
+                tracing::error!(%error, "could not start an image read");
+                self.busy = false;
+                self.view.state = ImageState::Failed {
+                    message: "Noura couldn't open this image.".to_owned(),
+                };
+            }
         }
     }
 
@@ -548,6 +559,16 @@ impl ImageSession {
 
     fn moved_to(&mut self, path: &str) {
         path.clone_into(&mut self.view.path);
+    }
+}
+
+impl Drop for ImageSession {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -624,6 +645,10 @@ impl Viewers {
 
     pub(crate) fn clear(&mut self) {
         self.pdfs.clear();
+        self.images.clear();
+    }
+
+    pub(crate) fn finish_images(&mut self) {
         self.images.clear();
     }
 }

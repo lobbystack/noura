@@ -107,6 +107,7 @@ struct State {
     queue: Vec<Job>,
     pending: HashSet<CacheKey>,
     workers_started: bool,
+    stop: bool,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     generation: u64,
 }
@@ -119,6 +120,7 @@ struct Inner {
 /// Bounded asynchronous thumbnail generator shared by a session's windows.
 pub(crate) struct GalleryPreviews {
     inner: Arc<Inner>,
+    workers: Mutex<Vec<thread::JoinHandle<()>>>,
 }
 
 impl Default for GalleryPreviews {
@@ -138,11 +140,13 @@ impl GalleryPreviews {
                     queue: Vec::new(),
                     pending: HashSet::new(),
                     workers_started: false,
+                    stop: false,
                     wake: None,
                     generation: 0,
                 }),
                 ready: Condvar::new(),
             }),
+            workers: Mutex::new(Vec::new()),
         }
     }
 
@@ -183,14 +187,22 @@ impl GalleryPreviews {
             touch(&mut state.order, &key);
             return found;
         }
+        if state.stop {
+            return GalleryPreview::None;
+        }
         if !state.workers_started {
             state.workers_started = true;
+            let mut started = Vec::with_capacity(WORKERS);
             for index in 0..WORKERS {
                 let inner = Arc::clone(&self.inner);
-                let _ = thread::Builder::new()
+                if let Ok(worker) = thread::Builder::new()
                     .name(format!("gallery-preview-{index}"))
-                    .spawn(move || worker_loop(inner));
+                    .spawn(move || worker_loop(inner))
+                {
+                    started.push(worker);
+                }
             }
+            lock(&self.workers).extend(started);
         }
         if state.pending.insert(key.clone()) {
             state.queue.push(Job {
@@ -201,6 +213,32 @@ impl GalleryPreviews {
             self.inner.ready.notify_one();
         }
         GalleryPreview::Pending
+    }
+
+    /// Stop the worker threads and wait for them, so any in-flight job
+    /// drops its workspace engine handle before this returns.
+    pub(crate) fn finish(&self) {
+        {
+            let mut state = lock(&self.inner.state);
+            state.stop = true;
+            state.queue.clear();
+            state.pending.clear();
+            state.wake = None;
+        }
+        self.inner.ready.notify_all();
+        let current = thread::current().id();
+        let workers = std::mem::take(&mut *lock(&self.workers));
+        for worker in workers {
+            if worker.thread().id() != current {
+                let _ = worker.join();
+            }
+        }
+    }
+}
+
+impl Drop for GalleryPreviews {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 
@@ -240,24 +278,29 @@ fn worker_loop(inner: Arc<Inner>) {
     loop {
         let (job, generation) = {
             let mut state = lock(&inner.state);
-            while state.queue.is_empty() {
+            while state.queue.is_empty() && !state.stop {
                 state = inner
                     .ready
                     .wait(state)
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
+            if state.stop {
+                return;
+            }
             // LIFO so cards currently in view render before scrolled-past cards.
             let job = state.queue.pop().unwrap();
             (job, state.generation)
         };
-        let preview = generate_preview(&job.engine, &job.key.0, job.kind);
+        let Job { engine, key, kind } = job;
+        let preview = generate_preview(&engine, &key.0, kind);
+        drop(engine);
         let wake = {
             let mut state = lock(&inner.state);
-            if state.generation != generation {
+            if state.stop || state.generation != generation {
                 continue;
             }
-            state.pending.remove(&job.key);
-            insert_cache(&mut state, job.key, preview);
+            state.pending.remove(&key);
+            insert_cache(&mut state, key, preview);
             state.wake.clone()
         };
         if let Some(wake) = wake {

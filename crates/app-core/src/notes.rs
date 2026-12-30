@@ -643,6 +643,7 @@ pub(crate) struct Notes {
     pub(crate) reveals: HashMap<TabId, Range<usize>>,
     sender: Sender<Finished>,
     pub(crate) results: Receiver<Finished>,
+    threads: Vec<std::thread::JoinHandle<()>>,
     /// How long a save that must finish first may take.
     pub(crate) flush_timeout: Duration,
 }
@@ -656,6 +657,7 @@ impl Default for Notes {
             reveals: HashMap::new(),
             sender,
             results,
+            threads: Vec::new(),
             flush_timeout: FLUSH_TIMEOUT,
         }
     }
@@ -666,29 +668,64 @@ impl Notes {
     /// `done` once the write finished. Hands the write back when no thread
     /// could start.
     pub(crate) fn spawn(
-        &self,
+        &mut self,
         tab: TabId,
         write: Write,
         engine: Arc<WorkspaceEngine>,
         done: impl FnOnce() + Send + 'static,
     ) -> Option<Write> {
+        self.reap_finished();
         let sender = self.sender.clone();
         let fallback = write.clone();
         let spawned = std::thread::Builder::new()
             .name("note-save".into())
             .spawn(move || {
                 let written = write.run(&engine);
+                drop(engine);
                 // The app may have closed meanwhile; nothing waits then.
                 let _ = sender.send(Finished { tab, written });
                 done();
             });
         match spawned {
-            Ok(_) => None,
+            Ok(thread) => {
+                self.threads.push(thread);
+                None
+            }
             Err(error) => {
                 tracing::error!(%error, "could not start a save thread");
                 Some(fallback)
             }
         }
+    }
+
+    fn reap_finished(&mut self) {
+        let current = std::thread::current().id();
+        let mut index = 0;
+        while index < self.threads.len() {
+            if self.threads[index].is_finished() && self.threads[index].thread().id() != current {
+                let thread = self.threads.swap_remove(index);
+                let _ = thread.join();
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    /// Wait for any in-flight note saves to finish, so their workspace
+    /// engine handles drop before this returns.
+    pub(crate) fn finish(&mut self) {
+        let current = std::thread::current().id();
+        for thread in self.threads.drain(..) {
+            if thread.thread().id() != current {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+impl Drop for Notes {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 

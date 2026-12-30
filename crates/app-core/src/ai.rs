@@ -925,28 +925,28 @@ pub(crate) struct Ai {
 /// How long a quit waits for its last signals to go out.
 const KILL_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
+impl Ai {
+    /// Stop the Orbs, lease, turn and expiry threads and wait for them, so
+    /// none holds the workspace's index or upgrades the session past drop.
+    pub(crate) fn finish_background(&self) {
+        let current = std::thread::current().id();
+        self.orb_signal.stop();
+        let mut threads = std::mem::take(&mut *lock(&self.expiries));
+        threads.extend(std::mem::take(&mut *lock(&self.orb_runner)));
+        for thread in threads {
+            if thread.thread().id() != current {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
 impl Drop for Ai {
     /// Wait for the expiry threads, so the workspace's index is free once
     /// the service goes. On an expiry thread itself, as when its wake
     /// outlived the session, leave that thread to finish.
     fn drop(&mut self) {
-        let current = std::thread::current().id();
-        self.orb_signal.stop();
-        let mut expiries = std::mem::take(
-            self.expiries
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        expiries.extend(std::mem::take(
-            self.orb_runner
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        ));
-        for thread in expiries {
-            if thread.thread().id() != current {
-                let _ = thread.join();
-            }
-        }
+        self.finish_background();
         self.mcp.shutdown();
     }
 }
