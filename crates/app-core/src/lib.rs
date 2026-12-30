@@ -121,10 +121,10 @@ pub use ai::{
     AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiKeyTry, AiKeyTryState, AiProviderChoice,
     AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt,
     ChangeKindView, DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange,
-    MODEL_LIST_URL, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable,
-    PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource,
-    RunStep, RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
-    ai_provider_catalog,
+    LmStudioModelsState, LmStudioModelsStatus, MODEL_LIST_URL, MoveFacts, MoveMenu, NEW_CHAT_TITLE,
+    OrbTemplate, OrbsHome, PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation,
+    RunMessage, RunPlace, RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow,
+    StuckReason, Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
     executor_presence_rid,
@@ -188,9 +188,10 @@ pub use local_core::chatgpt::ChatGptEndpoints;
 #[cfg(feature = "test-hooks")]
 pub use local_core::chatgpt_fake;
 pub use local_core::{
-    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
-    MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
-    app_data_is_refused, default_app_data_dir, package_family_name,
+    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, LM_STUDIO_DEFAULT_ENDPOINT,
+    LM_STUDIO_KIND, MemoryCredentials, MemorySecrets, MemoryVault, Profile, ProfileKeys,
+    RemoteImage, ServiceKind, SyncCredentials, app_data_is_refused, default_app_data_dir,
+    normalize_lm_studio_endpoint, package_family_name, validate_lm_studio_endpoint,
 };
 #[cfg(feature = "test-hooks")]
 pub use local_core::{WatchFault, limit_watch_start_wait};

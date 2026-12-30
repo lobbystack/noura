@@ -1199,3 +1199,73 @@ fn a_plugin_that_keeps_failing_in_calls_from_another_plugin_shows_as_failed_in_s
     assert!(row.enabled);
     assert!(!rail_titles(&app).contains(&"Misbehave".to_owned()));
 }
+
+#[test]
+fn a_failing_refresh_pass_records_one_failure_and_three_passes_stop_the_plugin() {
+    let component = wat::parse_str(
+        r#"(component
+             (core module $m
+               (func $trap unreachable)
+               (start $trap))
+             (core instance $i (instantiate $m)))"#,
+    )
+    .unwrap();
+    let folder = PluginFolder::new(
+        &plugins::manifest(
+            "traps",
+            "plugin.wasm",
+            &[
+                "name = \"object-types\"",
+                "name = \"views\"",
+                "name = \"commands\"",
+                "name = \"inbox-sections\"",
+                "name = \"settings\"",
+                "name = \"tools\"",
+            ],
+        ),
+        "plugin.wasm",
+        &component,
+    );
+    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+    let mut app = fixture.app();
+    let row = |app: &App| {
+        app.plugins()
+            .into_iter()
+            .find(|row| row.id == "traps")
+            .unwrap()
+    };
+
+    // Refresh #1 (on enable): despite holding six capabilities, the pass
+    // aborts after the first store failure instead of burning all three
+    // strikes immediately.
+    plugins::install_and_enable(&mut app, folder.path(), "traps");
+    settle(&mut app);
+    let after_first = row(&app);
+    assert!(
+        after_first.running && !after_first.failed,
+        "first refresh pass should not stop the plugin: {after_first:?}"
+    );
+
+    // Refresh #2 (locale change triggers Job::Refresh): second strike,
+    // still not stopped.
+    app.set_language(app_core::LanguageChoice::Fr);
+    settle(&mut app);
+    let after_second = row(&app);
+    assert!(
+        after_second.running && !after_second.failed,
+        "second refresh pass should not stop the plugin: {after_second:?}"
+    );
+
+    // Refresh #3: third separate failing pass stops the plugin.
+    app.set_language(app_core::LanguageChoice::Es);
+    settle(&mut app);
+    let after_third = row(&app);
+    assert!(
+        after_third.failed && !after_third.running,
+        "third refresh pass should stop the plugin: {after_third:?}"
+    );
+    assert_eq!(
+        after_third.problem.as_deref(),
+        Some("It failed too often and stopped for this session.")
+    );
+}

@@ -298,12 +298,12 @@ fn distant_display_math<'a>(
         .collect()
 }
 
-/// The text comrak parses for a note's `text`: frontmatter reads as a code
-/// block, and lines inside `$$` math that closes within the lookahead stay
-/// inside it. Bytes change only to other ASCII bytes, so every offset and
-/// line stays put.
-fn comrak_source(mut text: String) -> String {
-    let frontmatter = mask_frontmatter(&mut text);
+/// The text comrak parses for a note's `text`: when `frontmatter` is
+/// enabled, frontmatter reads as a code block, and lines inside `$$` math
+/// that closes within the lookahead stay inside it. Bytes change only to
+/// other ASCII bytes, so every offset and line stays put.
+fn comrak_source(mut text: String, frontmatter: bool) -> String {
+    let frontmatter = frontmatter.then(|| mask_frontmatter(&mut text)).flatten();
     if memchr::memmem::find(text.as_bytes(), b"$$").is_some() {
         mask_display_math(&mut text, frontmatter.map_or(0, |range| range.end));
     }
@@ -325,10 +325,11 @@ fn unpair(text: String, math: &[Range<usize>]) -> String {
 const DISTANT_MATH_PASSES: usize = 4;
 
 /// Parses a note's `text` into an [`Ast`] the way the editor reads it:
-/// frontmatter reads as a code block, and `$$` math whose closing signs sit
-/// past the lookahead reads as ordinary Markdown.
-pub(crate) fn parse_ast(text: String, options: &Options, text_seq: u64) -> Ast {
-    let mut ast = Ast::parse(comrak_source(text), options, text_seq);
+/// frontmatter reads as a code block when `frontmatter` is enabled, and
+/// `$$` math whose closing signs sit past the lookahead reads as ordinary
+/// Markdown.
+pub(crate) fn parse_ast(text: String, options: &Options, text_seq: u64, frontmatter: bool) -> Ast {
+    let mut ast = Ast::parse(comrak_source(text, frontmatter), options, text_seq);
     let mut unpaired = Vec::new();
     for _ in 0..DISTANT_MATH_PASSES {
         let distant =
@@ -355,8 +356,9 @@ pub(crate) fn update_ast(
     text: String,
     options: &Options,
     text_seq: u64,
+    frontmatter: bool,
 ) -> Option<Reparsed> {
-    let source = comrak_source(text);
+    let source = comrak_source(text, frontmatter);
     let carried = carry_distant_math(ast, &source)?;
     let math: Vec<Range<usize>> = carried.iter().map(|(math, _)| math.clone()).collect();
     let reparsed = ast.update(unpair(source, &math), options, text_seq);
@@ -456,7 +458,7 @@ impl MdDoc {
     /// the [`Arena`].
     pub fn parse<'a>(&self, arena: &'a Arena<'a>) -> &'a AstNode<'a> {
         let options = Self::comrak_options();
-        let mut text = comrak_source(self.buffer.current.text_with("\n"));
+        let mut text = comrak_source(self.buffer.current.text_with("\n"), self.frontmatter);
         let mut root = comrak::parse_document(arena, &text, &options);
         let undo = |root: &'a AstNode<'a>, text: &str| {
             let starts = line_starts(text);
@@ -481,10 +483,14 @@ impl MdDoc {
     }
 
     /// The range of the frontmatter the note starts with, delimiters
-    /// included, when it closes within the lookahead.
+    /// included, when frontmatter parsing is enabled and it closes within
+    /// the lookahead.
     pub fn frontmatter_range(
         &self,
     ) -> Option<(crate::offset_types::Grapheme, crate::offset_types::Grapheme)> {
+        if !self.frontmatter {
+            return None;
+        }
         let text = self.buffer.current.text();
         let (open, close) = frontmatter_lines(text)?;
         Some(self.range_to_char((open.start.into(), close.end.into())))

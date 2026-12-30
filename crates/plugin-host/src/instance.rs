@@ -4,12 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use local_core::{CoreError, HostRequest, HostRequests, WebMethod};
 use parking_lot::RwLock;
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, HasSelf, Linker, LinkerInstance, ResourceType};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, LinkerInstance, ResourceType};
 use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
@@ -219,10 +219,11 @@ pub struct Services {
     pub config: Option<Arc<dyn PluginConfig>>,
 }
 
-/// How long the current call has run.
+/// How long the current call has run, measured on the host's
+/// suspension-resilient epoch clock.
 #[derive(Clone, Copy)]
 struct Clock {
-    started: Instant,
+    started: Duration,
     /// Time spent waiting for the network or another plugin, which the
     /// deadline doesn't count.
     waited: Duration,
@@ -235,9 +236,9 @@ struct Clock {
 }
 
 impl Clock {
-    fn start(limits: Limits) -> Self {
+    fn start(limits: Limits, now: Duration) -> Self {
         Self {
-            started: Instant::now(),
+            started: now,
             waited: Duration::ZERO,
             deadline: limits.call_deadline,
             max_time: limits.max_call_time,
@@ -270,6 +271,9 @@ pub(crate) struct HostState {
     services: Services,
     /// The plugins whose calls wait for this one, this plugin last.
     chain: Vec<String>,
+    /// Keeps the host's epoch ticker running and provides the
+    /// suspension-resilient clock behind call deadlines.
+    epochs: Arc<EpochTicker>,
     clock: Clock,
     /// The plugin's ID, which owns the types it registers.
     plugin: String,
@@ -371,9 +375,9 @@ impl HostState {
     /// Run `wait`, which waits for something outside the plugin, without
     /// counting the time toward the call's deadline.
     fn waiting<R>(&mut self, wait: impl FnOnce(&mut Self) -> R) -> R {
-        let started = Instant::now();
+        let started = self.epochs.elapsed();
         let result = wait(self);
-        self.clock.waited += started.elapsed();
+        self.clock.waited += self.epochs.elapsed().saturating_sub(started);
         result
     }
 
@@ -1751,18 +1755,135 @@ struct Exports {
     tools: Option<tools_export::Guest>,
 }
 
-/// Loads the exported interface `$name`, whose indices `$module` looks
-/// up: `None` when the component doesn't export it, and an error that
-/// stops the start when it exports it without one of its functions or
-/// with the wrong types.
-macro_rules! export {
-    ($module:ident, $name:literal, $pre:expr, $store:expr, $instance:expr) => {
+/// Pre-resolved indices for each optional interface a plugin may export.
+struct ExportIndices {
+    events: Option<events_export::GuestIndices>,
+    config_events: Option<config_events_export::GuestIndices>,
+    calendar_changes: Option<calendar_changes_export::GuestIndices>,
+    view: Option<view_export::GuestIndices>,
+    object_types: Option<types_export::GuestIndices>,
+    commands: Option<commands_export::GuestIndices>,
+    inbox: Option<inbox_export::GuestIndices>,
+    settings: Option<settings_export::GuestIndices>,
+    tools: Option<tools_export::GuestIndices>,
+}
+
+/// Resolves the indices of the exported interface `$name`: `None` when the
+/// component doesn't export it, and an error when it exports it without one
+/// of its functions or with the wrong types.
+macro_rules! export_indices {
+    ($module:ident, $name:literal, $pre:expr) => {
         if $pre.component().get_export_index(None, $name).is_some() {
-            Some($module::GuestIndices::new($pre)?.load(&mut *$store, $instance)?)
+            Some($module::GuestIndices::new($pre)?)
         } else {
             None
         }
     };
+}
+
+impl ExportIndices {
+    fn new(pre: &InstancePre<HostState>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            events: export_indices!(events_export, "noura:plugin/kernel-events@0.1.2", pre),
+            config_events: export_indices!(
+                config_events_export,
+                "noura:plugin/config-events@0.1.2",
+                pre
+            ),
+            calendar_changes: export_indices!(
+                calendar_changes_export,
+                "noura:plugin/calendar-changes@0.1.2",
+                pre
+            ),
+            view: export_indices!(view_export, "noura:plugin/view@0.1.2", pre),
+            object_types: export_indices!(types_export, "noura:plugin/object-types@0.1.2", pre),
+            commands: export_indices!(commands_export, "noura:plugin/commands@0.1.2", pre),
+            inbox: export_indices!(inbox_export, "noura:plugin/inbox@0.1.2", pre),
+            settings: export_indices!(settings_export, "noura:plugin/settings@0.1.2", pre),
+            tools: export_indices!(tools_export, "noura:plugin/tools@0.1.2", pre),
+        })
+    }
+
+    fn load(
+        &self,
+        store: &mut Store<HostState>,
+        instance: &wasmtime::component::Instance,
+    ) -> wasmtime::Result<Exports> {
+        Ok(Exports {
+            events: self
+                .events
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            config_events: self
+                .config_events
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            calendar_changes: self
+                .calendar_changes
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            view: self
+                .view
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            object_types: self
+                .object_types
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            commands: self
+                .commands
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            inbox: self
+                .inbox
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            settings: self
+                .settings
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            tools: self
+                .tools
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+        })
+    }
+}
+
+/// A plugin component linked against Noura's host interfaces and ready to
+/// instantiate into fresh stores without re-linking on every restart.
+pub(crate) struct LinkedPlugin {
+    pre: InstancePre<HostState>,
+    indices: ExportIndices,
+}
+
+impl LinkedPlugin {
+    /// Link `component` against every Noura host interface and stub foreign
+    /// imports. This runs host-side work only and executes no guest code.
+    pub(crate) fn new(engine: &Engine, component: &Component) -> Result<Self, PluginError> {
+        let mut linker = Linker::new(engine);
+        Plugin::add_to_linker::<HostState, HasSelf<HostState>>(&mut linker, |state| state)
+            .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
+        trap_foreign_imports(&mut linker, component)
+            .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
+        // Every import that isn't Noura's has an answer by now, so one that
+        // doesn't link is a part of Noura's interface this version lacks.
+        let pre = linker
+            .instantiate_pre(component)
+            .map_err(|error| PluginError::NeedsNewerNoura(format!("{error:?}")))?;
+        let indices = ExportIndices::new(&pre)
+            .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
+        Ok(Self { pre, indices })
+    }
 }
 
 /// Makes imports the host doesn't provide, such as the WASI interfaces the
@@ -1856,13 +1977,12 @@ fn trap<T: 'static>(
 /// whether it is the plugin's now.
 pub type Registration = (String, Result<(), TypeError>);
 
-/// One store of a running plugin. It keeps the host's epoch ticker
-/// running, so its call deadline holds after the host is dropped.
+/// One store of a running plugin. Its [`HostState`] keeps the host's epoch
+/// ticker running, so its call deadline holds after the host is dropped.
 pub(crate) struct PluginInstance {
     store: Store<HostState>,
     exports: Exports,
     limits: Limits,
-    _epochs: Arc<EpochTicker>,
 }
 
 /// The running plugin a store belongs to: its ID, and the token that
@@ -1874,13 +1994,14 @@ pub(crate) struct Owner<'a> {
 }
 
 impl PluginInstance {
-    /// Start `component` in a new store for `owner` that may use what
-    /// `grants` holds.
+    /// Start `linked` in a new store for `owner` that may use what `grants`
+    /// holds. Host linking already completed in [`LinkedPlugin::new`], so
+    /// the call deadline starts right before guest instantiation runs.
     pub(crate) fn start(
+        linked: &LinkedPlugin,
         engine: &Engine,
         epochs: &Arc<EpochTicker>,
         limits: Limits,
-        component: &Component,
         owner: Owner,
         grants: Grants,
         services: Services,
@@ -1890,7 +2011,8 @@ impl PluginInstance {
             grants,
             services,
             chain: Vec::new(),
-            clock: Clock::start(limits),
+            epochs: Arc::clone(epochs),
+            clock: Clock::start(limits, epochs.elapsed()),
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
             reads: owner.reads.clone(),
@@ -1902,104 +2024,31 @@ impl PluginInstance {
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
-        store.set_epoch_deadline(deadline_ticks(limits.call_deadline));
         // The deadline counts the plugin's own work: when it passes, time
         // spent waiting for the network or another plugin buys more ticks.
         store.epoch_deadline_callback(|mut store| {
-            let clock = &mut store.data_mut().clock;
-            match clock.at(clock.started.elapsed()) {
+            let state = store.data_mut();
+            let elapsed = state.epochs.elapsed().saturating_sub(state.clock.started);
+            match state.clock.at(elapsed) {
                 Err(limit) => {
-                    clock.passed = Some(limit);
+                    state.clock.passed = Some(limit);
                     Ok(UpdateDeadline::Interrupt)
                 }
                 Ok(left) => Ok(UpdateDeadline::Continue(deadline_ticks(left))),
             }
         });
-        let mut linker = Linker::new(engine);
-        Plugin::add_to_linker::<HostState, HasSelf<HostState>>(&mut linker, |state| state)
-            .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
-        trap_foreign_imports(&mut linker, component)
-            .map_err(|error| PluginError::Instantiate(format!("{error:?}")))?;
-        // Every import that isn't Noura's has an answer by now, so one that
-        // doesn't link is a part of Noura's interface this version lacks.
-        let pre = linker
-            .instantiate_pre(component)
-            .map_err(|error| PluginError::NeedsNewerNoura(format!("{error:?}")))?;
+        // Start the guest deadline right before guest instantiation runs.
+        store.data_mut().clock = Clock::start(limits, epochs.elapsed());
+        store.set_epoch_deadline(deadline_ticks(limits.call_deadline));
         let exports = (|| -> wasmtime::Result<Exports> {
-            let instance = pre.instantiate(&mut store)?;
-            let store = &mut store;
-            Ok(Exports {
-                events: export!(
-                    events_export,
-                    "noura:plugin/kernel-events@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                config_events: export!(
-                    config_events_export,
-                    "noura:plugin/config-events@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                calendar_changes: export!(
-                    calendar_changes_export,
-                    "noura:plugin/calendar-changes@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                view: export!(
-                    view_export,
-                    "noura:plugin/view@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                object_types: export!(
-                    types_export,
-                    "noura:plugin/object-types@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                commands: export!(
-                    commands_export,
-                    "noura:plugin/commands@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                inbox: export!(
-                    inbox_export,
-                    "noura:plugin/inbox@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                settings: export!(
-                    settings_export,
-                    "noura:plugin/settings@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-                tools: export!(
-                    tools_export,
-                    "noura:plugin/tools@0.1.2",
-                    &pre,
-                    store,
-                    &instance
-                ),
-            })
+            let instance = linked.pre.instantiate(&mut store)?;
+            linked.indices.load(&mut store, &instance)
         })()
         .map_err(|error| failure(&store, &error, PluginError::Instantiate))?;
         Ok(Self {
             store,
             exports,
             limits,
-            _epochs: Arc::clone(epochs),
         })
     }
 
@@ -2009,7 +2058,7 @@ impl PluginInstance {
     pub(crate) fn begin(&mut self, chain: Vec<String>) {
         let state = self.store.data_mut();
         state.chain = chain;
-        state.clock = Clock::start(self.limits);
+        state.clock = Clock::start(self.limits, state.epochs.elapsed());
         state.limiter.cap_hit = false;
         state.reported = None;
         self.store
@@ -2412,15 +2461,23 @@ fn failure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::TickerClock;
+    use std::time::Instant;
 
     fn clock() -> Clock {
         Clock {
-            started: Instant::now(),
+            started: Duration::ZERO,
             waited: Duration::from_millis(50),
             deadline: Duration::from_millis(200),
             max_time: Duration::from_millis(1_000),
             passed: None,
         }
+    }
+
+    #[test]
+    fn linked_plugin_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<LinkedPlugin>();
     }
 
     /// The deadline check works from one reading of the clock: a call that
@@ -2447,5 +2504,49 @@ mod tests {
         let ms = Duration::from_millis;
         assert_eq!(clock.at(ms(999)), Ok(ms(151)));
         assert_eq!(clock.at(ms(1_000)), Err(ms(1_000)));
+    }
+
+    /// A long OS suspension while a call is running (or waiting) does not
+    /// charge suspended wall-clock time against `call_deadline` or
+    /// `max_call_time`.
+    #[test]
+    fn os_suspension_does_not_trip_call_deadline_or_max_time() {
+        let origin = Instant::now();
+        let mut ticker = TickerClock::new(origin);
+        let limits = Limits {
+            call_deadline: Duration::from_secs(1),
+            max_call_time: Duration::from_secs(10),
+            ..Limits::default()
+        };
+        let mut clock = Clock::start(limits, ticker.now(origin));
+
+        // 100 ms of real work before the OS suspends the process.
+        for i in 1..=10 {
+            ticker.tick(origin + Duration::from_millis(i * 10));
+        }
+        let suspended_at = origin + Duration::from_millis(100);
+        // Simulate a 30-minute background suspension.
+        let resumed_at = suspended_at + Duration::from_secs(1800);
+        ticker.tick(resumed_at);
+
+        let elapsed = ticker.now(resumed_at).saturating_sub(clock.started);
+        assert!(
+            clock.at(elapsed).is_ok(),
+            "suspended call should keep running: elapsed={elapsed:?}"
+        );
+
+        // Also when suspended during a host wait, `waited` and `elapsed`
+        // stay consistent and never trip `max_call_time`.
+        let wait_start = ticker.now(resumed_at);
+        let after_second_suspend = resumed_at + Duration::from_secs(1800);
+        ticker.tick(after_second_suspend);
+        clock.waited += ticker.now(after_second_suspend).saturating_sub(wait_start);
+        let elapsed = ticker
+            .now(after_second_suspend)
+            .saturating_sub(clock.started);
+        assert!(
+            clock.at(elapsed).is_ok(),
+            "suspended wait should not trip max_call_time: elapsed={elapsed:?}"
+        );
     }
 }

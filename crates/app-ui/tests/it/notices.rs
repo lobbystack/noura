@@ -25,6 +25,7 @@ use support::{
 };
 
 const TRASHED: &str = "Moved \u{201c}Plan\u{201d} to the trash";
+const WORKSPACE_TRASHED: &str = "Moved \u{201c}Plan\u{201d} to .noura/trash";
 const BROKEN: &str = "Couldn't open the link";
 
 /// A window on a workspace of two notes, one with a link that leads
@@ -52,6 +53,14 @@ fn trash_plan(harness: &mut Harness<'static, NouraUi>) {
     harness.state_mut().app_mut().trash("Plan.md");
     settle(harness);
     harness.get_by_label(TRASHED);
+}
+
+/// Move `Plan.md` into the workspace trash so the notice stays until dismissed
+/// and does not expire during plugin redraws on slow CI runners.
+fn trash_plan_staying(harness: &mut Harness<'static, NouraUi>) {
+    harness.state_mut().app_mut().trash("Plan.md");
+    settle(harness);
+    harness.get_by_label(WORKSPACE_TRASHED);
 }
 
 /// Draw the window as it stands `seconds` later.
@@ -157,9 +166,8 @@ fn a_card_stays_in_the_corner_on_chat_and_orbs_and_moves_nothing() {
     let Scene {
         mut harness,
         folder,
-        system,
+        ..
     } = stage.draw(Draw::Test);
-    system.trash_works.store(true, Ordering::SeqCst);
     for (page, field) in [("Chat", "Ask anything"), ("Orbs", "Message Noura")] {
         harness.set_size(egui::vec2(1100.0, 800.0));
         settle(&mut harness);
@@ -189,12 +197,11 @@ fn a_card_stays_in_the_corner_on_chat_and_orbs_and_moves_nothing() {
             };
             let (before, send) = (box_of(&harness), button(&harness, "Send"));
             let corner = harness.ctx.content_rect().right_bottom() - egui::vec2(24.0, 24.0);
-            trash_plan(&mut harness);
             crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
             wait_until(&mut harness, |harness| {
                 harness.state().app().updates().offers_restart()
             });
-            settle(&mut harness);
+            trash_plan_staying(&mut harness);
             assert_eq!(box_of(&harness), before, "{page} at {size}");
             assert_eq!(button(&harness, "Send"), send, "{page} at {size}");
             let notice = card(&harness, "Dismiss").rect();
@@ -243,12 +250,7 @@ fn a_card_covers_no_field_you_write_in_and_still_takes_a_click() {
     if stage.install(&[support::plugins::TASKS], true).is_none() {
         return;
     }
-    let Scene {
-        mut harness,
-        system,
-        ..
-    } = stage.draw(Draw::Test);
-    system.trash_works.store(true, Ordering::SeqCst);
+    let Scene { mut harness, .. } = stage.draw(Draw::Test);
     harness.set_size(egui::vec2(640.0, 420.0));
     support::kit::open_page(&mut harness, "Tasks");
     harness
@@ -266,7 +268,7 @@ fn a_card_covers_no_field_you_write_in_and_still_takes_a_click() {
         field.map(|field| field.rect())
     };
     wait_until(&mut harness, |harness| add(harness).is_some());
-    trash_plan(&mut harness);
+    trash_plan_staying(&mut harness);
     let corner = card(&harness, "Dismiss").rect();
     assert!(overlap(corner, add(&harness).unwrap()), "the test's point");
     harness
@@ -286,7 +288,7 @@ fn a_card_covers_no_field_you_write_in_and_still_takes_a_click() {
     assert_eq!(card(&harness, "Dismiss").rect(), above);
     harness.drop_at(at);
     settle(&mut harness);
-    assert!(harness.query_by_label(TRASHED).is_none());
+    assert!(harness.query_by_label(WORKSPACE_TRASHED).is_none());
 }
 
 #[test]
@@ -469,7 +471,6 @@ fn the_keyboard_and_a_menu_stay_on_a_plugin_s_page_as_a_notice_comes_and_goes() 
     let Some(mut scene) = support::scenes::build("tasks-page") else {
         return;
     };
-    scene.system.trash_works.store(true, Ordering::SeqCst);
     let (harness, folder) = (&mut scene.harness, scene.folder.clone());
     keeps_the_keyboard(harness, &folder);
 

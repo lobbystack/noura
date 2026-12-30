@@ -487,12 +487,14 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
         MdConfig {
             ext: "txt".into(),
             mac_keys: Some(mac_keys),
+            frontmatter: session.shows_whole_file(),
             ..MdConfig::default()
         }
     } else {
         MdConfig {
             toolbar: true,
             mac_keys: Some(mac_keys),
+            frontmatter: session.shows_whole_file(),
             ..MdConfig::default()
         }
     };

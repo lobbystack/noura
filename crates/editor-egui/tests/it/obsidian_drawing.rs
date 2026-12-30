@@ -335,3 +335,90 @@ fn tags_and_block_ids_draw_as_written() {
         assert!(drew_text(editor, find(editor, shown)), "{shown:?}");
     }
 }
+
+#[test]
+fn leading_dividers_with_frontmatter_disabled_draw_as_dividers() {
+    const BODY: &str = "---\n\nFirst passage\n\n---\n\nSecond passage\n";
+    let mut harness: support::EditorHarness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .with_context_setup(|ctx| {
+            editor_egui::register_font_system(ctx, editor_egui::fonts::default_font_database());
+        })
+        .build_ui_state(
+            move |ui, editor: &mut Option<editor_egui::Editor>| {
+                editor
+                    .get_or_insert_with(|| {
+                        let config = editor_egui::MdConfig {
+                            frontmatter: false,
+                            ..editor_egui::MdConfig::default()
+                        };
+                        editor_egui::Editor::new(ui.ctx(), BODY, config)
+                    })
+                    .show(ui);
+            },
+            None,
+        );
+    harness.run_steps(2);
+    let second = find(editor(&harness), "Second passage").0;
+    caret_at(&mut harness, second);
+
+    let editor = editor(&harness);
+    assert_eq!(editor.edit.renderer.doc.bounds.frontmatter, None);
+    assert!(
+        editor.edit.renderer.block_bg_shapes.is_empty(),
+        "dividers should not paint a code block background"
+    );
+    assert!(hid_text(editor, (Grapheme(0), Grapheme(3))));
+    assert!(drew_text(editor, find(editor, "First passage")));
+    assert!(drew_text(editor, find(editor, "Second passage")));
+    assert_eq!(editor.text(), BODY);
+}
+
+#[test]
+fn typing_a_frontmatter_property_letter_by_letter_keeps_frontmatter_while_drawing() {
+    use editor_core::constructs::ConstructKind;
+    use editor_egui::input::{Event, Region};
+
+    const INITIAL: &str = "---\ntitle: Plan\n---\n\nBody\n";
+    let mut harness = harness(INITIAL);
+    let insert_at = Grapheme(INITIAL.find("\n---").unwrap());
+    caret_at(&mut harness, insert_at);
+
+    let mut typed = String::new();
+    for ch in "\nstatus: open".chars() {
+        typed.push(ch);
+        support::editor_mut(&mut harness).push_event(Event::Replace {
+            region: Region::Selection,
+            text: ch.to_string(),
+            advance_cursor: true,
+        });
+        harness.run_steps(1);
+
+        let editor = support::editor_mut(&mut harness);
+        let current = editor.text().to_owned();
+        let close_end = current.find("\n---").unwrap() + 4;
+        let expected = (Grapheme(0), Grapheme(close_end));
+        assert_eq!(
+            editor.edit.renderer.doc.bounds.frontmatter,
+            Some(expected),
+            "frontmatter lost after typing {typed:?}: {current:?}"
+        );
+        let constructs = editor.edit.renderer.doc.constructs();
+        assert_eq!(
+            constructs.first().map(|c| (c.kind, c.range)),
+            Some((ConstructKind::Frontmatter, expected)),
+            "frontmatter construct changed after typing {typed:?}: {constructs:?}"
+        );
+        assert!(
+            !constructs
+                .iter()
+                .any(|c| matches!(c.kind, ConstructKind::Heading { .. })),
+            "flashed into a heading after typing {typed:?}: {constructs:?}"
+        );
+    }
+
+    assert_eq!(
+        editor(&harness).text(),
+        "---\ntitle: Plan\nstatus: open\n---\n\nBody\n"
+    );
+}

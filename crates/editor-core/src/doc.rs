@@ -78,8 +78,9 @@ pub struct MdDoc {
     pub reveal_seq: u64, // includes selection and find matches
 
     // modes
-    pub readonly: bool,  // disables task checkboxes and saving
-    pub plaintext: bool, // render as source text, not parsed markdown
+    pub readonly: bool,    // disables task checkboxes and saving
+    pub plaintext: bool,   // render as source text, not parsed markdown
+    pub frontmatter: bool, // parse a leading YAML frontmatter block
     pub disable_images: bool,
 
     // editing
@@ -177,6 +178,7 @@ impl MdDoc {
             reveal_seq: 0,
             readonly: false,
             plaintext: false,
+            frontmatter: true,
             disable_images: false,
             cursor: Default::default(),
             link_resolver: Box::new(NotFound),
@@ -309,6 +311,7 @@ impl MdDoc {
                     self.buffer.current.text_with("\n"),
                     &Self::comrak_options(),
                     self.text_seq,
+                    self.frontmatter,
                 ) else {
                     // The edit reaches `$$` math past the lookahead, which
                     // only a full parse reads.
@@ -350,6 +353,7 @@ impl MdDoc {
                     self.buffer.current.text_with("\n"),
                     &Self::comrak_options(),
                     self.text_seq,
+                    self.frontmatter,
                 )
             }
         };

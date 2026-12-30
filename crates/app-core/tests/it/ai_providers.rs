@@ -655,3 +655,104 @@ fn settings_saved_before_model_choices_load() {
         picker_models(&other, &id)
     );
 }
+
+#[test]
+fn lm_studio_saves_default_endpoint_discovers_models_and_persists_choices() {
+    use app_core::{LM_STUDIO_DEFAULT_ENDPOINT, LM_STUDIO_KIND, LmStudioModelsStatus};
+
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    let provider = FakeProvider::new();
+    *provider.listed_models.lock().unwrap() = Some(Ok(vec![
+        "qwen2.5-7b-instruct".into(),
+        "llama-3.2-3b-instruct".into(),
+        "mistral-7b-instruct".into(),
+    ]));
+    app.set_ai_client(provider.clone());
+
+    let kinds = app.ai_provider_kinds();
+    let ollama_pos = kinds
+        .iter()
+        .position(|(kind, _)| *kind == "ollama")
+        .unwrap();
+    assert_eq!(kinds[ollama_pos + 1], (LM_STUDIO_KIND, "LM Studio"));
+
+    // Probing with non-local plain HTTP fails without network I/O.
+    app.fetch_lm_studio_models("http://192.168.1.20:1234", None);
+    assert!(matches!(
+        app.lm_studio_models().map(|state| state.status),
+        Some(LmStudioModelsStatus::Failed(_))
+    ));
+    let insecure = app
+        .save_ai_provider(AiProviderInput {
+            endpoint: Some("http://192.168.1.20:1234".into()),
+            ..ai::provider("LM Studio", LM_STUDIO_KIND, "qwen2.5-7b-instruct", None)
+        })
+        .unwrap_err();
+    assert_eq!(insecure.code, "endpoint_insecure");
+
+    // Probing localhost normalizes the endpoint and loads the models.
+    app.fetch_lm_studio_models("http://localhost:1234", None);
+    ai::wait_until(&mut app, "LM Studio models load", |app| {
+        matches!(
+            app.lm_studio_models().map(|state| state.status),
+            Some(LmStudioModelsStatus::Loaded(_))
+        )
+    });
+    let state = app.lm_studio_models().unwrap();
+    assert_eq!(state.endpoint, LM_STUDIO_DEFAULT_ENDPOINT);
+    assert_eq!(
+        state.status,
+        LmStudioModelsStatus::Loaded(vec![
+            "qwen2.5-7b-instruct".into(),
+            "llama-3.2-3b-instruct".into(),
+            "mistral-7b-instruct".into(),
+        ])
+    );
+
+    // Saving seeds discovered models immediately and normalizes the endpoint.
+    let id = app
+        .save_ai_provider(AiProviderInput {
+            endpoint: Some("http://localhost:1234".into()),
+            ..ai::provider("LM Studio", LM_STUDIO_KIND, "qwen2.5-7b-instruct", None)
+        })
+        .unwrap();
+    let row = app
+        .ai_providers()
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap();
+    assert_eq!(row.kind, LM_STUDIO_KIND);
+    assert_eq!(row.endpoint.as_deref(), Some(LM_STUDIO_DEFAULT_ENDPOINT));
+    assert!(!row.has_key);
+
+    let listed: Vec<String> = app
+        .ai_provider_models(&id)
+        .into_iter()
+        .map(|model| model.id)
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "qwen2.5-7b-instruct",
+            "llama-3.2-3b-instruct",
+            "mistral-7b-instruct"
+        ]
+    );
+    assert_eq!(
+        picker_models(&app, &id),
+        [
+            "qwen2.5-7b-instruct",
+            "llama-3.2-3b-instruct",
+            "mistral-7b-instruct"
+        ]
+    );
+
+    // Hiding a discovered model removes it from Chat/Orbs pickers.
+    app.set_ai_model_enabled(&id, "mistral-7b-instruct", false)
+        .unwrap();
+    assert_eq!(
+        picker_models(&app, &id),
+        ["qwen2.5-7b-instruct", "llama-3.2-3b-instruct"]
+    );
+}

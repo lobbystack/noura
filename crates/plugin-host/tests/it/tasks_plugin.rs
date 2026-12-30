@@ -89,7 +89,7 @@ impl Workspace {
                 router: Arc::downgrade(&router),
                 ..Services::default()
             },
-            Limits::default(),
+            Limits::for_backend(plugins::backend()),
         );
         router.insert(tasks.clone());
         router.insert(caller.clone());

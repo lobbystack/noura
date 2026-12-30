@@ -124,6 +124,92 @@ fn a_file_with_a_lone_carriage_return_in_its_frontmatter_opens_in_the_preview() 
     );
 }
 
+/// A managed note's body can start with a divider or even a block shaped
+/// like YAML without Noura reading it as frontmatter or changing its bytes.
+#[test]
+fn a_managed_note_starting_with_dividers_opens_in_the_preview_and_keeps_its_bytes() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    let prose = "---\nid: note_01jbcdefghjkmnpqrstvwxyz0b\ntype: note\n\
+                 created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n\
+                 ---\n---\n\nFirst passage\n\n---\n\nSecond passage\n";
+    let yaml_like = "---\nid: note_01jbcdefghjkmnpqrstvwxyz0c\ntype: note\n\
+                     created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n\
+                     ---\n---\ntitle: Looks like YAML\n---\n\nBody\n";
+    let unmanaged = "---\ntitle: Plan\n---\n\nBody\n";
+    let mut harness = opened_with(
+        app_data.path(),
+        &folder,
+        &[
+            ("Prose.md", prose),
+            ("YamlLike.md", yaml_like),
+            ("Unmanaged.md", unmanaged),
+        ],
+    );
+
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Docs")
+        .click();
+    harness.run_steps(4);
+    for (label, file, expected) in [
+        ("YamlLike", "Docs/YamlLike.md", yaml_like),
+        ("Prose", "Docs/Prose.md", prose),
+    ] {
+        harness.get_by_role_and_label(Role::TreeItem, label).click();
+        harness.run_steps(4);
+        harness.get_by_role_and_label(Role::Document, "Note text");
+        let app = harness.state().app();
+        let tab = app.active_tab().unwrap().id();
+        let session = app.note(tab).unwrap();
+        assert!(!session.shows_whole_file());
+        assert!(!session.shows_source());
+        assert_eq!(
+            std::fs::read_to_string(folder.join(file)).unwrap(),
+            expected
+        );
+    }
+
+    // In `Prose`, the passage between the two leading `---` dividers parses as
+    // normal Markdown rather than frontmatter, so `[[` offers link completions.
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.event(Event::Text("[[".into()));
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_all_by_role(Role::ListBoxOption)
+            .next()
+            .is_some(),
+        "expected link completions inside prose between leading dividers"
+    );
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+
+    // By contrast, an unmanaged Markdown file still parses its leading `---`
+    // block as frontmatter, so `[[` inside it stays literal text.
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Unmanaged")
+        .click();
+    harness.run_steps(4);
+    let app = harness.state().app();
+    let tab = app.active_tab().unwrap().id();
+    assert!(app.note(tab).unwrap().shows_whole_file());
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.event(Event::Text("[[".into()));
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_all_by_role(Role::ListBoxOption)
+            .next()
+            .is_none(),
+        "expected no link completions inside unmanaged frontmatter"
+    );
+}
+
 #[test]
 fn f2_moves_from_the_text_to_the_name_and_enter_renames_the_file() {
     let app_data = tempfile::tempdir().unwrap();
