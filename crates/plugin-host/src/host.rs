@@ -189,7 +189,13 @@ impl PluginHost {
     /// A host on this platform's default backend (Pulley on phones,
     /// Cranelift on desktop) whose library is the folder `library`.
     pub fn new(library: impl Into<PathBuf>) -> Result<Self, InstallError> {
-        Self::with_backend(library, Backend::default_for_host(), Limits::default())
+        let backend = Backend::default_for_host();
+        Self::with_backend(library, backend, Limits::for_backend(backend))
+    }
+
+    /// A host on this platform's default backend with custom `limits`.
+    pub fn with_limits(library: impl Into<PathBuf>, limits: Limits) -> Result<Self, InstallError> {
+        Self::with_backend(library, Backend::default_for_host(), limits)
     }
 
     pub fn with_backend(
@@ -207,11 +213,13 @@ impl PluginHost {
     /// leaves the work folders of installs in progress alone, and only
     /// loads what is installed.
     pub fn shared(library: impl Into<PathBuf>) -> Result<Self, InstallError> {
-        Self::start_host(
-            library.into(),
-            Backend::default_for_host(),
-            Limits::default(),
-        )
+        let backend = Backend::default_for_host();
+        Self::start_host(library.into(), backend, Limits::for_backend(backend))
+    }
+
+    /// The resource limits each plugin store started by this host runs under.
+    pub fn limits(&self) -> Limits {
+        self.limits
     }
 
     fn start_host(

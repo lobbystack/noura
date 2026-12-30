@@ -14,7 +14,7 @@ use std::{
     collections::BTreeMap,
     path::Path,
     sync::{
-        Arc, Weak,
+        Arc, Mutex, PoisonError, Weak,
         mpsc::{Receiver, Sender, TryRecvError, channel},
     },
     time::{Duration, Instant},
@@ -28,6 +28,11 @@ use crate::AppError;
 /// How long a load runs before its plugin's row shows progress. Compiled
 /// code loads well within it, so only a plugin that compiles shows any.
 const SHOWN_AFTER: Duration = Duration::from_millis(150);
+
+/// Serialize shipped plugin compilations on mobile so preparing several
+/// bundled plugins on first launch or update doesn't starve active Pulley
+/// plugin workers.
+const SERIALIZE_SHIPPED_BUILDS: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
 /// Work on a plugin that runs on its own thread.
 struct Underway {
@@ -110,6 +115,7 @@ pub(super) struct Preparing {
     builds: BTreeMap<String, Underway>,
     loaded: (Sender<Loaded>, Receiver<Loaded>),
     built: (Sender<Built>, Receiver<Built>),
+    shipped_turn: Arc<Mutex<()>>,
     #[cfg(feature = "test-hooks")]
     pub(super) gate: Arc<Gate>,
 }
@@ -157,6 +163,7 @@ impl Default for Preparing {
             builds: BTreeMap::new(),
             loaded: channel(),
             built: channel(),
+            shipped_turn: Arc::new(Mutex::new(())),
             #[cfg(feature = "test-hooks")]
             gate: Arc::default(),
         }
@@ -397,6 +404,7 @@ impl Plugins {
             folder: path.to_owned(),
         };
         let (plugin, folder) = (id.to_owned(), folder.to_owned());
+        let turn = SERIALIZE_SHIPPED_BUILDS.then(|| self.preparing.shipped_turn.clone());
         self.build(id, purpose, move || {
             if updates {
                 let digest = host.folder_digest(&folder)?;
@@ -408,6 +416,9 @@ impl Plugins {
                     });
                 }
             }
+            let _turn = turn
+                .as_ref()
+                .map(|turn| turn.lock().unwrap_or_else(PoisonError::into_inner));
             stage(&host, &host.inspect_update(&plugin, &folder)?)
         })
     }

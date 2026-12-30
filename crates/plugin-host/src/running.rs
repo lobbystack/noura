@@ -24,7 +24,7 @@ use crate::{
     Capability, ClockReading, Command, ConfigScope, Drawn, EntryChange, Event, InboxSection,
     KernelEvent, Limits, Node, Page, PluginError, PluginManifest, Reads, ServiceError, Services,
     Tool, VirtualRow,
-    instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
+    instance::{CallError, Grants, LinkedPlugin, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
     slow_work,
@@ -75,8 +75,14 @@ pub struct Health {
     pub needs_newer_noura: bool,
 }
 
-/// A plugin's store, when it has one. A call holds it while it runs.
-type Slot = Option<PluginInstance>;
+/// A plugin's cached pre-linked component and active store, when it has one.
+/// A call holds it while it runs. Caching `linked` avoids re-linking every
+/// WIT interface whenever a store restarts.
+#[derive(Default)]
+struct Slot {
+    linked: Option<LinkedPlugin>,
+    instance: Option<PluginInstance>,
+}
 
 /// A plugin's recent failures. It has its own lock, which no call holds
 /// while the plugin runs, so reading a plugin's health never waits for
@@ -138,7 +144,7 @@ impl RunningPlugin {
             limits,
             grants,
             services,
-            slot: Mutex::new(None),
+            slot: Mutex::new(Slot::default()),
             lists: Mutex::default(),
             failures: Mutex::new(Failures::default()),
             reads: Arc::default(),
@@ -204,7 +210,7 @@ impl RunningPlugin {
     /// forgotten. A stopped plugin runs no call, so this waits for none.
     pub fn restart(&self) {
         let mut slot = self.slot.lock();
-        *slot = None;
+        slot.instance = None;
         *self.failures.lock() = Failures::default();
     }
 
@@ -340,7 +346,10 @@ impl RunningPlugin {
     /// no other call into the plugin runs between them, and each list the
     /// plugin reads answers every view of the pass until the workspace
     /// changes, and the next pass too when nothing changed before it. Each
-    /// view is a call of its own, with its own deadline.
+    /// view is a call of its own, with its own deadline. A single pass
+    /// records at most one failure strike: if instantiation fails, or if a
+    /// second surface fails in the same pass, the remaining surfaces return
+    /// that error without re-instantiating or burning extra strikes.
     pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Drawn, PluginError>> {
         let mut slot = self.slot.lock();
         let revision = self
@@ -351,10 +360,19 @@ impl RunningPlugin {
         let mut kept = self.lists.lock();
         let mut lists = std::mem::take(&mut *kept);
         lists.start_pass(revision);
-        let drawn = surfaces
-            .iter()
-            .map(|surface| {
-                self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
+        let mut pass_failed = false;
+        let mut abort_with: Option<PluginError> = None;
+        let mut drawn = Vec::with_capacity(surfaces.len());
+        for surface in surfaces {
+            if let Some(error) = &abort_with {
+                drawn.push(Err(error.clone()));
+                continue;
+            }
+            let (result, start_failed) = self.run_once(
+                &mut slot,
+                vec![self.manifest.id.clone()],
+                !pass_failed,
+                |instance| {
                     instance.lend_lists(std::mem::take(&mut lists));
                     let drawn = instance
                         .drawn(|instance| render_surface(instance, surface))
@@ -367,9 +385,25 @@ impl RunningPlugin {
                         });
                     lists = instance.take_lists();
                     drawn
-                })
-            })
-            .collect();
+                },
+            );
+            if let Err(error) = &result {
+                if start_failed || matches!(error, PluginError::Stopped) {
+                    pass_failed = true;
+                    abort_with = Some(error.clone());
+                } else if error.is_failure() {
+                    if pass_failed {
+                        abort_with = Some(error.clone());
+                    } else {
+                        pass_failed = true;
+                        if self.failures.lock().stopped {
+                            abort_with = Some(PluginError::Stopped);
+                        }
+                    }
+                }
+            }
+            drawn.push(result);
+        }
         *kept = lists;
         drawn
     }
@@ -441,25 +475,50 @@ impl RunningPlugin {
         chain: Vec<String>,
         call: impl FnOnce(&mut PluginInstance) -> Result<R, PluginError>,
     ) -> Result<R, PluginError> {
+        self.run_once(slot, chain, true, call).0
+    }
+
+    /// Run `call`, returning `(result, start_failed)` where `start_failed`
+    /// is `true` when the plugin was already stopped or failed while linking
+    /// or instantiating its store before `call` ran.
+    fn run_once<R>(
+        &self,
+        slot: &mut Slot,
+        chain: Vec<String>,
+        record_failure: bool,
+        call: impl FnOnce(&mut PluginInstance) -> Result<R, PluginError>,
+    ) -> (Result<R, PluginError>, bool) {
         {
             let failures = self.failures.lock();
             if let Some(why) = &failures.needs_newer_noura {
-                return Err(PluginError::NeedsNewerNoura(why.clone()));
+                return (Err(PluginError::NeedsNewerNoura(why.clone())), true);
             }
             if failures.stopped {
-                return Err(PluginError::Stopped);
+                return (Err(PluginError::Stopped), true);
             }
         }
-        if slot.is_none() {
+        if slot.instance.is_none() {
             slow_work::note();
         }
-        let instance = match &mut *slot {
+        let linked = match &slot.linked {
+            Some(linked) => linked,
+            None => match LinkedPlugin::new(&self.engine, &self.component) {
+                Ok(linked) => slot.linked.insert(linked),
+                Err(error) => {
+                    if record_failure {
+                        self.failed(&error);
+                    }
+                    return (Err(error), true);
+                }
+            },
+        };
+        let instance = match &mut slot.instance {
             Some(instance) => instance,
             empty => match PluginInstance::start(
+                linked,
                 &self.engine,
                 &self.epochs,
                 self.limits,
-                &self.component,
                 Owner {
                     plugin: &self.manifest.id,
                     token: self.token,
@@ -470,8 +529,10 @@ impl RunningPlugin {
             ) {
                 Ok(instance) => empty.insert(instance),
                 Err(error) => {
-                    self.failed(&error);
-                    return Err(error);
+                    if record_failure {
+                        self.failed(&error);
+                    }
+                    return (Err(error), true);
                 }
             },
         };
@@ -480,11 +541,14 @@ impl RunningPlugin {
         if let Err(error) = &result
             && error.is_failure()
         {
-            // A store that trapped can't run again.
-            *slot = None;
-            self.failed(error);
+            // A store that trapped can't run again. Keep `slot.linked` so
+            // the next start reuses the pre-linked `InstancePre`.
+            slot.instance = None;
+            if record_failure {
+                self.failed(error);
+            }
         }
-        result
+        (result, false)
     }
 
     /// Note a failure, and stop the plugin when it keeps failing.

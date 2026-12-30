@@ -380,9 +380,20 @@ impl Worker {
                 Job::Refresh => {
                     acted = false;
                     panels_again = true;
-                    refused_types = Some(register_object_types(&self.plugin));
-                    registrations = register(&self.plugin);
-                    registered = Some(registrations.clone());
+                    let (refused, failed_types) = register_object_types(&self.plugin);
+                    refused_types = Some(refused);
+                    if failed_types {
+                        draws = false;
+                        views_failed = true;
+                    } else {
+                        let (reg, failed_register) = register(&self.plugin);
+                        registrations = reg;
+                        registered = Some(registrations.clone());
+                        if failed_register {
+                            draws = false;
+                            views_failed = true;
+                        }
+                    }
                 }
                 Job::Page(id) => {
                     acted = false;
@@ -945,19 +956,25 @@ impl Worker {
 }
 
 /// Register the object types the plugin adds, when it holds
-/// `object-types`, and say why Noura didn't add any it refused.
-fn register_object_types(plugin: &RunningPlugin) -> Vec<String> {
+/// `object-types`, and say why Noura didn't add any it refused. The second
+/// element is `true` when the call hit a store failure or stopped plugin, so
+/// the caller can abort the rest of the refresh pass instead of burning
+/// additional failure strikes immediately.
+fn register_object_types(plugin: &RunningPlugin) -> (Vec<String>, bool) {
     let registered = match plugin.register_object_types() {
         Ok(registered) => registered,
         Err(PluginError::CapabilityNotDeclared { .. } | PluginError::NotExported { .. }) => {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         Err(error) => {
             tracing::warn!(%error, "a plugin didn't list its object types");
-            return vec!["It failed while listing its object types.".to_owned()];
+            return (
+                vec!["It failed while listing its object types.".to_owned()],
+                aborts_pass(&error),
+            );
         }
     };
-    registered
+    let refused = registered
         .into_iter()
         .filter_map(|(object_type, result)| {
             result.err().map(|error| {
@@ -965,7 +982,8 @@ fn register_object_types(plugin: &RunningPlugin) -> Vec<String> {
                 format!("Noura didn't add the type {object_type}: {error}")
             })
         })
-        .collect()
+        .collect();
+    (refused, false)
 }
 
 /// The view `drawn` makes, or why it can't be drawn. Only a page has the
@@ -982,30 +1000,82 @@ fn checked(drawn: plugin_host::Drawn, elsewhere: &str) -> PluginView {
     }
 }
 
-/// What the plugin registers under each capability it holds. A list the
-/// plugin can't give, because it lacks the capability or failed, is
-/// empty.
-fn register(plugin: &RunningPlugin) -> Registrations {
-    let mut pages = listed(plugin.pages());
-    pages.retain(valid_page);
-    dedup_by(&mut pages, |page| page.id.clone());
-    let mut commands = listed(plugin.commands());
+fn registered_commands(plugin: &RunningPlugin, failed: &mut bool) -> Vec<Command> {
+    let mut commands = listed(plugin.commands(), failed);
     commands.retain(|command| command.palette && valid_command(command));
     dedup_by(&mut commands, |command| command.id.clone());
-    let mut sections = listed(plugin.inbox_sections());
+    commands
+}
+
+/// What the plugin registers under each capability it holds. A list the
+/// plugin can't give, because it lacks the capability or failed, is
+/// empty. Stops early if a call hits a store failure so one refresh pass
+/// records at most one strike.
+fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
+    let mut failed = false;
+    let mut pages = listed(plugin.pages(), &mut failed);
+    pages.retain(valid_page);
+    dedup_by(&mut pages, |page| page.id.clone());
+    if failed {
+        return (
+            Registrations {
+                pages,
+                ..Registrations::default()
+            },
+            true,
+        );
+    }
+    let commands = registered_commands(plugin, &mut failed);
+    if failed {
+        return (
+            Registrations {
+                pages,
+                commands,
+                ..Registrations::default()
+            },
+            true,
+        );
+    }
+    let mut sections = listed(plugin.inbox_sections(), &mut failed);
     sections.retain(|section| valid_id(&section.id) && valid_title(&section.title));
     dedup_by(&mut sections, |section| section.id.clone());
+    if failed {
+        return (
+            Registrations {
+                pages,
+                commands,
+                sections,
+                ..Registrations::default()
+            },
+            true,
+        );
+    }
     let settings = match plugin.settings_page() {
         Ok(title) => title.filter(|title| valid_title(title)),
         Err(error) => {
             warn_unless_declined(&error);
+            if aborts_pass(&error) {
+                failed = true;
+            }
             None
         }
     };
+    if failed {
+        return (
+            Registrations {
+                pages,
+                commands,
+                sections,
+                settings,
+                ..Registrations::default()
+            },
+            true,
+        );
+    }
     // Only the read-only tools you approved run without asking: a claim
     // the manifest makes that you never saw asks like any other tool.
     let read_only = plugin_host::Capability::read_only_tools(&plugin.granted());
-    let mut tools: Vec<ToolEntry> = listed(plugin.tools())
+    let mut tools: Vec<ToolEntry> = listed(plugin.tools(), &mut failed)
         .into_iter()
         .filter_map(|tool| {
             if !valid_tool_name(&tool.name) || tool.description.trim().is_empty() {
@@ -1031,18 +1101,28 @@ fn register(plugin: &RunningPlugin) -> Registrations {
         })
         .collect();
     dedup_by(&mut tools, |tool| tool.name.clone());
-    Registrations {
-        pages,
-        commands,
-        sections,
-        settings,
-        tools,
-    }
+    (
+        Registrations {
+            pages,
+            commands,
+            sections,
+            settings,
+            tools,
+        },
+        failed,
+    )
 }
 
-fn listed<T>(result: Result<Vec<T>, PluginError>) -> Vec<T> {
+fn aborts_pass(error: &PluginError) -> bool {
+    error.is_failure() || matches!(error, PluginError::Stopped)
+}
+
+fn listed<T>(result: Result<Vec<T>, PluginError>, failed: &mut bool) -> Vec<T> {
     result.unwrap_or_else(|error| {
         warn_unless_declined(&error);
+        if aborts_pass(&error) {
+            *failed = true;
+        }
         Vec::new()
     })
 }

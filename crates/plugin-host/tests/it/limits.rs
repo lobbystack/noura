@@ -19,8 +19,8 @@ use local_core::{
     WebTransport,
 };
 use plugin_host::{
-    Event, FAILURE_WINDOW, FileRead, Limits, MAX_FAILURES, ObjectTypes, PluginError, RunningPlugin,
-    Services, WorkspacePath,
+    Backend, Event, FAILURE_WINDOW, FileRead, Limits, MAX_FAILURES, ObjectTypes, PluginError,
+    PluginHost, RunningPlugin, Services, Surface, WorkspacePath,
 };
 use support::plugins::{self, FakeObjects, FakeWorkspace};
 
@@ -386,4 +386,118 @@ fn a_call_that_waits_past_its_whole_call_limit_fails_naming_that_limit() {
             deadline: max_call_time
         })
     );
+}
+
+/// A component whose start function traps immediately on instantiation.
+const TRAPS_AT_START: &str = r#"
+(component
+  (core module $m
+    (func $trap unreachable)
+    (start $trap))
+  (core instance $i (instantiate $m)))
+"#;
+
+#[test]
+fn a_failing_render_surfaces_pass_counts_as_one_failure_until_three_passes_stop_the_plugin() {
+    let component = wat::parse_str(TRAPS_AT_START).unwrap();
+    let (plugin, _folders) = plugins::start(
+        "traps",
+        &component,
+        &[
+            "name = \"views\"",
+            "name = \"inbox-sections\"",
+            "name = \"settings\"",
+        ],
+        Services::default(),
+        limits(),
+    );
+    let surfaces = [
+        Surface::Page("main".into()),
+        Surface::Sidebar("main".into()),
+        Surface::InboxSection("inbox".into()),
+        Surface::Settings,
+    ];
+
+    for pass in 1..=MAX_FAILURES {
+        let drawn = plugin.render_surfaces(&surfaces);
+        assert_eq!(drawn.len(), surfaces.len());
+        assert!(
+            drawn
+                .iter()
+                .all(|result| matches!(result, Err(PluginError::Instantiate(_)))),
+            "pass {pass}: {drawn:?}"
+        );
+        let health = plugin.health();
+        assert_eq!(health.recent_failures, pass, "pass {pass}: {health:?}");
+        assert_eq!(
+            health.stopped,
+            pass == MAX_FAILURES,
+            "pass {pass}: {health:?}"
+        );
+    }
+
+    let after_stop = plugin.render_surfaces(&surfaces);
+    assert_eq!(after_stop.len(), surfaces.len());
+    assert!(
+        after_stop
+            .iter()
+            .all(|result| matches!(result, Err(PluginError::Stopped))),
+        "{after_stop:?}"
+    );
+    assert_eq!(plugin.health().recent_failures, MAX_FAILURES);
+}
+
+#[test]
+fn render_surfaces_short_circuits_after_a_runtime_call_failure_and_reuses_linked_component() {
+    let Some((plugin, _folders)) = misbehave() else {
+        return;
+    };
+    let surfaces = [
+        Surface::Page("panic".into()),
+        Surface::Page("panic".into()),
+        Surface::Page("panic".into()),
+        Surface::Page("misbehave".into()),
+    ];
+
+    // One pass with multiple surfaces records only a single strike even when
+    // the first surface traps, and subsequent passes can still recover or
+    // accumulate strikes across separate passes.
+    let drawn = plugin.render_surfaces(&surfaces);
+    assert_eq!(drawn.len(), surfaces.len());
+    assert!(
+        drawn
+            .iter()
+            .all(|result| matches!(result, Err(PluginError::Call(_)))),
+        "{drawn:?}"
+    );
+    assert_eq!(plugin.health().recent_failures, 1);
+    assert!(!plugin.health().stopped);
+
+    // Next call starts a fresh store reusing the cached pre-linked component.
+    let nodes = plugin.render("misbehave").expect("a new store answers");
+    assert_eq!(plugins::texts(&nodes), ["Still fine."]);
+    assert_eq!(plugin.health().recent_failures, 1);
+}
+
+#[test]
+fn plugin_host_uses_backend_limits_by_default_and_honors_with_limits() {
+    let library = tempfile::tempdir().unwrap();
+    let default_host = PluginHost::new(library.path()).unwrap();
+    assert_eq!(
+        default_host.limits(),
+        Limits::for_backend(Backend::default_for_host())
+    );
+
+    let shared_host = PluginHost::shared(library.path()).unwrap();
+    assert_eq!(
+        shared_host.limits(),
+        Limits::for_backend(Backend::default_for_host())
+    );
+
+    let custom = Limits {
+        call_deadline: Duration::from_millis(250),
+        ..Limits::default()
+    };
+    let custom_host = PluginHost::with_limits(library.path(), custom).unwrap();
+    assert_eq!(custom_host.limits(), custom);
 }
