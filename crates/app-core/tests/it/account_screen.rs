@@ -66,9 +66,14 @@ fn the_account_screens_sign_in_export_a_kit_and_sign_out() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn {
+        user_code,
+        verification_uri,
+    } = screen.phase
+    else {
         unreachable!()
     };
+    assert_eq!(verification_uri, format!("{}/device", server.base));
     assert_eq!(
         *opened.lock().unwrap(),
         vec![format!("{}/device", server.base)]
@@ -205,7 +210,7 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -361,7 +366,7 @@ fn a_lost_session_offers_to_try_again_and_signing_in_keeps_the_device() {
         let screen = wait_for(account, "the sign-in code", |s| {
             matches!(s.phase, AccountPhase::SigningIn { .. })
         });
-        let AccountPhase::SigningIn { user_code } = screen.phase else {
+        let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
             unreachable!()
         };
         runtime
@@ -464,7 +469,7 @@ fn a_forged_device_removed_answer_keeps_the_account() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -581,7 +586,7 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The backend keeps answering while the code waits.
@@ -719,7 +724,7 @@ fn a_sign_in_outlasts_an_unreachable_server_and_a_failed_approval_leaves_the_scr
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // A gateway that answers outside the protocol.
@@ -808,7 +813,7 @@ fn an_approval_that_expires_ends_and_the_next_request_can_be_approved() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -883,7 +888,7 @@ fn a_waiting_pull_doesnt_hold_up_what_you_do() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -972,7 +977,7 @@ fn a_kit_the_server_lost_offers_reset_devices() {
         let screen = wait_for(account, "the sign-in code", |s| {
             matches!(s.phase, AccountPhase::SigningIn { .. })
         });
-        let AccountPhase::SigningIn { user_code } = screen.phase else {
+        let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
             unreachable!()
         };
         runtime
@@ -1029,7 +1034,7 @@ fn reset_devices_starts_a_new_chain_from_the_emailed_code() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     assert!(
@@ -1296,7 +1301,7 @@ fn the_app_turns_a_folder_on_after_the_server_lost_its_secret() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     assert!(
@@ -1616,7 +1621,7 @@ fn a_retired_computer_comes_back_through_the_new_chain() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -1732,7 +1737,7 @@ fn a_lost_answer_while_a_reset_sets_up_its_device_keeps_the_reset() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The server takes the card and sends the code, and each answer is
@@ -1795,7 +1800,7 @@ fn signing_in(proxy: &Proxy) -> (LiveAccount, String, tempfile::TempDir) {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     (account, user_code, app_data)
@@ -1931,7 +1936,7 @@ fn a_recovery_that_loses_answers_still_shows_its_review() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     let enrolled = Arc::new(AtomicBool::new(false));
@@ -1986,7 +1991,7 @@ fn the_account_backend_sets_up_sync_again_after_a_reset() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The account's periodic refresh leaves the reset's screens alone.

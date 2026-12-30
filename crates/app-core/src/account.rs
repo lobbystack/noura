@@ -184,6 +184,8 @@ pub enum AccountPhase {
     SigningIn {
         /// The code, as two groups of 4.
         user_code: String,
+        /// The device page to open in a browser.
+        verification_uri: String,
     },
     /// This new device waits for a device you hold to approve it (§10).
     WaitingForApproval {
