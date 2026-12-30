@@ -56,8 +56,12 @@ enum Outcome {
 
 /// Shows `text` in a new editor in a window, then in a window tall enough
 /// to lay out every block, and returns the text a save would write.
-fn display(ctx: &egui::Context, text: &str) -> String {
-    let mut editor = Editor::new(ctx, text, MdConfig::default());
+fn display_with(ctx: &egui::Context, text: &str, frontmatter: bool) -> String {
+    let config = MdConfig {
+        frontmatter,
+        ..MdConfig::default()
+    };
+    let mut editor = Editor::new(ctx, text, config);
     frame(ctx, &mut editor, Vec2::new(800.0, 600.0));
     frame(ctx, &mut editor, Vec2::new(800.0, 600.0));
     let tall = 600.0 + 40.0 * text.lines().count() as f32;
@@ -71,17 +75,17 @@ fn display(ctx: &egui::Context, text: &str) -> String {
 /// layout and hands the editor LF text; closing writes the editor's text
 /// back with that layout. A note with frontmatter opens a second time the
 /// way a managed note does, with only the text after its frontmatter in
-/// the editor.
+/// the editor and frontmatter parsing disabled.
 fn open_display_close(note: &str) -> Outcome {
     let bytes = note.as_bytes();
     let (text, layout) = split_raw_bytes(bytes).expect("the note is UTF-8");
     let result = catch_unwind(AssertUnwindSafe(|| {
         let ctx = egui::Context::default();
         editor_egui::install_font_system(&ctx, font_system());
-        let written = compose_raw_bytes(&display(&ctx, &text), &layout);
+        let written = compose_raw_bytes(&display_with(&ctx, &text, true), &layout);
         match frontmatter_end(&text) {
             Some(end) if written == bytes => {
-                let body = display(&ctx, &text[end..]);
+                let body = display_with(&ctx, &text[end..], false);
                 compose_raw_bytes(&format!("{}{body}", &text[..end]), &layout)
             }
             _ => written,
@@ -174,6 +178,20 @@ fn typing_a_note_into_misread_frontmatter_draws_without_a_panic() {
     }
 
     assert_eq!(editor.text(), "---\na\rb\n---\n> [!note] A\n");
+}
+
+#[test]
+fn managed_note_starting_with_dividers_keeps_its_bytes() {
+    for note in [
+        "---\nid: note_01jbcdefghjkmnpqrstvwxyz0b\ntype: note\n\
+         created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n\
+         ---\n---\n\nFirst passage\n\n---\n\nSecond passage\n",
+        "---\nid: note_01jbcdefghjkmnpqrstvwxyz0c\ntype: note\n\
+         created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n\
+         ---\n---\ntitle: Plan\n---\n\nBody\n",
+    ] {
+        assert_eq!(open_display_close(note), Outcome::Identical, "{note:?}");
+    }
 }
 
 /// Asserts that every note in `notes` keeps its bytes, naming each that

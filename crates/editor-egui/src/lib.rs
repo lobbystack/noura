@@ -354,6 +354,10 @@ pub struct MdConfig {
     /// Ctrl-Y, as the app's platform has them. `None` follows egui's
     /// operating system.
     pub mac_keys: Option<bool>,
+    /// Whether a leading YAML frontmatter block parses as frontmatter.
+    /// `false` when the app already holds a managed note's frontmatter
+    /// separately.
+    pub frontmatter: bool,
 }
 
 impl Default for MdConfig {
@@ -364,6 +368,7 @@ impl Default for MdConfig {
             toolbar: false,
             label: "Note text".into(),
             mac_keys: None,
+            frontmatter: true,
         }
     }
 }
@@ -626,10 +631,12 @@ impl Editor {
             toolbar,
             label,
             mac_keys,
+            frontmatter,
         } = config;
         let mut renderer = MdRender::new(ctx.clone(), md, &ext, readonly);
         renderer.interactive = true;
         renderer.mac_keys = mac_keys;
+        renderer.doc.frontmatter = frontmatter;
         let phone_mode = false;
         let id_salt = Id::unique("noura_editor");
 
