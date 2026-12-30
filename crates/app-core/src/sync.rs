@@ -1117,7 +1117,6 @@ impl SyncService {
         &mut self,
         policy: &PolicyChain,
         short: &[(Id, Digest)],
-        before: u64,
     ) -> Result<(), SyncError> {
         let snapshot = policy.head_snapshot();
         if !snapshot.is_device(&self.credentials.keys.device()) {
@@ -1134,7 +1133,7 @@ impl SyncService {
         };
         let (revision, _) = policy.head();
         let now = self.client.policy(policy.workspace(), revision).await?;
-        if self.client.restore_generation() > before && self.workspace_held(policy.workspace()) {
+        if self.workspace_uncompared(policy.workspace()) {
             return Err(SyncError::Check("sync_restore_generation"));
         }
         if now.head_revision > revision {
@@ -1200,6 +1199,21 @@ impl SyncService {
         let device = self.credentials.keys.device();
         match marks::Mark::read(&*self.secrets, &device, &workspace) {
             Ok(mark) => mark.is_some_and(|m| m.holds(self.client.restore_generation())),
+            Err(error) => {
+                tracing::warn!(kind = ?error.code(), "the stored sync mark can't be read");
+                true
+            }
+        }
+    }
+
+    /// Whether `workspace` has a stored mark that has not yet compared the
+    /// server's current restore generation (§14).
+    fn workspace_uncompared(&self, workspace: Id) -> bool {
+        let device = self.credentials.keys.device();
+        let generation = self.client.restore_generation();
+        match marks::Mark::read(&*self.secrets, &device, &workspace) {
+            Ok(Some(mark)) => mark.compared_generation < generation,
+            Ok(None) => false,
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "the stored sync mark can't be read");
                 true
@@ -1551,7 +1565,7 @@ impl SyncService {
                 u64::from(created)
             }
         };
-        self.check_short(&policy, &short, before).await?;
+        self.check_short(&policy, &short).await?;
         self.take_policy(&policy, &chains, fresh)?;
         self.heads
             .first_trusted(workspace, trusted_after, &*self.secrets)?;

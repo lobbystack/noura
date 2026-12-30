@@ -1210,10 +1210,6 @@ impl Driver {
                     return;
                 }
             }
-            self.shared.show_folder(
-                self.folder
-                    .screen(self.service.is_some(), self.reconnect.is_some()),
-            );
             let site = self.lease_site();
             *self
                 .shared
@@ -1226,6 +1222,10 @@ impl Driver {
                 .run_blob_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = blob_site;
+            self.shared.show_folder(
+                self.folder
+                    .screen(self.service.is_some(), self.reconnect.is_some()),
+            );
         }
     }
 
@@ -1254,7 +1254,20 @@ impl Driver {
         let base = service.client().base().to_owned();
         let sync = self.folder.sync_mut()?;
         let workspace = sync.workspace();
-        let devices = sync.account_devices(&credentials.account);
+        let mut devices = sync.account_devices(&credentials.account);
+        if devices.is_empty()
+            && let Some(remote) = self.workspaces.iter().find(|r| r.workspace == workspace)
+        {
+            let snapshot = remote.policy().head_snapshot();
+            devices = snapshot
+                .devices
+                .iter()
+                .filter(|(device, _)| {
+                    snapshot.account_of(device).as_ref() == Some(&credentials.account)
+                })
+                .map(|(device, active)| (*device, active.card.signing_public))
+                .collect();
+        }
         let leases = match &self.leases {
             Some(leases) if leases.serves(&base, &credentials.session_token) => leases.clone(),
             _ => {
@@ -3051,6 +3064,9 @@ impl Driver {
             return;
         }
         for task in self.upkeep.plan(tasks, Instant::now()) {
+            if service.workspace_held(task.workspace()) {
+                continue;
+            }
             let Some(remote) = self
                 .workspaces
                 .iter_mut()

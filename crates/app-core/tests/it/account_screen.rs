@@ -1639,6 +1639,24 @@ fn a_restore_mid_policy_verification_records_no_fork_refusal() {
         None,
         "a restore mid-verification must not record a lasting refusal"
     );
+    // Even once the client already knows the newer restore generation,
+    // opening the held workspace must still report sync_restore_generation
+    // rather than recording sync_account_forked.
+    let again = runtime
+        .block_on(pair.service.open_workspace(workspace))
+        .map(|_| ());
+    assert!(
+        matches!(
+            again,
+            Err(app_core::sync::SyncError::Check("sync_restore_generation"))
+        ),
+        "expected sync_restore_generation on held workspace, got {again:?}"
+    );
+    assert_eq!(
+        pair.service.kept_heads().stopped([member]),
+        None,
+        "a held workspace must never record a lasting refusal"
+    );
     drop(restored);
     drop(pair);
     drop(runtime);

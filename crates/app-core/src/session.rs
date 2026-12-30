@@ -516,14 +516,19 @@ impl Session {
         ) {
             return None;
         }
-        match self.account().screen().phase {
+        let from_account = match self.account().screen().phase {
             crate::account::AccountPhase::SignedIn(view) => view
                 .devices
                 .iter()
                 .find(|device| device.this_device)
                 .map(|device| device.device.to_hex()),
             _ => None,
-        }
+        };
+        from_account.or_else(|| {
+            self.folder_sync()
+                .lease_site()
+                .map(|site| site.device().to_hex())
+        })
     }
 
     /// The sync account backend every window shares.
