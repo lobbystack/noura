@@ -43,10 +43,13 @@ const SCRIPT: &[Line] = &[
     ),
     (
         "every morning",
-        Some((
-            "suggest_routine",
-            || json!({ "when": "every day at 8:00", "task": "List the plants that need water." }),
-        )),
+        Some(("suggest_routine", || {
+            json!({
+                "title": "Morning check",
+                "when": "every day at 8:00",
+                "task": "List the plants that need water."
+            })
+        })),
         "I look every morning from now on.",
     ),
 ];

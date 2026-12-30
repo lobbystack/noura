@@ -256,7 +256,8 @@ fn orb_run(noura: &mut Noura) -> Result {
     const ORB: &str = "Orbs/Garden helper/Garden helper.md";
     workspace(noura, &PLUGINS, FILES)?;
     connect(noura, "Orbs")?;
-    noura.click("switch[name='Ask before changes']")?;
+    noura.click("combo_box[name='Access']")?;
+    noura.click("menu_item[name='Ask first']")?;
     noura.file_holds(ORB, "approval: ask")?;
     say(
         noura,
@@ -276,7 +277,7 @@ fn orb_run(noura: &mut Noura) -> Result {
     noura.see("*[name*='Every day at 8:00']")?;
     noura.click("button[name='Allow']")?;
     noura.see("static_text[name='I look every morning from now on.']")?;
-    noura.file_holds(ORB, "- schedule 0 8 * * *")?;
+    noura.file_holds(ORB, "trigger: schedule 0 8 * * *")?;
     noura.settle()
 }
 
