@@ -6,8 +6,9 @@
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, FirstSpeechModel, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
-    SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
+    App, DictationSound, FirstSpeechModel, Platform, SPEECH_LANGUAGES, ShortcutStatus,
+    SpeechModelFilter, SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut,
+    speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Modifiers, RichText, Sense, Stroke, TextEdit, Ui,
@@ -1028,6 +1029,62 @@ pub(crate) fn divider(ui: &mut Ui) {
     ui.add_space(SPACE_4);
     ui.separator();
     ui.add_space(SPACE_4);
+}
+
+/// The dictation sound selector (`Glass`, `Felt`, `Hum`, `Off`) on
+/// Dictation's page in Settings. Choosing a voice plays a short preview;
+/// choosing `Off` plays nothing.
+pub(crate) fn sound_row(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    let lang = app.lang();
+    let title = lang.pick("Sound", "Son", "Sonido");
+    let current = app.dictation_sound();
+    let mut chosen = current;
+    let options = [
+        (
+            DictationSound::Glass,
+            lang.pick("Glass", "Verre", "Cristal"),
+            None,
+        ),
+        (
+            DictationSound::Felt,
+            lang.pick("Felt", "Feutre", "Fieltro"),
+            None,
+        ),
+        (
+            DictationSound::Hum,
+            lang.pick("Hum", "Murmure", "Murmullo"),
+            None,
+        ),
+        (
+            DictationSound::Off,
+            lang.pick("Off", "Désactivé", "Desactivado"),
+            None,
+        ),
+    ];
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::RadioGroup)
+        .accessibility_label(title);
+    let (changed, responses) = ui
+        .bounded_scope(builder, |ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_8;
+            field_label(ui, title);
+            common::segmented_responses(ui, &options, &mut chosen)
+        })
+        .inner;
+    if changed {
+        if let Err(error) = app.set_dictation_sound(chosen) {
+            view.problem = Some(error.message);
+        } else {
+            view.problem = None;
+        }
+    } else if let Some(voice) = current.voice()
+        && options
+            .iter()
+            .zip(&responses)
+            .any(|((value, _, _), response)| *value == current && response.clicked())
+    {
+        app.preview_dictation_sound(voice);
+    }
 }
 
 /// One shortcut: `title`, then its keys and Change keys, and a line under

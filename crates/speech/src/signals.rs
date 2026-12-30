@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::engine::SAMPLE_RATE;
 use crate::recording::{Observer, State};
 use crate::{Result, SpeechError};
@@ -131,6 +133,96 @@ impl Indicator for NoIndicator {
     fn announce(&self, _: Option<Message>) {}
 }
 
+/// Which character of Noura's sounds plays for a recording.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SoundVoice {
+    #[default]
+    Glass,
+    Felt,
+    Hum,
+}
+
+impl SoundVoice {
+    pub const ALL: [Self; 3] = [Self::Glass, Self::Felt, Self::Hum];
+}
+
+/// The sound setting on this device: a voice, or silent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum DictationSound {
+    #[default]
+    Glass,
+    Felt,
+    Hum,
+    Off,
+}
+
+impl DictationSound {
+    pub const ALL: [Self; 4] = [Self::Glass, Self::Felt, Self::Hum, Self::Off];
+
+    pub fn voice(self) -> Option<SoundVoice> {
+        match self {
+            Self::Glass => Some(SoundVoice::Glass),
+            Self::Felt => Some(SoundVoice::Felt),
+            Self::Hum => Some(SoundVoice::Hum),
+            Self::Off => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Glass => "glass",
+            Self::Felt => "felt",
+            Self::Hum => "hum",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "glass" => Some(Self::Glass),
+            "felt" => Some(Self::Felt),
+            "hum" => Some(Self::Hum),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for DictationSound {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for DictationSound {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = DictationSound;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a sound voice name or boolean")
+            }
+
+            fn visit_bool<E>(self, value: bool) -> std::result::Result<Self::Value, E> {
+                Ok(if value {
+                    DictationSound::Glass
+                } else {
+                    DictationSound::Off
+                })
+            }
+
+            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E> {
+                Ok(DictationSound::from_name(value).unwrap_or_default())
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 /// Noura's own sounds. A plugin can't bring others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
@@ -141,11 +233,11 @@ pub enum Sound {
 
 /// The computer's output.
 pub trait Player: Send + Sync {
-    /// Play `sound` on the default output. It returns at once.
-    fn play(&self, sound: Sound);
+    /// Play `sound` in `voice` on the default output. It returns at once.
+    fn play(&self, voice: SoundVoice, sound: Sound);
 
-    /// How long `sound` is.
-    fn length(&self, sound: Sound) -> Duration;
+    /// How long `sound` in `voice` is.
+    fn length(&self, voice: SoundVoice, sound: Sound) -> Duration;
 
     /// Whether the last sound played on a Bluetooth device.
     fn over_bluetooth(&self) -> bool;
@@ -155,9 +247,9 @@ pub trait Player: Send + Sync {
 pub struct NoPlayer;
 
 impl Player for NoPlayer {
-    fn play(&self, _: Sound) {}
+    fn play(&self, _: SoundVoice, _: Sound) {}
 
-    fn length(&self, _: Sound) -> Duration {
+    fn length(&self, _: SoundVoice, _: Sound) -> Duration {
         Duration::ZERO
     }
 
@@ -299,6 +391,7 @@ struct Entry {
     /// The recording's ID, or empty for a preview.
     id: String,
     choice: Choice,
+    voice: Option<SoundVoice>,
     stage: Stage,
     meter: Arc<Meter>,
     hands_free: bool,
@@ -409,7 +502,13 @@ impl Signals {
 
     /// `plugin` is about to record as `id`: the indicator shows before the
     /// microphone opens. Returns what hears the recording.
-    pub(crate) fn begin(&self, plugin: &str, id: &str, choice: Choice) -> Arc<dyn Observer> {
+    pub(crate) fn begin(
+        &self,
+        plugin: &str,
+        id: &str,
+        choice: Choice,
+        voice: Option<SoundVoice>,
+    ) -> Arc<dyn Observer> {
         let meter = Arc::new(Meter::new());
         {
             let mut entries = self.entries.lock();
@@ -419,6 +518,7 @@ impl Signals {
                 plugin: plugin.to_owned(),
                 id: id.to_owned(),
                 choice,
+                voice: choice.sounds.then_some(voice).flatten(),
                 stage: Stage::Opening,
                 meter: meter.clone(),
                 hands_free: false,
@@ -475,17 +575,26 @@ impl Signals {
             };
             entry.until = Some(Instant::now() + long);
             let next = std::mem::take(&mut entry.next);
-            (!next).then(|| (entry.plugin.clone(), entry.choice))
+            (!next).then(|| (entry.plugin.clone(), entry.choice, entry.voice))
         });
-        if let Some(Some((plugin, choice))) = told {
-            self.tell(&plugin, id, choice, Some(message));
+        if let Some(Some((plugin, choice, voice))) = told {
+            self.tell(&plugin, id, choice, voice, Some(message));
         }
     }
 
     /// Say what became of a recording, by ear and to a screen reader.
-    fn tell(&self, plugin: &str, id: &str, choice: Choice, message: Option<Message>) {
-        if choice.sounds && message.is_some() {
-            self.sound(plugin, id, Sound::Nothing, |signals| {
+    fn tell(
+        &self,
+        plugin: &str,
+        id: &str,
+        choice: Choice,
+        voice: Option<SoundVoice>,
+        message: Option<Message>,
+    ) {
+        if let Some(voice) = voice
+            && message.is_some()
+        {
+            self.sound(plugin, id, voice, Sound::Nothing, |signals| {
                 !signals.microphone_on()
             });
         }
@@ -504,19 +613,19 @@ impl Signals {
     fn start_sound(&self, id: &str) {
         let due = self.change(id, |entry| {
             // Once: `own_until` stays 0 until the sound is on its way.
-            let due = entry.choice.sounds
-                && entry.stage == Stage::Recording
+            let voice = entry.voice?;
+            let due = entry.stage == Stage::Recording
                 && entry.meter.began_hearing.load(Ordering::Relaxed)
                 && entry.meter.own_until.load(Ordering::Relaxed) == 0;
             if due {
                 entry.meter.own_until.store(1, Ordering::Relaxed);
             }
-            due.then(|| entry.plugin.clone())
+            due.then(|| (entry.plugin.clone(), voice))
         });
-        if let Some(Some(plugin)) = due {
+        if let Some(Some((plugin, voice))) = due {
             let own = id.to_owned();
-            self.sound(&plugin, id, Sound::Start, move |signals| {
-                let ends = signals.player.length(Sound::Start) + SOUND_LINGERS;
+            self.sound(&plugin, id, voice, Sound::Start, move |signals| {
+                let ends = signals.player.length(voice, Sound::Start) + SOUND_LINGERS;
                 signals
                     .change(&own, |entry| {
                         let on = entry.stage == Stage::Recording;
@@ -531,14 +640,16 @@ impl Signals {
         }
     }
 
-    /// Play `sound` of `plugin`'s recording `id` if `wanted` still says so
-    /// once its turn comes: a second after its last one, or right after its
-    /// own start sound. A stop sound any later would mislead, so it doesn't
-    /// play. Returns how long it waits, or `None` when it won't play.
+    /// Play `sound` in `voice` of `plugin`'s recording `id` if `wanted`
+    /// still says so once its turn comes: a second after its last one, or
+    /// right after its own start sound. A stop sound any later would
+    /// mislead, so it doesn't play. Returns how long it waits, or `None`
+    /// when it won't play.
     fn sound(
         &self,
         plugin: &str,
         id: &str,
+        voice: SoundVoice,
         sound: Sound,
         wanted: impl FnOnce(&Self) -> bool + Send + 'static,
     ) -> Option<Duration> {
@@ -548,7 +659,7 @@ impl Signals {
             let turn = turns.entry(plugin.to_owned()).or_default();
             let at = if turn.ends(id, sound) {
                 let started = turn.played.unwrap_or(now);
-                now.max(started + self.player.length(Sound::Start))
+                now.max(started + self.player.length(voice, Sound::Start))
             } else {
                 let at = turn.free_at().map_or(now, |free| free.max(now));
                 let late = at.duration_since(now);
@@ -561,7 +672,7 @@ impl Signals {
             at
         };
         if at <= now {
-            self.play(plugin, id, sound, wanted);
+            self.play(plugin, id, voice, sound, wanted);
             return Some(Duration::ZERO);
         }
         let me = self.me.clone();
@@ -571,16 +682,23 @@ impl Signals {
             .spawn(move || {
                 std::thread::sleep(at.saturating_duration_since(Instant::now()));
                 if let Some(me) = me.upgrade() {
-                    me.play(&plugin, &id, sound, wanted);
+                    me.play(&plugin, &id, voice, sound, wanted);
                 }
             })
             .ok()
             .map(|_| at.duration_since(now))
     }
 
-    /// Play `sound` now, unless the plugin's last one played less than a
-    /// second ago after all, as when its thread woke late.
-    fn play(&self, plugin: &str, id: &str, sound: Sound, wanted: impl FnOnce(&Self) -> bool) {
+    /// Play `sound` in `voice` now, unless the plugin's last one played
+    /// less than a second ago after all, as when its thread woke late.
+    fn play(
+        &self,
+        plugin: &str,
+        id: &str,
+        voice: SoundVoice,
+        sound: Sound,
+        wanted: impl FnOnce(&Self) -> bool,
+    ) {
         if !wanted(self) {
             return;
         }
@@ -596,23 +714,22 @@ impl Signals {
         }
         turn.played = Some(now);
         turn.started = (sound == Sound::Start && !id.is_empty()).then(|| id.to_owned());
-        self.player.play(sound);
+        self.player.play(voice, sound);
     }
 
     /// The recording `id` is about to stop.
     pub(crate) fn stopping(&self, id: &str) -> StopSound {
         let plugin = self.change(id, |entry| {
             // A recording that never heard anything made no start sound.
-            (entry.choice.sounds
-                && entry.stage == Stage::Recording
-                && entry.meter.began_hearing.load(Ordering::Relaxed))
-            .then(|| entry.plugin.clone())
+            let voice = entry.voice?;
+            (entry.stage == Stage::Recording && entry.meter.began_hearing.load(Ordering::Relaxed))
+                .then(|| (entry.plugin.clone(), voice))
         });
-        let Some(Some(plugin)) = plugin else {
+        let Some(Some((plugin, voice))) = plugin else {
             return StopSound::None;
         };
         if self.player.over_bluetooth() {
-            self.stop_sound(&plugin, id)
+            self.stop_sound(&plugin, id, voice)
                 .map_or(StopSound::None, |wait| {
                     StopSound::Playing(wait + BLUETOOTH_HOLD)
                 })
@@ -623,16 +740,18 @@ impl Signals {
 
     /// The microphone of the recording `id` closed.
     pub(crate) fn stopped(&self, id: &str) {
-        if let Some(plugin) = self.change(id, |entry| entry.plugin.clone()) {
-            self.stop_sound(&plugin, id);
+        if let Some(Some((plugin, voice))) =
+            self.change(id, |entry| entry.voice.map(|v| (entry.plugin.clone(), v)))
+        {
+            self.stop_sound(&plugin, id, voice);
         }
     }
 
     /// Play the stop sound of the recording `id`, unless another one
     /// started while the start sound ended.
-    fn stop_sound(&self, plugin: &str, id: &str) -> Option<Duration> {
+    fn stop_sound(&self, plugin: &str, id: &str, voice: SoundVoice) -> Option<Duration> {
         let own = id.to_owned();
-        self.sound(plugin, id, Sound::Stop, move |signals| {
+        self.sound(plugin, id, voice, Sound::Stop, move |signals| {
             !signals
                 .entries
                 .lock()
@@ -727,11 +846,11 @@ impl Signals {
                 None => entry.until = Some(now),
             }
             let next = std::mem::take(&mut entry.next);
-            Ok((!next).then_some(entry.choice))
+            Ok((!next).then_some((entry.choice, entry.voice)))
         })?;
         // The next recording's microphone would hear it.
-        if let Some(choice) = choice {
-            self.tell(plugin, id, choice, message);
+        if let Some((choice, voice)) = choice {
+            self.tell(plugin, id, choice, voice, message);
         }
         Ok(())
     }
@@ -748,9 +867,23 @@ impl Signals {
         self.entries.lock().retain(|entry| entry.plugin != plugin);
     }
 
+    /// Play a short preview of `voice`'s start sound while no microphone
+    /// listens.
+    pub(crate) fn preview_sound(&self, voice: SoundVoice) {
+        if !self.microphone_on() {
+            self.player.play(voice, Sound::Start);
+        }
+    }
+
     /// Show and play `choice` for two seconds without a recording. The
     /// caller checks that you asked for it.
-    pub(crate) fn preview(&self, plugin: &str, choice: Choice) -> Result<()> {
+    pub(crate) fn preview(
+        &self,
+        plugin: &str,
+        choice: Choice,
+        voice: Option<SoundVoice>,
+    ) -> Result<()> {
+        let voice = choice.sounds.then_some(voice).flatten();
         {
             let mut entries = self.entries.lock();
             if entries.iter().any(|entry| entry.stage.live()) {
@@ -761,6 +894,7 @@ impl Signals {
                 plugin: plugin.to_owned(),
                 id: String::new(),
                 choice,
+                voice,
                 stage: Stage::Preview,
                 meter: Arc::new(Meter::new()),
                 hands_free: false,
@@ -771,8 +905,10 @@ impl Signals {
         if choice.indicator.is_some() {
             self.show();
         }
-        if choice.sounds {
-            self.sound(plugin, "", Sound::Start, |signals| !signals.microphone_on());
+        if let Some(voice) = voice {
+            self.sound(plugin, "", voice, Sound::Start, |signals| {
+                !signals.microphone_on()
+            });
             let me = self.me.clone();
             let plugin = plugin.to_owned();
             // The stop sound a moment later, as after a short dictation.
@@ -783,7 +919,7 @@ impl Signals {
                     if let Some(me) = me.upgrade()
                         && !me.microphone_on()
                     {
-                        me.sound(&plugin, "", Sound::Stop, |_| true);
+                        me.sound(&plugin, "", voice, Sound::Stop, |_| true);
                     }
                 });
         }

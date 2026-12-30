@@ -1,18 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Create an account{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>Create an account</h1>
+<h1>{{ heading }}</h1>
 {% include "mail_notice.html" %}<form method="post" action="/account/email-link" data-passkey="sign-up">
 <input type="hidden" name="flow" value="sign-up">
-<label for="email">Email</label>
+<label for="email">{{ email_label }}</label>
 <input id="email" name="email" type="email" autocomplete="username webauthn" required>
 <label class="terms-check" for="terms">
 <input id="terms" name="terms" type="checkbox" value="yes" required>
-<span>I agree to the <a href="{{ terms_url }}" target="_blank" rel="noopener">Terms of Service</a> and <a href="{{ privacy_url }}" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+<span>{{ terms_prefix }}<a href="{{ terms_url }}" target="_blank" rel="noopener">{{ terms_label }}</a>{{ terms_and }}<a href="{{ privacy_url }}" target="_blank" rel="noopener">{{ privacy_label }}</a>{{ terms_suffix }}</span>
 </label>
-<button type="button" data-passkey-start hidden>Create a passkey</button>
-<button type="submit" class="link-button">Email me a sign-up link</button>
+<button type="button" data-passkey-start hidden>{{ passkey_button }}</button>
+<button type="submit" class="link-button">{{ submit_button }}</button>
 <p class="status" data-status role="status"></p>
 </form>
-<p class="aside">Have an account? <a href="/account/sign-in">Sign in</a></p>
+<p class="aside">{{ aside_prompt }} <a href="/account/sign-in">{{ sign_in_link }}</a></p>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

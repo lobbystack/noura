@@ -80,9 +80,49 @@ pub(crate) fn candidates(title: &str) -> impl Iterator<Item = String> {
     })
 }
 
+/// The workspace's projects root folder (`Projects`, `Projets`, `Proyectos`,
+/// or an existing variant on disk). Reuses an existing folder so switching
+/// languages never creates a duplicate root folder.
+pub(crate) fn root_folder(entries: &[plugin_sdk::workspace::Entry]) -> String {
+    let preferred = plugin_sdk::locale::lang().pick("Projects", "Projets", "Proyectos");
+    let top_folders: Vec<&str> = entries
+        .iter()
+        .filter(|entry| {
+            entry.kind == plugin_sdk::workspace::EntryKind::Folder && !entry.path.contains('/')
+        })
+        .map(|entry| entry.path.as_str())
+        .collect();
+    let find = |wanted: &str| {
+        let lower = wanted.to_lowercase();
+        let mut found: Vec<&str> = top_folders
+            .iter()
+            .copied()
+            .filter(|name| name.to_lowercase() == lower)
+            .collect();
+        found.sort();
+        found.first().copied()
+    };
+    if let Some(found) = find(preferred) {
+        return found.to_owned();
+    }
+    for known in ["Projects", "Projets", "Proyectos"] {
+        if let Some(found) = find(known) {
+            return found.to_owned();
+        }
+    }
+    preferred.to_owned()
+}
+
+/// The path of the project named `name` inside `root`: its file in a folder
+/// of its own.
+pub(crate) fn project_path_in(root: &str, name: &str) -> String {
+    format!("{root}/{name}/{name}.md")
+}
+
 /// The path of the project named `name`: its file in a folder of its own.
+#[cfg(test)]
 pub(crate) fn project_path(name: &str) -> String {
-    format!("Projects/{name}/{name}.md")
+    project_path_in("Projects", name)
 }
 
 #[cfg(test)]

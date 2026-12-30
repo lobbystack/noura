@@ -1449,7 +1449,9 @@ impl Plugins {
         ));
         let ticks = Arc::new(Ticks::default());
         let objects: Arc<dyn WorkspaceObjects> = Arc::new(
-            ObjectStore::new(id, workspace.clone(), self.types.clone()).noting(ticks.clone()),
+            ObjectStore::new(id, workspace.clone(), self.types.clone())
+                .with_locale(self.locale.clone())
+                .noting(ticks.clone()),
         );
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
         let navigation: Arc<dyn Navigation> = navigator.clone();
@@ -2266,6 +2268,14 @@ impl Plugins {
             .registrations
             .as_mut()
             .and_then(|registrations| self.keep_titles_own(&outcome.id, registrations));
+        let updated_commands = outcome.commands.map(|commands| {
+            let mut updated = Registrations {
+                commands,
+                ..Registrations::default()
+            };
+            let _ = self.keep_titles_own(&outcome.id, &mut updated);
+            updated.commands
+        });
         let Some(running) = self
             .running
             .get_mut(&outcome.id)
@@ -2278,6 +2288,8 @@ impl Plugins {
         if let Some(registrations) = outcome.registrations {
             running.registrations = registrations;
             running.misnamed = misnamed;
+        } else if let Some(commands) = updated_commands {
+            running.registrations.commands = commands;
         }
         if let Some(drawn) = outcome.views {
             running.drew = true;

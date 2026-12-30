@@ -839,6 +839,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
             let inner_width = SEARCH_WIDTH - SPACE_8 - right_margin;
             ui.set_width(inner_width);
             ui.set_height(ROW_HEIGHT);
+            ui.spacing_mut().interact_size.y = ROW_HEIGHT;
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_4;
                 let (icon_rect, _) =
@@ -861,6 +862,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
                         TextEdit::singleline(&mut view.search)
                             .id(field)
                             .frame(Frame::NONE)
+                            .align(Align2::LEFT_CENTER)
                             .hint_text(lang.pick(
                                 "Find in PDF",
                                 "Rechercher dans le PDF",

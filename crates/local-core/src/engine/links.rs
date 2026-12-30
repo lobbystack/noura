@@ -215,7 +215,7 @@ impl WorkspaceEngine {
     /// Every file the index lists, of any kind, ready to resolve links
     /// against, as [`link_targets`](Self::link_targets) keeps the Markdown
     /// files.
-    fn file_targets(&self) -> Result<Arc<LinkTargets>> {
+    pub(super) fn file_targets(&self) -> Result<Arc<LinkTargets>> {
         self.targets(&self.file_targets, IndexStore::file_paths)
     }
 

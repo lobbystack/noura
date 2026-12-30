@@ -29,7 +29,9 @@ use speech::audio::{AudioBackend, FakeAudio, FakeBackend, Source};
 use speech::engine::{Engine, FakeEngine};
 use speech::paste::Paster;
 use speech::recording::{Change, State};
-use speech::signals::{Choice, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position};
+use speech::signals::{
+    Choice, DictationSound, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position,
+};
 use speech::state::PluginSpeech;
 use speech::{Event, Speech, SpeechConfig, SpeechError};
 
@@ -151,6 +153,14 @@ pub struct MenuBarItems {
     pub entries: Vec<MenuBarEntry>,
 }
 
+/// A notification that the operating system did not show (such as when
+/// notification permission is denied), queued to show as an in-app notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FallbackNotice {
+    pub(crate) title: String,
+    pub(crate) body: String,
+}
+
 /// What windows read and plugins reach: the speech service, the menu bar
 /// entries and the shortcuts the system took.
 pub(crate) struct SpeechKernel {
@@ -172,6 +182,9 @@ pub(crate) struct SpeechKernel {
     notified: Mutex<BTreeMap<String, Vec<String>>>,
     /// The notification of each plugin that waits for its time.
     waiting: Mutex<BTreeMap<String, Waiting>>,
+    /// Notifications that couldn't be delivered by the OS notifier and should
+    /// be surfaced as in-app notices.
+    fallback_notices: Mutex<Vec<FallbackNotice>>,
     /// Where shortcut times count from.
     epoch: std::time::Instant,
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -206,6 +219,9 @@ impl SpeechKernel {
             },
             microphone_watch: devices.microphone_watch,
         });
+        if !speech.has_saved_sound() && legacy_dictation_sounds_disabled(app_data) {
+            let _ = speech.set_sound(DictationSound::Off);
+        }
         let notifier = devices.notifier;
         let kernel = Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -218,6 +234,7 @@ impl SpeechKernel {
             notifier,
             notified: Mutex::new(BTreeMap::new()),
             waiting: Mutex::new(BTreeMap::new()),
+            fallback_notices: Mutex::new(Vec::new()),
             epoch: std::time::Instant::now(),
             wake: Mutex::new(None),
         });
@@ -305,6 +322,12 @@ impl SpeechKernel {
     /// Take the queued events, and plugins to draw again (`None`).
     pub(crate) fn take(&self) -> Vec<(String, Option<KernelEvent>)> {
         std::mem::take(&mut *self.pending.lock())
+    }
+
+    /// Take any notifications that couldn't be delivered by the OS notifier
+    /// so the app can surface them as in-app notices.
+    pub(crate) fn take_fallback_notices(&self) -> Vec<FallbackNotice> {
+        std::mem::take(&mut *self.fallback_notices.lock())
     }
 
     /// Milliseconds from Noura's start to `at`, for shortcut events.
@@ -850,6 +873,8 @@ impl SpeechKernel {
             kernel.pending.lock().push((owner.clone(), Some(event)));
             kernel.wake();
         });
+        let title = notification.title.clone();
+        let body = notification.body.clone();
         self.notifier
             .show(
                 SystemNotification {
@@ -865,7 +890,11 @@ impl SpeechKernel {
                 chosen,
             )
             .map_err(|message| {
-                tracing::warn!(%message, "a notification didn't show");
+                tracing::warn!(%message, "a notification didn't show; showing in-app notice");
+                self.fallback_notices
+                    .lock()
+                    .push(FallbackNotice { title, body });
+                self.wake();
                 ServiceError::Failed("Noura couldn't show the notification.".to_owned())
             })?;
         let mut notified = self.notified.lock();
@@ -875,4 +904,21 @@ impl SpeechKernel {
         }
         Ok(())
     }
+}
+
+/// Whether an older Dictation plugin settings file on this device had
+/// `sounds: false`, used once to carry that choice into `speech/state.json`.
+fn legacy_dictation_sounds_disabled(app_data: &std::path::Path) -> bool {
+    let path = app_data.join("plugin-settings/dictation.yaml");
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(settings) = workspace_format::parse_plugin_settings(&bytes) else {
+        return false;
+    };
+    let json = workspace_format::plugin_settings_to_json(&settings);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return false;
+    };
+    value.get("sounds").and_then(serde_json::Value::as_bool) == Some(false)
 }

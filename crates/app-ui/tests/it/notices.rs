@@ -1,8 +1,9 @@
 //! The notice in the window's corner through AccessKit: one that says an
 //! action worked goes by itself, but not while you point at it or use its
 //! buttons, and a problem stays until you dismiss it. Screen readers speak
-//! both. A notice takes no room in the page, covers no message field and no
-//! dialog, and brings back a file you moved to the trash.
+//! both. A notice takes no room in the page, stays in the standard corner on
+//! Chat and Orbs, covers no small field you write in elsewhere and no dialog,
+//! and brings back a file you moved to the trash.
 
 use crate::support;
 use std::sync::atomic::Ordering;
@@ -145,7 +146,7 @@ fn overlap(a: egui::Rect, b: egui::Rect) -> bool {
 }
 
 #[test]
-fn a_card_covers_no_message_field_and_moves_nothing() {
+fn a_card_stays_in_the_corner_on_chat_and_orbs_and_moves_nothing() {
     let stage = Stage::workspace("Garden");
     stage.write("Plan.md", "Plan.\n");
     let shipped = [support::plugins::CHAT, support::plugins::ORBS];
@@ -159,26 +160,35 @@ fn a_card_covers_no_message_field_and_moves_nothing() {
         system,
     } = stage.draw(Draw::Test);
     system.trash_works.store(true, Ordering::SeqCst);
-    let sends = |harness: &Harness<'static, NouraUi>| {
-        let send = harness.query_by_role_and_label(Role::Button, "Send");
-        send.is_some()
-    };
     for (page, field) in [("Chat", "Ask anything"), ("Orbs", "Message Noura")] {
         harness.set_size(egui::vec2(1100.0, 800.0));
+        settle(&mut harness);
         if page == "Orbs" {
             harness.state_mut().app_mut().create_orb("Noura").unwrap();
             support::kit::open_orb(&mut harness, "Noura");
         } else {
             support::kit::open_page(&mut harness, page);
         }
-        wait_until(&mut harness, sends);
+        wait_until(&mut harness, |harness| {
+            harness.query_by_role_and_label(Role::Form, field).is_some()
+        });
         for size in [egui::vec2(1100.0, 800.0), egui::vec2(640.0, 420.0)] {
             harness.set_size(size);
             settle(&mut harness);
+            if page == "Orbs" && harness.query_by_role_and_label(Role::Form, field).is_none() {
+                harness
+                    .get_by_role_and_label(Role::Complementary, "Noura")
+                    .get_by_role_and_label(Role::Button, "Close")
+                    .click();
+                wait_until(&mut harness, |harness| {
+                    harness.query_by_role_and_label(Role::Form, field).is_some()
+                });
+            }
             let box_of = |harness: &Harness<'static, NouraUi>| {
                 harness.get_by_role_and_label(Role::Form, field).rect()
             };
             let (before, send) = (box_of(&harness), button(&harness, "Send"));
+            let corner = harness.ctx.content_rect().right_bottom() - egui::vec2(24.0, 24.0);
             trash_plan(&mut harness);
             crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
             wait_until(&mut harness, |harness| {
@@ -189,13 +199,18 @@ fn a_card_covers_no_message_field_and_moves_nothing() {
             assert_eq!(button(&harness, "Send"), send, "{page} at {size}");
             let notice = card(&harness, "Dismiss").rect();
             let offer = card(&harness, "Restart").rect();
-            for card in [notice, offer] {
-                assert!(!overlap(card, before), "{page} at {size}: {card} {before}");
-                assert!((card.right() - (size.x - 24.0)).abs() <= 1.0, "{card}");
-            }
+            assert!(
+                (notice.max - corner).length() <= 1.0,
+                "{page} at {size}: notice {notice} expected corner {corner}"
+            );
+            assert!(
+                (offer.right() - corner.x).abs() <= 1.0,
+                "{page} at {size}: offer {offer} expected right {}",
+                corner.x
+            );
             assert!(offer.bottom() < notice.top());
 
-            // What you write takes more lines, and the card keeps off it.
+            // Focusing and typing in the message box keeps cards in the corner.
             harness
                 .get_by_role_and_label(Role::MultilineTextInput, field)
                 .focus();
@@ -203,7 +218,11 @@ fn a_card_covers_no_message_field_and_moves_nothing() {
             harness.event(egui::Event::Paste("One line.\n".repeat(4)));
             settle(&mut harness);
             assert!(box_of(&harness).height() > before.height() + 20.0);
-            assert!(!overlap(card(&harness, "Dismiss").rect(), box_of(&harness)));
+            let notice = card(&harness, "Dismiss").rect();
+            assert!(
+                (notice.max - corner).length() <= 1.0,
+                "{page} at {size} while typing: notice {notice} expected corner {corner}"
+            );
             press_with(&mut harness, Modifiers::COMMAND, Key::A);
             support::press(&mut harness, Key::Backspace);
             harness.state_mut().app_mut().hide_update_offer();

@@ -369,10 +369,18 @@ pub(crate) mod native {
             #[cfg(target_os = "windows")]
             {
                 self.lang = lang;
+                let mut error = None;
                 for (_, menu) in &self.others {
-                    refill(menu, menus, lang)?;
+                    if let Err(err) = refill(menu, menus, lang) {
+                        error.get_or_insert(err);
+                    }
                 }
+                // Always republish accelerator tables after any refill so the
+                // hook never holds a destroyed HACCEL.
                 self.publish_accelerators();
+                if let Some(err) = error {
+                    return Err(err);
+                }
             }
             self.shown = menus.to_vec();
             Ok(())
@@ -586,6 +594,18 @@ pub(crate) mod native {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    impl Drop for NativeMenu {
+        fn drop(&mut self) {
+            ACCELERATORS
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .retain(|(hwnd, _)| {
+                    *hwnd != self.main && !self.others.iter().any(|(other, _)| other == hwnd)
+                });
+        }
+    }
+
     /// This thread's eframe windows that have no menu bar yet: windows
     /// that opened since the last look. winit gives each of its windows
     /// the class "Window Class".
@@ -753,6 +773,38 @@ mod tests {
         );
         let undo = own_item(&MenuItem::System(SystemItem::Undo), Lang::Fr).unwrap();
         assert_eq!(undo.label, "Annuler");
+        let fr_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Fr))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            fr_labels,
+            [
+                "Annuler",
+                "Rétablir",
+                "Couper",
+                "Copier",
+                "Coller",
+                "Tout sélectionner",
+            ]
+        );
+        let es_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Es))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            es_labels,
+            [
+                "Deshacer",
+                "Rehacer",
+                "Cortar",
+                "Copiar",
+                "Pegar",
+                "Seleccionar todo",
+            ]
+        );
     }
 
     #[test]

@@ -68,6 +68,30 @@ pub struct MemberEntry {
     pub transferable: bool,
 }
 
+impl MemberEntry {
+    /// The member's display name or synthetic label (`"You"` / `"Account <id>"`)
+    /// localized in `lang` without ever translating a user-chosen member name.
+    pub fn who_in(&self, lang: crate::i18n::Lang) -> String {
+        let who = self.label.split(',').next().unwrap_or_default();
+        person_label_in(who, &self.account, self.you, lang)
+    }
+
+    /// This row's label localized in `lang`, keeping user-chosen member names
+    /// verbatim.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
+        let who = self.who_in(lang);
+        let mut parts = self.label.splitn(3, ", ");
+        let _ = parts.next();
+        let role = parts.next().unwrap_or_else(|| role_word(self.role));
+        let devices = parts.next().unwrap_or_default();
+        if devices.is_empty() {
+            format!("{who}, {}", lang.message(role))
+        } else {
+            format!("{who}, {}, {}", lang.message(role), lang.message(devices))
+        }
+    }
+}
+
 /// One open invitation of the workspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvitationEntry {
@@ -124,6 +148,25 @@ pub struct FolderGrant {
     pub may_hand_off: bool,
 }
 
+impl FolderGrant {
+    /// The grantee's display name or synthetic label localized in `lang`
+    /// without ever translating a user-chosen member name.
+    pub fn who_in(&self, lang: crate::i18n::Lang) -> String {
+        let who = self.label.split(',').next().unwrap_or_default();
+        person_label_in(who, &self.account, who == "You", lang)
+    }
+
+    /// This grant's label localized in `lang`, keeping user-chosen member names
+    /// verbatim.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
+        let Some((who, level)) = self.label.split_once(", ") else {
+            return person_label_in(&self.label, &self.account, self.label == "You", lang);
+        };
+        let who = person_label_in(who, &self.account, who == "You", lang);
+        format!("{who}, {}", lang.message(level))
+    }
+}
+
 /// A member you may give access to a restricted folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderCandidate {
@@ -134,6 +177,14 @@ pub struct FolderCandidate {
     /// Set when the account had access before: it can read what people
     /// wrote there while it was away (§9).
     pub returning: Option<String>,
+}
+
+impl FolderCandidate {
+    /// This candidate's label localized in `lang`, keeping user-chosen member
+    /// names verbatim.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
+        person_label_in(&self.label, &self.account, self.label == "You", lang)
+    }
 }
 
 /// One restricted folder.
@@ -149,6 +200,19 @@ pub struct FolderEntry {
     pub candidates: Vec<FolderCandidate>,
     /// Whether you may delete the restriction.
     pub deletable: bool,
+}
+
+impl FolderEntry {
+    /// The folder's path verbatim, or the localized fallback when this device
+    /// doesn't know its path yet. A user-named folder (even one matching a UI
+    /// label like `"General"` or `"Editor"`) is never translated.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> std::borrow::Cow<'_, str> {
+        if self.label == format!("Restricted folder {}", short(&self.domain)) {
+            lang.message(&self.label)
+        } else {
+            std::borrow::Cow::Borrowed(&self.label)
+        }
+    }
 }
 
 /// A file that waits for you before it reaches more people (§9).
@@ -221,6 +285,18 @@ pub struct MembersScreen {
 
 fn short(id: &Id) -> String {
     id.to_hex().chars().take(8).collect()
+}
+
+/// Localizes only Noura's synthetic account labels (`"You"` and `"Account <short>"`);
+/// any user-chosen member name stays verbatim.
+fn person_label_in(who: &str, account: &Id, is_you: bool, lang: crate::i18n::Lang) -> String {
+    if is_you && who == "You" {
+        lang.pick("You", "Vous", "Tú").to_owned()
+    } else if who == format!("Account {}", short(account)) {
+        lang.message(who).into_owned()
+    } else {
+        who.to_owned()
+    }
 }
 
 fn status_text(status: InvitationStatus) -> &'static str {
@@ -681,4 +757,101 @@ impl MembersBackend for NoMembers {
     fn act(&self, _action: MembersAction) {}
 
     fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn user_named_folders_and_members_are_never_translated() {
+        let domain = Id([0xab; 16]);
+        let account = Id([0x12; 16]);
+
+        // Restricted folder with a user-supplied name matching a UI label stays verbatim.
+        for folder_name in ["General", "Editor", "Undo", "Sign in", "Calendar", "You"] {
+            let entry = FolderEntry {
+                domain,
+                label: folder_name.to_owned(),
+                grants: Vec::new(),
+                candidates: Vec::new(),
+                deletable: true,
+            };
+            assert_eq!(entry.label_in(Lang::Fr), folder_name);
+            assert_eq!(entry.label_in(Lang::Es), folder_name);
+        }
+
+        // Unknown-path fallback DOES localize.
+        let fallback = FolderEntry {
+            domain,
+            label: format!("Restricted folder {}", short(&domain)),
+            grants: Vec::new(),
+            candidates: Vec::new(),
+            deletable: true,
+        };
+        assert_eq!(
+            fallback.label_in(Lang::Fr),
+            format!("Dossier restreint {}", short(&domain))
+        );
+        assert_eq!(
+            fallback.label_in(Lang::Es),
+            format!("Carpeta restringida {}", short(&domain))
+        );
+
+        // User-named members keep their name verbatim while role and device count translate.
+        let named_member = MemberEntry {
+            account,
+            label: format!("Editor ({}), owner, 2 devices", short(&account)),
+            role: Role::Owner,
+            you: false,
+            roles: Vec::new(),
+            removable: false,
+            transferable: false,
+        };
+        assert_eq!(
+            named_member.label_in(Lang::Fr),
+            format!("Editor ({}), propriétaire, 2 appareils", short(&account))
+        );
+        assert_eq!(
+            named_member.label_in(Lang::Es),
+            format!("Editor ({}), propietario, 2 dispositivos", short(&account))
+        );
+
+        let named_you = MemberEntry {
+            account,
+            label: "You, owner, 1 device".to_owned(),
+            role: Role::Owner,
+            you: true,
+            roles: Vec::new(),
+            removable: false,
+            transferable: false,
+        };
+        assert_eq!(
+            named_you.label_in(Lang::Fr),
+            "Vous, propriétaire, 1 appareil"
+        );
+        assert_eq!(
+            named_you.label_in(Lang::Es),
+            "Tú, propietario, 1 dispositivo"
+        );
+
+        // A user-named FolderGrant or FolderCandidate matching a UI string stays verbatim.
+        let grant = FolderGrant {
+            account,
+            label: "Editor, can read".to_owned(),
+            removable: true,
+            may_hand_off: false,
+        };
+        assert_eq!(grant.label_in(Lang::Fr), "Editor, lecture");
+        assert_eq!(grant.label_in(Lang::Es), "Editor, puede leer");
+
+        let candidate = FolderCandidate {
+            account,
+            label: "General".to_owned(),
+            returning: None,
+        };
+        assert_eq!(candidate.label_in(Lang::Fr), "General");
+        assert_eq!(candidate.label_in(Lang::Es), "General");
+    }
 }

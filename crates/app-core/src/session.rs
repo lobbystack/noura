@@ -340,8 +340,23 @@ impl Session {
                     local_core::ProfileKeys::unavailable(app_data, vault, error)
                 }
             };
-            if let Err(error) = profile_keys.ensure_migrated() {
-                tracing::warn!(code = %error.code, "the credential migration didn't finish at startup");
+            // Run the one-time credential migration off the UI thread so a
+            // keychain prompt at launch never leaves the window blank before
+            // its first frame renders. Every credential access also calls
+            // `ensure_migrated()` under `ProfileKeys`'s lock, so readers still
+            // wait for migration when they actually need a secret.
+            if !profile_keys.profile().migrated() {
+                let migrating = profile_keys.clone();
+                let _ = std::thread::Builder::new()
+                    .name("noura-credential-migration".into())
+                    .spawn(move || {
+                        if let Err(error) = migrating.ensure_migrated() {
+                            tracing::warn!(
+                                code = %error.code,
+                                "the credential migration didn't finish at startup"
+                            );
+                        }
+                    });
             }
             // AI runs wake every window as their answers arrive, keep
             // provider keys in the system's credential store, expire chats

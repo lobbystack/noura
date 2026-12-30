@@ -91,7 +91,7 @@ pub struct FakeSignals {
     sights: Mutex<Option<speech::signals::Sights>>,
     /// What each recording and preview showed first.
     shown: Mutex<Vec<speech::signals::Sight>>,
-    played: Mutex<Vec<speech::signals::Sound>>,
+    played: Mutex<Vec<(speech::signals::SoundVoice, speech::signals::Sound)>>,
 }
 
 impl FakeSignals {
@@ -123,6 +123,16 @@ impl FakeSignals {
 
     /// The sounds so far, oldest first.
     pub fn played(&self) -> Vec<speech::signals::Sound> {
+        self.played
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, sound)| *sound)
+            .collect()
+    }
+
+    /// The voices and sounds played so far, oldest first.
+    pub fn played_voices(&self) -> Vec<(speech::signals::SoundVoice, speech::signals::Sound)> {
         self.played.lock().unwrap().clone()
     }
 }
@@ -141,11 +151,15 @@ impl speech::signals::Indicator for FakeSignals {
 }
 
 impl speech::signals::Player for FakeSignals {
-    fn play(&self, sound: speech::signals::Sound) {
-        self.played.lock().unwrap().push(sound);
+    fn play(&self, voice: speech::signals::SoundVoice, sound: speech::signals::Sound) {
+        self.played.lock().unwrap().push((voice, sound));
     }
 
-    fn length(&self, _: speech::signals::Sound) -> std::time::Duration {
+    fn length(
+        &self,
+        _: speech::signals::SoundVoice,
+        _: speech::signals::Sound,
+    ) -> std::time::Duration {
         std::time::Duration::from_millis(300)
     }
 
@@ -159,9 +173,15 @@ impl speech::signals::Player for FakeSignals {
 #[derive(Default)]
 pub struct FakeNotifier {
     shown: Mutex<Vec<(app_core::SystemNotification, app_core::NotificationChosen)>>,
+    denied: std::sync::atomic::AtomicBool,
 }
 
 impl FakeNotifier {
+    /// Simulate macOS/OS notification permission being denied so `show` fails.
+    pub fn set_denied(&self, denied: bool) {
+        self.denied.store(denied, Ordering::SeqCst);
+    }
+
     /// The notifications that show now, oldest first.
     pub fn shown(&self) -> Vec<app_core::SystemNotification> {
         self.shown
@@ -192,6 +212,9 @@ impl app_core::Notifier for FakeNotifier {
         notification: app_core::SystemNotification,
         chosen: app_core::NotificationChosen,
     ) -> Result<(), String> {
+        if self.denied.load(Ordering::SeqCst) {
+            return Err("Notifications are off for Noura in System Settings.".to_owned());
+        }
         let mut shown = self.shown.lock().unwrap();
         shown.retain(|(known, _)| known.key != notification.key);
         shown.push((notification, chosen));

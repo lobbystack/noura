@@ -1,15 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Sign in a device{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>Sign in this device?</h1>
-<p>Noura asks to sign in as {{ email }} with this code:</p>
+<h1>{{ heading }}</h1>
+<p>{{ prompt }}</p>
 <p class="code" data-user-code>{{ code }}</p>
-<p>Approve only if you started this sign-in and your computer shows the same code.</p>
+<p>{{ warning }}</p>
 <form method="post" action="/device/decide">
 <input type="hidden" name="user_code" value="{{ code }}">
 <input type="hidden" name="expires" value="{{ expires }}">
 <input type="hidden" name="confirmation" value="{{ confirmation }}">
-<button type="submit" name="decision" value="approve">Sign in</button>
-<button type="submit" name="decision" value="deny" class="secondary">Don't sign in</button>
+<button type="submit" name="decision" value="approve">{{ approve_button }}</button>
+<button type="submit" name="decision" value="deny" class="secondary">{{ deny_button }}</button>
 </form>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

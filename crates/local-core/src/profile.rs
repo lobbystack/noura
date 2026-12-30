@@ -290,6 +290,9 @@ fn invalid() -> CoreError {
 pub struct ProfileKeys {
     pub(crate) vault: Arc<dyn crate::CredentialVault>,
     pub(crate) lock_dir: Option<PathBuf>,
+    /// Serializes [`Self::ensure_migrated`] so keychain access never holds
+    /// `state` while macOS shows an interactive keychain prompt.
+    migrate_lock: std::sync::Mutex<()>,
     pub(crate) state: std::sync::Mutex<ProfileState>,
 }
 
@@ -310,6 +313,7 @@ impl ProfileKeys {
         Ok(Arc::new(Self {
             vault,
             lock_dir: None,
+            migrate_lock: std::sync::Mutex::new(()),
             state: std::sync::Mutex::new(ProfileState {
                 profile,
                 unavailable: None,
@@ -329,6 +333,7 @@ impl ProfileKeys {
         Ok(Arc::new(Self {
             vault,
             lock_dir: Some(lock_dir),
+            migrate_lock: std::sync::Mutex::new(()),
             state: std::sync::Mutex::new(ProfileState {
                 profile,
                 unavailable: None,
@@ -359,6 +364,7 @@ impl ProfileKeys {
         Arc::new(Self {
             vault,
             lock_dir: None,
+            migrate_lock: std::sync::Mutex::new(()),
             state: std::sync::Mutex::new(ProfileState {
                 profile,
                 unavailable: Some(error),
@@ -381,20 +387,29 @@ impl ProfileKeys {
     /// Finish the one-time migration if it hasn't finished. A locked or
     /// failing store leaves it for the next credential access.
     pub fn ensure_migrated(&self) -> Result<()> {
-        let mut state = self.lock_state();
-        if let Some(error) = &state.unavailable {
-            return Err(error.clone());
-        }
-        if state.profile.migrated {
-            return Ok(());
-        }
+        let _guard = self
+            .migrate_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut profile = {
+            let state = self.lock_state();
+            if let Some(error) = &state.unavailable {
+                return Err(error.clone());
+            }
+            if state.profile.migrated {
+                return Ok(());
+            }
+            state.profile.clone()
+        };
         let result =
-            crate::credentials::migrate(&*self.vault, &mut state.profile, self.lock_dir.as_deref());
+            crate::credentials::migrate(&*self.vault, &mut profile, self.lock_dir.as_deref());
         match result {
             Ok(outcome) => {
                 if outcome.sync_lost {
-                    crate::credentials::mark_sync_signed_out(&state.profile.app_data);
+                    crate::credentials::mark_sync_signed_out(&profile.app_data);
                 }
+                let mut state = self.lock_state();
+                state.profile = profile;
                 state.outcome = outcome;
                 Ok(())
             }

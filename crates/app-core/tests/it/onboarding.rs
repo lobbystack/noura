@@ -393,3 +393,42 @@ fn someone_with_a_workspace_never_sees_the_dialog() {
     assert_eq!(app.screen(), &Screen::Workspace);
     assert!(app.onboarding().is_none());
 }
+
+#[test]
+fn a_new_workspace_created_in_french_spanish_and_english_uses_localized_starter_names() {
+    for (choice, workspace_name, initial_note, created_folder) in [
+        (
+            app_core::LanguageChoice::Fr,
+            "Mon espace",
+            "Sans titre.md",
+            "Sans titre",
+        ),
+        (
+            app_core::LanguageChoice::Es,
+            "Mi espacio",
+            "Sin título.md",
+            "Sin título",
+        ),
+        (
+            app_core::LanguageChoice::En,
+            "My workspace",
+            "Untitled.md",
+            "Untitled",
+        ),
+    ] {
+        let fresh = Fresh::new();
+        let mut app = fresh.app();
+        app.set_language(choice);
+        app.start_new_workspace(workspace_name);
+        app.continue_onboarding();
+        settle(&mut app);
+        app.finish_onboarding();
+        settle(&mut app);
+
+        let root = fresh.documents().join(workspace_name);
+        assert!(root.join(initial_note).is_file(), "{choice:?}: {root:?}");
+
+        app.new_folder(Some(""));
+        assert!(root.join(created_folder).is_dir(), "{choice:?}: {root:?}");
+    }
+}

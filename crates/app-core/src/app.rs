@@ -390,6 +390,11 @@ pub struct App {
     preferences: Preferences,
     preferences_store: PreferencesStore,
     notice: Option<Notice>,
+    /// Original untranslated `(title, message)` of the current window notice so
+    /// switching languages updates a visible notice cleanly.
+    notice_source: Option<(String, String)>,
+    /// Original untranslated `(title, message)` of the open Settings notice.
+    settings_notice_source: Option<(String, String)>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
     /// The window stayed open once for text that wasn't saved, as the notice
@@ -592,6 +597,8 @@ impl App {
             preferences: Preferences::default(),
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
+            notice_source: None,
+            settings_notice_source: None,
             notice_clock: None,
             stayed: false,
             late: None,
@@ -978,6 +985,7 @@ impl App {
 
     pub fn dismiss_notice(&mut self) {
         self.notice_text = None;
+        self.notice_source = None;
         self.stayed = false;
         self.leave_undo_notice();
         if self.notice.take().is_some() {
@@ -993,6 +1001,7 @@ impl App {
 
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
+        self.notice_source = Some((notice.title.clone(), notice.message.clone()));
         notice.translate(self.lang());
         self.stayed = false;
         self.leave_undo_notice();
@@ -1000,6 +1009,25 @@ impl App {
         self.notice_text = None;
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
+    }
+
+    /// Re-translate any visible window notice and Settings notice after the
+    /// display language changes.
+    pub(super) fn retranslate_notices(&mut self) {
+        let lang = self.lang();
+        if let (Some(notice), Some((title, message))) = (&mut self.notice, &self.notice_source) {
+            notice.title = lang.message(title).into_owned();
+            notice.message = lang.message(message).into_owned();
+            self.listeners.emit(Change::Notice);
+        }
+        if let (Some(settings), Some((title, message))) =
+            (&mut self.settings, &self.settings_notice_source)
+            && let Some(notice) = &mut settings.notice
+        {
+            notice.title = lang.message(title).into_owned();
+            notice.message = lang.message(message).into_owned();
+            self.listeners.emit(Change::Settings);
+        }
     }
 
     /// Count down the notice that shows and dismiss it once its time runs
@@ -1224,6 +1252,7 @@ impl App {
         let preferences = self.poll_preferences();
         let departing = self.poll_departure();
         let plugins = self.poll_plugins();
+        let speech_notices = self.poll_speech_notices();
         let ai = self.poll_ai();
         let viewed = self.poll_viewers();
         let tested = self.poll_mcp_test();
@@ -1240,9 +1269,37 @@ impl App {
             | preferences
             | departing
             | plugins
+            | speech_notices
             | ai
             | viewed
             | tested
+    }
+
+    /// Surface any plugin/timer notifications that the OS notification center
+    /// refused (for example when macOS notification permission is denied) as
+    /// in-app corner notices so timers never finish silently.
+    fn poll_speech_notices(&mut self) -> bool {
+        let notices = self.session.speech.take_fallback_notices();
+        if notices.is_empty() {
+            return false;
+        }
+        for notice in notices {
+            let title = if notice.title.trim().is_empty() {
+                "Notification".to_owned()
+            } else {
+                notice.title
+            };
+            self.put_notice(Notice {
+                title,
+                message: notice.body,
+                remove_recent: None,
+                create_note: None,
+                settings_page: None,
+                kind: NoticeKind::Done,
+                stays: true,
+            });
+        }
+        true
     }
 
     /// Take the workspace a background job opened, or why it couldn't.
@@ -1364,7 +1421,11 @@ impl App {
         if self.preferences == preferences {
             return false;
         }
+        let language_changed = self.preferences.language != preferences.language;
         self.preferences = preferences;
+        if language_changed {
+            self.retranslate_notices();
+        }
         self.listeners.emit(Change::Preferences);
         true
     }
@@ -1426,6 +1487,7 @@ impl App {
         self.session.plugins().open_workspace(Some(workspace));
         self.poll_plugins();
         self.notice = None;
+        self.notice_source = None;
         self.notice_text = None;
         self.renaming = None;
         self.ignored_files = None;

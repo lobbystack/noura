@@ -625,14 +625,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
     let mut dictation = Dictation::new();
     assert_eq!(
         labels(&dictation.render_settings(&fake)),
-        [
-            "Shortcut mode",
-            "Indicator",
-            "Sounds",
-            "Custom Words",
-            "Add",
-            "Word",
-        ]
+        ["Shortcut mode", "Indicator", "Custom Words", "Add", "Word",]
     );
     assert!(fake.settings.borrow().is_none());
 
@@ -658,7 +651,6 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
             words: vec!["Noura".into()],
             activation: Mode::Toggle,
             indicator: Indicator::Bottom,
-            ..Settings::default()
         }
     );
     assert_eq!(
@@ -666,7 +658,6 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
         [
             "Shortcut mode",
             "Indicator",
-            "Sounds",
             "Custom Words",
             "Noura",
             "Remove",
@@ -845,17 +836,11 @@ fn a_changed_choice_previews_what_changed_and_nothing_else() {
     assert_eq!(change("indicator", to("top")), ["preview top"]);
     assert!(change("indicator", to("off")).is_empty());
     assert!(change("indicator", to("sideways")).is_empty());
-    assert!(change("sounds", Value::Checkbox(false)).is_empty());
-    assert_eq!(
-        change("sounds", Value::Checkbox(true)),
-        ["preview off with sounds"]
-    );
     assert!(change("activation", to("toggle")).is_empty());
     assert!(change("paste", to("typing")).is_empty());
     let settings = fake.settings.borrow().clone().unwrap().settings;
     assert_eq!(settings.activation, Mode::Toggle);
     assert_eq!(settings.indicator, Indicator::Off);
-    assert!(settings.sounds);
     assert!(fake.calls().is_empty(), "a preview records nothing");
 }
 
@@ -866,5 +851,5 @@ fn a_desktop_that_cant_show_the_indicator_says_so() {
     let labels = labels(&Dictation::new().render_settings(&fake));
     assert!(labels.contains(&"The indicator can't show on this desktop.".to_owned()));
     assert!(!labels.contains(&"Indicator".to_owned()));
-    assert!(labels.contains(&"Sounds".to_owned()));
+    assert!(labels.contains(&"Shortcut mode".to_owned()));
 }

@@ -32,7 +32,7 @@ impl WorkspaceEngine {
     /// Every Markdown file, every other file that one links to, and the
     /// links between them. The files of chats and Orbs stay out.
     pub fn link_graph(&self) -> Result<LinkGraph> {
-        let targets = self.link_targets()?;
+        let targets = self.file_targets()?;
         let index = self.index.lock().map_err(|_| lock_error("links_read"))?;
         let rows = index.graph_files()?;
         let links = index.graph_links()?;

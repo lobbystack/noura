@@ -1081,6 +1081,7 @@ fn version(ui: &mut Ui, id: (&str, TabId), heading: &str, text: &str, height: f3
         .show(ui, |ui| {
             ui.add(
                 TextEdit::multiline(&mut &*text)
+                    .align(egui::Align2::LEFT_TOP)
                     .desired_width(f32::INFINITY)
                     .font(egui::TextStyle::Monospace),
             )

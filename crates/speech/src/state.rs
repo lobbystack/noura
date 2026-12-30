@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::signals::DictationSound;
 use crate::{Result, SpeechError};
 
 const VERSION: u32 = 1;
@@ -46,6 +47,9 @@ pub struct DeviceState {
     /// The model you picked in Settings > Speech. A plugin's own choice
     /// wins over it.
     pub model: Option<String>,
+    /// The dictation sound voice on this device, or `Off`.
+    #[serde(default, alias = "sounds", skip_serializing_if = "Option::is_none")]
+    pub sound: Option<DictationSound>,
     /// Keys you gave a shortcut, by `<plugin>/<shortcut>`.
     pub shortcuts: BTreeMap<String, String>,
     pub plugins: BTreeMap<String, PluginSpeech>,
@@ -58,6 +62,7 @@ impl Default for DeviceState {
             version: VERSION,
             language: None,
             model: None,
+            sound: None,
             shortcuts: BTreeMap::new(),
             plugins: BTreeMap::new(),
             kept: Vec::new(),
@@ -159,5 +164,44 @@ mod tests {
         assert_eq!(state, DeviceState::default());
         assert!(!writable);
         assert!(folder.path().join("state.json").exists());
+    }
+
+    #[test]
+    fn sound_choices_round_trip_and_migrate_legacy_booleans() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = StateFile::new(folder.path());
+
+        for sound in DictationSound::ALL {
+            let state = DeviceState {
+                sound: Some(sound),
+                ..DeviceState::default()
+            };
+            file.write(&state).unwrap();
+            assert_eq!(file.read().0.sound, Some(sound));
+        }
+
+        // Legacy boolean `sounds: false` -> Off, `sounds: true` -> Glass.
+        std::fs::write(
+            folder.path().join("state.json"),
+            br#"{"version":1,"sounds":false}"#,
+        )
+        .unwrap();
+        assert_eq!(file.read().0.sound, Some(DictationSound::Off));
+
+        std::fs::write(
+            folder.path().join("state.json"),
+            br#"{"version":1,"sounds":true}"#,
+        )
+        .unwrap();
+        assert_eq!(file.read().0.sound, Some(DictationSound::Glass));
+
+        // Unknown value falls back to default Glass without moving the file aside.
+        std::fs::write(
+            folder.path().join("state.json"),
+            br#"{"version":1,"sound":"chime"}"#,
+        )
+        .unwrap();
+        assert_eq!(file.read().0.sound, Some(DictationSound::Glass));
+        assert!(!folder.path().join("state.json.unreadable").exists());
     }
 }

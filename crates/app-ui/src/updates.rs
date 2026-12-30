@@ -220,7 +220,7 @@ fn up_to_date_as_of_in(
     let formatted = names.time(time);
     let line = match lang {
         app_core::i18n::Lang::En => format!("Up to date as of {formatted}"),
-        app_core::i18n::Lang::Fr => format!("À jour à {formatted}"),
+        app_core::i18n::Lang::Fr => format!("À jour, vérifié à {formatted}"),
         app_core::i18n::Lang::Es => format!("Actualizado a las {formatted}"),
     };
     if line.ends_with('.') {
@@ -254,5 +254,26 @@ mod tests {
             assert!(line.ends_with('.'), "{locale}: {line}");
             assert!(!line.ends_with(".."), "{locale}: {line}");
         }
+    }
+
+    #[test]
+    fn french_up_to_date_line_reads_naturally() {
+        let time = jiff::civil::time(1, 37, 0, 0);
+        assert_eq!(
+            super::up_to_date_as_of_in(
+                &DateNames::of(Some("fr-FR")),
+                time,
+                app_core::i18n::Lang::Fr
+            ),
+            "À jour, vérifié à 01:37."
+        );
+        assert_eq!(
+            super::up_to_date_as_of_in(
+                &DateNames::of(Some("fr-CA")),
+                time,
+                app_core::i18n::Lang::Fr
+            ),
+            "À jour, vérifié à 01 h 37."
+        );
     }
 }

@@ -714,3 +714,157 @@ fn a_locked_store_makes_no_new_keys() {
         created.device()
     );
 }
+
+/// A credential vault that blocks its first read until released, standing in
+/// for a macOS keychain prompt at launch.
+struct BlockingVault {
+    inner: Arc<MemoryVault>,
+    entered: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl BlockingVault {
+    fn new() -> (
+        Arc<Self>,
+        std::sync::mpsc::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let vault = Arc::new(Self {
+            inner: Arc::new(MemoryVault::new()),
+            entered: std::sync::Mutex::new(Some(entered_tx)),
+            release: std::sync::Mutex::new(Some(release_rx)),
+        });
+        (vault, entered_rx, release_tx)
+    }
+
+    fn wait_once(&self) {
+        if let Some(entered) = self.entered.lock().unwrap().take() {
+            let _ = entered.send(());
+        }
+        if let Some(release) = self.release.lock().unwrap().take() {
+            let _ = release.recv_timeout(Duration::from_secs(5));
+        }
+    }
+}
+
+impl CredentialVault for BlockingVault {
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> local_core::Result<Option<zeroize::Zeroizing<String>>> {
+        self.wait_once();
+        self.inner.read(kind, service, reference)
+    }
+
+    fn write(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+        value: &str,
+    ) -> local_core::Result<()> {
+        self.inner.write(kind, service, reference, value)
+    }
+
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> local_core::Result<()> {
+        self.inner.delete(kind, service, reference)
+    }
+}
+
+struct BlockingVaultSystem {
+    vault: Arc<dyn CredentialVault>,
+    lock_dir: PathBuf,
+}
+
+impl app_core::System for BlockingVaultSystem {
+    fn has_trash(&self) -> bool {
+        app_core::NoSystem.has_trash()
+    }
+
+    fn trash(&self, path: &Path) -> std::io::Result<()> {
+        app_core::NoSystem.trash(path)
+    }
+
+    fn reveal(&self, path: &Path) -> std::io::Result<()> {
+        app_core::NoSystem.reveal(path)
+    }
+
+    fn open_folder(&self, path: &Path) -> std::io::Result<()> {
+        app_core::NoSystem.open_folder(path)
+    }
+
+    fn open_terminal(&self, path: &Path) -> std::io::Result<()> {
+        app_core::NoSystem.open_terminal(path)
+    }
+
+    fn copy_text(&self, text: &str) {
+        app_core::NoSystem.copy_text(text);
+    }
+
+    fn open_url(&self, url: &str) -> std::io::Result<()> {
+        app_core::NoSystem.open_url(url)
+    }
+
+    fn open_file(&self, path: &Path) -> std::io::Result<()> {
+        app_core::NoSystem.open_file(path)
+    }
+
+    fn credential_vault(&self) -> Arc<dyn CredentialVault> {
+        self.vault.clone()
+    }
+
+    fn credential_migration_lock_dir(&self) -> Option<PathBuf> {
+        Some(self.lock_dir.clone())
+    }
+}
+
+/// Launching `App` must never block the UI thread while a keychain prompt
+/// waits during credential migration, and reading `app.profile()` must stay
+/// non-blocking too.
+#[test]
+fn launch_does_not_block_on_a_keychain_prompt_during_migration() {
+    let root = tempfile::tempdir().unwrap();
+    let app_data = root.path().join("app-data");
+    let lock_dir = root.path().join("lock");
+    std::fs::create_dir_all(&app_data).unwrap();
+    // Write a remembered server so migration actually reads the vault.
+    write_json(
+        &app_data.join("sync-account.json"),
+        serde_json::json!({"server": "https://sync.noura.app"}),
+    );
+
+    let (vault, entered, release) = BlockingVault::new();
+    let system = Arc::new(BlockingVaultSystem { vault, lock_dir });
+
+    let started = Instant::now();
+    let app = app_core::App::launch_with(&app_data, system);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "launch blocked on keychain migration: {:?}",
+        started.elapsed()
+    );
+
+    // Wait for the background migration thread to hit the blocking keychain
+    // prompt, then verify `app.profile()` still returns without blocking.
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("background migration started");
+    let profile_check = Instant::now();
+    let _ = app.profile();
+    assert!(
+        profile_check.elapsed() < Duration::from_millis(500),
+        "reading profile blocked while keychain prompt was active"
+    );
+
+    // Release the keychain prompt and verify migration completes cleanly.
+    let _ = release.send(());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !app.profile().migrated() {
+        assert!(Instant::now() < deadline, "migration never completed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

@@ -90,6 +90,7 @@ mod transcription;
 mod tree;
 mod tree_operations;
 mod tree_scale;
+mod ui_polish;
 mod updates;
 mod waiting;
 mod waiting_for_you;

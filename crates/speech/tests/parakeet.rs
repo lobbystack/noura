@@ -16,7 +16,7 @@ use speech::catalog::{ONBOARDING_MODEL, VAD_MODEL, catalog};
 use speech::engine::TranscribeCpp;
 use speech::paste::Paster;
 use speech::recording::State;
-use speech::signals::{Choice, Player, Position, Sound};
+use speech::signals::{Choice, Player, Position, Sound, SoundVoice};
 use speech::{Speech, SpeechConfig};
 
 struct NoPaste;
@@ -90,7 +90,7 @@ fn the_start_sound_adds_no_words_and_hides_none() {
 
 /// The start sound as 16 kHz samples.
 fn start_sound() -> Vec<f32> {
-    let bytes = include_bytes!("../sounds/start.wav");
+    let bytes = include_bytes!("../sounds/glass/start.wav");
     let mut reader = hound::WavReader::new(&bytes[..]).unwrap();
     let spec = reader.spec();
     let mono: Vec<f32> = reader
@@ -160,9 +160,9 @@ fn dictate(audio: &FakeAudio, speech: &Arc<Speech>, samples: &[f32]) -> String {
 struct Quiet;
 
 impl Player for Quiet {
-    fn play(&self, _: Sound) {}
+    fn play(&self, _: SoundVoice, _: Sound) {}
 
-    fn length(&self, _: Sound) -> Duration {
+    fn length(&self, _: SoundVoice, _: Sound) -> Duration {
         Duration::from_millis(300)
     }
 

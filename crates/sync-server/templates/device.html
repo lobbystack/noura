@@ -1,12 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Sign in a device{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>Sign in a device</h1>
-<p>Enter the code that Noura shows on your computer.</p>
+<h1>{{ heading }}</h1>
+<p>{{ body }}</p>
 <form method="post" action="/device">
-<label for="user_code">Code</label>
+<label for="user_code">{{ code_label }}</label>
 <input id="user_code" name="user_code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" required>
-<button type="submit">Continue</button>
+<button type="submit">{{ submit_button }}</button>
 {% if !error.is_empty() %}<p class="status" role="alert">{{ error }}</p>{% endif %}
 </form>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

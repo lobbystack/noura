@@ -68,21 +68,40 @@ pub(crate) fn color_id(color: Color) -> &'static str {
         .map_or("blue", |(_, id)| id)
 }
 
-/// The workspace's tasks root folder (`Tasks` or existing lowercase `tasks`).
+/// The workspace's tasks root folder (`Tasks`, `Tâches`, `Tareas`, or an
+/// existing variant with any casing). Reuses an existing folder so switching
+/// languages never creates a duplicate root folder.
 pub(crate) fn root_folder(entries: &[Entry]) -> String {
-    let mut found: Vec<&str> = entries
+    let preferred = plugin_sdk::locale::lang().pick("Tasks", "Tâches", "Tareas");
+    find_localized_folder(entries, preferred, &["Tasks", "Tâches", "Tareas"])
+}
+
+fn find_localized_folder(entries: &[Entry], preferred: &str, known: &[&str]) -> String {
+    let top_folders: Vec<&str> = entries
         .iter()
-        .filter(|entry| {
-            entry.kind == EntryKind::Folder
-                && !entry.path.contains('/')
-                && entry.path.eq_ignore_ascii_case("tasks")
-        })
+        .filter(|entry| entry.kind == EntryKind::Folder && !entry.path.contains('/'))
         .map(|entry| entry.path.as_str())
         .collect();
-    found.sort();
-    found
-        .first()
-        .map_or_else(|| "Tasks".to_owned(), |name| (*name).to_owned())
+    if let Some(found) = matching_folder(&top_folders, preferred) {
+        return found.to_owned();
+    }
+    for name in known {
+        if let Some(found) = matching_folder(&top_folders, name) {
+            return found.to_owned();
+        }
+    }
+    preferred.to_owned()
+}
+
+fn matching_folder<'a>(folders: &[&'a str], wanted: &str) -> Option<&'a str> {
+    let wanted_lower = wanted.to_lowercase();
+    let mut matches: Vec<&str> = folders
+        .iter()
+        .copied()
+        .filter(|name| name.to_lowercase() == wanted_lower)
+        .collect();
+    matches.sort();
+    matches.first().copied()
 }
 
 /// Direct subfolder names under `root`, sorted without case.
@@ -156,10 +175,20 @@ pub(crate) fn task_path_from(source: &str, title: &str) -> Result<Option<String>
         return Ok(default);
     }
     let entries: Vec<Entry> = workspace::list_entries()?.into_iter().flatten().collect();
-    let tasks = list_names(&entries, &folder)
-        .into_iter()
-        .find(|name| name.eq_ignore_ascii_case("tasks"))
-        .unwrap_or_else(|| "Tasks".to_owned());
+    let preferred = plugin_sdk::locale::lang().pick("Tasks", "Tâches", "Tareas");
+    let children = list_names(&entries, &folder);
+    let tasks = children
+        .iter()
+        .find(|name| name.to_lowercase() == preferred.to_lowercase())
+        .or_else(|| {
+            ["Tasks", "Tâches", "Tareas"].iter().find_map(|known| {
+                children
+                    .iter()
+                    .find(|name| name.to_lowercase() == known.to_lowercase())
+            })
+        })
+        .cloned()
+        .unwrap_or_else(|| preferred.to_owned());
     Ok(Some(unique_task_path(&entries, &folder, &tasks, title)))
 }
 
@@ -197,7 +226,9 @@ fn safe_file_stem(raw: &str) -> String {
         .collect();
     let trimmed = mapped.trim().trim_start_matches(['.', ' ']).trim_end();
     if trimmed.is_empty() {
-        "Untitled".to_owned()
+        plugin_sdk::locale::lang()
+            .pick("Untitled", "Sans titre", "Sin título")
+            .to_owned()
     } else {
         trimmed.to_owned()
     }

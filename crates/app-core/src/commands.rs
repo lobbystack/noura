@@ -784,6 +784,13 @@ fn note_keys(platform: Platform) -> Vec<(Area, &'static str, Vec<Shortcut>)> {
 /// Keys the kernel's views handle themselves on `platform` while they
 /// have the keyboard, for the shortcuts list.
 pub(crate) fn area_keys(platform: Platform) -> Vec<(Area, &'static str, Vec<Shortcut>)> {
+    area_keys_in(platform, crate::i18n::Lang::En)
+}
+
+pub(crate) fn area_keys_in(
+    platform: Platform,
+    lang: crate::i18n::Lang,
+) -> Vec<(Area, &'static str, Vec<Shortcut>)> {
     use Key::*;
     let key = Shortcut::new;
     let mac = platform == Platform::MacOs;
@@ -911,7 +918,7 @@ pub(crate) fn area_keys(platform: Platform) -> Vec<(Area, &'static str, Vec<Shor
         if item == SystemItem::Redo && platform != Platform::MacOs {
             shortcuts.push(Shortcut::command(Y));
         }
-        keys.push((Area::Writing, item.label(), shortcuts));
+        keys.push((Area::Writing, item.label_in(lang), shortcuts));
     }
     keys
 }

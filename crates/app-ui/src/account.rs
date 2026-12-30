@@ -159,9 +159,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                 lang.pick("Signing in", "Connexion", "Iniciando sesión"),
                 |ui| {
                     ui.label(lang.pick(
-                        "Confirm this code in your browser:",
-                        "Confirmez ce code dans votre navigateur :",
-                        "Confirma este código en tu navegador:",
+                        "Sign in in your browser and enter this code:",
+                        "Connectez-vous dans votre navigateur et saisissez ce code :",
+                        "Inicia sesión en tu navegador e ingresa este código:",
                     ));
                     code(ui, user_code);
                     if !verification_uri.is_empty() {

@@ -71,7 +71,6 @@ fn return_in_a_links_address_goes_on_after_the_link() {
     for (text, caret, after) in [
         ("Read the [guide](https://a.example) now", 34, 35),
         ("Read the [guide](https://a.example) now", 20, 35),
-        ("Read the [guide]() now", 17, 18),
         ("- [guide](a.md)", 14, 15),
         ("![plan](a.png)", 13, 14),
     ] {
@@ -95,6 +94,59 @@ fn return_in_a_links_address_goes_on_after_the_link() {
 
         assert_eq!(doc.text(), broken);
     }
+}
+
+/// Pressing Cmd+K then Return without entering an address (or with only
+/// spaces) unwraps the empty link instead of leaving `[text]()` or `[]()`.
+#[test]
+fn return_without_a_link_address_unwraps_the_empty_link() {
+    // With selected text: Cmd+K wraps the selection, and Return without a URL
+    // restores the plain text with no empty Markdown link left behind.
+    let mut doc = MdDoc::new("Read the guide now");
+    doc.apply(
+        [Event::Select {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(g(9)),
+                end: Location::Grapheme(g(14)),
+            },
+        }],
+        &NoLayout,
+    );
+    doc.apply(
+        [Event::Format(editor_core::commands::Format::Link)],
+        &NoLayout,
+    );
+    assert_eq!(doc.text(), "Read the [guide]() now");
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Read the guide now");
+    assert_eq!(doc.selection(), (g(14), g(14)));
+
+    // Whitespace-only address also unwraps on Return.
+    let mut doc = MdDoc::new("Read the [guide](   ) now");
+    caret_at(&mut doc, 19);
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Read the guide now");
+    assert_eq!(doc.selection(), (g(14), g(14)));
+
+    // Without selected text: Format::Link inserts `[]()` with caret inside `[]`,
+    // and Return removes it instead of leaving `[]()` or splitting it.
+    let mut doc = MdDoc::new("Start ");
+    caret_at(&mut doc, 6);
+    doc.apply(
+        [Event::Format(editor_core::commands::Format::Link)],
+        &NoLayout,
+    );
+    assert_eq!(doc.text(), "Start []()");
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Start ");
+    assert_eq!(doc.selection(), (g(6), g(6)));
+
+    // Caret in the empty `()` of `[]()` also removes the empty link on Return.
+    let mut doc = MdDoc::new("Start []()");
+    caret_at(&mut doc, 9);
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Start ");
+    assert_eq!(doc.selection(), (g(6), g(6)));
 }
 
 #[test]

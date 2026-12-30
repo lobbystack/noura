@@ -2195,7 +2195,7 @@ async fn a_used_up_quota_shows_the_notice_to_every_address_alike() {
 
         let known = site.ask_for_link("known@example.com").await;
         let unknown = site.ask_for_link("other@example.com").await;
-        let says = "<h1>We can't send email</h1>\n\
+        let says = "<h1>We can&#39;t send email</h1>\n\
                     <p>Try again later. Noura works without an account.</p>";
         assert!(known.body.contains(says), "{}", known.body);
         assert_eq!((known.status, &known.body), (unknown.status, &unknown.body));
@@ -2349,4 +2349,161 @@ async fn a_failed_send_logs_its_reason_without_the_address() {
         assert!(failed[0].contains("ERROR") && failed[0].contains(reason));
         assert!(!log.contains("secret-name"), "{log}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn auth_and_account_pages_localize_and_render_language_switcher() {
+    let outbox = Outbox::default();
+    let site = site("*", Box::new(outbox.clone())).await;
+
+    let site_ref = &site;
+    let get_lang = |path: String, accept: Option<&'static str>, cookie: Option<String>| {
+        let mut req = site_ref.http.get(format!("{}{path}", site_ref.base));
+        if let Some(accept) = accept {
+            req = req.header("accept-language", accept);
+        }
+        if let Some(cookie) = cookie {
+            req = req.header("cookie", cookie);
+        }
+        async move { site_ref.send(req).await }
+    };
+
+    // Sign-in page: EN, FR, ES via Accept-Language + split-pill switcher.
+    let en = get_lang("/account/sign-in".into(), Some("en-US,en;q=0.9"), None).await;
+    assert_eq!(en.status, StatusCode::OK);
+    assert!(en.body.contains("<html lang=\"en\">"));
+    assert!(en.body.contains("<h1>Sign in</h1>"));
+    assert!(en.body.contains("Sign in with a passkey"));
+    assert!(en.body.contains("class=\"lang-switcher\""));
+    assert!(en.body.contains("class=\"flag-badge\""));
+    assert!(en.body.contains("English"));
+    assert!(en.body.contains("Français"));
+    assert!(en.body.contains("Español"));
+    assert!(
+        en.body
+            .contains("/account/language?to=fr&amp;back=/account/sign-in")
+    );
+    assert!(!has_inline_handler(&en.body));
+
+    let fr = get_lang("/account/sign-in".into(), Some("fr-CA,en;q=0.8"), None).await;
+    assert!(fr.body.contains("<html lang=\"fr\">"), "{}", fr.body);
+    assert!(fr.body.contains("<h1>Connexion</h1>"), "{}", fr.body);
+    assert!(fr.body.contains("Courriel"), "{}", fr.body);
+    assert!(fr.body.contains("Créer un compte"), "{}", fr.body);
+
+    let es = get_lang("/account/sign-in".into(), Some("es-MX,es;q=0.9"), None).await;
+    assert!(es.body.contains("<html lang=\"es\">"), "{}", es.body);
+    assert!(es.body.contains("<h1>Iniciar sesión</h1>"), "{}", es.body);
+    assert!(es.body.contains("Correo electrónico"), "{}", es.body);
+    assert!(es.body.contains("Crear una cuenta"), "{}", es.body);
+
+    // Sign-up page: localized headings, legal links, and switcher.
+    let fr_up = get_lang("/account/sign-up".into(), Some("fr"), None).await;
+    assert!(fr_up.body.contains("<html lang=\"fr\">"));
+    assert!(fr_up.body.contains("<h1>Créer un compte</h1>"));
+    assert!(fr_up.body.contains("https://noura.app/fr/terms/"));
+    assert!(fr_up.body.contains("https://noura.app/fr/privacy/"));
+    assert!(
+        fr_up
+            .body
+            .contains("/account/language?to=es&amp;back=/account/sign-up")
+    );
+
+    let es_up = get_lang("/account/sign-up".into(), Some("es"), None).await;
+    assert!(es_up.body.contains("<html lang=\"es\">"));
+    assert!(es_up.body.contains("<h1>Crear una cuenta</h1>"));
+    assert!(es_up.body.contains("https://noura.app/es/terms/"));
+    assert!(es_up.body.contains("https://noura.app/es/privacy/"));
+
+    // Check-email response after submitting email-link form in FR and ES.
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([("email", "ada@example.com")])
+        .finish();
+    let check_fr = site
+        .send(
+            site.http
+                .post(format!("{}/account/email-link", site.base))
+                .header("origin", &site.origin)
+                .header("accept-language", "fr")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(body.clone()),
+        )
+        .await;
+    assert_eq!(check_fr.status, StatusCode::OK);
+    assert!(check_fr.body.contains("<html lang=\"fr\">"));
+    assert!(check_fr.body.contains("<h1>Vérifiez vos courriels</h1>"));
+
+    let check_es = site
+        .send(
+            site.http
+                .post(format!("{}/account/email-link", site.base))
+                .header("origin", &site.origin)
+                .header("accept-language", "es")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(body),
+        )
+        .await;
+    assert_eq!(check_es.status, StatusCode::OK);
+    assert!(check_es.body.contains("<html lang=\"es\">"));
+    assert!(check_es.body.contains("<h1>Revisa tu correo</h1>"));
+
+    // Language switcher redirects cleanly to allowed local pages and rejects open redirects.
+    let switched = site
+        .get("/account/language?to=fr&back=/account/sign-in", None)
+        .await;
+    assert_eq!(switched.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        switched
+            .headers
+            .get("location")
+            .and_then(|v| v.to_str().ok()),
+        Some("/account/sign-in")
+    );
+    let evil = site
+        .get("/account/language?to=fr&back=//evil.example/phish", None)
+        .await;
+    assert_eq!(
+        evil.headers.get("location").and_then(|v| v.to_str().ok()),
+        Some("/account")
+    );
+
+    // Account page renders the split-pill language switcher with flags and native labels.
+    let link = site
+        .store
+        .issue_magic_link("ada@example.com")
+        .await
+        .unwrap();
+    let (_, session_token) = site
+        .store
+        .sign_in_with_magic_link(&link)
+        .await
+        .unwrap()
+        .unwrap();
+    let cookie = format!(
+        "noura_session={}",
+        sync_protocol::types::to_base64url(&session_token)
+    );
+    let account = get_lang("/account".into(), Some("fr"), Some(cookie)).await;
+    assert_eq!(account.status, StatusCode::OK);
+    assert!(account.body.contains("class=\"lang-switcher\""));
+    assert!(account.body.contains("class=\"flag-badge\""));
+    assert!(account.body.contains("<span>English</span>"));
+    assert!(account.body.contains("<span>Français</span>"));
+    assert!(account.body.contains("<span>Español</span>"));
+    assert!(
+        account
+            .body
+            .contains("/account/language?to=en&amp;back=/account")
+    );
+    assert!(
+        account
+            .body
+            .contains("/account/language?to=fr&amp;back=/account")
+    );
+    assert!(
+        account
+            .body
+            .contains("/account/language?to=es&amp;back=/account")
+    );
+    assert!(!has_inline_handler(&account.body));
 }

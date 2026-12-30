@@ -236,24 +236,29 @@ impl Plugin for Transcription {
             palette: true,
             plugins: false,
         };
-        vec![
-            palette(
-                "new-transcription",
-                lang.pick(
-                    "New Transcription",
-                    "Nouvelle transcription",
-                    "Nueva transcripción",
-                ),
+        let mut commands = vec![palette(
+            "new-transcription",
+            lang.pick(
+                "New Transcription",
+                "Nouvelle transcription",
+                "Nueva transcripción",
             ),
-            palette(
+        )];
+        if state()
+            .active
+            .as_ref()
+            .is_some_and(|active| !active.stopping)
+        {
+            commands.push(palette(
                 "stop-transcription",
                 lang.pick(
                     "Stop Transcription",
                     "Arrêter la transcription",
                     "Detener transcripción",
                 ),
-            ),
-        ]
+            ));
+        }
+        commands
     }
 
     fn run_command(id: String, _input: String) -> Result<String, String> {

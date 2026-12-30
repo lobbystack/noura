@@ -214,6 +214,65 @@ pub fn builder() -> egui_kittest::HarnessBuilder<NouraUi> {
         .with_max_steps(32)
 }
 
+/// The recording indicator and the speakers, in memory for UI tests.
+pub struct FakeSignals {
+    indicator_available: std::sync::atomic::AtomicBool,
+    shown: Mutex<Vec<speech::signals::Sight>>,
+    played: Mutex<Vec<(speech::signals::SoundVoice, speech::signals::Sound)>>,
+}
+
+impl Default for FakeSignals {
+    fn default() -> Self {
+        Self {
+            indicator_available: std::sync::atomic::AtomicBool::new(false),
+            shown: Mutex::new(Vec::new()),
+            played: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl FakeSignals {
+    pub fn set_indicator_available(&self, available: bool) {
+        self.indicator_available.store(available, Ordering::SeqCst);
+    }
+
+    pub fn shown(&self) -> Vec<speech::signals::Sight> {
+        self.shown.lock().unwrap().clone()
+    }
+
+    pub fn played(&self) -> Vec<(speech::signals::SoundVoice, speech::signals::Sound)> {
+        self.played.lock().unwrap().clone()
+    }
+}
+
+impl speech::signals::Indicator for FakeSignals {
+    fn available(&self) -> bool {
+        self.indicator_available.load(Ordering::SeqCst)
+    }
+
+    fn show(&self, sights: speech::signals::Sights) {
+        if let Some(sight) = sights() {
+            self.shown.lock().unwrap().push(sight);
+        }
+    }
+
+    fn announce(&self, _: Option<speech::signals::Message>) {}
+}
+
+impl speech::signals::Player for FakeSignals {
+    fn play(&self, voice: speech::signals::SoundVoice, sound: speech::signals::Sound) {
+        self.played.lock().unwrap().push((voice, sound));
+    }
+
+    fn length(&self, _: speech::signals::SoundVoice, _: speech::signals::Sound) -> Duration {
+        Duration::from_millis(300)
+    }
+
+    fn over_bluetooth(&self) -> bool {
+        false
+    }
+}
+
 /// A system that records what Noura asks of it. Its trash refuses, so
 /// trashed items land in the workspace's trash folder, where tests can
 /// find them. Its clock says 9 am until a test sets another hour, in
@@ -237,6 +296,8 @@ pub struct FakeSystem {
     /// The microphone and the speech engine a recording hears through.
     pub audio: Arc<speech::audio::FakeAudio>,
     pub engine: Arc<speech::engine::FakeEngine>,
+    /// The recording indicator and sound player for tests.
+    pub signals: Arc<FakeSignals>,
     /// The account's Documents folder.
     pub documents: Mutex<Option<PathBuf>>,
     /// The account's home folder.
@@ -256,6 +317,7 @@ impl FakeSystem {
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
             audio: speech::audio::FakeAudio::new(),
             engine: Arc::default(),
+            signals: Arc::new(FakeSignals::default()),
             documents: Mutex::new(None),
             home: Mutex::new(None),
         })
@@ -304,6 +366,8 @@ impl System for FakeSystem {
             download_endpoint: self.speech_endpoint.lock().unwrap().clone(),
             audio: Arc::new(speech::audio::FakeBackend(self.audio.clone())),
             engine: self.engine.clone(),
+            indicator: self.signals.clone(),
+            player: self.signals.clone(),
             ..app_core::SpeechDevices::fake()
         }
     }

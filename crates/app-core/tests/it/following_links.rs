@@ -269,21 +269,39 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
 }
 
 #[test]
-fn a_heading_or_block_the_file_lacks_opens_the_file_without_more() {
+fn a_heading_or_block_the_file_lacks_opens_the_file_and_shows_a_notice() {
     let fixture = Fixture::new(FILES);
     let mut app = fixture.app();
     let tab = open_from_tree(&mut app, "Inbox.md");
 
     // A fragment alone leads to the note itself, which is already open.
-    for target in ["#Top", "#^block-1"] {
+    for (target, fragment) in [("#Top", "Top"), ("#^block-1", "^block-1")] {
+        app.dismiss_notice();
         app.follow_note_link(tab, target, OpenAs::Preview);
         assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)], "{target:?}");
-        assert_eq!(notice(&app), None, "{target:?}");
+        assert_eq!(
+            notice(&app),
+            Some((
+                "Section not found".to_owned(),
+                format!("\u{201c}{fragment}\u{201d} isn't in this note, so check the link."),
+            )),
+            "{target:?}"
+        );
+        assert_eq!(offered(&app), None, "{target:?}");
         assert_eq!(app.take_note_reveal(tab), None, "{target:?}");
     }
 
+    app.dismiss_notice();
     app.follow_note_link(tab, "Plan#^block-1", OpenAs::Preview);
     assert_eq!(tabs(&app), [("Projects/Plan.md".to_owned(), true)]);
+    assert_eq!(
+        notice(&app),
+        Some((
+            "Section not found".to_owned(),
+            "\u{201c}^block-1\u{201d} isn't in this note, so check the link.".to_owned(),
+        ))
+    );
+    assert_eq!(offered(&app), None);
     assert_eq!(app.take_note_reveal(app.active_tab().unwrap().id()), None);
 }
 
@@ -538,21 +556,25 @@ fn a_link_in_an_embedded_note_leads_from_that_note() {
     assert_eq!(follow(true, "../../Outside.md").3, None);
 }
 
-/// A link to a section its note doesn't have: in the note itself nothing
-/// happens, and in an embed the embedded note opens at the top.
+/// A link to a section its note doesn't have shows a notice without offering
+/// to create a file; in an embed, the embedded note also opens at the top.
 #[test]
-fn a_link_to_a_missing_section_of_its_own_note_says_nothing() {
+fn a_link_to_a_missing_section_of_its_own_note_shows_a_notice() {
     let fixture = Fixture::new(&[
         ("Week.md", b"![[Soup]]\n"),
         ("Soup.md", b"See [[#Stock]].\n\n## Broth\n"),
     ]);
+    let expected = Some((
+        "Section not found".to_owned(),
+        "\u{201c}Stock\u{201d} isn't in this note, so check the link.".to_owned(),
+    ));
     let mut app = fixture.app();
     let soup = open_from_tree(&mut app, "Soup.md");
     app.follow_note_link(soup, "#Stock", OpenAs::Kept);
     support::settle(&mut app);
     assert_eq!(tabs(&app), [("Soup.md".to_owned(), true)]);
     assert_eq!(app.take_note_reveal(soup), None);
-    assert_eq!((notice(&app), offered(&app)), (None, None));
+    assert_eq!((notice(&app), offered(&app)), (expected.clone(), None));
 
     let mut app = fixture.app();
     open_from_tree(&mut app, "Week.md");
@@ -561,5 +583,5 @@ fn a_link_to_a_missing_section_of_its_own_note_says_nothing() {
     assert_eq!(active(&app).as_deref(), Some("Soup.md"));
     let soup = app.active_tab().unwrap().id();
     assert_eq!(app.take_note_reveal(soup), None);
-    assert_eq!((notice(&app), offered(&app)), (None, None));
+    assert_eq!((notice(&app), offered(&app)), (expected, None));
 }

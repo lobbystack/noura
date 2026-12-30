@@ -424,6 +424,7 @@ pub fn section(
 
 fn not_sold(lang: Lang) -> Response {
     message(
+        lang,
         StatusCode::NOT_FOUND,
         lang.pick(
             "This plan isn't for sale here",
@@ -442,6 +443,7 @@ fn not_sold(lang: Lang) -> Response {
 /// request log.
 fn unavailable(lang: Lang, what: (&str, &str, &str), error: ProviderError) -> Response {
     let mut response = message(
+        lang,
         StatusCode::SERVICE_UNAVAILABLE,
         lang.pick(what.0, what.1, what.2),
         lang.pick(
@@ -1074,6 +1076,7 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
         StatusCode::OK,
         &pages::Confirm {
             lang: lang.code(),
+            lang_back: change.action(),
             heading,
             lines: &lines,
             action: change.action(),
@@ -1083,7 +1086,7 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
                 "Retour à votre compte",
                 "Volver a su cuenta",
             ),
-            lang_nav_label: lang.pick("Language", "Langue", "Idioma"),
+            lang_nav_label: pages::lang_nav_label(lang),
         },
     )
 }

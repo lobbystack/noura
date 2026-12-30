@@ -49,6 +49,87 @@ pub(crate) mod unix {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux {
+    use std::io;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command};
+    use std::sync::mpsc::{self, Sender};
+    use std::sync::{Mutex, PoisonError};
+    use std::thread;
+
+    type SpawnRequest = (Command, Sender<io::Result<Child>>);
+
+    static SPAWNER: Mutex<Option<Sender<SpawnRequest>>> = Mutex::new(None);
+
+    /// Spawn `command` from a process-lifetime thread with `PR_SET_PDEATHSIG`
+    /// set to `SIGKILL`, so Linux ends the command if Noura crashes or is
+    /// force-quit without triggering when a short-lived caller thread exits.
+    pub(crate) fn spawn_with_pdeathsig(mut command: Command) -> io::Result<Child> {
+        // SAFETY: `getpid` is always safe.
+        let parent_pid = unsafe { libc::getpid() };
+        // SAFETY: `prctl`, `getppid`, and `_exit` are async-signal-safe and
+        // `parent_pid` is copied into the closure before fork.
+        unsafe {
+            command.pre_exec(move || {
+                let rc = libc::prctl(
+                    libc::PR_SET_PDEATHSIG,
+                    libc::SIGKILL as libc::c_ulong,
+                    0 as libc::c_ulong,
+                    0 as libc::c_ulong,
+                    0 as libc::c_ulong,
+                );
+                if rc != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::getppid() != parent_pid {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        let sender = spawner()?;
+        let (reply, response) = mpsc::channel();
+        if sender.send((command, reply)).is_err() {
+            forget_spawner();
+            return Err(io::Error::other("the command spawner thread stopped"));
+        }
+        response.recv().unwrap_or_else(|_| {
+            forget_spawner();
+            Err(io::Error::other(
+                "the command spawner thread stopped before answering",
+            ))
+        })
+    }
+
+    fn spawner() -> io::Result<Sender<SpawnRequest>> {
+        let mut slot = SPAWNER.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(sender) = slot.as_ref() {
+            return Ok(sender.clone());
+        }
+        let (sender, requests) = mpsc::channel::<SpawnRequest>();
+        thread::Builder::new()
+            .name("orb-spawner".into())
+            .spawn(move || {
+                for (mut command, reply) in requests {
+                    let result = command.spawn();
+                    drop(command);
+                    let _ = reply.send(result);
+                }
+            })
+            .map_err(|error| io::Error::other(format!("couldn't start spawner thread: {error}")))?;
+        *slot = Some(sender.clone());
+        Ok(sender)
+    }
+
+    fn forget_spawner() {
+        SPAWNER
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+    }
+}
+
 #[cfg(windows)]
 pub(crate) mod windows {
     use std::io;
@@ -117,6 +198,16 @@ pub(crate) mod windows {
             Ok(job)
         }
 
+        /// Puts the process behind `process` in the job. Processes it starts
+        /// from then on join the job too.
+        pub(crate) fn assign_handle(&self, process: HANDLE) -> io::Result<()> {
+            // SAFETY: both handles are valid for the duration of the call.
+            if unsafe { AssignProcessToJobObject(self.0, process) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        }
+
         /// Puts the process with this ID in the job. Processes it starts
         /// from then on join the job too.
         pub(crate) fn assign_pid(&self, pid: u32) -> io::Result<()> {
@@ -125,12 +216,10 @@ pub(crate) mod windows {
             if process.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: both handles are valid; the process handle closes after.
-            let ok = unsafe { AssignProcessToJobObject(self.0, process) };
-            let error = io::Error::last_os_error();
+            let assigned = self.assign_handle(process);
             // SAFETY: `process` came from OpenProcess above.
             unsafe { CloseHandle(process) };
-            if ok == 0 { Err(error) } else { Ok(()) }
+            assigned
         }
 
         pub(crate) fn terminate(&self) -> io::Result<()> {

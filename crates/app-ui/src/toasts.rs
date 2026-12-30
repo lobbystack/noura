@@ -2,9 +2,10 @@
 //! above it the restart an update waits for. They float over the page and
 //! take no room in it.
 //!
-//! A card covers nothing you need while you type or answer: it sits above a
-//! message field or the small field you write in when it would cover one,
-//! and a dialog moves out of its way.
+//! A card covers nothing you need while you write in a small field or
+//! answer a dialog: it sits above the field when it would cover one, and a
+//! dialog moves out of its way. Chat and Orb message boxes are no
+//! exception; cards stay in the standard corner over them.
 
 use app_core::NoticeKind;
 use egui::{
@@ -49,9 +50,8 @@ const FIELD_HEIGHT: f32 = 120.0;
 struct Held {
     /// The room the cards take together, while there are any.
     cards: Option<Rect>,
-    /// The message fields that drew in the pass `pass`.
-    fields: Vec<Rect>,
-    pass: u64,
+    /// The pass in which a chat or Orb message box had the keyboard.
+    composer_pass: Option<u64>,
     /// The field you write in.
     writing: Option<Rect>,
     /// A dialog has no room to move out of the cards' way, so it covers
@@ -72,16 +72,12 @@ fn held(ctx: &Context) -> Held {
     ctx.data(|data| data.get_temp(id)).unwrap_or_default()
 }
 
-/// Keep the cards off the message field at `rect`, which drew this pass.
-pub(crate) fn keep_off(ctx: &Context, rect: Rect) {
+/// Note that a chat or Orb message box has the keyboard this pass, so cards
+/// stay in the standard corner instead of lifting above it.
+pub(crate) fn in_composer(ctx: &Context) {
     let (id, pass) = (held_id(ctx), ctx.cumulative_pass_nr());
     ctx.data_mut(|data| {
-        let held = data.get_temp_mut_or_default::<Held>(id);
-        if held.pass != pass {
-            held.pass = pass;
-            held.fields.clear();
-        }
-        held.fields.push(rect);
+        data.get_temp_mut_or_default::<Held>(id).composer_pass = Some(pass);
     });
 }
 
@@ -176,8 +172,7 @@ pub(crate) struct Corner {
     bottom: f32,
     /// How high a second card can go.
     top: f32,
-    fields: Vec<Rect>,
-    /// The field you write in, among `fields`.
+    /// The small field you write in, when cards keep off it.
     writing: Option<Rect>,
     /// A dialog shows, over the cards or under them.
     over_dialog: bool,
@@ -197,21 +192,19 @@ impl Corner {
             ctx.pointer_latest_pos()
                 .is_some_and(|pointer| cards.contains(pointer))
         });
-        let writing = if pointed {
+        // You can't write in a page under a dialog, which needs the room.
+        // Chat and Orb message boxes keep cards in the standard corner.
+        let writing = if modal.is_some() {
+            None
+        } else if pointed {
             held.writing
+        } else if held.composer_pass == Some(ctx.cumulative_pass_nr()) {
+            None
         } else {
             // Its text, and the frame around that.
             ctx.output(|output| output.ime.map(|ime| ime.rect.expand(SPACE_8)))
                 .filter(|field| field.height() <= FIELD_HEIGHT)
         };
-        // You can't write in a page under a dialog, which needs the room.
-        let mut fields = Vec::new();
-        if modal.is_none() {
-            if held.pass == ctx.cumulative_pass_nr() {
-                fields.clone_from(&held.fields);
-            }
-            fields.extend(writing);
-        }
         let top = match modal {
             Some(_) => DIALOG_HEIGHT + GAP + SPACE_8,
             None => TITLE_BAR_HEIGHT,
@@ -220,7 +213,6 @@ impl Corner {
             window,
             bottom: window.bottom() - SPACE_24,
             top: window.top() + top,
-            fields,
             writing,
             over_dialog: modal.is_some(),
             dialog: modal.filter(|_| !held.blocked),
@@ -229,16 +221,15 @@ impl Corner {
         }
     }
 
-    /// Where a card of `size` goes: above the last one, and above each
-    /// field it would cover.
+    /// Where a card of `size` goes: above the last one, and above a small
+    /// field you write in when it would cover one.
     fn place(&self, size: Vec2) -> Rect {
         let right = self.window.right() - SPACE_24;
         let mut card = Rect::from_min_max(
             pos2(right - size.x, self.bottom - size.y),
             pos2(right, self.bottom),
         );
-        // Each turn moves it up, so this ends.
-        while let Some(field) = self.fields.iter().find(|field| {
+        if let Some(field) = self.writing.filter(|field| {
             field.left() < card.right()
                 && card.left() < field.right()
                 && field.top() - GAP < card.bottom()

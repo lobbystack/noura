@@ -14,7 +14,9 @@ use crate::chunker::Leveled;
 use crate::engine::{EnergyVad, Engine, Model, Options, Vad};
 use crate::paste::Paster;
 use crate::recording::{Change, Observer, Plan, Recording, Snapshot, State};
-use crate::signals::{Choice, Indicator, Outcome, Player, Signals, StopSound};
+use crate::signals::{
+    Choice, DictationSound, Indicator, Outcome, Player, Signals, SoundVoice, StopSound,
+};
 use crate::state::{DeviceState, KeptAudio, PluginSpeech, StateFile};
 use crate::{Result, SpeechError};
 
@@ -423,6 +425,26 @@ impl Speech {
         self.update(|state| state.language = language)
     }
 
+    /// The dictation sound setting on this device (`Glass` by default).
+    pub fn sound(&self) -> DictationSound {
+        self.state.lock().sound.unwrap_or_default()
+    }
+
+    /// Whether a sound choice has already been saved in `state.json`.
+    pub fn has_saved_sound(&self) -> bool {
+        self.state.lock().sound.is_some()
+    }
+
+    /// Save the dictation sound setting on this device.
+    pub fn set_sound(&self, sound: DictationSound) -> Result<()> {
+        self.update(|state| state.sound = Some(sound))
+    }
+
+    /// Play a short preview of `voice`'s start sound while idle.
+    pub fn preview_sound(&self, voice: SoundVoice) {
+        self.signals.preview_sound(voice);
+    }
+
     /// The model in use for plugins without a choice of their own: the
     /// one you picked, the recommendation, or any downloaded model, as
     /// long as it's on this device.
@@ -648,8 +670,9 @@ impl Speech {
         mut choice: Choice,
     ) -> Result<String> {
         choice.sounds &= !sources.contains(&Source::SystemAudio);
+        let voice = self.sound().voice();
         let id = self.next_id();
-        let observer = self.signals.begin(plugin, &id, choice);
+        let observer = self.signals.begin(plugin, &id, choice, voice);
         let started = self.start_as(
             &id,
             plugin,
@@ -883,7 +906,7 @@ impl Speech {
         if !self.recording_plugins().is_empty() {
             return Err(SpeechError::failed("recording", "Noura is recording."));
         }
-        self.signals.preview(plugin, choice)
+        self.signals.preview(plugin, choice, self.sound().voice())
     }
 
     // Pasting.

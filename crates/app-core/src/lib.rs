@@ -168,7 +168,8 @@ pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
 pub use layout::{
     FILES_SECTION, Layout, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH,
-    SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
+    SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, WINDOW_DEFAULT_SIZE, WINDOW_MAX_SIZE, WINDOW_MIN_SIZE,
+    clamped_window_size, saved_window_size,
 };
 pub use link_report::{
     IncomingLink, LinkingFile, MentioningFile, MentioningFiles, OutgoingLink, SNIPPET_CHARS,
@@ -319,11 +320,13 @@ pub use rail::{CHAT_PAGE, FILES_PAGE, ORBS_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
+pub use settings::DICTATION_PLUGIN;
 pub use settings::{
     ABOUT_LINKS, AI_SETTINGS_PLUGINS, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
     THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
+pub use speech::signals::{DictationSound, SoundVoice};
 pub use system::{
     ClipboardImage, NoSystem, Platform, System, move_to_system_trash, user_documents, user_home,
 };

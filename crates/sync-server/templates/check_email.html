@@ -1,9 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{% if mail_notice.is_empty() %}Check your email{% else %}We can't send email{% endif %}{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{% if mail_notice.is_empty() %}{{ heading }}{% else %}{{ mail_down_heading }}{% endif %}{% endblock %}
 {% block content %}
-{% if mail_notice.is_empty() %}<h1>Check your email</h1>
-<p>Check <strong>{{ email }}</strong> for your sign-in link. It expires in 10 minutes.</p>
-{% else %}<h1>We can't send email</h1>
-<p>Try again later. Noura works without an account.</p>
-{% endif %}<p class="aside"><a href="/account/sign-in">Back to sign in</a></p>
+{% if mail_notice.is_empty() %}<h1>{{ heading }}</h1>
+<p>{{ body_before }}<strong>{{ email }}</strong>{{ body_after }}</p>
+{% else %}<h1>{{ mail_down_heading }}</h1>
+<p>{{ mail_down_body }}</p>
+{% endif %}<p class="aside"><a href="/account/sign-in">{{ back_label }}</a></p>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

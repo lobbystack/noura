@@ -1535,7 +1535,7 @@ fn signing_in_shows_link_with_open_browser_and_copy_link() {
     );
 
     harness.get_by_role_and_label(Role::Group, "Signing in");
-    harness.get_by_label("Confirm this code in your browser:");
+    harness.get_by_label("Sign in in your browser and enter this code:");
     harness.get_by_label("ABCD-1234");
     harness.get_by_label(uri);
     assert!(harness.unnamed_widgets().is_empty());
