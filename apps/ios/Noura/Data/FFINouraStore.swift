@@ -1114,25 +1114,29 @@ final class FFINouraStore: NouraStore {
                 updated.installed = row.installed
                 updated.enabled = row.enabled
                 updated.running = row.running
+                updated.failed = row.failed
                 updated.problem = row.problem.map(readable)
             }
             return updated
         }
         for match in shipped where !merged.contains(where: { $0.id == match.id }) {
-            let platforms = Self.mapPlatforms(match.platforms)
+            let row = rows.first(where: { $0.id == match.id })
+            let platforms = Self.mapPlatforms(row?.platforms ?? match.platforms)
             let availability: PluginAvailability = (platforms.isEmpty || platforms.contains(.mobile)) ? .available : .desktopOnly
             merged.append(
                 PluginInfo(
                     id: match.id,
                     name: match.name,
-                    summary: "",
+                    summary: match.line,
                     symbol: "puzzlepiece.extension",
                     platforms: platforms,
                     availability: availability,
                     tint: "indigo",
-                    installed: match.installed,
-                    enabled: match.enabled,
-                    running: match.running
+                    installed: row?.installed ?? match.installed,
+                    enabled: row?.enabled ?? match.enabled,
+                    running: row?.running ?? match.running,
+                    failed: row?.failed ?? false,
+                    problem: row?.problem.map(readable)
                 )
             )
         }
@@ -1151,7 +1155,9 @@ final class FFINouraStore: NouraStore {
                     tint: "indigo",
                     installed: row.installed,
                     enabled: row.enabled,
-                    running: row.running
+                    running: row.running,
+                    failed: row.failed,
+                    problem: row.problem.map(readable)
                 )
             )
         }
@@ -1567,6 +1573,17 @@ final class FFINouraStore: NouraStore {
         if !done {
             let reason = await takeNotice()
             throw NouraStoreError.kernel(reason?.reason ?? L10n.tr("Noura couldn't change this plugin."))
+        }
+    }
+
+    func restartPlugin(id: String) async throws {
+        let done = try await act { [box] in
+            try box.app.actOnPlugin(id: id, action: .restart)
+        }
+        _ = await refreshedSnapshot()
+        if !done {
+            let reason = await takeNotice()
+            throw NouraStoreError.kernel(reason?.reason ?? L10n.tr("Noura couldn't restart this plugin."))
         }
     }
 

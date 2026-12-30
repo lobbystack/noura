@@ -4481,6 +4481,29 @@
         }
       }
     },
+    "Noura couldn't restart this plugin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't restart this plugin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo reiniciar este complemento."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu redémarrer cette extension."
+          }
+        }
+      }
+    },
     "Noura doesn't know which workspace you used last.": {
       "extractionState": "manual",
       "localizations": {

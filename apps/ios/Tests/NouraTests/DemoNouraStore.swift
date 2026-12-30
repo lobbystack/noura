@@ -9,8 +9,16 @@ import Foundation
 final class DemoNouraStore: NouraStore {
     /// Every plugin event the app sent, in order.
     private(set) var sentEvents: [PluginEvent] = []
+    /// Every plugin ID restarted through `restartPlugin(id:)`, in order.
+    private(set) var restartedPluginIDs: [String] = []
     /// What the next plugin event fails with.
     var pluginEventFailure: NouraStoreError?
+    /// What restarting a plugin fails with.
+    var pluginRestartFailure: NouraStoreError?
+    /// Optional plugin list override for state-transition tests.
+    var pluginsOverride: [PluginInfo]?
+    /// Optional registered plugin pages override for loading/failed tests.
+    var pluginPagesOverride: [PluginPageInfo]?
     /// What saving a note fails with.
     var saveFailure: NouraStoreError?
     /// The texts the app asked the kernel to forget.
@@ -579,7 +587,8 @@ final class DemoNouraStore: NouraStore {
     // MARK: - Plugins
 
     func plugins() async -> [PluginInfo] {
-        [
+        if let pluginsOverride { return pluginsOverride }
+        return [
             PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks with due dates, projects, and links to notes.", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green", installed: true, enabled: true, running: true),
             PluginInfo(id: "projects", name: "Projects", summary: "Projects that gather tasks and notes in one place.", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo", installed: true, enabled: true, running: true),
             PluginInfo(id: "calendar", name: "Calendar", summary: "Events beside your daily notes.", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange", installed: true, enabled: true, running: true),
@@ -750,7 +759,8 @@ final class DemoNouraStore: NouraStore {
     // MARK: - Plugin pages
 
     func pluginPages() async -> [PluginPageInfo] {
-        ["tasks", "projects", "calendar"].map {
+        if let pluginPagesOverride { return pluginPagesOverride }
+        return ["tasks", "projects", "calendar"].map {
             PluginPageInfo(pageID: "\($0):main", title: $0.capitalized, pluginID: $0)
         }
     }
@@ -758,6 +768,17 @@ final class DemoNouraStore: NouraStore {
     func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {
         if let pluginEventFailure { throw pluginEventFailure }
         sentEvents.append(event)
+    }
+
+    func restartPlugin(id: String) async throws {
+        if let pluginRestartFailure { throw pluginRestartFailure }
+        restartedPluginIDs.append(id)
+        if var override = pluginsOverride, let index = override.firstIndex(where: { $0.id == id }) {
+            override[index].failed = false
+            override[index].running = true
+            override[index].problem = nil
+            pluginsOverride = override
+        }
     }
 
     // MARK: - Text helpers

@@ -106,6 +106,7 @@ protocol NouraStore: AnyObject {
     func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult
     func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws
     func setPluginEnabled(id: String, enabled: Bool) async throws
+    func restartPlugin(id: String) async throws
 
     // Orbs home and runs
     func languageChoice() async -> AppLanguage
@@ -197,6 +198,7 @@ extension NouraStore {
     }
     func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {}
     func setPluginEnabled(id: String, enabled: Bool) async throws {}
+    func restartPlugin(id: String) async throws {}
 
     func orbsHome() async -> OrbsHomeView? { nil }
     func languageChoice() async -> AppLanguage { L10n.current }

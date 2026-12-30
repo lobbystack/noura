@@ -1637,7 +1637,7 @@ struct PluginsSettingsView: View {
     }
 }
 
-private struct PluginSettingsRow: View {
+struct PluginSettingsRow: View {
     @Environment(AppModel.self) private var app
     let plugin: PluginInfo
     @State private var updating = false
@@ -1652,12 +1652,24 @@ private struct PluginSettingsRow: View {
     }
 
     var body: some View {
-        if isAvailable, plugin.installed {
-            Toggle(isOn: Binding(get: { plugin.enabled }, set: toggle)) { label }
+        VStack(alignment: .leading, spacing: 8) {
+            if isAvailable, plugin.installed {
+                Toggle(isOn: Binding(get: { plugin.enabled }, set: toggle)) { label }
+                    .disabled(updating)
+                    .accessibilityIdentifier("plugin-toggle-\(plugin.id)")
+            } else {
+                label.accessibilityElement(children: .combine)
+            }
+            if plugin.failed {
+                Button(L10n.tr("Try again")) {
+                    restart()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(updating)
-                .accessibilityIdentifier("plugin-toggle-\(plugin.id)")
-        } else {
-            label.accessibilityElement(children: .combine)
+                .padding(.leading, 38)
+                .accessibilityIdentifier("plugin-restart-\(plugin.id)")
+            }
         }
     }
 
@@ -1684,6 +1696,14 @@ private struct PluginSettingsRow: View {
         updating = true
         Task { @MainActor in
             await app.setPluginEnabled(id: plugin.id, enabled: enabled)
+            updating = false
+        }
+    }
+
+    private func restart() {
+        updating = true
+        Task { @MainActor in
+            await app.restartPlugin(id: plugin.id)
             updating = false
         }
     }

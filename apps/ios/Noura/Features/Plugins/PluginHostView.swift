@@ -1,25 +1,126 @@
 import SwiftUI
 
+/// Which screen `PluginHostView` shows for a plugin route.
+enum PluginHostState: Equatable {
+    case chat
+    case orbs
+    case page(String)
+    case failed(String?)
+    case loading
+    case off
+}
+
 /// Renders a plugin screen inside an existing navigation stack.
 struct PluginHostView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
     let route: PluginRoute
 
-    var body: some View {
+    static func resolveState(
+        route: PluginRoute,
+        enabled: Bool,
+        plugin: PluginInfo?,
+        pages: [PluginPageInfo]
+    ) -> PluginHostState {
         switch route {
-        case .chat where app.isPluginEnabled(route.rawValue):
-            AIThreadsScreen()
-        case .orbs where app.isPluginEnabled(route.rawValue):
-            OrbsHomeScreen()
+        case .chat where enabled:
+            return .chat
+        case .orbs where enabled:
+            return .orbs
         default:
-            if route != .chat, route != .orbs, let page = app.pluginPages.first(where: { $0.pluginID == route.rawValue }) {
-                PluginPageScreen(pageID: page.pageID)
-            } else {
-                PluginOffView(route: route)
+            if route != .chat,
+               route != .orbs,
+               plugin?.failed != true,
+               let page = pages.first(where: { $0.pluginID == route.rawValue }) {
+                return .page(page.pageID)
+            }
+            if enabled {
+                if let plugin, plugin.failed {
+                    return .failed(plugin.problem)
+                }
+                return .loading
+            }
+            return .off
+        }
+    }
+
+    private var state: PluginHostState {
+        Self.resolveState(
+            route: route,
+            enabled: app.isPluginEnabled(route.rawValue),
+            plugin: app.pluginInfo(route.rawValue),
+            pages: app.pluginPages
+        )
+    }
+
+    var body: some View {
+        switch state {
+        case .chat:
+            AIThreadsScreen()
+        case .orbs:
+            OrbsHomeScreen()
+        case .page(let pageID):
+            PluginPageScreen(pageID: pageID)
+        case .failed(let problem):
+            PluginFailedView(route: route, problem: problem)
                 .navigationTitle(route.title)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbar }
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(route.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbar }
+                .accessibilityIdentifier("plugin-loading-\(route.rawValue)")
+        case .off:
+            PluginOffView(route: route)
+                .navigationTitle(route.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbar }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var rootToolbar: some ToolbarContent {
+        if showsRootChrome {
+            ToolbarItem(placement: .topBarLeading) {
+                WorkspaceMenuButton()
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                SearchToolbarButton()
             }
         }
+    }
+}
+
+/// Stands in for an enabled plugin that stopped after repeated failures.
+private struct PluginFailedView: View {
+    @Environment(AppModel.self) private var app
+    let route: PluginRoute
+    let problem: String?
+    @State private var restarting = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(route.title, systemImage: route.symbol)
+        } description: {
+            if let problem, !problem.isEmpty {
+                Text(problem)
+            }
+        } actions: {
+            Button(L10n.tr("Try again")) {
+                restarting = true
+                Task { @MainActor in
+                    await app.restartPlugin(id: route.rawValue)
+                    restarting = false
+                }
+            }
+            .primaryButton()
+            .disabled(restarting)
+            .accessibilityIdentifier("plugin-retry-\(route.rawValue)")
+        }
+        .accessibilityIdentifier("plugin-failed-\(route.rawValue)")
     }
 }
 

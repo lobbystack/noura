@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Noura
 
@@ -588,5 +589,176 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(row.status, "queued")
         XCTAssertEqual(row.statusLabel, "Queued for your computer")
         XCTAssertNotEqual(row.place?.id, "this-device")
+    }
+
+    func testRestartPluginUpdatesStateAndReportsFailure() async {
+        let suite = "NouraPluginRestartTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        var plugins = await store.plugins()
+        if let idx = plugins.firstIndex(where: { $0.id == "tasks" }) {
+            plugins[idx].running = false
+            plugins[idx].failed = true
+            plugins[idx].problem = "Stopped for this session."
+        }
+        store.pluginsOverride = plugins
+        store.pluginPagesOverride = []
+
+        let app = AppModel(store: store, defaults: defaults)
+        app.setLanguage(.en)
+        await app.start()
+        defer {
+            app.suspendFilePresentation()
+            ProblemAlert.window?.isHidden = true
+            ProblemAlert.window?.rootViewController = nil
+            ProblemAlert.window = nil
+        }
+
+        XCTAssertEqual(app.pluginInfo("tasks")?.failed, true)
+        XCTAssertEqual(app.pluginInfo("tasks")?.problem, "Stopped for this session.")
+
+        await app.restartPlugin(id: "tasks")
+        XCTAssertEqual(store.restartedPluginIDs, ["tasks"])
+        XCTAssertEqual(app.pluginInfo("tasks")?.failed, false)
+        XCTAssertEqual(app.pluginInfo("tasks")?.running, true)
+        XCTAssertNil(app.pluginInfo("tasks")?.problem)
+
+        store.pluginRestartFailure = .kernel("Couldn't start the plugin.")
+        await app.restartPlugin(id: "tasks")
+        XCTAssertEqual(app.problem, "Couldn't start the plugin.")
+    }
+
+    func testPluginHostViewShowsFailedAndLoadingStatesInsteadOfOff() async {
+        let suite = "NouraPluginHostStateTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store, defaults: defaults)
+        app.setLanguage(.en)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        let tasksPage = PluginPageInfo(pageID: "tasks:main", title: "Tasks", pluginID: "tasks")
+        let problem = "It failed too often and stopped for this session."
+
+        // 1. Enabled + registered page + healthy => renders the plugin page.
+        let healthy = PluginInfo(
+            id: "tasks", name: "Tasks", summary: "", symbol: "checklist",
+            platforms: [.desktop, .mobile], availability: .available, tint: "green",
+            installed: true, enabled: true, running: true, failed: false, problem: nil
+        )
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: true, plugin: healthy, pages: [tasksPage]),
+            .page("tasks:main")
+        )
+
+        // 2. Enabled + failed + no page => failed state with localized problem (never .off).
+        var failed = healthy
+        failed.running = false
+        failed.failed = true
+        failed.problem = problem
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: true, plugin: failed, pages: []),
+            .failed(problem)
+        )
+        // Even if a stale page entry remained, failed still wins over rendering a stopped page.
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: true, plugin: failed, pages: [tasksPage]),
+            .failed(problem)
+        )
+
+        // 3. Enabled + not failed + no page yet => loading spinner (never .off).
+        var starting = healthy
+        starting.running = false
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: true, plugin: starting, pages: []),
+            .loading
+        )
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .calendar, enabled: true, plugin: nil, pages: []),
+            .loading
+        )
+
+        // 4. Disabled => .off.
+        var off = healthy
+        off.enabled = false
+        off.running = false
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: false, plugin: off, pages: []),
+            .off
+        )
+
+        // 5. Chat and Orbs keep their native screens when enabled and .off when disabled.
+        XCTAssertEqual(PluginHostView.resolveState(route: .chat, enabled: true, plugin: nil, pages: []), .chat)
+        XCTAssertEqual(PluginHostView.resolveState(route: .orbs, enabled: true, plugin: nil, pages: []), .orbs)
+        XCTAssertEqual(PluginHostView.resolveState(route: .chat, enabled: false, plugin: nil, pages: []), .off)
+        XCTAssertEqual(PluginHostView.resolveState(route: .orbs, enabled: false, plugin: nil, pages: []), .off)
+
+        // Verify the loading host renders a live ProgressView spinner.
+        app.pluginPages = []
+        app.plugins = [starting]
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: PluginHostView(route: .tasks).environment(app))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        func hasSpinner(in view: UIView) -> Bool {
+            (view is UIActivityIndicatorView) || view.subviews.contains(where: hasSpinner(in:))
+        }
+        XCTAssertTrue(hasSpinner(in: window))
+        window.isHidden = true
+    }
+
+    func testPluginSettingsShowsTryAgainOnlyForFailedPlugins() async {
+        let suite = "NouraPluginSettingsFailedTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store, defaults: defaults)
+        app.setLanguage(.en)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        let healthy = PluginInfo(
+            id: "tasks", name: "Tasks", summary: "Tasks with due dates.", symbol: "checklist",
+            platforms: [.desktop, .mobile], availability: .available, tint: "green",
+            installed: true, enabled: true, running: true, failed: false, problem: nil
+        )
+        var failed = healthy
+        failed.running = false
+        failed.failed = true
+        failed.problem = "Stopped for this session."
+
+        func rowHeight(for plugin: PluginInfo) -> CGFloat {
+            let view = PluginSettingsRow(plugin: plugin).environment(app)
+            return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 350, height: 2_000)).height
+        }
+
+        // The failed row includes the "Try again" button below the toggle and problem line.
+        XCTAssertGreaterThan(rowHeight(for: failed), rowHeight(for: healthy) + 20)
+    }
+
+    func testPluginRetryLocalizations() {
+        XCTAssertEqual(L10n.tr("Try again", lang: .en), "Try again")
+        XCTAssertEqual(L10n.tr("Try again", lang: .fr), "Réessayer")
+        XCTAssertEqual(L10n.tr("Try again", lang: .es), "Reintentar")
+        XCTAssertEqual(
+            L10n.tr("Noura couldn't restart this plugin.", lang: .en),
+            "Noura couldn't restart this plugin."
+        )
+        XCTAssertEqual(
+            L10n.tr("Noura couldn't restart this plugin.", lang: .fr),
+            "Noura n’a pas pu redémarrer cette extension."
+        )
+        XCTAssertEqual(
+            L10n.tr("Noura couldn't restart this plugin.", lang: .es),
+            "Noura no pudo reiniciar este complemento."
+        )
     }
 }

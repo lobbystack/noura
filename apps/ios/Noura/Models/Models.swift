@@ -252,6 +252,7 @@ struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
     var installed: Bool = false
     var enabled: Bool = false
     var running: Bool = false
+    var failed: Bool = false
     var problem: String? = nil
 }
 

@@ -1009,6 +1009,11 @@ final class AppModel {
         if enabled, pinnedTabPluginIDs != nil, isPluginEnabled(id) { setPluginInTabBar(id, visible: true) }
     }
 
+    func restartPlugin(id: String) async {
+        await reporting { try await store.restartPlugin(id: id) }
+        await refreshAll()
+    }
+
     func createOrb(title: String, template: OrbTemplateKindView = .blank) async throws -> OrbSummaryView {
         let orb = try await store.createOrb(title: title, template: template)
         await refreshOrbs()
