@@ -1382,7 +1382,10 @@ fn a_window_stays_once_when_what_you_typed_wasnt_saved() {
             let theirs = files::task("b", "status: todo\n", "Theirs.\n");
             std::fs::write(&own, &theirs).unwrap();
             if left {
-                // The plugin may not have answered when you close.
+                // The plugin has not answered yet when you close.
+                if *way != "end" {
+                    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+                }
                 ui.key_press(Key::Tab);
                 ui.step();
             }
@@ -1394,6 +1397,9 @@ fn a_window_stays_once_when_what_you_typed_wasnt_saved() {
                 }
             };
             go(ui);
+            if left && *way != "end" {
+                ui.state().app().pause_plugin_for_testing(TASKS_PAGE, false);
+            }
             let start = Instant::now();
             while !went(ui) && ui.state().app().notice_text().is_none() {
                 assert!(start.elapsed() < 10 * LIMIT, "{way} did nothing");

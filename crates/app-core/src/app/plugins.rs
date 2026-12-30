@@ -356,6 +356,9 @@ impl App {
     /// the window's thread, so a slow or broken plugin never holds up a
     /// frame.
     pub fn is_plugin_work_pending(&self) -> bool {
+        if self.closed {
+            return false;
+        }
         let frame = self.session.plugins().frame();
         self.plugin_download.is_some()
             || self.plugin_installing.is_some()

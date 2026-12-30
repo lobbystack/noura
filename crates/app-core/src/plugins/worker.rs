@@ -369,6 +369,7 @@ impl Worker {
             let mut page = None;
             let mut panel = None;
             let mut rows = None;
+            let mut changed_elsewhere = None;
             let mut acted = true;
             let mut draws = true;
             let mut panels_again = false;
@@ -446,14 +447,16 @@ impl Worker {
                 Job::PanelEvent(object, event, over, origin) => {
                     self.navigator.set_origin(origin);
                     let now = || self.draw_panel(object.clone()).view;
-                    let handled =
-                        if self.changed_elsewhere(&event, over, origin, Some(&object), now) {
-                            Ok(())
-                        } else {
-                            self.save(&event, Some(&object), || {
-                                self.plugin.handle_panel_event(&object, &event)
-                            })
-                        };
+                    let handled = if let Some(typed) =
+                        self.changed_elsewhere(&event, over, origin, Some(&object), now)
+                    {
+                        changed_elsewhere = Some((origin, typed));
+                        Ok(())
+                    } else {
+                        self.save(&event, Some(&object), || {
+                            self.plugin.handle_panel_event(&object, &event)
+                        })
+                    };
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
                         tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
@@ -491,7 +494,10 @@ impl Worker {
                             .ok()?;
                         View::from_drawn(drawn).ok()
                     };
-                    let handled = if self.changed_elsewhere(&event, over, origin, None, now) {
+                    let handled = if let Some(typed) =
+                        self.changed_elsewhere(&event, over, origin, None, now)
+                    {
+                        changed_elsewhere = Some((origin, typed));
                         Ok(())
                     } else {
                         self.save(&event, None, || {
@@ -655,6 +661,12 @@ impl Worker {
                     updated_commands = Some(latest);
                 }
             }
+            if let Some((origin, typed)) = changed_elsewhere {
+                // Deliver with the refreshed view, not mid-job before draw finishes.
+                self.navigator.set_origin(origin);
+                let _ = self.navigator.request(Opening::ChangedElsewhere { typed });
+                self.navigator.set_origin(None);
+            }
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,
@@ -692,10 +704,8 @@ impl Worker {
         origin: Option<WindowKey>,
         panel: Option<&str>,
         now: impl FnOnce() -> Option<View>,
-    ) -> bool {
-        let Some((node, text)) = super::typed(event) else {
-            return false;
-        };
+    ) -> Option<String> {
+        let (node, text) = super::typed(event)?;
         let field = (origin, node.to_owned());
         let changed = over.is_some_and(|over| {
             let object = crate::app::object_named(node).or(panel);
@@ -727,18 +737,14 @@ impl Worker {
             }
         });
         if changed {
-            // An event with no window has none to tell.
-            let _ = self.navigator.request(Opening::ChangedElsewhere {
-                typed: text.to_owned(),
-            });
-        } else {
-            let sent = &mut self.texts.borrow_mut().sent;
-            if sent.len() >= MOST_TEXTS {
-                sent.clear();
-            }
-            sent.insert(field, text.to_owned());
+            return Some(text.to_owned());
         }
-        changed
+        let sent = &mut self.texts.borrow_mut().sent;
+        if sent.len() >= MOST_TEXTS {
+            sent.clear();
+        }
+        sent.insert(field, text.to_owned());
+        None
     }
 
     /// Have the plugin write the `change` to an entry on its page `page`,
