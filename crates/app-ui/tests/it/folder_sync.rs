@@ -738,6 +738,87 @@ fn synced_changes_uploading_say_syncing_and_hide_the_in_sync_line() {
 }
 
 #[test]
+fn syncing_flag_with_old_last_success_never_shows_up_to_date() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        syncing: true,
+        last_success: Some(LAST_SYNC),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    assert_eq!(status_lines(&harness), ["Syncing…"]);
+    assert!(harness.query_by_label("Up to date").is_none());
+}
+
+#[test]
+fn syncing_progress_shows_bar_and_transfer_details() {
+    use app_core::folder_sync::{SyncProgress, SyncProgressPhase};
+
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        syncing: true,
+        last_success: Some(LAST_SYNC),
+        progress: Some(SyncProgress {
+            phase: SyncProgressPhase::Uploading,
+            done_files: 3,
+            total_files: 12,
+            done_bytes: 18 * 1024 * 1024,
+            total_bytes: 100 * 1024 * 1024,
+            bytes_per_sec: Some(4 * 1024 * 1024),
+        }),
+        ..FolderSyncScreen::default()
+    });
+    let ui = harness(app_data.path(), sync.clone());
+    assert_eq!(
+        status_lines(&ui),
+        [
+            "Uploading 3 of 12 files",
+            "18.0 MB of 100.0 MB \u{00B7} 4.0 MB/s"
+        ]
+    );
+    ui.get_by_role_and_label(Role::ProgressIndicator, "Uploading 3 of 12 files");
+    assert!(ui.query_by_label("Up to date").is_none());
+    let repaint_delay = ui.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(
+        repaint_delay > std::time::Duration::from_millis(100),
+        "determinate progress bar must not request continuous repaints (got {repaint_delay:?})"
+    );
+
+    // Checking files has no determinate progress bar or byte line.
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        syncing: true,
+        last_success: Some(LAST_SYNC),
+        progress: Some(SyncProgress {
+            phase: SyncProgressPhase::Checking,
+            done_files: 0,
+            total_files: 0,
+            done_bytes: 0,
+            total_bytes: 0,
+            bytes_per_sec: None,
+        }),
+        ..FolderSyncScreen::default()
+    });
+    let ui = harness(app_data.path(), sync.clone());
+    assert_eq!(status_lines(&ui), ["Checking files…"]);
+    assert!(ui.query_by_role(Role::ProgressIndicator).is_none());
+
+    // Up to date returns to the single-line layout with no progress bar.
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        last_success: Some(LAST_SYNC),
+        ..FolderSyncScreen::default()
+    });
+    let ui = harness(app_data.path(), sync);
+    assert_eq!(status_lines(&ui), ["Up to date"]);
+    assert!(ui.query_by_role(Role::ProgressIndicator).is_none());
+}
+
+#[test]
 fn a_paused_workspace_shows_its_last_sync() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());

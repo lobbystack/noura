@@ -5,6 +5,7 @@
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -98,6 +99,14 @@ fn corrupt(what: &str) -> SyncError {
     super::local_failure("A file the server sent didn't check out.", what)
 }
 
+fn parse_upload_offset(response: &reqwest::Response) -> Option<u64> {
+    response
+        .headers()
+        .get("Upload-Offset")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| sync_protocol::types::from_decimal(v).ok())
+}
+
 /// The `Retry-After` of a response, when it's short enough to sit out.
 fn retry_after(response: &reqwest::Response) -> Option<std::time::Duration> {
     response
@@ -182,13 +191,40 @@ impl SyncClient {
         blob: &Id,
     ) -> Result<u64, SyncError> {
         let url = format!("{}{}", self.base, Self::blob_path(workspace, blob));
-        let response = self.tus(self.http.head(url)).await?;
-        response
-            .headers()
-            .get("Upload-Offset")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| sync_protocol::types::from_decimal(v).ok())
+        let response = Box::pin(self.tus(self.http.head(url))).await?;
+        parse_upload_offset(&response)
             .ok_or_else(|| SyncError::Network("HEAD returned no Upload-Offset".into()))
+    }
+
+    /// Creates or reopens the tus upload of `blob_ref` and returns the
+    /// server's current `Upload-Offset`.
+    async fn create_blob_upload(
+        &mut self,
+        workspace: Id,
+        domain: Id,
+        blob_ref: &super::workspace::state::BlobMeta,
+    ) -> Result<u64, SyncError> {
+        let metadata = format!(
+            "blob {},digest {},domain {}",
+            STANDARD.encode(blob_ref.blob.0),
+            STANDARD.encode(blob_ref.ciphertext_digest.0),
+            STANDARD.encode(domain.0)
+        );
+        let url = format!(
+            "{}/v2/workspaces/{}/blobs",
+            self.base,
+            workspace.to_base64url()
+        );
+        let request = self
+            .http
+            .post(url)
+            .header("Upload-Length", blob_ref.ciphertext_length)
+            .header("Upload-Metadata", metadata);
+        let response = Box::pin(self.tus(request)).await?;
+        match parse_upload_offset(&response) {
+            Some(offset) => Ok(offset),
+            None => self.blob_offset(&workspace, &blob_ref.blob).await,
+        }
     }
 
     /// Uploads the ciphertext in `file` as the blob `blob_ref` names, for
@@ -218,34 +254,66 @@ impl SyncClient {
         file: &Path,
         until: Option<std::time::Instant>,
     ) -> Result<bool, SyncError> {
-        let metadata = format!(
-            "blob {},digest {},domain {}",
-            STANDARD.encode(blob_ref.blob.0),
-            STANDARD.encode(blob_ref.ciphertext_digest.0),
-            STANDARD.encode(domain.0)
-        );
-        let url = format!(
-            "{}/v2/workspaces/{}/blobs",
-            self.base,
-            workspace.to_base64url()
-        );
-        let request = self
-            .http
-            .post(url)
-            .header("Upload-Length", blob_ref.ciphertext_length)
-            .header("Upload-Metadata", metadata);
-        self.tus(request).await?;
+        self.upload_blob_progress(
+            workspace,
+            domain,
+            blob_ref,
+            file,
+            None,
+            until,
+            None,
+            |_, _| {},
+        )
+        .await
+        .map(|(complete, _)| complete)
+    }
+
+    /// [`Self::upload_blob_until`], using `Upload-Offset` from `POST` and
+    /// `PATCH` responses directly (falling back to `HEAD` only on conflict,
+    /// retry, or a missing header), skipping `POST` when `known_offset`
+    /// resumes an in-session upload (falling back to `POST` on `not_found`),
+    /// stopping between segments when `interrupt` is raised, and reporting
+    /// `(offset, 0)` on initial/resumed offsets and `(new_offset, sent)`
+    /// after each uploaded segment. Returns `(complete, latest_offset)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn upload_blob_progress(
+        &mut self,
+        workspace: Id,
+        domain: Id,
+        blob_ref: &super::workspace::state::BlobMeta,
+        file: &Path,
+        known_offset: Option<u64>,
+        until: Option<std::time::Instant>,
+        interrupt: Option<&AtomicBool>,
+        mut on_progress: impl FnMut(u64, u64),
+    ) -> Result<(bool, u64), SyncError> {
+        let (mut offset, mut created) = match known_offset {
+            Some(offset) => (offset, false),
+            None => (
+                self.create_blob_upload(workspace, domain, blob_ref).await?,
+                true,
+            ),
+        };
+        on_progress(offset, 0);
         let mut source = std::fs::File::open(file)
             .map_err(|e| super::local_failure("Noura can't read a file it was uploading.", e))?;
         let mut failures = 0;
         let mut sent = false;
+        let mut need_head = false;
         loop {
-            let offset = self.blob_offset(&workspace, &blob_ref.blob).await?;
-            if offset >= blob_ref.ciphertext_length {
-                return Ok(true);
+            if need_head {
+                offset = self.blob_offset(&workspace, &blob_ref.blob).await?;
+                on_progress(offset, 0);
+                need_head = false;
             }
-            if sent && until.is_some_and(|until| std::time::Instant::now() >= until) {
-                return Ok(false);
+            if offset >= blob_ref.ciphertext_length {
+                return Ok((true, offset));
+            }
+            if sent
+                && (until.is_some_and(|until| std::time::Instant::now() >= until)
+                    || interrupt.is_some_and(|flag| flag.load(Ordering::Relaxed)))
+            {
+                return Ok((false, offset));
             }
             let len = SEGMENT.min(blob_ref.ciphertext_length - offset);
             let mut segment = vec![0; len as usize];
@@ -266,15 +334,32 @@ impl SyncClient {
                 .header("Upload-Offset", offset)
                 .header("Content-Type", "application/offset+octet-stream")
                 .body(segment);
-            match self.tus(request).await {
-                Ok(_) => sent = true,
+            match Box::pin(self.tus(request)).await {
+                Ok(response) => {
+                    sent = true;
+                    created = true;
+                    offset = match parse_upload_offset(&response) {
+                        Some(next) => next,
+                        None => self.blob_offset(&workspace, &blob_ref.blob).await?,
+                    };
+                    on_progress(offset, len);
+                }
+                // An in-session resumed upload expired or disappeared; recreate it.
+                Err(SyncError::Refused { code, .. }) if code == "not_found" && !created => {
+                    offset = self.create_blob_upload(workspace, domain, blob_ref).await?;
+                    created = true;
+                    on_progress(offset, 0);
+                }
                 // Another attempt moved the offset; read it again.
-                Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {}
+                Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {
+                    need_head = true;
+                }
                 Err(SyncError::Network(message)) => {
                     failures += 1;
                     if failures > RETRIES {
                         return Err(SyncError::Network(message));
                     }
+                    need_head = true;
                 }
                 Err(error) => return Err(error),
             }
@@ -296,9 +381,23 @@ impl SyncClient {
         revision: Option<&Digest>,
         dir: &Path,
     ) -> Result<PathBuf, SyncError> {
+        self.download_blob_progress(workspace, blob_ref, revision, dir, |_, _| {})
+            .await
+    }
+
+    /// [`Self::download_blob`], reporting `(new_offset, chunk_len)` as
+    /// bytes arrive.
+    pub(super) async fn download_blob_progress(
+        &mut self,
+        workspace: Id,
+        blob_ref: &BlobRef,
+        revision: Option<&Digest>,
+        dir: &Path,
+        on_received: impl FnMut(u64, u64),
+    ) -> Result<PathBuf, SyncError> {
         let mut download = Download::new(blob_ref.clone(), dir);
         let result = self
-            .download_until(workspace, &mut download, revision, None)
+            .download_until_progress(workspace, &mut download, revision, None, None, on_received)
             .await;
         if result.is_err() {
             let _ = std::fs::remove_file(&download.ciphertext);
@@ -307,17 +406,23 @@ impl SyncClient {
     }
 
     /// Goes on with `download`, and stops between two pieces once `until`
-    /// passed, after at least one. Returns the decrypted file once every
-    /// check of [`Self::download_blob`] passed. A dropped connection leaves
-    /// what came down for the next call; any other failure removes it.
-    pub(super) async fn download_until(
+    /// passed or `interrupt` is raised, after at least one. Returns the
+    /// decrypted file once every check of [`Self::download_blob`] passed.
+    /// A dropped connection leaves what came down for the next call; any
+    /// other failure removes it.
+    pub(super) async fn download_until_progress(
         &mut self,
         workspace: Id,
         download: &mut Download,
         revision: Option<&Digest>,
         until: Option<Instant>,
+        interrupt: Option<&AtomicBool>,
+        on_received: impl FnMut(u64, u64),
     ) -> Result<Option<PathBuf>, SyncError> {
-        let result = match self.download_pieces(workspace, download, until).await {
+        let result = match self
+            .download_pieces(workspace, download, until, interrupt, on_received)
+            .await
+        {
             Ok(true) => finish(download, revision),
             Ok(false) => return Ok(None),
             Err(error) => Err(error),
@@ -331,13 +436,15 @@ impl SyncClient {
         result.map(|()| Some(download.plaintext.clone()))
     }
 
-    /// Downloads pieces of `download` until it's all here or `until`
-    /// passed. Returns whether it's all here.
+    /// Downloads pieces of `download` until it's all here, `until` passed,
+    /// or `interrupt` is raised. Returns whether it's all here.
     async fn download_pieces(
         &mut self,
         workspace: Id,
         download: &mut Download,
         until: Option<Instant>,
+        interrupt: Option<&AtomicBool>,
+        mut on_received: impl FnMut(u64, u64),
     ) -> Result<bool, SyncError> {
         if let Some(parent) = download.ciphertext.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
@@ -363,7 +470,10 @@ impl SyncClient {
         let mut failures = 0;
         let mut sent = false;
         while download.received < length {
-            if sent && until.is_some_and(|until| Instant::now() >= until) {
+            if sent
+                && (until.is_some_and(|until| Instant::now() >= until)
+                    || interrupt.is_some_and(|flag| flag.load(Ordering::Relaxed)))
+            {
                 return Ok(false);
             }
             sent = true;
@@ -394,12 +504,14 @@ impl SyncClient {
                 let mut response = self.tus(request).await?;
                 let mut got = 0u64;
                 while let Some(chunk) = super::next_piece(&mut response).await? {
-                    got += chunk.len() as u64;
+                    let chunk_len = chunk.len() as u64;
+                    got += chunk_len;
                     if got > want {
                         return Err(corrupt("came back in the wrong length"));
                     }
                     hasher.update(&chunk);
                     file.write_all(&chunk).map_err(disk)?;
+                    on_received(start + got, chunk_len);
                 }
                 if got == want {
                     Ok(())
@@ -453,12 +565,8 @@ impl SyncClient {
             self.base,
             Self::run_blob_path(workspace, lease, blob)
         );
-        let response = self.tus(self.http.head(url)).await?;
-        response
-            .headers()
-            .get("Upload-Offset")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| sync_protocol::types::from_decimal(v).ok())
+        let response = Box::pin(self.tus(self.http.head(url))).await?;
+        parse_upload_offset(&response)
             .ok_or_else(|| SyncError::Network("HEAD returned no Upload-Offset".into()))
     }
 
@@ -494,15 +602,26 @@ impl SyncClient {
             .header("Upload-Metadata", metadata)
             .header("Content-Type", "application/octet-stream")
             .body(body);
-        self.tus(request).await?;
+        let response = Box::pin(self.tus(request)).await?;
         if ciphertext.len() as u64 != blob_ref.ciphertext_length {
             return Err(corrupt("ciphertext length differs from its reference"));
         }
+        let mut offset = match parse_upload_offset(&response) {
+            Some(offset) => offset,
+            None => {
+                self.run_blob_offset(&workspace, &lease, &blob_ref.blob)
+                    .await?
+            }
+        };
         let mut failures = 0;
+        let mut need_head = false;
         loop {
-            let offset = self
-                .run_blob_offset(&workspace, &lease, &blob_ref.blob)
-                .await?;
+            if need_head {
+                offset = self
+                    .run_blob_offset(&workspace, &lease, &blob_ref.blob)
+                    .await?;
+                need_head = false;
+            }
             if offset >= blob_ref.ciphertext_length {
                 return Ok(());
             }
@@ -521,14 +640,25 @@ impl SyncClient {
                 .header("Upload-Offset", offset)
                 .header("Content-Type", "application/offset+octet-stream")
                 .body(segment);
-            match self.tus(request).await {
-                Ok(_) => {}
-                Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {}
+            match Box::pin(self.tus(request)).await {
+                Ok(response) => {
+                    offset = match parse_upload_offset(&response) {
+                        Some(next) => next,
+                        None => {
+                            self.run_blob_offset(&workspace, &lease, &blob_ref.blob)
+                                .await?
+                        }
+                    };
+                }
+                Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {
+                    need_head = true;
+                }
                 Err(SyncError::Network(message)) => {
                     failures += 1;
                     if failures > RETRIES {
                         return Err(SyncError::Network(message));
                     }
+                    need_head = true;
                 }
                 Err(error) => return Err(error),
             }

@@ -38,6 +38,7 @@ pub mod workspace;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use local_core::SyncCredentials;
 use sync_key_envelope::v2::{DeviceKeys, EnvelopeHeader, unwrap, wrap};
@@ -182,11 +183,12 @@ impl DeviceCredentials {
 }
 
 /// An HTTP client for the v2 API.
+#[derive(Clone)]
 pub struct SyncClient {
     http: reqwest::Client,
     base: String,
     token: String,
-    generation: u64,
+    generation: Arc<AtomicU64>,
 }
 
 /// How long the server may take to answer, or go silent within an answer,
@@ -243,14 +245,16 @@ impl SyncClient {
             http: reqwest::Client::new(),
             base: base.trim_end_matches('/').to_owned(),
             token: token.to_owned(),
-            generation: 0,
+            generation: Arc::new(AtomicU64::new(0)),
         };
         let limits: LimitsResponse =
             Box::pin(client.call(reqwest::Method::GET, "/v2/limits", None)).await?;
         if limits.protocol != sync_protocol::PROTOCOL_VERSION {
             return Err(SyncError::ProtocolUnsupported(limits.protocol));
         }
-        client.generation = limits.restore_generation;
+        client
+            .generation
+            .store(limits.restore_generation, Ordering::Relaxed);
         Ok(client)
     }
 
@@ -262,14 +266,15 @@ impl SyncClient {
 
     /// The restore generation the server reported last.
     pub fn restore_generation(&self) -> u64 {
-        self.generation
+        self.generation.load(Ordering::Relaxed)
     }
 
     /// Asks for the server's restore generation, for a device that sends
     /// nothing else while a rollback holds it.
     pub async fn ask_generation(&mut self) -> Result<u64, SyncError> {
         let limits: LimitsResponse = self.call(reqwest::Method::GET, "/v2/limits", None).await?;
-        self.generation = limits.restore_generation;
+        self.generation
+            .store(limits.restore_generation, Ordering::Relaxed);
         Ok(limits.restore_generation)
     }
 
@@ -366,7 +371,7 @@ impl SyncClient {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| sync_protocol::types::from_decimal(v).ok())
         {
-            self.generation = generation;
+            self.generation.store(generation, Ordering::Relaxed);
         }
         let bytes = Box::pin(self.body(&mut response)).await?;
         if !status.is_success() {
@@ -555,7 +560,7 @@ impl SyncClient {
         account: Id,
         genesis: Option<Digest>,
     ) -> Result<(Vec<Signed<AccountLink>>, Digest), SyncError> {
-        let seen = self.generation;
+        let seen = self.restore_generation();
         let mut links: Vec<Signed<AccountLink>> = Vec::new();
         let mut genesis = genesis;
         loop {
@@ -577,7 +582,7 @@ impl SyncClient {
             genesis = Some(page.genesis);
             let more = !page.links.0.is_empty();
             links.extend(page.links.0.into_iter().map(|l| l.0));
-            if self.generation > seen {
+            if self.restore_generation() > seen {
                 return Err(SyncError::Check("sync_restore_generation"));
             }
             if links.len() as u64 >= page.head_seqno || !more {
@@ -911,10 +916,14 @@ impl SyncService {
         }
         let account = self.credentials.account;
         let genesis = self.credentials.reference_head.genesis;
+        let before = self.client.restore_generation();
         let (links, _) = self.client.whole_chain(account, Some(genesis)).await?;
         let mut served = BTreeMap::new();
         served.insert(genesis, links);
         let listed = self.listed_elsewhere(account, genesis, &served).await?;
+        if self.client.restore_generation() > before {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let links = &served[&genesis];
         let secrets = self.secrets.clone();
         if self.heads.kept(&account, &genesis).is_some() {
@@ -978,10 +987,14 @@ impl SyncService {
         if self.heads.kept(&account, &genesis).is_none() {
             return Ok(());
         }
+        let before = self.client.restore_generation();
         let (links, _) = self.client.whole_chain(account, Some(genesis)).await?;
         let mut served = BTreeMap::new();
         served.insert(genesis, links);
         let listed = self.listed_elsewhere(account, genesis, &served).await?;
+        if self.client.restore_generation() > before {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let secrets = self.secrets.clone();
         self.heads
             .accept(account, genesis, &served[&genesis], &listed, &*secrets)?;
@@ -1120,6 +1133,9 @@ impl SyncService {
         };
         let (revision, _) = policy.head();
         let now = self.client.policy(policy.workspace(), revision).await?;
+        if self.workspace_uncompared(policy.workspace()) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         if now.head_revision > revision {
             return Err(SyncError::Network(
                 "the workspace's policy changed while it opened; open it again".into(),
@@ -1183,6 +1199,21 @@ impl SyncService {
         let device = self.credentials.keys.device();
         match marks::Mark::read(&*self.secrets, &device, &workspace) {
             Ok(mark) => mark.is_some_and(|m| m.holds(self.client.restore_generation())),
+            Err(error) => {
+                tracing::warn!(kind = ?error.code(), "the stored sync mark can't be read");
+                true
+            }
+        }
+    }
+
+    /// Whether `workspace` has a stored mark that has not yet compared the
+    /// server's current restore generation (§14).
+    fn workspace_uncompared(&self, workspace: Id) -> bool {
+        let device = self.credentials.keys.device();
+        let generation = self.client.restore_generation();
+        match marks::Mark::read(&*self.secrets, &device, &workspace) {
+            Ok(Some(mark)) => mark.compared_generation < generation,
+            Ok(None) => false,
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "the stored sync mark can't be read");
                 true
@@ -1467,13 +1498,20 @@ impl SyncService {
         &mut self,
         workspace: Id,
     ) -> Result<PolicyChain, SyncError> {
+        let before = self.client.restore_generation();
         let own = self.own_chain().await?;
         let changes = self.policy_changes(workspace).await?;
+        if self.client.restore_generation() > before && self.workspace_held(workspace) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let RecordedChains {
             chains,
             fresh,
             short,
         } = self.recorded_chains(&own, &changes).await?;
+        if self.client.restore_generation() > before && self.workspace_held(workspace) {
+            return Err(SyncError::Check("sync_restore_generation"));
+        }
         let policy = PolicyChain::verify(&changes, &chains)
             .map_err(|e| SyncError::Check(e.client_code()))?;
         if policy.workspace() != workspace {

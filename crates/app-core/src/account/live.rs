@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -26,7 +26,9 @@ use super::{
     RecoveryView, RemovalView, RequestEntry, SIGN_IN_AGAIN, SignOutView, SignedInView, fingerprint,
     link_words, policy_change_words, problem_text, short_id,
 };
-use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
+use crate::folder_sync::{
+    FolderSyncAction, FolderSyncBackend, FolderSyncPhase, FolderSyncScreen, SyncProgress,
+};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
@@ -115,6 +117,9 @@ struct Shared {
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Ends a round's waiting pull when a message arrives.
     interrupt: tokio::sync::Notify,
+    /// Signals an in-flight bulk transfer to yield at the next segment
+    /// boundary for interactive work, typing, or user actions.
+    yield_transfer: Arc<AtomicBool>,
     /// When the app let go of the account. It stays set.
     leaving: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
     /// The notes whose last words only the thread can save.
@@ -228,6 +233,27 @@ impl Shared {
         }
     }
 
+    fn show_folder_progress(&self, progress: Option<SyncProgress>) {
+        let mut shown = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        if shown.phase != FolderSyncPhase::On || shown.ended.is_some() {
+            return;
+        }
+        let mut changed = false;
+        if progress.is_some() && !shown.syncing {
+            shown.syncing = true;
+            changed = true;
+        }
+        if shown.progress != progress {
+            shown.progress = progress;
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        drop(shown);
+        self.wake();
+    }
+
     fn update(&self, change: impl FnOnce(&mut AccountScreen)) {
         change(&mut self.screen.lock().unwrap_or_else(PoisonError::into_inner));
         let wake = self
@@ -317,6 +343,7 @@ impl Drop for LiveAccount {
     fn drop(&mut self) {
         let now = tokio::time::Instant::now();
         self.shared.leaving.send_replace(Some(now));
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         let (closed, _) = channel();
         drop(std::mem::replace(
             &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
@@ -354,6 +381,7 @@ impl LiveAccount {
             members: Mutex::new(MembersScreen::default()),
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
+            yield_transfer: Arc::new(AtomicBool::new(false)),
             leaving: tokio::sync::watch::Sender::new(None),
             open_notes: Arc::default(),
             typing_save: Mutex::default(),
@@ -378,9 +406,16 @@ impl LiveAccount {
                     .send(Message::TextWork);
             }
             if let Some(shared) = interrupted.upgrade() {
+                shared.yield_transfer.store(true, Ordering::Relaxed);
                 shared.interrupt.notify_one();
             }
         }));
+        let progress_shared = Arc::downgrade(&shared);
+        let progress_sink: crate::sync::workspace::ProgressSink = Arc::new(move |progress| {
+            if let Some(shared) = progress_shared.upgrade() {
+                shared.show_folder_progress(progress);
+            }
+        });
         let driver = Driver {
             shared: shared.clone(),
             app_data,
@@ -400,7 +435,11 @@ impl LiveAccount {
             last_part: None,
             members_last: false,
             upkeep: Upkeep::default(),
-            folder: Folder::telling(shared.open_notes.clone()),
+            folder: Folder::telling(
+                shared.open_notes.clone(),
+                Some(progress_sink),
+                Some(shared.yield_transfer.clone()),
+            ),
             sharing: Sharing::default(),
             membership: Membership::default(),
             invited: None,
@@ -482,6 +521,7 @@ impl LiveAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .send(message);
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         self.shared.interrupt.notify_one();
     }
 }
@@ -1045,8 +1085,10 @@ impl Driver {
                 return;
             }
             // While a note is open, its edits and cursors can't wait a tick,
-            // and neither can what the realtime channel brings.
-            let wait = if self.folder.followed() {
+            // and neither can catch-up work or what the realtime channel brings.
+            let wait = if self.folder.followed()
+                || (self.service.is_some() && self.folder.needs_round())
+            {
                 LIVE_WAIT
             } else if self.folder.text_active() || self.shared.text.has_work() {
                 TEXT_WAIT
@@ -1055,16 +1097,18 @@ impl Driver {
             } else {
                 TICK
             };
+            self.shared.yield_transfer.store(false, Ordering::Relaxed);
             match actions.recv_timeout(wait) {
                 Ok(Message::Account(action)) => {
                     work.run(Box::pin(self.handle(action)));
                 }
                 Ok(Message::Folder(action)) => {
                     work.run(Box::pin(async {
-                        Box::pin(
-                            self.folder
-                                .act(action, self.service.as_mut(), &self.app_data),
-                        )
+                        let ok = Box::pin(self.folder.act(
+                            action,
+                            self.service.as_mut(),
+                            &self.app_data,
+                        ))
                         .await;
                         if self.folder.take_session_ended() {
                             self.session_ended();
@@ -1074,7 +1118,9 @@ impl Driver {
                         }
                         // What you answered goes out in the next round, rather
                         // than at the minute's pull.
-                        self.shared.interrupt.notify_one();
+                        if ok {
+                            self.shared.interrupt.notify_one();
+                        }
                     }));
                 }
                 Ok(Message::Share(number, action)) => {
@@ -1164,10 +1210,6 @@ impl Driver {
                     return;
                 }
             }
-            self.shared.show_folder(
-                self.folder
-                    .screen(self.service.is_some(), self.reconnect.is_some()),
-            );
             let site = self.lease_site();
             *self
                 .shared
@@ -1180,6 +1222,10 @@ impl Driver {
                 .run_blob_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = blob_site;
+            self.shared.show_folder(
+                self.folder
+                    .screen(self.service.is_some(), self.reconnect.is_some()),
+            );
         }
     }
 
@@ -1208,7 +1254,20 @@ impl Driver {
         let base = service.client().base().to_owned();
         let sync = self.folder.sync_mut()?;
         let workspace = sync.workspace();
-        let devices = sync.account_devices(&credentials.account);
+        let mut devices = sync.account_devices(&credentials.account);
+        if devices.is_empty()
+            && let Some(remote) = self.workspaces.iter().find(|r| r.workspace == workspace)
+        {
+            let snapshot = remote.policy().head_snapshot();
+            devices = snapshot
+                .devices
+                .iter()
+                .filter(|(device, _)| {
+                    snapshot.account_of(device).as_ref() == Some(&credentials.account)
+                })
+                .map(|(device, active)| (*device, active.card.signing_public))
+                .collect();
+        }
         let leases = match &self.leases {
             Some(leases) if leases.serves(&base, &credentials.session_token) => leases.clone(),
             _ => {
@@ -1502,10 +1561,14 @@ impl Driver {
                 || self.unopened.contains(&workspace)
                 || self.reset_waits.iter().any(|c| c.workspace() == workspace);
             if !known {
-                match service.open_workspace(workspace).await {
-                    Ok(remote) => self.workspaces.push(remote),
-                    Err(_) => {
-                        self.unopened.insert(workspace);
+                if service.workspace_held(workspace) {
+                    self.held_out.insert(workspace);
+                } else {
+                    match service.open_workspace(workspace).await {
+                        Ok(remote) => self.workspaces.push(remote),
+                        Err(_) => {
+                            self.unopened.insert(workspace);
+                        }
                     }
                 }
             }
@@ -3001,6 +3064,9 @@ impl Driver {
             return;
         }
         for task in self.upkeep.plan(tasks, Instant::now()) {
+            if service.workspace_held(task.workspace()) {
+                continue;
+            }
             let Some(remote) = self
                 .workspaces
                 .iter_mut()

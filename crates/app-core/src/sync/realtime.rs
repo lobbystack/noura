@@ -383,8 +383,8 @@ impl Live {
                     .div_ceil(1000);
                 wait = wait.min(u64::try_from(left).unwrap_or(u64::MAX));
             }
-            // An attachment on its way goes on at once.
-            let least = u64::from(!sync.files_on_their_way());
+            // An attachment on its way, or catch-up work, goes on at once.
+            let least = u64::from(!sync.needs_round());
             let most = u64::from(PULL_WAIT_SECONDS) * least;
             let wait = wait.clamp(least, most) as u32;
             let round = sync.round_until(service, wait, wake).await?;
@@ -395,9 +395,9 @@ impl Live {
                 applied: round.applied,
             });
         }
-        // An attachment on its way takes the next round at once, after
-        // the tick when one is due.
-        let transferring = sync.files_on_their_way();
+        // An attachment on its way, or catch-up work, takes the next round
+        // at once, after the tick when one is due.
+        let transferring = sync.needs_round();
         if sync.take_look_now() {
             self.pull_due = Instant::now();
         }
@@ -405,12 +405,17 @@ impl Live {
             self.pull_due = self.pull_due.min(look);
         }
         let tick_due = self.next_tick.is_some_and(|tick| Instant::now() >= tick);
-        if Instant::now() >= self.pull_due || (transferring && !tick_due) {
+        let generation_changed = sync.generation_changed(service);
+        if Instant::now() >= self.pull_due || generation_changed || (transferring && !tick_due) {
+            if generation_changed {
+                self.channel = None;
+            }
             self.pull_due = Instant::now() + self.pull_every;
             let round = sync.round(service, 0).await?;
+            self.pull_due = Instant::now() + self.pull_every;
             self.note_moved(round.pushed + round.applied);
             return Ok(Step {
-                connected: true,
+                connected: self.channel.is_some(),
                 pulled: true,
                 applied: round.applied,
             });
@@ -467,6 +472,7 @@ impl Live {
             None => {
                 self.pull_due = Instant::now() + self.pull_every;
                 let round = sync.round(service, 0).await?;
+                self.pull_due = Instant::now() + self.pull_every;
                 self.note_moved(round.pushed + round.applied);
                 Ok(Step {
                     connected: true,

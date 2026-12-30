@@ -30,14 +30,16 @@ use crate::folder_sync::{
 use crate::sync::realtime::Live;
 use crate::sync::registry::Registry;
 use crate::sync::workspace::text::{TextReview, TextReviewKind};
-use crate::sync::workspace::{MoveReview, WorkspaceSync};
+use crate::sync::workspace::{MoveReview, ProgressSink, WorkspaceSync};
 use crate::sync::{Secrets, SyncError, SyncService};
 
 /// How often the edits of open notes reach the disk while the server can't
 /// be reached, as often as they go out otherwise.
 const OFFLINE_TICK: std::time::Duration = std::time::Duration::from_millis(500);
-/// How long attachments go up before typing and other changes get a turn.
-const UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long attachments transfer before typing gets a turn while notes are open.
+const INTERACTIVE_UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long attachments transfer per turn while the app is idle.
+const BULK_UPLOAD_TURN: std::time::Duration = std::time::Duration::from_secs(15);
 /// How many text review lines Settings lists.
 const TEXT_REVIEW_LINES: usize = 32;
 /// What Settings says after a device reports `sync_text_conflict`.
@@ -262,6 +264,9 @@ pub(super) struct Folder {
     /// windows.
     freed: Vec<crate::sync::workspace::text::LeftNote>,
     last_error: Option<String>,
+    /// What a failed action in Settings > Sync reported, kept across healthy
+    /// background rounds until the next action or folder change.
+    action_error: Option<String>,
     /// What a note's records reported, until its review entry goes.
     text_problem: Option<String>,
     /// The folder lost or refused its journal, so it syncs again from the
@@ -295,6 +300,10 @@ pub(super) struct Folder {
     has_entry: bool,
     /// The server refused this account as the workspace's owner.
     owner_denied: bool,
+    /// Receives live sync progress updates during rounds.
+    progress_sink: Option<ProgressSink>,
+    /// Raised when interactive work wants an in-flight bulk transfer to yield.
+    yield_transfer: Option<Arc<AtomicBool>>,
 }
 
 /// What a failed round or action tells you in the Workspace sync section.
@@ -501,7 +510,11 @@ impl Folder {
             },
             None => FolderSyncScreen::default(),
         };
-        screen.last_error = self.last_error.clone().or(self.text_problem.clone());
+        screen.last_error = self
+            .action_error
+            .clone()
+            .or_else(|| self.last_error.clone())
+            .or_else(|| self.text_problem.clone());
         screen.attention = screen
             .attention
             .or_else(|| approvals_attention(self.invited_waiting, self.devices_waiting));
@@ -537,10 +550,18 @@ impl Folder {
         self.open_notes.set(false, false);
     }
 
-    /// A folder that keeps `open_notes` up to date.
-    pub(super) fn telling(open_notes: Arc<OpenNotes>) -> Self {
+    /// A folder that keeps `open_notes` up to date, forwards live progress
+    /// updates to `progress_sink`, and yields bulk transfers on
+    /// `yield_transfer`.
+    pub(super) fn telling(
+        open_notes: Arc<OpenNotes>,
+        progress_sink: Option<ProgressSink>,
+        yield_transfer: Option<Arc<AtomicBool>>,
+    ) -> Self {
         Self {
             open_notes,
+            progress_sink,
+            yield_transfer,
             ..Self::default()
         }
     }
@@ -593,6 +614,7 @@ impl Folder {
         self.drop_sync();
         self.live = Live::default();
         self.last_error = None;
+        self.action_error = None;
         self.rebuild = false;
         self.came_back = false;
         self.not_connected = false;
@@ -663,9 +685,11 @@ impl Folder {
     }
 
     /// Takes a live sync and the facts its policy gives about this folder.
-    fn connected(&mut self, sync: WorkspaceSync) {
+    fn connected(&mut self, mut sync: WorkspaceSync) {
         // The sync this one replaces held the open notes' documents.
         self.free_notes();
+        sync.set_progress_sink(self.progress_sink.clone());
+        sync.set_transfer_interrupt(self.yield_transfer.clone());
         self.has_entry = true;
         self.deleted = false;
         self.owner_cached = sync.may_set_up_again();
@@ -732,6 +756,7 @@ impl Folder {
         };
         self.connected(sync);
         self.last_error = None;
+        self.action_error = None;
         self.not_connected = false;
         Ok(())
     }
@@ -746,6 +771,7 @@ impl Folder {
         self.not_connected = false;
         self.account_lost = None;
         self.last_error = None;
+        self.action_error = None;
         self.on_account.clear();
         self.set_waiting_approvals(0, 0);
         self.reset_held = self
@@ -800,6 +826,7 @@ impl Folder {
         self.not_connected = false;
         self.account_lost = None;
         self.last_error = None;
+        self.action_error = None;
         Ok(())
     }
 
@@ -827,6 +854,15 @@ impl Folder {
     /// one waits by itself for something to do.
     pub(super) fn followed(&self) -> bool {
         self.followed
+    }
+
+    /// Whether the open workspace has catch-up or transfer work to start at
+    /// once, rather than waiting for the next idle tick.
+    pub(super) fn needs_round(&self) -> bool {
+        if self.reset_held || self.unreached.resting() || self.last_error.is_some() {
+            return false;
+        }
+        self.sync.as_ref().is_some_and(WorkspaceSync::needs_round)
     }
 
     /// A request of the account failed for its connection, so the realtime
@@ -914,8 +950,13 @@ impl Folder {
         };
         text.set_served(true);
         sync.follow_changes();
-        sync.set_upload_turn(UPLOAD_TURN);
         text.serve(sync);
+        let interactive = sync.text_active() || text.has_work();
+        sync.set_upload_turn(if interactive {
+            INTERACTIVE_UPLOAD_TURN
+        } else {
+            BULK_UPLOAD_TURN
+        });
         self.open_notes
             .set(sync.text_active(), long.is_some() && self.live.connected());
         // A note that couldn't enter text mode asks again 2 seconds on, so
@@ -939,11 +980,23 @@ impl Folder {
         } else {
             let live = &mut self.live;
             let events = &mut self.heard;
+            let yield_flag = self.yield_transfer.clone();
             let changes = async {
                 loop {
                     match events.as_mut() {
                         Some(events) => match events.recv().await {
-                            Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            Ok(event) => {
+                                if event.source != local_core::EventSource::Sync
+                                    && let Some(flag) = &yield_flag
+                                {
+                                    flag.store(true, Ordering::Relaxed);
+                                }
+                                wake.notify_one();
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                if let Some(flag) = &yield_flag {
+                                    flag.store(true, Ordering::Relaxed);
+                                }
                                 wake.notify_one();
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => {
@@ -1048,13 +1101,15 @@ impl Folder {
         }
     }
 
-    /// Carries out what you did in the section.
+    /// Carries out what you did in the section. Returns whether the action
+    /// succeeded.
     pub(super) async fn act(
         &mut self,
         action: FolderSyncAction,
         service: Option<&mut SyncService>,
         app_data: &Path,
-    ) {
+    ) -> bool {
+        self.action_error = None;
         let deleting = matches!(action, FolderSyncAction::DeleteSyncedCopy);
         let result = self.try_act(action, service, app_data).await;
         if let Err(error) = result {
@@ -1078,11 +1133,13 @@ impl Folder {
                             });
                     }
                 }
-                self.last_error = Some(delete_message(&error));
+                self.action_error = Some(delete_message(&error));
             } else {
-                self.last_error = Some(folder_message(&error));
+                self.action_error = Some(folder_message(&error));
             }
+            return false;
         }
+        true
     }
 
     async fn try_act(
@@ -1164,6 +1221,7 @@ impl Folder {
                     self.has_entry = true;
                     self.deleted = false;
                 }
+                self.live = Live::default();
                 self.last_error = None;
             }
             FolderSyncAction::DeleteSyncedCopy => {
@@ -1208,11 +1266,8 @@ impl Folder {
                     sync.set_paused(&mut registry, action == FolderSyncAction::Pause)?;
                     self.owner_cached = sync.may_set_up_again();
                 }
-                if action == FolderSyncAction::Resume
-                    && let (Some(sync), Some(service)) = (self.sync.as_mut(), service)
-                {
-                    Box::pin(sync.round(service, 0)).await?;
-                    self.owner_cached = sync.may_set_up_again();
+                if action == FolderSyncAction::Resume {
+                    self.last_error = None;
                 }
             }
             FolderSyncAction::Choose { rid, key } => {

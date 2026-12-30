@@ -134,7 +134,7 @@ pub trait System: Send + Sync {
     /// The language and region this computer formats dates and times for,
     /// as a BCP 47 tag such as `fr-CA`, when the system says.
     fn locale(&self) -> Option<String> {
-        sys_locale::get_locale()
+        cached_system_locale()
     }
 
     /// The devices speech records, transcribes and pastes with. The
@@ -276,5 +276,81 @@ pub fn move_to_system_trash(path: &Path) -> io::Result<()> {
     match local_core::os_trash() {
         Some(trash) => trash(path),
         None => Err(unavailable()),
+    }
+}
+
+/// How long the cached OS locale stays fresh before asking the system
+/// again, so per-frame UI rendering doesn't query OS locale APIs every frame.
+const LOCALE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
+struct LocaleCache {
+    cached: std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>,
+}
+
+impl LocaleCache {
+    const fn new() -> Self {
+        Self {
+            cached: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn get_or_refresh(
+        &self,
+        now: std::time::Instant,
+        fetch: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        let mut guard = self
+            .cached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, locale)) = guard.as_ref()
+            && now.duration_since(*at) < LOCALE_TTL
+        {
+            return locale.clone();
+        }
+        let locale = fetch();
+        *guard = Some((now, locale.clone()));
+        locale
+    }
+}
+
+fn cached_system_locale() -> Option<String> {
+    static CACHE: LocaleCache = LocaleCache::new();
+    CACHE.get_or_refresh(std::time::Instant::now(), sys_locale::get_locale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn locale_cache_reuses_value_within_ttl_and_refreshes_after() {
+        let cache = LocaleCache::new();
+        let t0 = Instant::now();
+        let calls = std::cell::Cell::new(0);
+        let fetch = |tag: &str| {
+            calls.set(calls.get() + 1);
+            Some(tag.to_owned())
+        };
+        assert_eq!(
+            cache.get_or_refresh(t0, || fetch("en-US")).as_deref(),
+            Some("en-US")
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            cache
+                .get_or_refresh(t0 + Duration::from_secs(2), || fetch("fr-CA"))
+                .as_deref(),
+            Some("en-US")
+        );
+        assert_eq!(calls.get(), 1, "still within TTL");
+        assert_eq!(
+            cache
+                .get_or_refresh(t0 + LOCALE_TTL, || fetch("fr-CA"))
+                .as_deref(),
+            Some("fr-CA")
+        );
+        assert_eq!(calls.get(), 2, "refreshed once TTL elapsed");
     }
 }
