@@ -2831,6 +2831,7 @@ fn over_plan_with_a_change() -> (tokio::runtime::Runtime, LiveAccount, OwnerApp)
         true,
     ));
     app.a.write("Later.md", b"# Later\n");
+    crate::sync_following::heard(&app.a, &["Later.md"]);
     wait_for_folder(&account, "the change waiting over plan", |s| {
         s.over_plan.is_some() && s.pending > 0
     });
@@ -2960,6 +2961,7 @@ fn the_account_rebuilds_rolled_back_kept_heads_and_syncs_on() {
     let (account, app) = owner_app_at(pair, &base);
     wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);
     app.a.write("After.md", b"# After the rollback\n");
+    crate::sync_following::heard(&app.a, &["After.md"]);
     let mut sync_b = app.sync_b;
     let mut desktop = app.desktop;
     let deadline = Instant::now() + Duration::from_secs(60);

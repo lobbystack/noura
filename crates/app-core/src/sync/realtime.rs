@@ -412,6 +412,7 @@ impl Live {
             }
             self.pull_due = Instant::now() + self.pull_every;
             let round = sync.round(service, 0).await?;
+            self.pull_due = Instant::now() + self.pull_every;
             self.note_moved(round.pushed + round.applied);
             return Ok(Step {
                 connected: self.channel.is_some(),
@@ -471,6 +472,7 @@ impl Live {
             None => {
                 self.pull_due = Instant::now() + self.pull_every;
                 let round = sync.round(service, 0).await?;
+                self.pull_due = Instant::now() + self.pull_every;
                 self.note_moved(round.pushed + round.applied);
                 Ok(Step {
                     connected: true,

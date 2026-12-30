@@ -477,11 +477,12 @@ impl WorkspaceSync {
         }
         // Reports that arrive during the walk stay for the next capture.
         self.finding.named.clear();
+        let walk_began = Instant::now();
         let listing = self.walk()?;
         self.finding.left_out = listing.skipped.clone();
         self.finding.offline = listing.offline.clone();
         let settled = self.finding.events.is_some() && self.finding.moving.is_empty();
-        self.finding.walked = settled.then(Instant::now);
+        self.finding.walked = settled.then_some(walk_began);
         self.hold_missing(&listing, every);
         self.keep_waiting();
         Ok((listing, false))
