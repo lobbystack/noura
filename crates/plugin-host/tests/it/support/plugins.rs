@@ -30,7 +30,7 @@ pub fn backend() -> Backend {
 
 /// A host on [`backend`] whose library is `library`.
 pub fn host(library: &Path) -> PluginHost {
-    host_with(library, Limits::default())
+    host_with(library, Limits::for_backend(backend()))
 }
 
 /// [`host`] with these limits.
@@ -105,7 +105,7 @@ pub fn running(
             workspace,
             ..Services::default()
         },
-        Limits::default(),
+        Limits::for_backend(backend()),
     )
 }
 
@@ -116,7 +116,13 @@ pub fn running_as(
     capabilities: &[&str],
     services: Services,
 ) -> (Arc<RunningPlugin>, [tempfile::TempDir; 2]) {
-    start(id, component, capabilities, services, Limits::default())
+    start(
+        id,
+        component,
+        capabilities,
+        services,
+        Limits::for_backend(backend()),
+    )
 }
 
 /// A plugin with the ID `id` installed from `component` and started with

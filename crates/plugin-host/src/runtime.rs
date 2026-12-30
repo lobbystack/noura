@@ -3,10 +3,12 @@
 //! deadlines, and the WASI interfaces the host never links. Trial S7
 //! measured these.
 
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use wasmtime::component::Component;
 use wasmtime::{Config, Engine, ResourceLimiter, Trap};
 
@@ -28,6 +30,19 @@ pub const MAX_MEMORIES: usize = 8;
 /// a call deadline fires.
 const EPOCH_TICK: Duration = Duration::from_millis(10);
 
+/// The most process-awake time a single ticker wake credits. Anything larger
+/// indicates OS sleep or mobile app suspension rather than real execution
+/// time, so clamping avoids an unbounded catch-up loop and stops suspended
+/// wall-clock time from killing healthy plugins on resume.
+const MAX_TICK_STEP: Duration = Duration::from_millis(50);
+
+/// Default call deadline for native Cranelift code.
+const CRANELIFT_CALL_DEADLINE: Duration = Duration::from_secs(1);
+
+/// Default call deadline for Pulley's bytecode interpreter.
+#[cfg(feature = "pulley")]
+const PULLEY_CALL_DEADLINE: Duration = Duration::from_secs(10);
+
 /// WASI interfaces the host never links. Plugins reach files and the network
 /// only through the host's own capability interfaces.
 const FORBIDDEN_IMPORTS: [&str; 3] = ["wasi:filesystem/", "wasi:sockets/", "wasi:http/"];
@@ -41,6 +56,21 @@ pub enum Backend {
     /// compiles. The host never runs native code it generated.
     #[cfg(feature = "pulley")]
     Pulley,
+}
+
+impl Backend {
+    /// The code generator this host runs on: Pulley on iOS and Android when
+    /// the `pulley` feature is enabled, and Cranelift on desktop.
+    pub fn default_for_host() -> Self {
+        #[cfg(all(feature = "pulley", any(target_os = "ios", target_os = "android")))]
+        {
+            Self::Pulley
+        }
+        #[cfg(not(all(feature = "pulley", any(target_os = "ios", target_os = "android"))))]
+        {
+            Self::Cranelift
+        }
+    }
 }
 
 /// What one plugin instance may use.
@@ -59,13 +89,26 @@ pub struct Limits {
     pub max_call_time: Duration,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
+impl Limits {
+    /// Default limits tuned for `backend`: 1 second per call on Cranelift's
+    /// native code, and 10 seconds on Pulley's bytecode interpreter.
+    pub fn for_backend(backend: Backend) -> Self {
+        let call_deadline = match backend {
+            Backend::Cranelift => CRANELIFT_CALL_DEADLINE,
+            #[cfg(feature = "pulley")]
+            Backend::Pulley => PULLEY_CALL_DEADLINE,
+        };
         Self {
             memory_bytes: 256 << 20,
-            call_deadline: Duration::from_secs(1),
+            call_deadline,
             max_call_time: Duration::from_secs(120),
         }
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self::for_backend(Backend::Cranelift)
     }
 }
 
@@ -271,35 +314,85 @@ impl ResourceLimiter for StoreLimiter {
     }
 }
 
-/// Advances the engine's epoch every tick until it is dropped.
+/// Process-awake clock shared by the epoch ticker and active plugin calls.
+///
+/// Each wake credits at most [`MAX_TICK_STEP`], which preserves accurate
+/// timing across OS timer granularity (such as Windows' 15.6 ms quantum) and
+/// brief scheduling delays while preventing long OS sleep or iOS background
+/// suspension from causing an unbounded catch-up loop or charging suspended
+/// wall-clock time against a call's deadline.
+pub(crate) struct TickerClock {
+    elapsed: Duration,
+    last_wake: Instant,
+    ticks: u64,
+}
+
+impl TickerClock {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            elapsed: Duration::ZERO,
+            last_wake: now,
+            ticks: 0,
+        }
+    }
+
+    /// Credit one ticker wake at `now` and return how many epoch ticks to
+    /// advance the engine by (bounded by `MAX_TICK_STEP / EPOCH_TICK`).
+    pub(crate) fn tick(&mut self, now: Instant) -> u64 {
+        let step = now
+            .saturating_duration_since(self.last_wake)
+            .min(MAX_TICK_STEP);
+        self.elapsed = self.elapsed.saturating_add(step);
+        self.last_wake = now;
+        let due =
+            u64::try_from(self.elapsed.as_nanos() / EPOCH_TICK.as_nanos()).unwrap_or(u64::MAX);
+        let delta = due.saturating_sub(self.ticks);
+        self.ticks = due;
+        delta
+    }
+
+    /// Monotonic process-awake reading at `now`.
+    pub(crate) fn now(&self, now: Instant) -> Duration {
+        let since_wake = now
+            .saturating_duration_since(self.last_wake)
+            .min(MAX_TICK_STEP);
+        self.elapsed.saturating_add(since_wake)
+    }
+}
+
+/// Advances the engine's epoch every tick until it is dropped, and provides
+/// a suspension-resilient elapsed clock for plugin call deadlines.
 pub(crate) struct EpochTicker {
     stop: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    clock: Arc<Mutex<TickerClock>>,
 }
 
 impl EpochTicker {
     pub(crate) fn start(engine: Engine) -> std::io::Result<Self> {
         let (stop, stopped) = mpsc::channel::<()>();
+        let clock = Arc::new(Mutex::new(TickerClock::new(Instant::now())));
+        let ticker_clock = Arc::clone(&clock);
         let thread = std::thread::Builder::new()
             .name("plugin-epochs".into())
             .spawn(move || {
-                // A busy machine can wake this thread late, so each pass
-                // catches up: a tick stands for 10 ms of real time, which
-                // deadlines count on.
-                let started = Instant::now();
-                let mut ticks = 0;
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(EPOCH_TICK) {
-                    let due = started.elapsed().as_nanos() / EPOCH_TICK.as_nanos();
-                    while ticks < due {
+                    let delta = ticker_clock.lock().tick(Instant::now());
+                    for _ in 0..delta {
                         engine.increment_epoch();
-                        ticks += 1;
                     }
                 }
             })?;
         Ok(Self {
             stop: Some(stop),
             thread: Some(thread),
+            clock,
         })
+    }
+
+    /// Process-awake time since this ticker started.
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.clock.lock().now(Instant::now())
     }
 }
 
@@ -377,5 +470,88 @@ mod tests {
 
         assert!(limiter.cap_hit);
         assert_eq!(limiter.memory_bytes + limiter.table_bytes, 2 * PAGE);
+    }
+
+    #[test]
+    fn limits_for_backend_uses_backend_appropriate_deadlines() {
+        let cranelift = Limits::for_backend(Backend::Cranelift);
+        assert_eq!(cranelift, Limits::default());
+        assert_eq!(cranelift.call_deadline, Duration::from_secs(1));
+        assert_eq!(cranelift.memory_bytes, 256 << 20);
+        assert_eq!(cranelift.max_call_time, Duration::from_secs(120));
+
+        #[cfg(feature = "pulley")]
+        {
+            let pulley = Limits::for_backend(Backend::Pulley);
+            assert_eq!(pulley.call_deadline, Duration::from_secs(10));
+            assert_eq!(pulley.memory_bytes, cranelift.memory_bytes);
+            assert_eq!(pulley.max_call_time, cranelift.max_call_time);
+        }
+    }
+
+    #[test]
+    fn ticker_clock_tracks_normal_and_coarse_timer_wakes_accurately() {
+        let origin = Instant::now();
+        let mut clock = TickerClock::new(origin);
+
+        // Normal 10 ms ticks advance one tick each.
+        let mut total_ticks = 0;
+        for i in 1..=10 {
+            let now = origin + Duration::from_millis(i * 10);
+            total_ticks += clock.tick(now);
+            assert_eq!(clock.now(now), Duration::from_millis(i * 10));
+        }
+        assert_eq!(total_ticks, 10);
+
+        // Coarse OS timer wakes (like Windows' 15.625 ms quantum) stay accurate
+        // without drifting behind real awake time.
+        let mut coarse = TickerClock::new(origin);
+        let mut coarse_ticks = 0;
+        for i in 1..=64 {
+            let now = origin + Duration::from_micros(i * 15_625);
+            coarse_ticks += coarse.tick(now);
+        }
+        // 64 * 15.625 ms = 1000 ms = 100 ticks.
+        assert_eq!(coarse_ticks, 100);
+        assert_eq!(
+            coarse.now(origin + Duration::from_secs(1)),
+            Duration::from_secs(1)
+        );
+    }
+
+    #[test]
+    fn ticker_clock_clamps_os_suspension_jumps_and_stays_monotonic() {
+        let origin = Instant::now();
+        let mut clock = TickerClock::new(origin);
+
+        let before_suspend = origin + Duration::from_millis(30);
+        assert_eq!(clock.tick(before_suspend), 3);
+        assert_eq!(clock.now(before_suspend), Duration::from_millis(30));
+
+        // Simulate a 30-minute OS suspension while the app is backgrounded.
+        let after_suspend = before_suspend + Duration::from_secs(1800);
+
+        // Reading the clock before the ticker thread wakes is still clamped.
+        let read_before_tick = clock.now(after_suspend);
+        assert_eq!(read_before_tick, Duration::from_millis(30) + MAX_TICK_STEP);
+
+        // The ticker wake advances by at most MAX_TICK_STEP / EPOCH_TICK ticks
+        // rather than spinning 180,000 times.
+        let delta_ticks = clock.tick(after_suspend);
+        assert_eq!(
+            delta_ticks,
+            u64::try_from(MAX_TICK_STEP.as_nanos() / EPOCH_TICK.as_nanos()).unwrap()
+        );
+        let read_after_tick = clock.now(after_suspend);
+        assert!(read_after_tick >= read_before_tick);
+        assert_eq!(read_after_tick, Duration::from_millis(30) + MAX_TICK_STEP);
+
+        // Subsequent normal ticks resume cleanly from the clamped point.
+        let resumed = after_suspend + Duration::from_millis(10);
+        assert_eq!(clock.tick(resumed), 1);
+        assert_eq!(
+            clock.now(resumed),
+            Duration::from_millis(40) + MAX_TICK_STEP
+        );
     }
 }
