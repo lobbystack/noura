@@ -162,6 +162,7 @@ impl<'ast> MdRender {
             atomic: true,
             interaction: None,
             far: false,
+            is_rtl_row: self.block_direction(node).is_rtl(),
         });
         self.bounds.wrap_lines.push(span.range);
         ui.ctx()
@@ -229,6 +230,7 @@ impl<'ast> MdRender {
     ) -> Layout {
         let children = children.touching(node_line);
         let mut layout = Layout::new(node_line);
+        layout.set_direction(self.block_direction(node));
         if let Some((pre_node, pre_children, _, post_children, post_node)) =
             self.split_range_among(node, children.iter().copied(), node_line)
         {

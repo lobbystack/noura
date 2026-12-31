@@ -29,6 +29,7 @@ struct Placed {
     width: f32,
     top: f32,
     bottom: f32,
+    is_rtl: bool,
 }
 
 /// One text run: a stretch of the note's text.
@@ -44,6 +45,8 @@ struct Run {
     rows: Option<(f32, f32)>,
     /// Whether the previous run continues the same visual row.
     continues_row: bool,
+    /// Writing direction reported to AccessKit for this run.
+    direction: accesskit::TextDirection,
 }
 
 /// A text run as AccessKit gets it, worked out once per text and layout.
@@ -169,13 +172,27 @@ impl MdRender {
                 value.to_bits().hash(&mut state);
             }
             fragment.atomic.hash(&mut state);
-            if let FragmentContent::Glyphs {
-                cluster_advances, ..
-            } = &fragment.content
-            {
-                for advance in cluster_advances {
-                    advance.to_bits().hash(&mut state);
+            fragment.is_rtl_row.hash(&mut state);
+            match &fragment.content {
+                FragmentContent::Glyphs {
+                    cluster_advances, ..
+                } => {
+                    for advance in cluster_advances {
+                        advance.to_bits().hash(&mut state);
+                    }
                 }
+                FragmentContent::BiDiRun {
+                    is_rtl, clusters, ..
+                } => {
+                    is_rtl.hash(&mut state);
+                    for c in clusters {
+                        c.offset.hash(&mut state);
+                        c.x.to_bits().hash(&mut state);
+                        c.w.to_bits().hash(&mut state);
+                        c.is_rtl.hash(&mut state);
+                    }
+                }
+                _ => {}
             }
         }
         state.finish()
@@ -203,9 +220,26 @@ impl MdRender {
                                 width: *advance,
                                 top,
                                 bottom,
+                                is_rtl: false,
                             },
                         );
                         x += advance;
+                    }
+                }
+                FragmentContent::BiDiRun { clusters, .. }
+                    if !fragment.atomic && !clusters.is_empty() =>
+                {
+                    for c in clusters {
+                        placed.insert(
+                            c.offset.0,
+                            Placed {
+                                x: fragment.rect.left() + c.x,
+                                width: c.w,
+                                top,
+                                bottom,
+                                is_rtl: c.is_rtl,
+                            },
+                        );
                     }
                 }
                 _ => {
@@ -222,6 +256,7 @@ impl MdRender {
                             width: if first { fragment.rect.width() } else { 0.0 },
                             top,
                             bottom,
+                            is_rtl: fragment.is_rtl_row,
                         });
                     }
                 }
@@ -267,6 +302,7 @@ impl MdRender {
             geometry: None,
             rows: None,
             continues_row: false,
+            direction: accesskit::TextDirection::LeftToRight,
         }
     }
 
@@ -326,15 +362,27 @@ impl MdRender {
             self.fragments
                 .partition_point(|fragment| fragment.source_range.start() < range.0),
         );
+        let line_dir = if line_start.is_some_and(|f| f.is_rtl_row) {
+            accesskit::TextDirection::RightToLeft
+        } else {
+            accesskit::TextDirection::LeftToRight
+        };
         let mut run = Run {
             bytes: segs.offset_to_byte(range.0).0..segs.offset_to_byte(range.0).0,
             char_starts: Vec::new(),
             geometry: Some(Vec::new()),
             rows: line_start.map(|fragment| (fragment.rect.top(), fragment.rect.bottom())),
             continues_row: false,
+            direction: line_dir,
         };
         let mut row_top: Option<f32> = None;
-        let mut end_x = line_start.map_or(0.0, |fragment| fragment.rect.left());
+        let mut end_x = line_start.map_or(0.0, |fragment| {
+            if fragment.is_rtl_row {
+                fragment.rect.right()
+            } else {
+                fragment.rect.left()
+            }
+        });
         // Characters that drew nothing yet, waiting for a position.
         let mut pending: Vec<usize> = Vec::new();
 
@@ -344,13 +392,20 @@ impl MdRender {
                 geometry.push((x, width));
             }
         }
-        fn split(runs: &mut Vec<Run>, run: &mut Run, at: usize, same_row: bool) {
+        fn split(
+            runs: &mut Vec<Run>,
+            run: &mut Run,
+            at: usize,
+            same_row: bool,
+            direction: accesskit::TextDirection,
+        ) {
             let next = Run {
                 bytes: at..at,
                 char_starts: Vec::new(),
                 geometry: Some(Vec::new()),
                 rows: None,
                 continues_row: same_row,
+                direction,
             };
             let mut done = std::mem::replace(run, next);
             done.bytes.end = at;
@@ -365,7 +420,7 @@ impl MdRender {
                     for pending_start in pending.drain(..) {
                         push(&mut run, pending_start, end_x, 0.0);
                     }
-                    split(runs, &mut run, start, true);
+                    split(runs, &mut run, start, true, line_dir);
                 }
                 pending.push(start);
                 continue;
@@ -373,17 +428,26 @@ impl MdRender {
             let first = pending.first().copied().unwrap_or(start);
             let new_row = row_top.is_some_and(|top| (top - place.top).abs() > 0.5);
             if new_row || run.char_starts.len() + pending.len() >= MAX_CHARS_PER_RUN {
-                split(runs, &mut run, first, !new_row);
+                split(runs, &mut run, first, !new_row, line_dir);
             }
             for pending_start in pending.drain(..) {
-                push(&mut run, pending_start, place.x, 0.0);
+                let pending_x = if place.is_rtl {
+                    place.x + place.width
+                } else {
+                    place.x
+                };
+                push(&mut run, pending_start, pending_x, 0.0);
             }
             push(&mut run, start, place.x, place.width);
             row_top = Some(place.top);
             run.rows = Some(run.rows.map_or((place.top, place.bottom), |(top, bottom)| {
                 (top.min(place.top), bottom.max(place.bottom))
             }));
-            end_x = place.x + place.width;
+            end_x = if place.is_rtl {
+                place.x
+            } else {
+                place.x + place.width
+            };
         }
         for pending_start in pending.drain(..) {
             push(&mut run, pending_start, end_x, 0.0);
@@ -424,7 +488,14 @@ fn run_node(run: Run, text: &str, index: usize, next_on_line: bool) -> RunNode {
 
     let geometry = match (&run.geometry, run.rows) {
         (Some(geometry), Some((top, bottom))) => {
-            let x0 = geometry.first().map_or(0.0, |(x, _)| *x);
+            // Use min x across all characters (not `first`) so RTL runs whose
+            // first logical character sits on the right report non-negative
+            // relative character positions.
+            let min_x = geometry
+                .iter()
+                .map(|(x, _)| *x)
+                .fold(f32::INFINITY, f32::min);
+            let x0 = if min_x.is_finite() { min_x } else { 0.0 };
             let x1 = geometry
                 .iter()
                 .map(|(x, width)| x + width)
@@ -454,7 +525,7 @@ fn run_node(run: Run, text: &str, index: usize, next_on_line: bool) -> RunNode {
 }
 
 fn fill_run(node: &mut accesskit::Node, run: &RunNode, text: &str, index: usize, id: Id) {
-    node.set_text_direction(accesskit::TextDirection::LeftToRight);
+    node.set_text_direction(run.run.direction);
     node.set_value(&text[run.run.bytes.clone()]);
     node.set_character_lengths(run.character_lengths.clone());
     if let Some(word_starts) = &run.word_starts {

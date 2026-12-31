@@ -19,6 +19,7 @@ mod large_note;
 mod math;
 mod obsidian_drawing;
 mod preview_parity;
+mod rtl;
 mod spelling;
 mod tables;
 mod text_size;

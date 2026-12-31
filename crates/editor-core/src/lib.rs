@@ -10,6 +10,7 @@
 
 pub mod ast;
 pub mod background;
+pub mod bidi;
 pub mod blocks;
 pub mod bounds;
 pub mod buffer;

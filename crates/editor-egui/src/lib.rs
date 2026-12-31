@@ -361,6 +361,10 @@ pub struct MdConfig {
     /// `false` when the app already holds a managed note's frontmatter
     /// separately.
     pub frontmatter: bool,
+    /// Explicit base writing direction (for managed notes whose frontmatter
+    /// holds `dir: rtl` / `dir: ltr`). Overrides frontmatter inside the text
+    /// and per-paragraph auto detection when `Some`.
+    pub direction: Option<editor_core::bidi::Direction>,
 }
 
 impl Default for MdConfig {
@@ -372,6 +376,7 @@ impl Default for MdConfig {
             label: "Note text".into(),
             mac_keys: None,
             frontmatter: true,
+            direction: None,
         }
     }
 }
@@ -636,11 +641,13 @@ impl Editor {
             label,
             mac_keys,
             frontmatter,
+            direction,
         } = config;
         let mut renderer = MdRender::new(ctx.clone(), md, &ext, readonly);
         renderer.interactive = true;
         renderer.mac_keys = mac_keys;
         renderer.doc.frontmatter = frontmatter;
+        renderer.doc.dir_override = direction;
         let phone_mode = false;
         let id_salt = Id::unique("noura_editor");
 
@@ -734,6 +741,17 @@ impl Editor {
         }
     }
 
+    /// Overrides the document's base writing direction, or clears the override
+    /// with `None` so frontmatter `dir:` or per-paragraph detection applies.
+    pub fn set_direction(&mut self, direction: Option<editor_core::bidi::Direction>) {
+        let renderer = &mut self.edit.renderer;
+        if renderer.doc.dir_override != direction {
+            renderer.doc.dir_override = direction;
+            renderer.layout_cache.clear();
+            renderer.bump_reveal_seq();
+        }
+    }
+
     /// The note's current text.
     pub fn text(&self) -> &str {
         self.edit.renderer.buffer.current.text()
@@ -784,12 +802,19 @@ impl Editor {
                             (text, color)
                         })
                         .unwrap_or_default(),
+                    FragmentContent::BiDiRun { text, .. } => {
+                        let color = fragment.style_stack.last().map(|style| style.format.color);
+                        (text.clone(), color)
+                    }
                     _ => (String::new(), None),
                 };
                 PaintedSpan {
                     source_range: fragment.source_range,
                     rect: fragment.rect,
-                    glyphs: matches!(fragment.content, FragmentContent::Glyphs { .. }),
+                    glyphs: matches!(
+                        fragment.content,
+                        FragmentContent::Glyphs { .. } | FragmentContent::BiDiRun { .. }
+                    ),
                     shown_as_written: !fragment.atomic,
                     text,
                     underlined: fragment

@@ -247,11 +247,12 @@ impl<'ast> MdRender {
                 .interaction
                 .filter(|_| opens)
                 .map(|(link, sense)| (salt(link), sense));
-            if let FragmentContent::Glyphs {
-                cluster_advances, ..
-            } = &mut fragment.content
-            {
-                cluster_advances.clear();
+            match &mut fragment.content {
+                FragmentContent::Glyphs {
+                    cluster_advances, ..
+                } => cluster_advances.clear(),
+                FragmentContent::BiDiRun { clusters, .. } => clusters.clear(),
+                _ => {}
             }
             self.fragments.push(fragment);
         }

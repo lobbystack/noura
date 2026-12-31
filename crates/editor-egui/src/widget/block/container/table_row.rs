@@ -132,13 +132,22 @@ impl<'ast> MdRender {
                 );
             }
 
-            // draw cell contents
-            let mut child_top_left = top_left;
-            for table_cell in node.children() {
+            // draw cell contents (mirrored right-to-left for RTL tables)
+            let table_rtl = node
+                .parent()
+                .is_some_and(|table| self.block_direction(table).is_rtl());
+            let cell_count = node.children().count();
+            for (child_idx, table_cell) in node.children().enumerate() {
+                let visual_idx = if table_rtl {
+                    cell_count.saturating_sub(1).saturating_sub(child_idx)
+                } else {
+                    child_idx
+                };
+                let child_top_left =
+                    Pos2::new(top_left.x + visual_idx as f32 * child_width, top_left.y);
                 self.show_table_cell(ui, table_cell, child_top_left);
                 let cell_rect = Rect::from_min_size(child_top_left, Vec2::new(child_width, height));
                 self.expose_table_cell(ui, table_cell, cell_rect, is_header_row);
-                child_top_left.x += child_width;
             }
         }
     }

@@ -17,6 +17,7 @@ rustc-hash.workspace = true
 regex.workspace = true
 ropey.workspace = true
 similar.workspace = true
+unicode-bidi.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

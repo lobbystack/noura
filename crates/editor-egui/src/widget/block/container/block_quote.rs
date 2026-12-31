@@ -46,11 +46,20 @@ impl<'ast> MdRender {
 
     pub fn show_block_quote(&mut self, ui: &mut Ui, node: &'ast AstNode<'ast>, mut top_left: Pos2) {
         let height = self.height(node);
+        let dir = self.block_direction(node);
+        let rtl = dir.is_rtl();
+        let outer_width = self.width(node);
+        let inner_width = (outer_width - self.layout.indent).max(0.0);
         let annotation_size = Vec2 {
             x: self.layout.indent,
             y: height,
         };
-        let annotation_space = Rect::from_min_size(top_left, annotation_size);
+        let annotation_origin = if rtl {
+            Pos2::new(top_left.x + inner_width, top_left.y)
+        } else {
+            top_left
+        };
+        let annotation_space = Rect::from_min_size(annotation_origin, annotation_size);
 
         // when revealed, the raw `>` prefix occupies this column instead
         if !self.reveal(node) {
@@ -58,7 +67,7 @@ impl<'ast> MdRender {
                 Some(callout) => {
                     // A callout draws on a tint of its color.
                     let color = self.callout_color(callout.family());
-                    let tint = Rect::from_min_size(top_left, Vec2::new(self.width(node), height));
+                    let tint = Rect::from_min_size(top_left, Vec2::new(outer_width, height));
                     self.block_bg_shapes.push(egui::Shape::rect_filled(
                         tint,
                         egui::CornerRadius::same(6),
@@ -75,8 +84,10 @@ impl<'ast> MdRender {
             );
         }
 
-        top_left.x += annotation_space.width();
-        let width = self.width(node);
+        if !rtl {
+            top_left.x += annotation_space.width();
+        }
+        let width = outer_width;
         let row_height = self.layout.row_height;
 
         let first_line_idx = self.node_first_line_idx(node);
@@ -92,12 +103,14 @@ impl<'ast> MdRender {
                     top_left.y += self.layout.block_spacing;
                 }
 
-                let result = self.compute_section_layout_new(
+                let mut layout = crate::widget::utils::wrap_layout::Layout::new(line_content);
+                layout.set_direction(dir);
+                layout.push_source(
                     line_content,
-                    width,
-                    row_height,
+                    &self.buffer[line_content],
                     self.text_format_syntax(),
                 );
+                let result = self.compute_layout_from(layout, width, row_height);
                 let h = result.height;
                 self.show_wrap_layout(ui, top_left, &result);
                 self.show_block_line_prefixes(ui, node, line, top_left, row_height);

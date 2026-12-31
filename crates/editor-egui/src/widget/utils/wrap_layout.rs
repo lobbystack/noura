@@ -276,11 +276,16 @@ pub struct Row {
     /// from row interior lands at the row's last visible offset,
     /// not at the shared boundary with the next row.
     pub source_range: (Grapheme, Grapheme),
+    /// Whether this row's paragraph base direction is right-to-left.
+    pub is_rtl: bool,
     /// Per-(InlineItem × row) fragments. One per Box, Glue, Pad
     /// that landed in this row's break window. Style scope events
     /// don't emit fragments; they update the running stack between
     /// fragments.
     pub fragments: Vec<Fragment>,
+    /// Pre-shaped whole-row buffers for RTL and mixed BiDi rows. Empty for
+    /// pure-LTR rows, whose fragments each own their own buffer.
+    pub shaped_buffers: Vec<ShapedRowBuffer>,
     /// Cursor-only positions for source bytes with no glyph
     /// representation (folded HTML inline alongside visible
     /// content, thematic-break interiors). Consumed by cursor /
@@ -288,11 +293,31 @@ pub struct Row {
     pub anchors: Vec<Anchor>,
 }
 
+/// A pre-shaped `glyphon::Buffer` covering part or all of a BiDi visual row.
+/// `rect` is shifted so `TextBufferArea` paints glyphs at `visual_rect`.
+#[derive(Clone, Debug)]
+pub struct ShapedRowBuffer {
+    pub rect: Rect,
+    pub visual_rect: Rect,
+    pub buffer: std::sync::Arc<std::sync::RwLock<glyphon::Buffer>>,
+}
+
+/// One grapheme's visual box inside a [`FragmentContent::BiDiRun`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BiDiCluster {
+    pub offset: Grapheme,
+    /// Horizontal offset from `fragment.rect.left()`.
+    pub x: f32,
+    pub w: f32,
+    pub is_rtl: bool,
+}
+
 /// Output of laying out one wrap unit. Coordinates are relative to
 /// the wrap unit's top-left.
 #[derive(Clone, Debug)]
 pub struct WrapUnitLayout {
     pub source_range: (Grapheme, Grapheme),
+    pub direction: editor_core::bidi::Direction,
     pub rows: Vec<Row>,
     pub height: f32,
     pub width: f32,
@@ -347,6 +372,8 @@ pub struct Fragment {
     /// Laid out beyond the band of rows around the viewport, at an
     /// estimated y: exact within its row, adjacent to no other row.
     pub far: bool,
+    /// Whether this fragment belongs to a row with an RTL base direction.
+    pub is_rtl_row: bool,
 }
 
 /// What a fragment renders.
@@ -360,6 +387,15 @@ pub enum FragmentContent {
     Glyphs {
         buffer: std::sync::Arc<std::sync::RwLock<glyphon::Buffer>>,
         cluster_advances: Vec<f32>,
+    },
+    /// Visual run inside a whole-row BiDi buffer owned by
+    /// [`Row::shaped_buffers`]. Stores exact per-grapheme visual boxes so
+    /// caret x, hit-testing, disjoint BiDi selection rects, decorations, and
+    /// AccessKit all work without duplicating glyph draw calls.
+    BiDiRun {
+        is_rtl: bool,
+        text: String,
+        clusters: Vec<BiDiCluster>,
     },
     /// No glyphs; the rect just paints bg from `style_stack`.
     /// Standalone Pad / wrap-break-glue / Break / Anchor fragments.
@@ -409,6 +445,8 @@ pub struct Layout {
     /// substitutes these to spaces too — cosmic-text never sees `\t`.
     /// Walker computes pixel-stop advance for each at shape time.
     tab_positions: Vec<usize>,
+    /// Paragraph base direction (auto-detected or overridden by frontmatter).
+    direction: editor_core::bidi::Direction,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -441,11 +479,28 @@ impl Layout {
             events: Vec::new(),
             source_range,
             tab_positions: Vec::new(),
+            direction: editor_core::bidi::Direction::Ltr,
         }
     }
 
     pub fn source_range(&self) -> (Grapheme, Grapheme) {
         self.source_range
+    }
+
+    pub fn direction(&self) -> editor_core::bidi::Direction {
+        self.direction
+    }
+
+    pub fn set_direction(&mut self, direction: editor_core::bidi::Direction) {
+        self.direction = direction;
+    }
+
+    pub(crate) fn visible_slice(&self, range: std::ops::Range<usize>) -> Option<&str> {
+        self.visible.get(range)
+    }
+
+    pub(crate) fn format_runs(&self) -> &[(usize, usize, Format)] {
+        &self.format_runs
     }
 
     /// Append a span of source text. Caller passes the slice
@@ -764,7 +819,7 @@ impl WrapKey {
                 FlowEvent::Close | FlowEvent::InteractionClose => {}
             }
         }
-        (layout.source_range, &layout.tab_positions).hash(&mut state);
+        (layout.source_range, &layout.tab_positions, layout.direction).hash(&mut state);
         (
             self.width,
             self.row_height,
@@ -934,12 +989,42 @@ impl MdRender {
                 ascent,
                 descent,
                 source_range,
+                is_rtl: layout.direction.is_rtl(),
                 fragments: Vec::new(),
+                shaped_buffers: Vec::new(),
                 anchors,
             }]
         } else {
             let breaks = greedy_break(&items, width, inline_pad);
-            build_rows(&breaks, &items, layout, row_height, row_spacing, inline_pad)
+            let bidi_ctx = self
+                .ctx
+                .data(|d| {
+                    let fs = d.get_temp::<std::sync::Arc<std::sync::Mutex<glyphon::FontSystem>>>(
+                        egui::Id::NULL,
+                    )?;
+                    let cache = d.get_temp::<std::sync::Arc<std::sync::Mutex<GlyphonCache>>>(
+                        egui::Id::NULL,
+                    )?;
+                    Some((fs, cache))
+                })
+                .map(|(fs, cache)| {
+                    (
+                        fs,
+                        cache,
+                        &self.buffer.current.segs,
+                        self.ctx.pixels_per_point(),
+                    )
+                });
+            build_rows_with_bidi(
+                &breaks,
+                &items,
+                layout,
+                width,
+                row_height,
+                row_spacing,
+                inline_pad,
+                bidi_ctx,
+            )
         };
         // Wrap unit height = stacked row glyph rects, no extra padding
         // for bg-styled rows. Per design, inline backgrounds contribute
@@ -954,6 +1039,7 @@ impl MdRender {
         };
         WrapUnitLayout {
             source_range,
+            direction: layout.direction,
             rows,
             height,
             width,
@@ -1349,7 +1435,9 @@ fn shape_chunk(
             // Emoji shape with the format's font like any other text; font
             // fallback finds a color emoji font when the embedding app
             // supplies one.
-            let tracking = if format.family == FontFamily::Mono {
+            let tracking = if format.family == FontFamily::Mono
+                || editor_core::bidi::contains_cursive_script(text)
+            {
                 0.0
             } else {
                 crate::style::tracking(row_height)
@@ -1497,7 +1585,7 @@ impl Layout {
 /// Find the `Format` covering `[lo, hi)` in `format_runs`. Returns
 /// the first run that overlaps; chunks straddle format boundaries
 /// because we added those as chunk edges already.
-fn format_for_range(
+pub(crate) fn format_for_range(
     format_runs: &[(usize, usize, Format)],
     lo: usize,
     hi: usize,
@@ -1511,7 +1599,7 @@ fn format_for_range(
     None
 }
 
-fn default_format() -> Format {
+pub(crate) fn default_format() -> Format {
     Format {
         family: FontFamily::Sans,
         bold: false,
@@ -1630,7 +1718,20 @@ fn source_range_for_visible(
     visible_lo: usize,
     visible_hi: usize,
 ) -> (Grapheme, Grapheme) {
-    let segs = &renderer.buffer.current.segs;
+    source_range_for_visible_with_segs(
+        &renderer.buffer.current.segs,
+        layout,
+        visible_lo,
+        visible_hi,
+    )
+}
+
+pub(crate) fn source_range_for_visible_with_segs(
+    segs: &editor_core::unicode_segs::UnicodeSegs,
+    layout: &Layout,
+    visible_lo: usize,
+    visible_hi: usize,
+) -> (Grapheme, Grapheme) {
     let mut lo = layout.source_range.end();
     let mut hi = layout.source_range.start();
     for seg in &layout.source_segments {
@@ -1698,7 +1799,7 @@ fn is_one_to_one_range(layout: &Layout, visible_lo: usize, visible_hi: usize) ->
 /// `text` cut into runs that take tracking and runs that don't: a grapheme
 /// that draws nothing, such as a control or format character or a lone
 /// combining mark, keeps its own zero width.
-fn tracked_spans(text: &str) -> Vec<(&str, bool)> {
+pub(crate) fn tracked_spans(text: &str) -> Vec<(&str, bool)> {
     use unicode_segmentation::UnicodeSegmentation as _;
     let mut spans: Vec<(&str, bool)> = Vec::new();
     let mut start = 0;
@@ -1745,7 +1846,7 @@ fn draws_nothing(c: char) -> bool {
         )
 }
 
-fn format_to_attrs(format: &Format) -> glyphon::AttrsOwned {
+pub(crate) fn format_to_attrs(format: &Format) -> glyphon::AttrsOwned {
     let color = {
         let [r, g, b, a] = format.color.to_array();
         glyphon::Color::rgba(r, g, b, a)
@@ -1930,7 +2031,9 @@ fn item_metrics(item: &InlineItem) -> Option<(f32, f32)> {
 /// The scope a fragment answers to: the innermost one that takes clicks, so a
 /// hover-only scope (a link's tip) never hides an enclosing click (a
 /// spoiler); else the innermost.
-fn active_interaction(stack: &[(egui::Id, egui::Sense)]) -> Option<(egui::Id, egui::Sense)> {
+pub(crate) fn active_interaction(
+    stack: &[(egui::Id, egui::Sense)],
+) -> Option<(egui::Id, egui::Sense)> {
     stack
         .iter()
         .rev()
@@ -1945,6 +2048,7 @@ fn active_interaction(stack: &[(egui::Id, egui::Sense)]) -> Option<(egui::Id, eg
 /// (last item of a row when a next row follows, if it's a Glue)
 /// renders as a zero-width fragment and is excluded from the row's
 /// `source_range`.
+#[allow(dead_code)]
 pub fn build_rows(
     breaks: &[usize],
     items: &[InlineItem],
@@ -1953,12 +2057,41 @@ pub fn build_rows(
     row_spacing: f32,
     inline_pad: f32,
 ) -> Vec<Row> {
+    build_rows_with_bidi(
+        breaks,
+        items,
+        layout,
+        f32::INFINITY,
+        row_height,
+        row_spacing,
+        inline_pad,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn build_rows_with_bidi(
+    breaks: &[usize],
+    items: &[InlineItem],
+    layout: &Layout,
+    width: f32,
+    row_height: f32,
+    row_spacing: f32,
+    inline_pad: f32,
+    bidi_ctx: Option<(
+        std::sync::Arc<std::sync::Mutex<glyphon::FontSystem>>,
+        std::sync::Arc<std::sync::Mutex<GlyphonCache>>,
+        &editor_core::unicode_segs::UnicodeSegs,
+        f32,
+    )>,
+) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::with_capacity(breaks.len().saturating_sub(1));
     let default_ascent = row_height * 0.8;
     let default_descent = row_height * 0.2;
     let mut style_stack: Vec<StyleInfo> = Vec::new();
     let mut interaction_stack: Vec<(egui::Id, egui::Sense)> = Vec::new();
     let mut y_top = 0.0f32;
+    let row_is_rtl = layout.direction.is_rtl();
 
     for win in breaks.windows(2) {
         let (start, end) = (win[0], win[1]);
@@ -1989,6 +2122,75 @@ pub fn build_rows(
         } else {
             None
         };
+
+        // Route RTL and mixed BiDi rows through whole-row rich-text shaping
+        // so Arabic/Persian cursive joining and UAX #9 reordering work across
+        // the entire line and across inline formatting spans.
+        if let Some((ref fs, ref cache, segs, ppi)) = bidi_ctx
+            && super::bidi_row::row_needs_bidi(layout.direction, &items[start..end], layout)
+        {
+            let bidi_row = super::bidi_row::build_bidi_row(
+                fs,
+                cache,
+                segs,
+                &items[start..end],
+                wrap_break_idx.map(|i| i - start),
+                layout,
+                width,
+                row_height,
+                inline_pad,
+                text_top,
+                text_bottom,
+                baseline,
+                ppi,
+                &mut style_stack,
+                &mut interaction_stack,
+            );
+            let mut src_lo = bidi_row.source_range.start();
+            let mut src_hi = bidi_row.source_range.end();
+            let mut anchors: Vec<Anchor> = Vec::new();
+            if let (Some(lo), Some(hi)) = (bidi_row.row_visible_lo, bidi_row.row_visible_hi) {
+                for seg in &layout.source_segments {
+                    if seg.visible.start != seg.visible.end {
+                        continue;
+                    }
+                    let v = seg.visible.start as u32;
+                    if v < lo || v > hi {
+                        continue;
+                    }
+                    let anchor_x = bidi_row
+                        .byte_x
+                        .iter()
+                        .find(|(b, _)| *b == v)
+                        .map(|(_, x)| *x)
+                        .unwrap_or(if row_is_rtl { width } else { 0.0 });
+                    src_lo = src_lo.min(seg.source.start());
+                    src_hi = src_hi.max(seg.source.end());
+                    anchors.push(Anchor {
+                        source_range: seg.source,
+                        x: anchor_x,
+                        y_top: text_top,
+                        height: text_bottom - text_top,
+                    });
+                }
+            }
+            if src_lo > src_hi {
+                src_lo = layout.source_range.start();
+                src_hi = layout.source_range.start();
+            }
+            rows.push(Row {
+                y_top,
+                ascent,
+                descent,
+                source_range: (src_lo, src_hi),
+                is_rtl: row_is_rtl,
+                fragments: bidi_row.fragments,
+                shaped_buffers: bidi_row.shaped_buffers,
+                anchors,
+            });
+            y_top += ascent + descent + row_spacing;
+            continue;
+        }
 
         let mut x = 0.0f32;
         let mut row_fragments: Vec<Fragment> = Vec::new();
@@ -2026,6 +2228,7 @@ pub fn build_rows(
                 atomic: false,
                 interaction: active_interaction(&interaction_stack),
                 far: false,
+                is_rtl_row: false,
             });
             x += inline_pad;
         }
@@ -2068,6 +2271,7 @@ pub fn build_rows(
                         atomic: *atomic,
                         interaction: active_interaction(&interaction_stack),
                         far: false,
+                        is_rtl_row: false,
                     });
                     x += advance;
                     byte_x.push((visible_byte_range.end, x));
@@ -2124,6 +2328,7 @@ pub fn build_rows(
                         atomic: false,
                         interaction: active_interaction(&interaction_stack),
                         far: false,
+                        is_rtl_row: false,
                     });
                     x += effective_advance;
                     byte_x.push((visible_byte_range.end, x));
@@ -2149,6 +2354,7 @@ pub fn build_rows(
                         atomic: false,
                         interaction: active_interaction(&interaction_stack),
                         far: false,
+                        is_rtl_row: false,
                     });
                     x += advance;
                 }
@@ -2173,6 +2379,7 @@ pub fn build_rows(
                         atomic: true,
                         interaction: active_interaction(&interaction_stack),
                         far: false,
+                        is_rtl_row: false,
                     });
                     x += spec.advance;
                 }
@@ -2200,6 +2407,7 @@ pub fn build_rows(
                         atomic: false,
                         interaction: active_interaction(&interaction_stack),
                         far: false,
+                        is_rtl_row: false,
                     });
                 }
                 InlineItem::StyleOpen(info) => style_stack.push(info.clone()),
@@ -2255,6 +2463,7 @@ pub fn build_rows(
                 atomic: false,
                 interaction: active_interaction(&interaction_stack),
                 far: false,
+                is_rtl_row: false,
             });
         }
 
@@ -2295,7 +2504,9 @@ pub fn build_rows(
             ascent,
             descent,
             source_range: (src_lo, src_hi),
+            is_rtl: false,
             fragments: row_fragments,
+            shaped_buffers: Vec::new(),
             anchors,
         });
         y_top += ascent + descent + row_spacing;
@@ -2393,6 +2604,22 @@ impl MdRender {
                     }
                 }
                 i = chain_end;
+            }
+
+            // Pass 1b: submit whole-row BiDi buffers once per row buffer.
+            for shaped in &row.shaped_buffers {
+                let visual_screen = shaped.visual_rect.translate(paint_top_left.to_vec2());
+                if !ui.clip_rect().intersects(visual_screen) {
+                    continue;
+                }
+                let paint_rect = shaped.rect.translate(paint_top_left.to_vec2());
+                self.text_areas.push(TextBufferArea::new(
+                    shaped.buffer.clone(),
+                    paint_rect,
+                    neutral_color,
+                    ui.ctx(),
+                    ui.clip_rect(),
+                ));
             }
 
             // Pass 2: per-fragment glyphs, decorations, and mirror-
@@ -2572,6 +2799,7 @@ impl MdRender {
                     atomic: true,
                     interaction: None,
                     far: false,
+                    is_rtl_row: row.is_rtl,
                 });
             }
 
@@ -2692,7 +2920,11 @@ impl<'a> Fragments<'a> {
     pub fn fragment_x(self, fragment: &Fragment, offset: Grapheme) -> f32 {
         if fragment.atomic {
             // Absolute midpoint offset of the range; offsets in the first
-            // half snap to the left edge, the rest to the right edge.
+            // half snap to the logical-start edge, the rest to logical-end.
+            let is_rtl = match &fragment.content {
+                FragmentContent::BiDiRun { is_rtl, .. } => *is_rtl,
+                _ => fragment.is_rtl_row && matches!(fragment.content, FragmentContent::Spacer),
+            };
             let mid = fragment.source_range.start().0
                 + (fragment
                     .source_range
@@ -2700,12 +2932,41 @@ impl<'a> Fragments<'a> {
                     .0
                     .saturating_sub(fragment.source_range.start().0))
                     / 2;
-            if offset.0 < mid {
+            let first_half = offset.0 < mid;
+            let pick_left = if is_rtl { !first_half } else { first_half };
+            if pick_left {
                 fragment.rect.min.x + fragment.content_inset.left
             } else {
                 fragment.rect.max.x - fragment.content_inset.right
             }
         } else {
+            if let FragmentContent::BiDiRun {
+                is_rtl, clusters, ..
+            } = &fragment.content
+                && !clusters.is_empty()
+            {
+                if let Some(c) = clusters.iter().find(|c| c.offset == offset) {
+                    let edge = if c.is_rtl { c.x + c.w } else { c.x };
+                    return fragment.rect.min.x + edge;
+                }
+                if offset >= fragment.source_range.end()
+                    && let Some(last) = clusters.iter().max_by_key(|c| c.offset)
+                {
+                    let edge = if last.is_rtl { last.x } else { last.x + last.w };
+                    return fragment.rect.min.x + edge;
+                }
+                // Fallback for offsets inside the range without an exact cluster.
+                let nearest = clusters
+                    .iter()
+                    .min_by_key(|c| c.offset.0.abs_diff(offset.0))
+                    .unwrap();
+                let edge = if *is_rtl {
+                    nearest.x + nearest.w
+                } else {
+                    nearest.x
+                };
+                return fragment.rect.min.x + edge;
+            }
             let into = offset.0.saturating_sub(fragment.source_range.start().0);
             if let FragmentContent::Glyphs {
                 cluster_advances, ..
@@ -2734,11 +2995,54 @@ impl<'a> Fragments<'a> {
     /// source_range.start / .end based on the midpoint rule.
     pub fn fragment_offset(self, fragment: &Fragment, x: f32) -> Grapheme {
         if fragment.atomic {
+            let is_rtl = matches!(
+                &fragment.content,
+                FragmentContent::BiDiRun { is_rtl: true, .. }
+            );
             let mid_x = (fragment.rect.min.x + fragment.rect.max.x) / 2.0;
-            return if x < mid_x {
+            let on_left = x < mid_x;
+            let pick_start = if is_rtl { !on_left } else { on_left };
+            return if pick_start {
                 fragment.source_range.start()
             } else {
                 fragment.source_range.end()
+            };
+        }
+        if let FragmentContent::BiDiRun { clusters, .. } = &fragment.content
+            && !clusters.is_empty()
+        {
+            let local_x = x - fragment.rect.min.x;
+            // Pick the visual cluster containing `local_x`, or the nearest one.
+            let chosen = clusters
+                .iter()
+                .find(|c| c.x <= local_x && local_x <= c.x + c.w)
+                .or_else(|| {
+                    clusters.iter().min_by(|a, b| {
+                        let da = if local_x < a.x {
+                            a.x - local_x
+                        } else {
+                            local_x - (a.x + a.w)
+                        };
+                        let db = if local_x < b.x {
+                            b.x - local_x
+                        } else {
+                            local_x - (b.x + b.w)
+                        };
+                        da.total_cmp(&db)
+                    })
+                })
+                .unwrap();
+            let mid = chosen.x + chosen.w * 0.5;
+            return if chosen.is_rtl {
+                if local_x >= mid {
+                    chosen.offset
+                } else {
+                    chosen.offset + 1
+                }
+            } else if local_x < mid {
+                chosen.offset
+            } else {
+                chosen.offset + 1
             };
         }
         if let FragmentContent::Glyphs {
@@ -2785,6 +3089,13 @@ impl MdRender {
 
     pub fn fragment_offset(&self, fragment: &Fragment, x: f32) -> Grapheme {
         Fragments(&self.fragments).fragment_offset(fragment, x)
+    }
+
+    /// Next caret offset for a horizontal arrow key on an RTL or mixed BiDi
+    /// row, or `None` on a pure-LTR row.
+    pub fn visual_horizontal_step(&self, offset: Grapheme, move_left: bool) -> Option<Grapheme> {
+        let last = self.buffer.current.segs.last_cursor_position();
+        super::bidi_row::visual_horizontal_step(&self.fragments, offset, last, move_left)
     }
 
     /// Allocate `ui.interact` for every fragment tagged with

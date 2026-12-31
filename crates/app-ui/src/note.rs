@@ -308,6 +308,8 @@ pub(crate) fn show(
         }
         app.take_note_sync(tab);
         app.take_note_reset(tab);
+    } else if let Some(session) = app.note(tab) {
+        note.editor.set_direction(session.text_direction());
     }
     // Links resolve from the note's path, so a renamed or moved note
     // resolves them from where it is now.
@@ -491,6 +493,7 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
                 ext: "txt".into(),
                 mac_keys: Some(mac_keys),
                 frontmatter: session.shows_whole_file(),
+                direction: session.text_direction(),
                 ..MdConfig::default()
             },
         );
@@ -499,6 +502,7 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
             toolbar: true,
             mac_keys: Some(mac_keys),
             frontmatter: session.shows_whole_file(),
+            direction: session.text_direction(),
             ..MdConfig::default()
         }
     };

@@ -64,6 +64,9 @@ pub struct Bounds {
     /// The frontmatter the note starts with, delimiters included, when it
     /// closes within the lookahead.
     pub frontmatter: Option<(Grapheme, Grapheme)>,
+
+    /// Explicit `dir: rtl` / `dir: ltr` from leading YAML frontmatter.
+    pub doc_direction: Option<crate::bidi::Direction>,
 }
 
 impl Bounds {
@@ -77,6 +80,7 @@ impl Bounds {
             && self.images == other.images
             && self.spans == other.spans
             && self.frontmatter == other.frontmatter
+            && self.doc_direction == other.doc_direction
     }
 }
 
@@ -91,6 +95,7 @@ impl Default for Bounds {
             images: Vec::default(),
             spans: Vec::default(),
             frontmatter: None,
+            doc_direction: None,
         }
     }
 }

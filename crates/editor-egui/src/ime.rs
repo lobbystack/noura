@@ -82,6 +82,18 @@ impl MdRender {
                         starts,
                     })
                 }
+                FragmentContent::BiDiRun { clusters, .. } if !clusters.is_empty() => {
+                    let mut logical = clusters.clone();
+                    logical.sort_by_key(|c| c.offset);
+                    let starts = logical
+                        .iter()
+                        .map(|c| fragment.rect.left() + if c.is_rtl { c.x + c.w } else { c.x })
+                        .collect();
+                    Some(MarkedPiece {
+                        rect: fragment.rect,
+                        starts,
+                    })
+                }
                 _ => None,
             })
             .collect()

@@ -178,6 +178,59 @@ impl<'ast> MdEdit {
                 modifiers,
                 ..
             } if matches!(key, Key::ArrowRight | Key::ArrowLeft | Key::Home | Key::End) => {
+                let is_arrow = matches!(key, Key::ArrowLeft | Key::ArrowRight);
+                let is_apple = cfg!(target_vendor = "apple");
+                let plain_char_arrow = is_arrow
+                    && !modifiers.mac_cmd
+                    && !modifiers.alt
+                    && !(is_apple && modifiers.command)
+                    && !(!is_apple && modifiers.ctrl);
+                if plain_char_arrow {
+                    let (anchor, caret) = self.renderer.buffer.current.selection;
+                    if let Some(next) = self
+                        .renderer
+                        .visual_horizontal_step(caret, key == Key::ArrowLeft)
+                    {
+                        let region = if modifiers.shift {
+                            Region::BetweenLocations {
+                                start: crate::input::Location::Grapheme(anchor),
+                                end: crate::input::Location::Grapheme(next),
+                            }
+                        } else if anchor != caret {
+                            // Collapsing a selection with Left/Right lands on the
+                            // visual edge in the travel direction.
+                            let view = crate::widget::utils::wrap_layout::Fragments(
+                                &self.renderer.fragments,
+                            );
+                            let x_a = view
+                                .fragment_at_offset(anchor)
+                                .map(|f| view.fragment_x(f, anchor));
+                            let x_c = view
+                                .fragment_at_offset(caret)
+                                .map(|f| view.fragment_x(f, caret));
+                            let edge = match (x_a, x_c) {
+                                (Some(xa), Some(xc)) => {
+                                    if (key == Key::ArrowLeft) == (xa < xc) {
+                                        anchor
+                                    } else {
+                                        caret
+                                    }
+                                }
+                                _ => {
+                                    if key == Key::ArrowLeft {
+                                        anchor.min(caret)
+                                    } else {
+                                        anchor.max(caret)
+                                    }
+                                }
+                            };
+                            Region::Location(crate::input::Location::Grapheme(edge))
+                        } else {
+                            Region::Location(crate::input::Location::Grapheme(next))
+                        };
+                        return Some(Event::Select { region });
+                    }
+                }
                 Some(Event::Select {
                     region: Region::ToAdvance {
                         advance: if matches!(key, Key::Home | Key::End) {

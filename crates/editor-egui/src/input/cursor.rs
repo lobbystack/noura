@@ -339,6 +339,24 @@ impl MdRender {
             {
                 continue;
             }
+            if let crate::widget::utils::wrap_layout::FragmentContent::BiDiRun { clusters, .. } =
+                &frag.content
+                && !frag.atomic
+                && !clusters.is_empty()
+            {
+                for c in clusters {
+                    if c.offset >= range.start() && c.offset < range.end() {
+                        let rect = Rect::from_min_max(
+                            Pos2::new(frag.rect.left() + c.x, frag.rect.min.y),
+                            Pos2::new(frag.rect.left() + c.x + c.w, frag.rect.max.y),
+                        );
+                        if rect.area() > 0.001 {
+                            result.push(rect);
+                        }
+                    }
+                }
+                continue;
+            }
             let mut rect = frag.rect;
             // Recompute an edge only when the selection endpoint falls
             // *strictly inside* the fragment. At `==` the fragment's own edge
@@ -375,10 +393,23 @@ impl MdRender {
                 if let Some(frag) = self.fragment_at_offset(newline) {
                     let x = self.fragment_x(frag, newline);
                     let (top, bot) = (frag.rect.min.y, frag.rect.max.y);
-                    // Extend the row's content rect rightward into the slab so
-                    // the newline flows out of the row's highlight as one
+                    // Extend the row's content rect toward the line's visual end
+                    // so the newline flows out of the row's highlight as one
                     // rounded shape, rather than a separate notched rect.
-                    if let Some(r) = result.iter_mut().find(|r| {
+                    if frag.is_rtl_row {
+                        if let Some(r) = result.iter_mut().find(|r| {
+                            (r.top() - top).abs() < 0.001
+                                && (r.bottom() - bot).abs() < 0.001
+                                && (r.left() - x).abs() < 0.5
+                        }) {
+                            r.min.x = r.min.x.min(x - slab_w);
+                        } else {
+                            result.push(Rect::from_min_max(
+                                Pos2::new(x - slab_w, top),
+                                Pos2::new(x, bot),
+                            ));
+                        }
+                    } else if let Some(r) = result.iter_mut().find(|r| {
                         (r.top() - top).abs() < 0.001
                             && (r.bottom() - bot).abs() < 0.001
                             && (r.right() - x).abs() < 0.5
