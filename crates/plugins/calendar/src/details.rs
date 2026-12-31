@@ -12,8 +12,7 @@ use jiff::{
     civil::{Date, Time},
 };
 use plugin_sdk::{
-    Color, EditableStyle, Error, Value, View,
-    controls as ui_controls,
+    Color, EditableStyle, Error, Value, View, controls as ui_controls,
     locale::{self, Lang},
     navigation,
     objects::{self, Changes, NewObject, Object},
@@ -582,8 +581,7 @@ fn event_details(
     );
     if let Some(repeating) = repeating(now, entry) {
         let raw_reminder = entry.properties.get("reminder").and_then(Json::as_str);
-        let active_reminder =
-            Reminder::resolve(raw_reminder, ReminderKind::Event, &repeating.date);
+        let active_reminder = Reminder::resolve(raw_reminder, ReminderKind::Event, &repeating.date);
         reminder::picker(view, popover, REMINDER, active_reminder, &repeating.date);
 
         let name = |name: &str| format!("{REPEAT}{name}");

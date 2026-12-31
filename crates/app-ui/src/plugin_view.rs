@@ -1035,7 +1035,10 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             && nodes[index + 1..]
                 .iter()
                 .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
-        if kit.view.is_some_and(|view| view.is_attached_panel(&nodes[index].id)) {
+        if kit
+            .view
+            .is_some_and(|view| view.is_attached_panel(&nodes[index].id))
+        {
             index += 1;
             continue;
         }
@@ -1249,7 +1252,10 @@ fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     ui.push_id(&node.id, |ui| match &node.kind {
         ViewKind::Panel { label } => {
-            if kit.view.is_some_and(|view| view.is_attached_panel(&node.id)) {
+            if kit
+                .view
+                .is_some_and(|view| view.is_attached_panel(&node.id))
+            {
                 return;
             }
             if kit.view.is_some_and(|view| view.is_pill_strip(&node.id)) {

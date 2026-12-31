@@ -865,9 +865,11 @@ impl WorkspaceSync {
         let Ok(b_body) = self.content_body(&rid, &b.key, contents) else {
             return Ok(false);
         };
-        let (Some(base_bytes), Some(a_bytes), Some(b_bytes)) =
-            (read_bytes(base_body), read_bytes(a_body), read_bytes(b_body))
-        else {
+        let (Some(base_bytes), Some(a_bytes), Some(b_bytes)) = (
+            read_bytes(base_body),
+            read_bytes(a_body),
+            read_bytes(b_body),
+        ) else {
             return Ok(false);
         };
         let (

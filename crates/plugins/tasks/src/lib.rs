@@ -326,26 +326,16 @@ impl Plugin for Tasks {
 
 /// Device-scoped Tasks reminders switch (defaults to on).
 fn reminders_enabled() -> bool {
-    let Ok(Some(raw)) = config::load(ConfigScope::Device) else {
-        return true;
-    };
-    let Ok(value) = serde_json::from_str::<Json>(&raw) else {
-        return true;
-    };
-    value
-        .get("reminders")
-        .and_then(Json::as_bool)
+    config::load_object(ConfigScope::Device)
+        .ok()
+        .and_then(|map| map.get("reminders").and_then(Json::as_bool))
         .unwrap_or(true)
 }
 
 fn set_reminders_enabled(on: bool) {
-    let mut map = config::load(ConfigScope::Device)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Json>>(&raw).ok())
-        .unwrap_or_default();
-    map.insert("reminders".to_owned(), json!(on));
-    let _ = config::save(ConfigScope::Device, &Json::Object(map).to_string());
+    let _ = config::update(ConfigScope::Device, |map| {
+        map.insert("reminders".to_owned(), json!(on));
+    });
 }
 
 fn upcoming_task_reminders(from: &str, to: &str) -> Vec<HostReminder> {
@@ -408,7 +398,13 @@ fn handle_reminder_action(id: &str, object: &str, action: Option<&str>) {
     match action {
         Some("done") => {
             if let Ok(found) = objects::get(object) {
-                let _ = repeat::act(id, &found.revision, Ask::Status("done"));
+                let props = repeat::properties(&found);
+                let target = if repeat::stands(&props).is_some() {
+                    id
+                } else {
+                    object
+                };
+                let _ = repeat::act(target, &found.revision, Ask::Status("done"));
             }
         }
         None => {
@@ -662,13 +658,8 @@ fn page() -> Vec<Node> {
         for task in tasks {
             let (detail, overdue) = detail(task, &now, projects, in_project);
             let row_id = task.row();
-            let item = view.checkbox_item(
-                list,
-                &row_id,
-                &task.title,
-                detail.as_deref(),
-                task.done(),
-            );
+            let item =
+                view.checkbox_item(list, &row_id, &task.title, detail.as_deref(), task.done());
             if task.stands.is_some() {
                 ui_controls::set_item_icon(&row_id, ItemIcon::Repeat);
             }

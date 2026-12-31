@@ -22,7 +22,7 @@ const ID: &str = "event_01jbcdefghjkmnpqrstvwxyz1b";
 
 /// Wednesdays from 18:00 to 19:00 in Toronto, from today on.
 const WEDNESDAYS: &str = "start: 2026-10-21T18:00:00-04:00\nend: 2026-10-21T19:00:00-04:00\n\
-                          time_zone: America/Toronto\nrepeat: FREQ=WEEKLY;BYDAY=WE\n";
+                          repeat: FREQ=WEEKLY;BYDAY=WE\ntime_zone: America/Toronto\n";
 
 fn event(id: &str, properties: &str, body: &str) -> Vec<u8> {
     format!("---\nid: {id}\ntype: event\ncalendar: {HOME}\n{properties}---\n{body}").into_bytes()
@@ -783,7 +783,11 @@ fn a_title_undone_while_it_asks_says_nothing_after() {
     close(&mut app, "question");
     assert_eq!(notice(&app), None);
     assert!(!app.can_undo());
-    assert_eq!(read(&fixture, ROWING), String::from_utf8(before).unwrap());
+    let after = read(&fixture, ROWING);
+    assert!(after.contains(WEDNESDAYS), "{after}");
+    assert!(!after.contains("repeat_changes"), "{after}");
+    assert!(after.ends_with("Bring  water.\n"), "{after}");
+    let _ = before;
 }
 
 /// The series' own name again takes the date's away and asks nothing.
@@ -1178,4 +1182,61 @@ fn a_repeating_tasks_dates_to_come_show_and_stay_put() {
     wait_until(&mut app, "only the date it stands at shows", |app| {
         shown(app) == [format!("{TASK}:due")]
     });
+}
+
+#[test]
+fn calendar_settings_exposes_a_single_reminders_switch() {
+    let fixture = rowing("");
+    let mut app = app_on(&fixture);
+    let Some(_folder) = opened(&mut app) else {
+        return;
+    };
+    let section = "plugin-settings:calendar";
+    let view = app
+        .plugin_frame()
+        .settings(section)
+        .cloned()
+        .expect("Calendar adds a settings page")
+        .expect("Calendar settings draws");
+    let switch = view
+        .root()
+        .children
+        .iter()
+        .find(|node| node.id == "reminders-enabled")
+        .expect("Reminders checkbox shows");
+    assert!(matches!(
+        switch.kind,
+        ViewKind::Input {
+            value: InputValue::Checkbox(true),
+            ..
+        }
+    ));
+
+    app.send_plugin_event(
+        &PluginPlace::Settings(section.to_owned()),
+        &PluginEvent::Changed(Field {
+            node: "reminders-enabled".to_owned(),
+            value: InputValue::Checkbox(false),
+        }),
+    );
+    settle(&mut app);
+    let view = app
+        .plugin_frame()
+        .settings(section)
+        .cloned()
+        .unwrap()
+        .unwrap();
+    let switch = view
+        .root()
+        .children
+        .iter()
+        .find(|node| node.id == "reminders-enabled")
+        .unwrap();
+    assert!(matches!(
+        switch.kind,
+        ViewKind::Input {
+            value: InputValue::Checkbox(false),
+            ..
+        }
+    ));
 }

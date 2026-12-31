@@ -649,10 +649,14 @@ fn chip_with_marks(
     let extra = if marks.is_empty() {
         0.0
     } else {
-        6.0 + marks.len() as f32 * CHIP_MARK + (marks.len().saturating_sub(1)) as f32 * CHIP_MARK_GAP
+        6.0 + marks.len() as f32 * CHIP_MARK
+            + (marks.len().saturating_sub(1)) as f32 * CHIP_MARK_GAP
     };
     let trail = if caret { 16.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + extra + trail + 8.0, CHIP_HEIGHT);
+    let size = vec2(
+        8.0 + lead + galley.size().x + extra + trail + 8.0,
+        CHIP_HEIGHT,
+    );
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -845,7 +849,10 @@ fn date_control_with(
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
     let words = chosen.map(|day| {
         let base = date_words(day, today, &names, lang);
-        match style.and_then(|s| s.detail.as_deref()).filter(|d| !d.is_empty()) {
+        match style
+            .and_then(|s| s.detail.as_deref())
+            .filter(|d| !d.is_empty())
+        {
             Some(detail) => format!("{base}, {detail}"),
             None => base,
         }
@@ -896,6 +903,7 @@ fn date_control_with(
     } else {
         7.0 * CELL.x
     };
+    let mut close_requested = false;
     let shown_popup = Popup::from_response(&response)
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
@@ -984,7 +992,7 @@ fn date_control_with(
                             .size(Size::Sm);
                         if clear.show(ui).clicked() {
                             picked = Some(None);
-                            open = false;
+                            close_requested = true;
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -992,7 +1000,7 @@ fn date_control_with(
                             .variant(Variant::Secondary)
                             .size(Size::Sm);
                         if done.show(ui).clicked() {
-                            open = false;
+                            close_requested = true;
                         }
                     });
                 });
@@ -1005,6 +1013,9 @@ fn date_control_with(
                 }
             }
         });
+    if close_requested {
+        open = false;
+    }
     if let Some(inner) = shown_popup {
         popup_rect = inner.response.rect;
     }
@@ -1066,14 +1077,30 @@ fn attached_popover_body(ui: &mut Ui, panel: &ViewNode, kit: &mut Kit) {
                     let second = &panel.children[index + 1];
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_4;
-                        draw_picker_inner(ui, child, label, (options, chosen.as_deref()), false, false, kit);
+                        draw_picker_inner(
+                            ui,
+                            child,
+                            label,
+                            (options, chosen.as_deref()),
+                            false,
+                            false,
+                            kit,
+                        );
                         if let ViewKind::Picker {
                             label: l2,
                             options: o2,
                             chosen: c2,
                         } = &second.kind
                         {
-                            draw_picker_inner(ui, second, l2, (o2, c2.as_deref()), false, false, kit);
+                            draw_picker_inner(
+                                ui,
+                                second,
+                                l2,
+                                (o2, c2.as_deref()),
+                                false,
+                                false,
+                                kit,
+                            );
                         }
                     });
                     index += 2;
@@ -1084,10 +1111,8 @@ fn attached_popover_body(ui: &mut Ui, panel: &ViewNode, kit: &mut Kit) {
                     if let Some(icon) = style.as_ref().and_then(|s| s.icon) {
                         let (icon_rect, _) =
                             ui.allocate_exact_size(vec2(ICON_SMALL, CHIP_HEIGHT), Sense::hover());
-                        let square = Rect::from_center_size(
-                            icon_rect.center(),
-                            Vec2::splat(ICON_SMALL),
-                        );
+                        let square =
+                            Rect::from_center_size(icon_rect.center(), Vec2::splat(ICON_SMALL));
                         icons::paint(
                             ui.painter(),
                             chip_icon(icon),
@@ -1488,7 +1513,12 @@ fn draw_picker_inner(
         .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)))
         .or_else(|| {
             (!suppress_lead_icon)
-                .then(|| chip_style.as_ref().and_then(|s| s.icon).map(|i| Mark::Icon(chip_icon(i))))
+                .then(|| {
+                    chip_style
+                        .as_ref()
+                        .and_then(|s| s.icon)
+                        .map(|i| Mark::Icon(chip_icon(i)))
+                })
                 .flatten()
         });
     let marks: Vec<icons::Icon> = chip_style
@@ -1533,6 +1563,7 @@ fn draw_picker_inner(
     } else {
         PopupCloseBehavior::CloseOnClickOutside
     };
+    let mut close_requested = false;
     let shown_popup = Popup::from_response(&response)
         .id(id.with("menu"))
         .kind(if has_attached {
@@ -1592,11 +1623,14 @@ fn draw_picker_inner(
                         .variant(Variant::Secondary)
                         .size(Size::Sm);
                     if done.show(ui).clicked() {
-                        open = false;
+                        close_requested = true;
                     }
                 });
             }
         });
+    if close_requested {
+        open = false;
+    }
     if let Some(inner) = shown_popup {
         popup_rect = inner.response.rect;
     }

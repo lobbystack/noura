@@ -380,3 +380,162 @@ async fn a_link_rewrite_and_a_remote_edit_of_one_file_conflict_like_two_edits() 
     assert_eq!(sync_a.status().conflicts, 1);
     assert_eq!(sync_b.status().conflicts, 1);
 }
+
+/// Two devices completing the same repeating task offline merge property by
+/// property without creating a conflict, keeping edits made to other
+/// properties and the body.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_devices_completing_a_repeating_task_merge_without_conflict() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    let base = b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0a\ntype: task\nstatus: todo\npriority: medium\ndue: 2026-12-21\nrepeat: FREQ=WEEKLY;BYDAY=MO\n---\nWater the plants.\n";
+    a.write("tasks/Water.md", base);
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+    assert_eq!(b.files()["tasks/Water.md"], base);
+
+    // Device A completes the 2026-12-21 occurrence offline.
+    a.write(
+        "tasks/Water.md",
+        b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0a\ntype: task\nstatus: todo\npriority: medium\ndue: 2026-12-28\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2026-12-21 done 2026-12-21T10:00:00Z\n---\nWater the plants.\n",
+    );
+    // Device B also completes 2026-12-21 offline, raises priority, and edits the body.
+    b.write(
+        "tasks/Water.md",
+        b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0a\ntype: task\nstatus: todo\npriority: high\ndue: 2026-12-28\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2026-12-21 done 2026-12-21T10:05:00Z\n---\nWater the plants and ferns.\n",
+    );
+
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+
+    assert_eq!(sync_a.status().conflicts, 0);
+    assert_eq!(sync_b.status().conflicts, 0);
+    assert_eq!(a.files()["tasks/Water.md"], b.files()["tasks/Water.md"]);
+    let merged = String::from_utf8(a.files()["tasks/Water.md"].clone()).unwrap();
+    assert!(merged.contains("due: 2026-12-28"), "{merged}");
+    assert!(merged.contains("priority: high"), "{merged}");
+    assert_eq!(
+        merged.matches("2026-12-21 done").count(),
+        1,
+        "completion logged once: {merged}"
+    );
+    assert!(
+        merged.ends_with("Water the plants and ferns.\n"),
+        "{merged}"
+    );
+}
+
+/// Separate exception and occurrence edits to a repeating event on two
+/// offline devices combine without conflict.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repeating_event_exceptions_and_changes_merge_across_devices() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    let base = b"---\nid: event_01jbcdefghjkmnpqrstvwxyz1b\ntype: event\ncalendar: calendar_01jbcdefghjkmnpqrstvwxyz0b\nstart: 2026-10-21T18:00:00-04:00\nend: 2026-10-21T19:00:00-04:00\nrepeat: FREQ=WEEKLY;BYDAY=WE\ntime_zone: America/Toronto\n---\nBring water.\n";
+    a.write("Events/Rowing.md", base);
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+
+    a.write(
+        "Events/Rowing.md",
+        b"---\nid: event_01jbcdefghjkmnpqrstvwxyz1b\ntype: event\ncalendar: calendar_01jbcdefghjkmnpqrstvwxyz0b\nstart: 2026-10-21T18:00:00-04:00\nend: 2026-10-21T19:00:00-04:00\nrepeat: FREQ=WEEKLY;BYDAY=WE\nrepeat_except:\n- 2026-10-28\ntime_zone: America/Toronto\n---\nBring water.\n",
+    );
+    b.write(
+        "Events/Rowing.md",
+        b"---\nid: event_01jbcdefghjkmnpqrstvwxyz1b\ntype: event\ncalendar: calendar_01jbcdefghjkmnpqrstvwxyz0b\nstart: 2026-10-21T18:00:00-04:00\nend: 2026-10-21T19:00:00-04:00\nrepeat: FREQ=WEEKLY;BYDAY=WE\nrepeat_changes:\n- date: 2026-11-04\n  title: Regatta\ntime_zone: America/Toronto\n---\nBring water.\n",
+    );
+
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+
+    assert_eq!(sync_a.status().conflicts, 0);
+    assert_eq!(sync_b.status().conflicts, 0);
+    assert_eq!(a.files()["Events/Rowing.md"], b.files()["Events/Rowing.md"]);
+    let merged = String::from_utf8(a.files()["Events/Rowing.md"].clone()).unwrap();
+    assert!(merged.contains("2026-10-28"), "{merged}");
+    assert!(merged.contains("Regatta"), "{merged}");
+}
+
+/// Completing a repeating task on one device while manually moving its due
+/// date on another device still surfaces as a conflict for a person to choose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_completion_and_a_manual_reschedule_still_surface_a_conflict() {
+    let Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = pair().await;
+    let base = b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0c\ntype: task\nstatus: todo\ndue: 2026-12-21\nrepeat: FREQ=WEEKLY;BYDAY=MO\n---\n";
+    a.write("tasks/Rent.md", base);
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+
+    // Device A completes the occurrence; device B manually reschedules it.
+    a.write(
+        "tasks/Rent.md",
+        b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0c\ntype: task\nstatus: todo\ndue: 2026-12-28\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2026-12-21 done 2026-12-21T10:00:00Z\n---\n",
+    );
+    b.write(
+        "tasks/Rent.md",
+        b"---\nid: task_01jbcdefghjkmnpqrstvwxyz0c\ntype: task\nstatus: todo\ndue: 2026-12-24\nrepeat: FREQ=WEEKLY;BYDAY=MO\n---\n",
+    );
+
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("b round");
+    sync_a.round(&mut service, 0).await.expect("a round");
+
+    assert_eq!(sync_a.status().conflicts, 1);
+    assert_eq!(sync_b.status().conflicts, 1);
+}

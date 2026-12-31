@@ -1674,8 +1674,14 @@ fn the_repeat_menu_is_wide_enough_for_its_longest_rule() {
     });
     harness
         .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Due date"))
+        .expect("the details show the unified Schedule chip")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_all_by_role(Role::Button)
         .find(|button| button.accesskit_node().label().as_deref() == Some("Repeat"))
-        .expect("the details show Repeat")
+        .expect("the schedule popover shows Repeat")
         .click();
     settle(&mut harness);
     let mut rules = 0;
@@ -1953,4 +1959,158 @@ fn a_task_moved_to_the_trash_from_its_menu_comes_back() {
         assert_eq!(file(&folder, path), before);
     }
     wait_until(harness, |harness| task_list(harness) == [row]);
+}
+
+#[test]
+fn the_ticktick_schedule_popover_holds_time_reminder_and_custom_repeat_without_a_card_box() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path).replacen(
+        "status:",
+        "repeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2019-12-30 done 2019-12-30T14:00:00Z\nstatus:",
+        1,
+    );
+    std::fs::write(folder.join(path), text).unwrap();
+    harness.set_size(egui::vec2(1200.0, 900.0));
+    click_view(&harness, "Views", "All");
+
+    // Repeating rows carry the subtle repeat marker in AccessKit.
+    let repeating_label = "Water the beds, Jan 6, 2020, Repeats";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, repeating_label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, repeating_label)
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Water the beds")
+    });
+
+    // No inline card box or standalone Repeat control in the details pane.
+    assert!(
+        harness.query_all_by_role(Role::Button).all(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            != Some("Repeat")),
+        "Repeat belongs inside the Schedule popover, not inline in details"
+    );
+    // Past occurrences section is titled History, not Past dates.
+    assert!(
+        harness.query_all_by_role(Role::Button).any(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            == Some("History")),
+        "past occurrences section should be named History"
+    );
+    assert!(
+        harness.query_all_by_role(Role::Button).all(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            != Some("Past dates")),
+    );
+
+    // Open the unified Schedule popover from the Due date chip.
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Due date"))
+        .expect("the details show the unified Schedule chip")
+        .click();
+    settle(&mut harness);
+
+    for control in [
+        "Today",
+        "Tomorrow",
+        "Next week",
+        "Time",
+        "Reminder",
+        "Repeat",
+        "Clear",
+        "Done",
+    ] {
+        assert!(
+            harness.query_all_by_role(Role::Button).any(|button| button
+                .accesskit_node()
+                .label()
+                .as_deref()
+                == Some(control)),
+            "Schedule popover should show {control}"
+        );
+    }
+
+    // Open Repeat -> Custom and toggle Wednesday in the circular weekday strip.
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Repeat"))
+        .unwrap()
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "Custom")
+        .click();
+    settle(&mut harness);
+
+    for control in ["Interval", "Unit"] {
+        assert!(
+            harness.query_all_by_role(Role::Button).any(|button| button
+                .accesskit_node()
+                .label()
+                .as_deref()
+                == Some(control)),
+            "Custom repeat popover should show {control}"
+        );
+    }
+    for segment in ["Completion", "Never", "On date", "After"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::RadioButton, segment)
+                .is_some()
+                || harness.query_all_by_role(Role::Button).any(|button| button
+                    .accesskit_node()
+                    .label()
+                    .as_deref()
+                    == Some(segment)),
+            "Custom repeat popover should show segmented option {segment}"
+        );
+    }
+    for weekday in [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::CheckBox, weekday)
+                .is_some(),
+            "weekday pill strip should expose full AccessKit name {weekday}"
+        );
+    }
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Wednesday")
+        .click();
+    wait_until(&mut harness, |_| {
+        file(&folder, path).contains("BYDAY=MO,WE")
+    });
+
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Done"))
+        .unwrap()
+        .click();
+    settle(&mut harness);
 }

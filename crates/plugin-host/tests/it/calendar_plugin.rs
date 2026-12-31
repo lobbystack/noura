@@ -42,6 +42,8 @@ fn calendar_declares_workspace_reads_its_types_a_view_and_an_inbox_section() {
             "object-types",
             "views",
             "inbox-sections",
+            "settings",
+            "reminders",
             "commands",
         ]
     );
@@ -459,4 +461,27 @@ fn a_move_never_goes_over_a_time_another_app_wrote_since_the_grid_drew() {
     assert_eq!(starts(&plugin), ["2026-10-21T21:00:00Z"]);
     plugin.change_entry("calendar", &later).unwrap().unwrap();
     assert_eq!(writes(&objects).len(), 1);
+}
+
+#[test]
+fn calendar_exports_upcoming_event_reminders_with_default_and_custom_triggers() {
+    let Some((plugin, objects, _folders)) = with_dinner() else {
+        return;
+    };
+    // Default timed event reminder fires 10 minutes before 2026-10-21T22:00:00Z.
+    let reminders = plugin
+        .upcoming_reminders("2026-10-21T21:00:00Z", "2026-10-22T00:00:00Z")
+        .unwrap();
+    assert_eq!(reminders.len(), 1, "{reminders:?}");
+    assert_eq!(reminders[0].object, DINNER);
+    assert_eq!(reminders[0].at, "2026-10-21T21:50:00Z");
+
+    // Suppressing via reminder: none removes it from upcoming reminders.
+    elsewhere(&objects, |event| {
+        event.properties = event.properties.replace('}', r#","reminder":"none"}"#);
+    });
+    let suppressed = plugin
+        .upcoming_reminders("2026-10-21T21:00:00Z", "2026-10-22T00:00:00Z")
+        .unwrap();
+    assert!(suppressed.is_empty(), "{suppressed:?}");
 }

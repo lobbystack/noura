@@ -619,6 +619,9 @@ impl App {
             let tree = tree.edited(edits);
             self.show_tree(tree, &moves);
         }
+        if let Some(page) = self.active_tab().and_then(|tab| tab.page_id()) {
+            let _ = self.session.plugins().frame().page(page);
+        }
         self.relist();
     }
 

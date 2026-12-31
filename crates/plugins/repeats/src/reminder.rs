@@ -191,10 +191,7 @@ const TIMED_PRESETS: [(&str, i64); 6] = [
 ];
 
 /// Presets for a date-only task or all-day event (9:00 AM on the day, or 9:00 AM the day before).
-const ALL_DAY_PRESETS: [(&str, i64); 2] = [
-    ("PT9H", 9 * 3_600),
-    ("-PT15H", -15 * 3_600),
-];
+const ALL_DAY_PRESETS: [(&str, i64); 2] = [("PT9H", 9 * 3_600), ("-PT15H", -15 * 3_600)];
 
 /// Short, human-readable label for a reminder choice.
 pub fn label(reminder: Reminder, timed: bool, lang: Lang) -> String {
@@ -219,9 +216,7 @@ pub fn label(reminder: Reminder, timed: bool, lang: Lang) -> String {
                 };
             }
             match secs {
-                0 => lang
-                    .pick("At time", "À l'heure", "A la hora")
-                    .to_owned(),
+                0 => lang.pick("At time", "À l'heure", "A la hora").to_owned(),
                 -300 => lang
                     .pick("5 min before", "5 min avant", "5 min antes")
                     .to_owned(),
@@ -244,19 +239,11 @@ pub fn label(reminder: Reminder, timed: bool, lang: Lang) -> String {
 }
 
 /// Add the reminder picker chip to `view` under `pane`, styled with a bell icon.
-pub fn picker(
-    view: &mut View,
-    pane: u32,
-    id: &str,
-    current: Reminder,
-    when: &When,
-) {
+pub fn picker(view: &mut View, pane: u32, id: &str, current: Reminder, when: &When) {
     let lang = locale::lang();
     let timed = matches!(when, When::At(_));
-    let mut entries: Vec<(String, String)> = vec![(
-        NONE.to_owned(),
-        label(Reminder::None, timed, lang),
-    )];
+    let mut entries: Vec<(String, String)> =
+        vec![(NONE.to_owned(), label(Reminder::None, timed, lang))];
     let presets: &[(&str, i64)] = if timed {
         &TIMED_PRESETS
     } else {
@@ -265,7 +252,11 @@ pub fn picker(
     for &(code, secs) in presets {
         entries.push((
             code.to_owned(),
-            label(Reminder::Offset(SignedDuration::from_secs(secs)), timed, lang),
+            label(
+                Reminder::Offset(SignedDuration::from_secs(secs)),
+                timed,
+                lang,
+            ),
         ));
     }
     let chosen_id = current.text();
@@ -362,7 +353,10 @@ mod tests {
         let morning = Reminder::Offset(SignedDuration::from_hours(9))
             .fire_at(&day, &zone)
             .unwrap();
-        assert_eq!(morning.to_zoned(zone.clone()).date().to_string(), "2026-12-23");
+        assert_eq!(
+            morning.to_zoned(zone.clone()).date().to_string(),
+            "2026-12-23"
+        );
         assert_eq!(morning.to_zoned(zone).hour(), 9);
     }
 }

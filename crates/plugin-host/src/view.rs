@@ -26,8 +26,8 @@ use std::{
 
 use crate::{
     ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, ChipIcon, Choice, Color,
-    Column, EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemIcon, ItemStatus,
-    MessageAuthor, Node, NodeKind, PickerOption, PickerSection, Picture, Value, VirtualRow,
+    Column, EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemIcon, ItemStatus, MessageAuthor,
+    Node, NodeKind, PickerOption, PickerSection, Picture, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -530,7 +530,10 @@ impl View {
 
     /// The panel embedded inside `trigger`'s popover, if any.
     pub fn attached_popover(&self, trigger: &str) -> Option<&str> {
-        self.controls.attached_popovers.get(trigger).map(String::as_str)
+        self.controls
+            .attached_popovers
+            .get(trigger)
+            .map(String::as_str)
     }
 
     /// Whether `panel` is embedded in a trigger's popover and therefore

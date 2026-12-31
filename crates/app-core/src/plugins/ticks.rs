@@ -319,7 +319,8 @@ mod tests {
     /// over in a folder of its own, and what was written for it.
     fn split() -> (tempfile::TempDir, WorkspaceEngine, Vec<Written>) {
         let folder = tempfile::tempdir().unwrap();
-        let engine = WorkspaceEngine::create(folder.path()).unwrap();
+        let app_data = folder.path().join(".app-data");
+        let engine = WorkspaceEngine::create_with_app_data(folder.path(), &app_data).unwrap();
         let schemas = ObjectTypeRegistry::new();
         let create = |path: &str, repeat: &str| {
             let input = local_core::CreateObjectInput {

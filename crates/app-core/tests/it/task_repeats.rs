@@ -512,3 +512,59 @@ fn a_boards_done_column_moves_it_on_once_and_offers_undo() {
     assert_eq!(held(&fixture, "due"), Some("2026-12-21".into()));
     assert_eq!(held(&fixture, "status"), Some("in-progress".into()));
 }
+
+#[test]
+fn tasks_settings_exposes_a_single_reminders_switch() {
+    let fixture = fixture(WEEKLY);
+    let Some((mut app, _folder)) = opened(&fixture) else {
+        return;
+    };
+    let section = "plugin-settings:tasks";
+    let view = app
+        .plugin_frame()
+        .settings(section)
+        .cloned()
+        .expect("Tasks adds a settings page")
+        .expect("Tasks settings draws");
+    let switch = view
+        .root()
+        .children
+        .iter()
+        .find(|node| node.id == "reminders-enabled")
+        .expect("Reminders checkbox shows");
+    assert!(matches!(
+        switch.kind,
+        app_core::ViewKind::Input {
+            value: InputValue::Checkbox(true),
+            ..
+        }
+    ));
+
+    app.send_plugin_event(
+        &PluginPlace::Settings(section.to_owned()),
+        &PluginEvent::Changed(app_core::Field {
+            node: "reminders-enabled".to_owned(),
+            value: InputValue::Checkbox(false),
+        }),
+    );
+    support::settle(&mut app);
+    let view = app
+        .plugin_frame()
+        .settings(section)
+        .cloned()
+        .unwrap()
+        .unwrap();
+    let switch = view
+        .root()
+        .children
+        .iter()
+        .find(|node| node.id == "reminders-enabled")
+        .unwrap();
+    assert!(matches!(
+        switch.kind,
+        app_core::ViewKind::Input {
+            value: InputValue::Checkbox(false),
+            ..
+        }
+    ));
+}

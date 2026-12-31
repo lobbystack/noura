@@ -912,7 +912,10 @@ fn set_time(id: &str, choice: &str) {
     if choice == "none" {
         write_properties(
             id,
-            (json!({ "due": day.to_string() }), vec!["time_zone".to_owned()]),
+            (
+                json!({ "due": day.to_string() }),
+                vec!["time_zone".to_owned()],
+            ),
         );
         return;
     }

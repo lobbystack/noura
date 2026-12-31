@@ -71,7 +71,7 @@ pub(crate) struct Asking {
 /// What a change to one date came to.
 pub(crate) enum Asked {
     /// It waits for an answer.
-    Waits(Asking),
+    Waits(Box<Asking>),
     /// It could only be for this date, so its file has it. Its details show
     /// next, unless it's gone.
     Written(Option<String>),
@@ -120,7 +120,7 @@ pub(crate) fn ask(
         // A rule that ends before it starts changes nothing.
         [] => Ok(Asked::Written(Some(asking.entry.key))),
         [only] => asking.write(now, only).map(Asked::Written),
-        _ => Ok(Asked::Waits(asking)),
+        _ => Ok(Asked::Waits(Box::new(asking))),
     }
 }
 

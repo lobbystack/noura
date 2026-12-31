@@ -702,9 +702,7 @@ impl Worker {
                 }
                 Job::ReminderActed { id, object, action } => {
                     self.navigator.set_kernel(true);
-                    let handled = self
-                        .plugin
-                        .reminder_acted(&id, &object, action.as_deref());
+                    let handled = self.plugin.reminder_acted(&id, &object, action.as_deref());
                     self.navigator.set_kernel(false);
                     if let Err(error) = handled {
                         tracing::warn!(%error, "a plugin failed to handle a reminder action");
@@ -926,7 +924,7 @@ impl Worker {
         if !changed {
             return;
         }
-        let opening = match opened {
+        let opening = match opened.filter(|_| !acted.pressed) {
             Some(popover) => {
                 *held = Some(Held {
                     page: acted.page,

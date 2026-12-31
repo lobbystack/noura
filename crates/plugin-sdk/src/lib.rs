@@ -481,12 +481,7 @@ pub mod controls {
 
     /// Give a date-picker or picker chip a leading icon, extra detail text,
     /// and trailing indicator marks.
-    pub fn set_chip(
-        node: &str,
-        icon: Option<ChipIcon>,
-        detail: Option<&str>,
-        marks: &[ChipIcon],
-    ) {
+    pub fn set_chip(node: &str, icon: Option<ChipIcon>, detail: Option<&str>, marks: &[ChipIcon]) {
         #[cfg(target_family = "wasm")]
         crate::noura::plugin::controls::set_chip(node, icon, detail, marks);
         #[cfg(not(target_family = "wasm"))]

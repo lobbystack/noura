@@ -671,26 +671,16 @@ impl Plugin for Calendar {
 
 /// Device-scoped Calendar reminders switch (defaults to on).
 fn reminders_enabled() -> bool {
-    let Ok(Some(raw)) = config::load(ConfigScope::Device) else {
-        return true;
-    };
-    let Ok(value) = serde_json::from_str::<Json>(&raw) else {
-        return true;
-    };
-    value
-        .get("reminders")
-        .and_then(Json::as_bool)
+    config::load_object(ConfigScope::Device)
+        .ok()
+        .and_then(|map| map.get("reminders").and_then(Json::as_bool))
         .unwrap_or(true)
 }
 
 fn set_reminders_enabled(on: bool) {
-    let mut map = config::load(ConfigScope::Device)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Json>>(&raw).ok())
-        .unwrap_or_default();
-    map.insert("reminders".to_owned(), json!(on));
-    let _ = config::save(ConfigScope::Device, &Json::Object(map).to_string());
+    let _ = config::update(ConfigScope::Device, |map| {
+        map.insert("reminders".to_owned(), json!(on));
+    });
 }
 
 fn upcoming_event_reminders(from: &str, to: &str) -> Vec<HostReminder> {
@@ -713,7 +703,9 @@ fn upcoming_event_reminders(from: &str, to: &str) -> Vec<HostReminder> {
         .filter(|entry| entry.source_type == EVENT)
         .map(|entry| (entry, Color::Blue))
         .collect();
-    let expanded = period(events_only, &now, first, days, MOST_SHOWN);
+    let Ok(expanded) = period(events_only, &now, (first, i64::from(days)), MOST_SHOWN) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (entry, _) in expanded.entries {
         let text = |key: &str| entry.properties.get(key).and_then(Json::as_str);
@@ -1257,6 +1249,9 @@ fn handle(event: Event) {
                 .unsaved
                 .take_if(|unsaved| unsaved.is(&item))
                 .map(|unsaved| unsaved.why);
+            if state.selected.as_deref() != Some(item.as_str()) {
+                state.repeat_all = None;
+            }
             state.select(Some(item));
             state.notice = None;
         }
@@ -1333,7 +1328,7 @@ fn move_date(
     let mut state = state();
     state.select(None);
     if let Asked::Waits(asking) = asked {
-        state.asking = Some(asking);
+        state.asking = Some(*asking);
     }
     Ok(Some(span.days(now)))
 }
@@ -1350,7 +1345,7 @@ fn change_date(entry: &Entry, change: Change) {
     match asked {
         Ok(Asked::Waits(asking)) => {
             state.selected = None;
-            state.asking = Some(asking);
+            state.asking = Some(*asking);
         }
         Ok(Asked::Written(next)) => state.go_on(entry.key.clone(), next),
         Err(error) => {

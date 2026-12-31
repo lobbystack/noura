@@ -241,7 +241,7 @@ impl SpeechKernel {
         }
         let notifier = devices.notifier;
         let reminders_dir = app_data.join("reminders");
-        let kernel = Arc::new_cyclic(|this| {
+        let kernel = Arc::new_cyclic(|this: &std::sync::Weak<Self>| {
             let wake_this = this.clone();
             let reminders = crate::reminders::ReminderScheduler::new(
                 reminders_dir,

@@ -96,8 +96,8 @@ pub use bindings::noura::plugin::ui::{
 };
 use bindings::noura::plugin::{
     ai, buttons, clock, command_calls, config, controls, errors, events, global_shortcuts, graph,
-    links, locale, menu_bar, navigation, network, notifications, objects, paste,
-    recording_signals, speech, types, workspace,
+    links, locale, menu_bar, navigation, network, notifications, objects, paste, recording_signals,
+    speech, types, workspace,
 };
 
 /// The most characters of an error a plugin reports that Noura keeps.

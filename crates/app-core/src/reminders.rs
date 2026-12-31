@@ -189,11 +189,7 @@ impl ReminderScheduler {
                     object: item.object,
                     title: item.title,
                     body: item.body,
-                    actions: item
-                        .actions
-                        .into_iter()
-                        .map(|a| (a.id, a.label))
-                        .collect(),
+                    actions: item.actions.into_iter().map(|a| (a.id, a.label)).collect(),
                     at: effective_at,
                 },
             );
@@ -210,6 +206,7 @@ impl ReminderScheduler {
         // completed, deleted, or rescheduled (including via sync).
         let previous = state.by_plugin.insert(plugin.to_owned(), next);
         if let Some(previous) = previous {
+            let state = &mut *state;
             let current = state.by_plugin.get(plugin);
             for (old_key, old_entry) in previous {
                 let changed = current
@@ -423,11 +420,7 @@ impl ReminderScheduler {
         upcoming.truncate(OS_SCHEDULE_CAP);
 
         let wanted: BTreeSet<String> = upcoming.iter().map(|e| e.key.clone()).collect();
-        let drop_keys: Vec<String> = state
-            .os_scheduled
-            .difference(&wanted)
-            .cloned()
-            .collect();
+        let drop_keys: Vec<String> = state.os_scheduled.difference(&wanted).cloned().collect();
         for key in drop_keys {
             state.os_scheduled.remove(&key);
             self.notifier.withdraw(&key);
@@ -678,11 +671,7 @@ mod tests {
         let scheduler =
             ReminderScheduler::new(dir.path().to_owned(), notifier.clone(), Arc::new(|| {}));
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        scheduler.sync_plugin(
-            "tasks",
-            vec![reminder("x", now, "Stand up")],
-            now,
-        );
+        scheduler.sync_plugin("tasks", vec![reminder("x", now, "Stand up")], now);
         scheduler.tick(now, Lang::En);
         assert_eq!(notifier.shown.lock().len(), 1);
 
