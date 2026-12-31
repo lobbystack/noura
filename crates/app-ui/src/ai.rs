@@ -25,7 +25,7 @@ use egui::{
 use zeroize::Zeroizing;
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, control_radius,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_radius,
     control_sm_radius, margin_xy,
 };
 use crate::{
@@ -187,12 +187,12 @@ enum ModelChange {
 
 /// A part's title, such as Providers, with the space under it.
 pub(crate) fn section_title(ui: &mut Ui, title: &str) {
-    crate::common::field_label(ui, title);
-    ui.add_space(SPACE_4);
+    crate::common::settings_heading(ui, title);
+    ui.add_space((SPACE_12 - ui.spacing().item_spacing.y).max(SPACE_0));
 }
 
 /// The space between two parts, such as Providers and Models.
-pub(crate) const SECTION_GAP: f32 = SPACE_32;
+pub(crate) const SECTION_GAP: f32 = SPACE_24;
 
 /// A divider between two rows of a section's list.
 fn row_line(ui: &mut Ui) {
@@ -1276,7 +1276,8 @@ fn custom_form(
                             {
                                 form.model = models[0].clone();
                             }
-                            let trigger = crate::common::dropdown(ui, &form.model, model_label);
+                            let trigger =
+                                crate::common::dropdown_outlined(ui, &form.model, model_label);
                             let menu_width = trigger.rect.width().max(220.0);
                             egui::Popup::menu(&trigger)
                                 .frame(crate::common::menu_frame(ui.ctx()))

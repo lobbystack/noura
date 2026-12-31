@@ -15,12 +15,10 @@ use egui::{
     Color32, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit, vec2,
 };
 
-use crate::common::{
-    self, Btn, NodeBounds, Size, Variant, description, dialog_title, field_label, section_card,
-};
+use crate::common::{self, Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
 use crate::theme::{
-    BODY_SIZE, CONTROL_HEIGHT, HAIRLINE, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_8, SPACE_16,
-    SPACE_24, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin,
+    BODY_SIZE, CONTROL_HEIGHT, HAIRLINE, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_8, SPACE_12,
+    SPACE_16, SPACE_24, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin_xy,
 };
 
 fn role_label(role: Role, lang: Lang) -> &'static str {
@@ -134,16 +132,16 @@ fn alert(ui: &mut Ui, text: &str) {
 /// A standalone card holding one action button, matching Account's Sign out.
 fn lone_button(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     let mut clicked = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+    common::settings_list_card(ui, |ui| {
+        common::settings_row(ui, |ui| {
             clicked = Btn::new(label)
                 .variant(variant)
+                .size(Size::Sm)
                 .enabled(enabled)
                 .show(ui)
                 .clicked();
         });
+    });
     ui.add_space(SPACE_24);
     clicked
 }
@@ -219,7 +217,7 @@ pub(crate) fn waiting(ui: &mut Ui, app: &mut App) {
         "Fichiers en attente",
         "Archivos pendientes",
     );
-    crate::settings::card_group(ui, title, |ui| {
+    crate::settings::card_list_group(ui, title, |ui| {
         draw_waiting(ui, &screen, &mut actions, idle, lang);
     });
     for action in actions {
@@ -237,12 +235,12 @@ fn draw_waiting(
     let mut first = true;
     for entry in &screen.moves {
         if !first {
-            ui.separator();
+            common::settings_divider(ui);
         }
         first = false;
         let label = move_line(lang, &entry.path, entry.people);
         group(ui, &label, |ui| {
-            common::centered_row(ui, ROW_HEIGHT, |ui| {
+            common::settings_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
@@ -262,12 +260,12 @@ fn draw_waiting(
     }
     for entry in &screen.held {
         if !first {
-            ui.separator();
+            common::settings_divider(ui);
         }
         first = false;
         let label = lang.message(&entry.label);
         group(ui, &label, |ui| {
-            common::centered_row(ui, ROW_HEIGHT, |ui| {
+            common::settings_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
                     .variant(Variant::Default)
@@ -498,22 +496,28 @@ fn people_card(
         return;
     }
     let title = lang.pick("People", "Membres", "Personas");
-    crate::settings::card_group(ui, title, |ui| {
+    crate::settings::card_list_group(ui, title, |ui| {
         let mut need_divider = false;
         if has_approvals {
-            approvals(ui, screen, actions, idle, lang);
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    approvals(ui, screen, actions, idle, lang);
+                });
             need_divider = true;
         }
         if let Some(name) = &screen.your_name {
             if need_divider {
-                ui.separator();
+                common::settings_divider(ui);
             }
             your_name_row(ui, name, view, actions, lang);
             need_divider = true;
         }
         for (index, member) in screen.members.iter().enumerate() {
             if need_divider || index > 0 {
-                ui.separator();
+                common::settings_divider(ui);
             }
             member_row(ui, member, view, actions, idle, lang);
         }
@@ -536,23 +540,25 @@ fn your_name_row(
     }
     let label = lang.pick("Your name", "Votre nom", "Tu nombre");
     let hint = lang.pick("Add your name", "Ajouter votre nom", "Agrega tu nombre");
-    common::centered_row(ui, CONTROL_HEIGHT, |ui| {
-        field_label(ui, label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let field = ui
-                .add(
-                    TextEdit::singleline(&mut view.your_name)
-                        .desired_width(220.0)
-                        .hint_text(hint)
-                        .char_limit(PERSON_NAME_MAX_CHARS),
-                )
-                .accessible_name(label);
-            let commit = field.lost_focus()
-                || (field.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
-            if commit && view.your_name.trim() != view.sent_name {
-                view.sent_name = view.your_name.trim().to_owned();
-                actions.push(MembersAction::SetName(view.your_name.clone()));
-            }
+    common::settings_row(ui, |ui| {
+        common::centered_row(ui, CONTROL_HEIGHT, |ui| {
+            field_label(ui, label);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let field = ui
+                    .add(
+                        TextEdit::singleline(&mut view.your_name)
+                            .desired_width(220.0)
+                            .hint_text(hint)
+                            .char_limit(PERSON_NAME_MAX_CHARS),
+                    )
+                    .accessible_name(label);
+                let commit = field.lost_focus()
+                    || (field.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+                if commit && view.your_name.trim() != view.sent_name {
+                    view.sent_name = view.your_name.trim().to_owned();
+                    actions.push(MembersAction::SetName(view.your_name.clone()));
+                }
+            });
         });
     });
 }
@@ -578,7 +584,7 @@ fn member_row(
 
     ui.push_id(member.account.0, |ui| {
         group(ui, &member_label, |ui| {
-            common::centered_row(ui, ROW_HEIGHT, |ui| {
+            common::settings_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let right_width = if has_menu {
                     common::dropdown_width(ui, current_role) + SPACE_8
@@ -617,12 +623,16 @@ fn member_row(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if has_menu {
+                        let popup_id =
+                            ui.make_persistent_id(("member-role-popup", member.account.0));
+                        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
                         let trigger = ui
                             .add_enabled_ui(idle, |ui| {
-                                common::dropdown(ui, current_role, role_aria)
+                                common::dropdown_open(ui, current_role, role_aria, open)
                             })
                             .inner;
                         egui::Popup::menu(&trigger)
+                            .id(popup_id)
                             .width(210.0)
                             .frame(common::menu_frame(ui.ctx()))
                             .align(egui::RectAlign::BOTTOM_END)
@@ -741,8 +751,8 @@ fn invitations_card(
         "Los enlaces caducan en 7 días.",
     );
 
-    crate::settings::card_group(ui, title, |ui| {
-        common::centered_row(ui, ROW_HEIGHT, |ui| {
+    crate::settings::card_list_group(ui, title, |ui| {
+        common::settings_row(ui, |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             let invite_btn = Btn::new(invite_label)
                 .variant(Variant::Default)
@@ -752,7 +762,7 @@ fn invitations_card(
                 ui.spacing_mut().item_spacing.y = SPACE_4;
                 let choice = role_label(selected_role, lang);
                 let trigger = ui
-                    .add_enabled_ui(idle, |ui| common::dropdown(ui, choice, role_aria))
+                    .add_enabled_ui(idle, |ui| common::dropdown_outlined(ui, choice, role_aria))
                     .inner;
                 egui::Popup::menu(&trigger)
                     .width(180.0)
@@ -802,78 +812,88 @@ fn invitations_card(
             let revoke_label = lang.pick("Revoke", "Révoquer", "Revocar");
             let copy_link_label = lang.pick("Copy link", "Copier le lien", "Copiar enlace");
             for invitation in &screen.invitations {
-                ui.separator();
+                common::settings_divider(ui);
                 let translated = lang.message(&invitation.label);
                 let (headline, detail) = split_first_comma(&translated);
                 ui.push_id(invitation.invitation.0, |ui| {
                     group(ui, &translated, |ui| {
-                        common::centered_row(ui, ROW_HEIGHT, |ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            let action_width = Btn::new(revoke_label)
-                                .variant(Variant::Destructive)
-                                .size(Size::Sm)
-                                .measure(ui)
-                                + SPACE_8
-                                + if invitation.sent_here {
-                                    Btn::new(copy_link_label).size(Size::Sm).measure(ui) + SPACE_8
-                                } else {
-                                    0.0
-                                };
-                            let text_width = (ui.available_width() - action_width).max(0.0);
-                            common::row_text(ui, text_width, |ui| {
-                                ui.spacing_mut().item_spacing.y = gap_tight;
-                                ui.add(
-                                    egui::Label::new(RichText::new(&headline).font(font(
-                                        ui.ctx(),
-                                        BODY_SIZE,
-                                        Weight::Medium,
-                                    )))
-                                    .wrap(),
-                                );
-                                if let Some(detail) = &detail {
+                        egui::Frame::new()
+                            .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.spacing_mut().item_spacing.y = SPACE_8;
+                                common::centered_row(ui, ROW_HEIGHT, |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                                    let action_width = Btn::new(revoke_label)
+                                        .variant(Variant::Destructive)
+                                        .size(Size::Sm)
+                                        .measure(ui)
+                                        + SPACE_8
+                                        + if invitation.sent_here {
+                                            Btn::new(copy_link_label).size(Size::Sm).measure(ui)
+                                                + SPACE_8
+                                        } else {
+                                            0.0
+                                        };
+                                    let text_width = (ui.available_width() - action_width).max(0.0);
+                                    common::row_text(ui, text_width, |ui| {
+                                        ui.spacing_mut().item_spacing.y = gap_tight;
+                                        ui.add(
+                                            egui::Label::new(RichText::new(&headline).font(font(
+                                                ui.ctx(),
+                                                BODY_SIZE,
+                                                Weight::Medium,
+                                            )))
+                                            .wrap(),
+                                        );
+                                        if let Some(detail) = &detail {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(detail)
+                                                        .size(SUPPORTING_SIZE)
+                                                        .color(palette.muted_foreground),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                                            if btn(ui, revoke_label, Variant::Destructive, idle) {
+                                                actions.push(MembersAction::Revoke(
+                                                    invitation.invitation,
+                                                ));
+                                            }
+                                            if invitation.sent_here
+                                                && btn(ui, copy_link_label, Variant::Outline, idle)
+                                            {
+                                                actions.push(MembersAction::CopyLink(
+                                                    invitation.invitation,
+                                                ));
+                                            }
+                                        },
+                                    );
+                                });
+                                if !invitation.sent_here {
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(detail)
-                                                .size(SUPPORTING_SIZE)
-                                                .color(palette.muted_foreground),
+                                            RichText::new(lang.pick(
+                                                "Only the computer that sent it can approve.",
+                                                "Seul l'ordinateur qui l'a envoyée peut approuver.",
+                                                "Solo el equipo que la envió puede aprobarla.",
+                                            ))
+                                            .size(SUPPORTING_SIZE)
+                                            .color(palette.muted_foreground),
                                         )
                                         .wrap(),
                                     );
                                 }
+                                if let Some(warning) = &invitation.returning {
+                                    alert(ui, warning);
+                                }
                             });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                                    if btn(ui, revoke_label, Variant::Destructive, idle) {
-                                        actions.push(MembersAction::Revoke(invitation.invitation));
-                                    }
-                                    if invitation.sent_here
-                                        && btn(ui, copy_link_label, Variant::Outline, idle)
-                                    {
-                                        actions
-                                            .push(MembersAction::CopyLink(invitation.invitation));
-                                    }
-                                },
-                            );
-                        });
-                        if !invitation.sent_here {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(lang.pick(
-                                        "Only the computer that sent it can approve.",
-                                        "Seul l'ordinateur qui l'a envoyée peut approuver.",
-                                        "Solo el equipo que la envió puede aprobarla.",
-                                    ))
-                                    .size(SUPPORTING_SIZE)
-                                    .color(palette.muted_foreground),
-                                )
-                                .wrap(),
-                            );
-                        }
-                        if let Some(warning) = &invitation.returning {
-                            alert(ui, warning);
-                        }
                     });
                 });
             }
@@ -1000,30 +1020,41 @@ fn restricted_card(
         "Dossiers restreints",
         "Carpetas restringidas",
     );
-    crate::settings::card_group(ui, title, |ui| {
+    crate::settings::card_list_group(ui, title, |ui| {
         let mut need_divider = false;
         if let Some(warning) = &screen.moved_in {
-            alert(ui, warning);
-            if btn(
-                ui,
-                lang.pick("Dismiss", "Ignorer", "Descartar"),
-                Variant::Outline,
-                true,
-            ) {
-                actions.push(MembersAction::DismissMovedIn);
-            }
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    alert(ui, warning);
+                    if btn(
+                        ui,
+                        lang.pick("Dismiss", "Ignorer", "Descartar"),
+                        Variant::Outline,
+                        true,
+                    ) {
+                        actions.push(MembersAction::DismissMovedIn);
+                    }
+                });
             need_divider = true;
         }
         for (index, folder) in screen.folders.iter().enumerate() {
             if need_divider || index > 0 {
-                ui.separator();
+                common::settings_divider(ui);
             }
-            folder_row(ui, folder, view, actions, idle, lang);
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    folder_row(ui, folder, view, actions, idle, lang);
+                });
             need_divider = true;
         }
         if screen.may_restrict {
             if need_divider {
-                ui.separator();
+                common::settings_divider(ui);
             }
             let folder_aria = lang.pick(
                 "Folder to restrict",
@@ -1031,7 +1062,7 @@ fn restricted_card(
                 "Carpeta por restringir",
             );
             let filled = !view.new_folder.trim().is_empty();
-            ui.horizontal(|ui| {
+            common::settings_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let restrict_btn = Btn::new(lang.pick("Restrict", "Restreindre", "Restringir"))
                     .variant(Variant::Outline)
@@ -1284,8 +1315,8 @@ fn leave_card(ui: &mut Ui, screen: &MembersScreen, view: &mut MembersView, idle:
         }
     } else if screen.you == Some(Role::Owner) && screen.members.len() > 1 {
         group(ui, leave_label, |ui| {
-            section_card(ui.ctx())
-                .inner_margin(margin(SPACE_16))
+            common::section_card(ui.ctx())
+                .inner_margin(crate::theme::margin(SPACE_16))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = SPACE_4;

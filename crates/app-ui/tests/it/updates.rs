@@ -1,4 +1,4 @@
-//! Settings' Updates section and the slim rail's update button, through AccessKit.
+//! Settings' General version row and the slim rail's update button, through AccessKit.
 
 use crate::support;
 use std::{
@@ -102,7 +102,7 @@ pub(crate) fn offer_restart(app: &mut App, version: &str) {
     app.check_for_updates();
 }
 
-/// The window with Settings open on General, which shows Updates.
+/// The window with Settings open on General, which shows the current version.
 fn section(mut app: App) -> Harness<'static, NouraUi> {
     app.open_settings_at(settings_section::GENERAL);
     let ui = NouraUi::new(app, Box::new(FakePicker::default()));
@@ -141,95 +141,78 @@ fn wait_for<State>(harness: &mut Harness<'static, State>, label: &str) {
 }
 
 #[test]
-fn check_for_updates_says_when_noura_is_up_to_date() {
+fn general_shows_only_the_running_version_and_no_update_controls() {
     let app_data = tempfile::tempdir().unwrap();
     let source = FakeSource::default();
-    // The clock says 9:15 in the morning in Toronto.
-    let system = support::FakeSystem::new(app_core::Platform::current());
-    system.set_now("2026-11-04T14:15:00Z");
-    let mut app = App::launch_with(app_data.path(), system);
-    let far_future = Instant::now() + Duration::from_secs(60 * 60);
-    app.enable_updates("0.2.0", Arc::new(source.clone()), far_future);
-    let mut harness = section(app);
+    let mut harness = section(app_with(&source, app_data.path()));
     harness.run();
 
-    dialog(&harness).get_by_label("Version 0.2.0");
-    dialog(&harness)
-        .get_by_role_and_label(Role::Button, "Check for updates")
-        .click();
-    wait_for(&mut harness, "Up to date as of 9:15 AM.");
-
-    assert_eq!(*source.log.lock().unwrap(), ["check"]);
+    dialog(&harness).get_by_label("Version");
+    dialog(&harness).get_by_label("0.2.0");
+    assert!(
+        dialog(&harness)
+            .query_by_role_and_label(Role::Group, "Updates")
+            .is_none()
+    );
+    assert!(
+        dialog(&harness)
+            .query_by_role_and_label(Role::Button, "Check for updates")
+            .is_none()
+    );
     assert!(harness.unnamed_widgets().is_empty());
 }
 
 #[test]
-fn the_section_shows_the_download_then_offers_restart() {
+fn general_keeps_no_restart_callout_when_an_update_is_ready() {
     let app_data = tempfile::tempdir().unwrap();
     let source = FakeSource::default();
     *source.release.lock().unwrap() = Some("0.3.0".into());
-    let release = source.hold_downloads();
     let mut harness = section(app_with(&source, app_data.path()));
     harness.run();
 
-    harness
-        .get_by_role_and_label(Role::Button, "Check for updates")
-        .click();
-    wait_for(&mut harness, "Downloading version 0.3.0…");
-    let check = harness.get_by_role_and_label(Role::Button, "Check for updates");
-    assert!(check.accesskit_node().is_disabled());
-
-    release.send(()).unwrap();
-    wait_for(&mut harness, "Version 0.3.0 is ready");
-    harness.get_by_label("Faster search.");
-    harness
-        .get_by_role_and_label(Role::Button, "Restart to update")
-        .scroll_to_me();
-    support::settle(&mut harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Restart to update")
-        .click();
+    harness.state_mut().app_mut().check_for_updates();
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !source.log.lock().unwrap().contains(&"restart".to_owned()) {
-        assert!(Instant::now() < deadline, "restart never ran");
+    while !matches!(
+        harness.state().app().updates().status(),
+        app_core::UpdateStatus::Ready { .. }
+    ) {
+        assert!(Instant::now() < deadline, "update never became ready");
         harness.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(
-        *source.log.lock().unwrap(),
-        ["check", "download", "install", "restart"]
-    );
-}
-
-#[test]
-fn a_failed_check_says_why() {
-    let app_data = tempfile::tempdir().unwrap();
-    let source = FakeSource::default();
-    *source.unreachable.lock().unwrap() = true;
-    let mut harness = section(app_with(&source, app_data.path()));
     harness.run();
 
-    harness
-        .get_by_role_and_label(Role::Button, "Check for updates")
-        .click();
-    wait_for(
-        &mut harness,
-        "Can't reach the update server. Check your connection.",
+    dialog(&harness).get_by_label("Version");
+    dialog(&harness).get_by_label("0.2.0");
+    assert!(
+        dialog(&harness)
+            .query_by_label("Version 0.3.0 is ready")
+            .is_none()
     );
-    let check = harness.get_by_role_and_label(Role::Button, "Check for updates");
-    assert!(!check.accesskit_node().is_disabled(), "you can try again");
+    assert!(
+        dialog(&harness)
+            .query_by_role_and_label(Role::Button, "Restart to update")
+            .is_none()
+    );
+    assert!(harness.state().app().updates().show_in_rail());
 }
 
 #[test]
-fn a_build_without_updates_explains_and_offers_no_check() {
+fn a_build_without_updates_still_shows_the_version_row_only() {
     let app_data = tempfile::tempdir().unwrap();
     let mut app = App::launch(app_data.path());
     app.disable_updates("0.2.0", "Install new versions from noura.app.");
     let mut harness = section(app);
     harness.run();
 
-    harness.get_by_label("Version 0.2.0. Install new versions from noura.app.");
+    dialog(&harness).get_by_label("Version");
+    dialog(&harness).get_by_label("0.2.0");
     assert!(harness.query_by_label("Check for updates").is_none());
+    assert!(
+        harness
+            .query_by_label("Version 0.2.0. Install new versions from noura.app.")
+            .is_none()
+    );
 }
 
 fn workspace_window(

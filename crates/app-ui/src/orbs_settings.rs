@@ -11,13 +11,14 @@ use egui::{
 };
 
 use crate::theme::{
-    BODY_SIZE, SPACE_2, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE, control_sm_radius, margin,
+    BODY_SIZE, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE,
+    control_sm_radius, margin_xy,
 };
 use crate::{
     ai::alert,
     common::{
-        Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
-        field_label, section_card, switch,
+        self, Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
+        field_label, switch,
     },
     plugins::status_badge,
     theme::Palette,
@@ -129,68 +130,88 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
-    crate::settings::card_group(
+    crate::settings::card_list_group(
         ui,
         lang.pick("Skills", "Compétences", "Habilidades"),
         |ui| {
             if let Some(problem) = &view.problem {
-                alert(ui, problem);
+                egui::Frame::new()
+                    .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        alert(ui, problem);
+                    });
+                common::settings_divider(ui);
             }
             if skills.is_empty() {
-                field_label(
-                    ui,
-                    lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
-                );
-                description(
-                    ui,
-                    lang.pick(
-                        "Add skills to .agents/skills.",
-                        "Ajoutez des compétences dans .agents/skills.",
-                        "Agrega habilidades en .agents/skills.",
-                    ),
-                );
+                egui::Frame::new()
+                    .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = SPACE_4;
+                        field_label(
+                            ui,
+                            lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
+                        );
+                        description(
+                            ui,
+                            lang.pick(
+                                "Add skills to .agents/skills.",
+                                "Ajoutez des compétences dans .agents/skills.",
+                                "Agrega habilidades en .agents/skills.",
+                            ),
+                        );
+                    });
                 return;
             }
             for (index, skill) in skills.iter().enumerate() {
                 if index > 0 {
-                    ui.separator();
+                    common::settings_divider(ui);
                 }
-                row(ui, skill, lang, &mut flipped, &mut opened);
+                common::settings_row(ui, |ui| {
+                    row(ui, skill, lang, &mut flipped, &mut opened);
+                });
             }
         },
     );
     let mut stop = false;
     let mut suggestions = snapshot.suggestions;
     let mut suggestions_changed = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_12;
-            if let Some(problem) = &view.stop_problem {
-                alert(ui, problem);
-            }
-            ui.horizontal(|ui| {
-                let suggestions_label = lang.pick("Suggestions", "Suggestions", "Sugerencias");
-                field_label(ui, suggestions_label);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if switch(ui, &mut suggestions, suggestions_label, true).changed() {
-                        suggestions_changed = true;
-                        if let Err(error) = app.set_ai_suggestions(suggestions) {
-                            view.stop_problem = Some(error.message);
-                        }
-                    }
+    common::settings_list_card(ui, |ui| {
+        if let Some(problem) = &view.stop_problem {
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    alert(ui, problem);
                 });
+            common::settings_divider(ui);
+        }
+        common::settings_row(ui, |ui| {
+            let suggestions_label = lang.pick("Suggestions", "Suggestions", "Sugerencias");
+            field_label(ui, suggestions_label);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if switch(ui, &mut suggestions, suggestions_label, true).changed() {
+                    suggestions_changed = true;
+                    if let Err(error) = app.set_ai_suggestions(suggestions) {
+                        view.stop_problem = Some(error.message);
+                    }
+                }
             });
+        });
+        common::settings_divider(ui);
+        common::settings_row(ui, |ui| {
             stop = Btn::new(lang.pick(
                 "Stop all Orbs",
                 "Arrêter tous les Orbs",
                 "Detener todos los Orbs",
             ))
             .variant(Variant::Destructive)
+            .size(Size::Sm)
             .show(ui)
             .clicked();
         });
+    });
     invalidated |= suggestions_changed;
     if let Some((name, on)) = flipped {
         view.problem = app.set_skill_on(&name, on).err().map(|error| error.message);
@@ -243,22 +264,18 @@ fn keep_running(
     let see_plans_label = lang.pick("See plans", "Voir les forfaits", "Ver planes");
     let runners_label = lang.pick("Runners", "Exécuteurs", "Ejecutores");
     let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
-    crate::settings::card_group(ui, keep_group, |ui| {
+    crate::settings::card_list_group(ui, keep_group, |ui| {
         let palette = Palette::of(ui.ctx());
-        crate::common::centered_row(ui, 28.0, |ui| {
+        common::settings_row(ui, |ui| {
             let trailing_width = if paid {
-                32.0
+                common::SWITCH.x
             } else {
                 Btn::new(see_plans_label).size(Size::Sm).measure(ui)
             };
             let width = (ui.available_width() - trailing_width - SPACE_12).max(0.0);
-            crate::common::row_text(ui, width, |ui| {
+            common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
-                ui.label(
-                    RichText::new(keep_label)
-                        .size(BODY_SIZE)
-                        .color(palette.foreground),
-                );
+                field_label(ui, keep_label);
                 ui.label(
                     RichText::new(keep_line)
                         .size(SUPPORTING_SIZE)
@@ -280,15 +297,16 @@ fn keep_running(
             });
         });
         if let Some(problem) = &problem {
-            alert(ui, problem);
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    alert(ui, problem);
+                });
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(runners_label)
-                    .size(BODY_SIZE)
-                    .color(palette.foreground),
-            );
+        common::settings_divider(ui);
+        common::settings_row(ui, |ui| {
+            field_label(ui, runners_label);
             if !runners.is_empty() {
                 ui.label(
                     RichText::new(runners.join(", "))
@@ -407,7 +425,7 @@ fn row(
         .accessibility_role(Role::Group)
         .accessibility_label(&skill.name);
     ui.bounded_scope(builder, |ui| {
-        crate::common::centered_row(ui, 28.0, |ui| {
+        common::centered_row(ui, ROW_HEIGHT, |ui| {
             let width = (ui.available_width() - 120.0).max(0.0);
             crate::common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;

@@ -13,8 +13,8 @@
 mod permissions;
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32,
-    control_sm_radius, margin, margin_xy, pill,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_sm_radius,
+    margin, margin_xy, pill,
 };
 use app_core::i18n::Lang;
 use app_core::{
@@ -27,7 +27,7 @@ use egui::{
 };
 
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
+    common::{self, Btn, NodeBounds, Size, Variant, description, muted, section_card},
     dialogs::{Dialogs, Purpose},
     icons,
     theme::{
@@ -290,7 +290,7 @@ pub(crate) fn section(
     if let Some(id) = open {
         app.show_plugin_details(Some(&id));
     }
-    ui.add_space(SPACE_32);
+    ui.add_space(SPACE_24);
     install_groups(ui, app, dialogs, address);
 }
 
@@ -521,26 +521,102 @@ fn details_page(
     let declared = pages.pass.frame.settings(&plugin_section).is_some();
     let shortcuts = crate::speech::has_shortcuts(app, &row.id);
     let dictation = row.id == app_core::DICTATION_PLUGIN;
-    if row.enabled && (declared || shortcuts || dictation) {
+    let calendar = row.id == app_core::CALENDAR_PLUGIN;
+    let (dictation_rows, dictation_words) = match (
+        dictation && row.enabled,
+        pages.pass.frame.settings(&plugin_section),
+    ) {
+        (true, Some(Ok(view))) => {
+            let nodes = &view.root().children;
+            match nodes.iter().position(|node| node.id == "words-heading") {
+                Some(split) => (Some(&nodes[..split]), Some(&nodes[split..])),
+                None => (Some(nodes.as_slice()), None),
+            }
+        }
+        _ => (None, None),
+    };
+    let calendar_import = calendar && workspace_open;
+    let has_top_card = (row.enabled && (declared || shortcuts || dictation)) || calendar_import;
+    if has_top_card {
+        common::settings_list_card(ui, |ui| {
+            let mut drew_row = false;
+            if row.enabled && shortcuts {
+                crate::speech::shortcut_rows(ui, app, pages.speech, &row.id);
+                drew_row = true;
+            }
+            if row.enabled && declared {
+                if let Some(rows) = dictation_rows {
+                    if !rows.is_empty() {
+                        if drew_row {
+                            common::settings_divider(ui);
+                        }
+                        crate::plugin_view::show_settings_slice(
+                            ui,
+                            app,
+                            pages.pass,
+                            &plugin_section,
+                            rows,
+                            true,
+                        );
+                        drew_row = true;
+                    }
+                } else {
+                    if drew_row {
+                        common::settings_divider(ui);
+                    }
+                    crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+                    drew_row = true;
+                }
+            }
+            if row.enabled && dictation {
+                if drew_row {
+                    common::settings_divider(ui);
+                }
+                common::settings_row(ui, |ui| {
+                    crate::speech::language_row(ui, app, pages.speech);
+                });
+                common::settings_divider(ui);
+                common::settings_row(ui, |ui| {
+                    crate::speech::sound_row(ui, app, pages.speech);
+                });
+                drew_row = true;
+            }
+            if calendar_import {
+                if drew_row {
+                    common::settings_divider(ui);
+                }
+                crate::calendar_settings::import_row(ui, lang, dialogs);
+            }
+        });
+        ui.add_space(SPACE_24);
+    }
+
+    if let Some(words) = dictation_words
+        && !words.is_empty()
+    {
+        let (heading, rest) = match words.first() {
+            Some(first) => match &first.kind {
+                app_core::ViewKind::Heading { text, .. } => (Some(text.as_str()), &words[1..]),
+                _ => (None, words),
+            },
+            None => (None, words),
+        };
+        if let Some(title) = heading {
+            common::settings_heading(ui, title);
+            ui.add_space(SPACE_12);
+        }
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                crate::speech::shortcut_rows(ui, app, pages.speech, &row.id);
-                if declared {
-                    if shortcuts {
-                        crate::speech::divider(ui);
-                    }
-                    crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
-                }
-                if dictation {
-                    if shortcuts || declared {
-                        crate::speech::divider(ui);
-                    }
-                    crate::speech::language_row(ui, app, pages.speech);
-                    crate::speech::divider(ui);
-                    crate::speech::sound_row(ui, app, pages.speech);
-                }
+                crate::plugin_view::show_settings_slice(
+                    ui,
+                    app,
+                    pages.pass,
+                    &plugin_section,
+                    rest,
+                    false,
+                );
             });
         ui.add_space(SPACE_24);
     }
@@ -572,39 +648,67 @@ fn details_page(
         }
         ui.add_space(SPACE_24);
     }
-    if row.id == app_core::CALENDAR_PLUGIN && workspace_open {
-        crate::calendar_settings::section(ui, app, dialogs, pages.calendar);
-        ui.add_space(SPACE_24);
+    if calendar && workspace_open {
+        crate::calendar_settings::caldav_section(ui, app, pages.calendar);
     }
     plugin(ui, app, row);
 }
 
-/// Installing from a folder and from a release on GitHub.
+/// Installing from a folder and from a release on GitHub, in one card.
 fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &mut String) {
     let lang = app.lang();
     let mut pick = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_12;
-            description(
-                ui,
-                lang.pick(
-                    "Choose a folder with a plugin in it.",
-                    "Choisissez un dossier contenant une extension.",
-                    "Elige una carpeta con un complemento.",
-                ),
-            );
-            pick = Btn::new(lang.pick(
+    let mut download = false;
+    let title = lang.pick("Install", "Installer", "Instalar");
+    crate::settings::card_list_group(ui, title, |ui| {
+        common::settings_row(ui, |ui| {
+            let folder_btn = Btn::new(lang.pick(
                 "Install from folder\u{2026}",
                 "Installer depuis un dossier\u{2026}",
                 "Instalar desde carpeta\u{2026}",
             ))
-            .show(ui)
-            .clicked();
+            .size(Size::Sm);
+            let width = (ui.available_width() - folder_btn.measure(ui) - SPACE_16).max(0.0);
+            common::row_text(ui, width, |ui| {
+                description(
+                    ui,
+                    lang.pick(
+                        "Choose a folder with a plugin in it.",
+                        "Choisissez un dossier contenant une extension.",
+                        "Elige una carpeta con un complemento.",
+                    ),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                pick = folder_btn.show(ui).clicked();
+            });
         });
-    ui.add_space(SPACE_24);
+        common::settings_divider(ui);
+        common::settings_row(ui, |ui| {
+            let typed = !address.trim().is_empty();
+            let button = Btn::new(lang.pick(
+                "Install from GitHub\u{2026}",
+                "Installer depuis GitHub\u{2026}",
+                "Instalar desde GitHub\u{2026}",
+            ))
+            .size(Size::Sm)
+            .enabled(typed);
+            let field = ui
+                .add(
+                    TextEdit::singleline(address)
+                        .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
+                        .desired_width(button.room_before(ui)),
+                )
+                .accessible_name(lang.pick(
+                    "Release address",
+                    "Adresse de la version",
+                    "Dirección de la versión",
+                ));
+            download =
+                typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            download |= button.show(ui).clicked();
+        });
+    });
     if pick {
         let title = lang.pick(
             "Choose a plugin folder",
@@ -613,36 +717,6 @@ fn install_groups(ui: &mut Ui, app: &mut App, dialogs: &mut Dialogs, address: &m
         );
         dialogs.ask(ui.ctx(), Purpose::InstallPlugin, title);
     }
-    let mut download = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let typed = !address.trim().is_empty();
-            ui.horizontal(|ui| {
-                let button = Btn::new(lang.pick(
-                    "Install from GitHub\u{2026}",
-                    "Installer depuis GitHub\u{2026}",
-                    "Instalar desde GitHub\u{2026}",
-                ))
-                .enabled(typed);
-                let field = ui
-                    .add(
-                        TextEdit::singleline(address)
-                            .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
-                            .desired_width(button.room_before(ui)),
-                    )
-                    .accessible_name(lang.pick(
-                        "Release address",
-                        "Adresse de la version",
-                        "Dirección de la versión",
-                    ));
-                download =
-                    typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-                download |= button.show(ui).clicked();
-            });
-        });
-    ui.add_space(SPACE_24);
     if download {
         app.review_plugin(PluginSource::Release(address.to_owned()));
     }

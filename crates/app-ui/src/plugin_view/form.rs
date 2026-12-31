@@ -233,24 +233,22 @@ pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     );
 }
 
-/// A choice input in a side panel, as a setting: its label at the start
-/// of the line and, at its end, the button that opens a menu of its
-/// options below it.
+/// A choice input in a side panel or Settings row, as a setting: its label
+/// at the start of the line and, at its end, the button that opens a menu
+/// of its options below it.
 pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Input { label, .. } = &node.kind else {
         return;
     };
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+    let variant = if matches!(kit.place, super::Place::Settings(_)) {
+        common::Variant::Ghost
+    } else {
+        common::Variant::Secondary
+    };
+    common::centered_row(ui, ROW_HEIGHT, |ui| {
         common::field_label(ui, label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            picker_at(
-                ui,
-                node,
-                kit,
-                egui::RectAlign::BOTTOM_END,
-                common::Variant::Secondary,
-            );
+            picker_at(ui, node, kit, egui::RectAlign::BOTTOM_END, variant);
         });
     });
 }
@@ -277,13 +275,18 @@ fn picker_at(
         _ => None,
     };
     let shown = chosen.map_or(label.as_str(), |choice| choice.label.as_str());
+    let popup_id = id.with("popup");
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let palette = crate::theme::Palette::of(ui.ctx());
     // The option's name, then a caret that says the button opens a menu.
-    let button = common::Btn::new(shown)
+    let mut button = common::Btn::new(shown)
         .variant(variant)
         .size(common::Size::Sm);
+    if open && variant == common::Variant::Ghost {
+        button = button.fill(palette.accent);
+    }
     let width = button.measure(ui) + 16.0;
     let trigger = button.width(width).show(ui);
-    let palette = crate::theme::Palette::of(ui.ctx());
     let caret = egui::Rect::from_center_size(
         egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
         vec2(ICON_XS, ICON_XS),
@@ -306,8 +309,7 @@ fn picker_at(
         node.set_has_popup(egui::accesskit::HasPopup::Listbox);
     });
     let mut picked = None;
-    let popup_id = id.with("popup");
-    kit.popup_open |= egui::Popup::is_id_open(ui.ctx(), popup_id);
+    kit.popup_open |= open;
     let mut shown_popup = false;
     let label_font = crate::theme::font(
         ui.ctx(),
@@ -386,19 +388,30 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     // end, it would push the input sideways.
     // A checkbox in a popover is a row like the ones around it.
     let row = kit.in_popover && matches!(value, InputValue::Checkbox(_));
-    if !ui.layout().is_horizontal() && !row {
+    if !ui.layout().is_horizontal() && !row && !matches!(kit.place, super::Place::Settings(_)) {
         ui.add_space(SPACE_4);
     }
     match value {
         InputValue::Checkbox(_) => {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
-            let gap = if row {
-                super::edit::CHIP_LEAD - CHECKBOX
+            if kit.in_settings_row {
+                common::centered_row(ui, ROW_HEIGHT, |ui| {
+                    common::field_label(ui, label.as_str());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if common::switch(ui, &mut checked, label.as_str(), true).changed() {
+                            draft.shown = InputValue::Checkbox(checked);
+                        }
+                    });
+                });
             } else {
-                spacing(ui.ctx()).gap_icon
-            };
-            if checkbox_spaced(ui, &mut checked, label.as_str(), gap).changed() {
-                draft.shown = InputValue::Checkbox(checked);
+                let gap = if row {
+                    super::edit::CHIP_LEAD - CHECKBOX
+                } else {
+                    spacing(ui.ctx()).gap_icon
+                };
+                if checkbox_spaced(ui, &mut checked, label.as_str(), gap).changed() {
+                    draft.shown = InputValue::Checkbox(checked);
+                }
             }
         }
         InputValue::Choice(_) => {

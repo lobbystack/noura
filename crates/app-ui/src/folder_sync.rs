@@ -36,6 +36,10 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::settings::card_group(ui, title, add);
 }
 
+fn list_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    crate::settings::card_list_group(ui, title, add);
+}
+
 fn alert(ui: &mut Ui, text: &str) {
     crate::settings::alert_box(ui, text);
 }
@@ -426,10 +430,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     (n, Lang::Fr) => format!("{n} conflits"),
                     (n, Lang::Es) => format!("{n} conflictos"),
                 };
-                group(ui, &title, |ui| {
+                list_group(ui, &title, |ui| {
                     for (index, conflict) in screen.conflicts.iter().enumerate() {
                         if index > 0 {
-                            ui.separator();
+                            crate::common::settings_divider(ui);
                         }
                         let line = match lang {
                             Lang::En => format!("{} has two versions.", conflict.path),
@@ -438,15 +442,19 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 format!("{} tiene dos versiones.", conflict.path)
                             }
                         };
-                        ui.label(line);
+                        crate::common::settings_row(ui, |ui| {
+                            ui.label(line);
+                        });
                         for branch in &conflict.branches {
-                            ui.separator();
-                            if version_row(ui, branch, lang) {
-                                actions.push(FolderSyncAction::Choose {
-                                    rid: conflict.rid,
-                                    key: branch.key,
-                                });
-                            }
+                            crate::common::settings_divider(ui);
+                            crate::common::settings_row(ui, |ui| {
+                                if version_row(ui, branch, lang) {
+                                    actions.push(FolderSyncAction::Choose {
+                                        rid: conflict.rid,
+                                        key: branch.key,
+                                    });
+                                }
+                            });
                         }
                     }
                 });

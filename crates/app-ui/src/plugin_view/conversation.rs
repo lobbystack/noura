@@ -1643,6 +1643,8 @@ mod tests {
                 panel_name: String::new(),
                 in_row: false,
                 leading: None,
+                settings_list: false,
+                in_settings_row: false,
             };
             let node = view.borrow().clone();
             let page = crate::theme::Palette::of(ui.ctx()).background;

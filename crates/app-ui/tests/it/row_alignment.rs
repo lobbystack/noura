@@ -284,8 +284,8 @@ fn a_switch_meets_the_middle_of_its_text_when_a_problem_shows() {
         .open_settings_at(settings_section::GENERAL);
     settle(&mut harness);
     let switch = harness.get_by_role_and_label(Role::Switch, "Open at login");
-    let group = harness.get_by_role_and_label(Role::Group, "Behavior");
-    let text = text_block(&group, &["Behavior"]);
+    let group = harness.get_by_role_and_label(Role::Group, "Open at login");
+    let text = text_block(&group, &[]);
     assert_level("Open at login", text, switch.rect().center().y);
 }
 

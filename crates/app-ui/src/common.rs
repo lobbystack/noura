@@ -564,11 +564,36 @@ fn focus_visible_id() -> egui::Id {
     egui::Id::unique("focus-visible")
 }
 
-/// Note this frame's input for [`focus_visible`].
+/// Note this frame's input for [`focus_visible`]: only keyboard navigation
+/// keys and unmodified Space or Enter reveal the ring, so shortcut chords
+/// like `Cmd+,` and plain typing never leave a stuck focus halo.
 pub(crate) fn track_focus_visible(ctx: &egui::Context) {
     let change = ctx.input(|input| {
         input.events.iter().rev().find_map(|event| match event {
-            egui::Event::Key { pressed: true, .. } => Some(true),
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                let chord =
+                    modifiers.command || modifiers.mac_cmd || modifiers.ctrl || modifiers.alt;
+                let nav = matches!(
+                    key,
+                    egui::Key::Tab
+                        | egui::Key::ArrowUp
+                        | egui::Key::ArrowDown
+                        | egui::Key::ArrowLeft
+                        | egui::Key::ArrowRight
+                        | egui::Key::Home
+                        | egui::Key::End
+                        | egui::Key::PageUp
+                        | egui::Key::PageDown
+                );
+                let activate =
+                    !modifiers.shift && matches!(key, egui::Key::Space | egui::Key::Enter);
+                (!chord && (nav || activate)).then_some(true)
+            }
             egui::Event::PointerButton { pressed: true, .. } => Some(false),
             _ => None,
         })
@@ -1110,14 +1135,15 @@ pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     response.on_hover_text(url)
 }
 
-/// A calm rounded Settings card: elevated surface fill with a hairline border,
-/// subtle shadow, and 16 px inner padding.
-pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    crate::theme::card_frame(ui.ctx()).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = SPACE_12;
-        add(ui);
-    });
+/// A Settings group heading: 13 px medium in the muted color so it stays
+/// calmer than 14 px row labels inside cards.
+pub(crate) fn settings_heading(ui: &mut Ui, title: &str) -> Response {
+    let palette = Palette::of(ui.ctx());
+    ui.label(
+        RichText::new(title)
+            .font(font(ui.ctx(), crate::theme::SIDEBAR_SIZE, Weight::Medium))
+            .color(palette.muted_foreground),
+    )
 }
 
 /// An elevated surface card with zero inner margin so row lists with
@@ -1133,15 +1159,56 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
         .shadow(surface_shadow(dark))
 }
 
-/// How wide [`dropdown`] draws `choice`, so a row can leave it room.
+/// A flush Settings card for stacked rows separated by edge-to-edge hairlines.
+pub(crate) fn settings_list_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    section_card(ui.ctx()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = SPACE_0;
+        add(ui);
+    });
+}
+
+/// A single Settings row with 16 px horizontal and 12 px vertical padding and
+/// a minimum 28 px content height, giving single-line rows a 52 px pitch.
+pub(crate) fn settings_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .inner_margin(margin_xy(SPACE_16, SPACE_12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            centered_row(ui, crate::theme::ROW_HEIGHT, add)
+        })
+        .inner
+}
+
+/// A flush edge-to-edge 1 px hairline divider between rows in a
+/// [`settings_list_card`].
+pub(crate) fn settings_divider(ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        ui.cursor().top(),
+        Stroke::new(HAIRLINE, palette.border),
+    );
+}
+
+/// How wide [`dropdown_open`] or [`dropdown_outlined`] draws `choice`, so a
+/// row can leave it room.
 pub(crate) fn dropdown_width(ui: &Ui, choice: &str) -> f32 {
     Btn::new(choice).size(Size::Sm).measure(ui) + SPACE_16
 }
 
-/// The button of a menu that picks one choice: the choice, then an arrow
-/// down. It reads as `label` with the choice as its value.
-pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
-    let button = Btn::new(choice).size(Size::Sm);
+fn dropdown_with_variant(
+    ui: &mut Ui,
+    choice: &str,
+    label: &str,
+    variant: Variant,
+    open: bool,
+) -> Response {
+    let palette = Palette::of(ui.ctx());
+    let mut button = Btn::new(choice).variant(variant).size(Size::Sm);
+    if open && variant == Variant::Ghost {
+        button = button.fill(palette.accent);
+    }
     let width = dropdown_width(ui, choice).min(ui.available_width());
     let trigger = button.width(width).show(ui);
     let caret = egui::Rect::from_center_size(
@@ -1152,7 +1219,7 @@ pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
         ui.painter(),
         icons::CARET_DOWN,
         caret,
-        Palette::of(ui.ctx()).muted_foreground,
+        palette.muted_foreground,
         false,
     );
     ui.ctx().accesskit_node_builder(trigger.id, |node| {
@@ -1164,10 +1231,22 @@ pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
     trigger
 }
 
+/// The borderless ghost trigger of a Settings menu that picks one choice:
+/// transparent at rest, subtle accent pill on hover or while its popup is open.
+pub(crate) fn dropdown_open(ui: &mut Ui, choice: &str, label: &str, open: bool) -> Response {
+    dropdown_with_variant(ui, choice, label, Variant::Ghost, open)
+}
+
+/// An outlined dropdown button for standalone form pickers beside inputs or
+/// buttons.
+pub(crate) fn dropdown_outlined(ui: &mut Ui, choice: &str, label: &str) -> Response {
+    dropdown_with_variant(ui, choice, label, Variant::Outline, false)
+}
+
 /// A single-line Settings row with `label` on the left and a right-aligned
-/// dropdown trigger showing the active option. Returns the clicked option
-/// (including when the user clicks the currently selected one, so callers
-/// like Sound can preview it).
+/// borderless ghost dropdown trigger showing the active option. Returns the
+/// clicked option (including when the user clicks the currently selected one,
+/// so callers like Sound can preview it).
 pub(crate) fn setting_dropdown<T: Clone + PartialEq>(
     ui: &mut Ui,
     label: &str,
@@ -1197,12 +1276,14 @@ pub(crate) fn setting_dropdown<T: Clone + PartialEq>(
     };
     let inner_width = (widest + icon_room + 44.0).ceil().clamp(180.0, 280.0);
     let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+    centered_row(ui, crate::theme::ROW_HEIGHT, |ui| {
         field_label(ui, label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let trigger = dropdown(ui, current_label, label);
+            let popup_id = ui.make_persistent_id(("setting-dropdown-popup", label));
+            let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+            let trigger = dropdown_open(ui, current_label, label, open);
             egui::Popup::menu(&trigger)
+                .id(popup_id)
                 .width(inner_width + SPACE_8)
                 .frame(menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
@@ -1232,14 +1313,13 @@ pub(crate) fn setting_dropdown<T: Clone + PartialEq>(
 }
 
 /// A single-line Settings row with `label` on the left and a right-aligned
-/// value button ending in a right chevron (`›`) that opens a dialog.
+/// borderless ghost value button ending in a right chevron (`›`) that opens
+/// a dialog.
 pub(crate) fn setting_chevron_row(ui: &mut Ui, label: &str, value: &str) -> Response {
-    let mut trigger = None;
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+    centered_row(ui, crate::theme::ROW_HEIGHT, |ui| {
         field_label(ui, label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let button = Btn::new(value).size(Size::Sm);
+            let button = Btn::new(value).variant(Variant::Ghost).size(Size::Sm);
             let width = dropdown_width(ui, value).min(ui.available_width());
             let response = button.width(width).show(ui);
             let caret = egui::Rect::from_center_size(
@@ -1259,10 +1339,10 @@ pub(crate) fn setting_chevron_row(ui: &mut Ui, label: &str, value: &str) -> Resp
                 node.set_value(value);
                 node.set_has_popup(egui::accesskit::HasPopup::Dialog);
             });
-            trigger = Some(response);
-        });
-    });
-    trigger.expect("setting_chevron_row drew its button")
+            response
+        })
+        .inner
+    })
 }
 
 /// A subtle inline callout frame with soft brand tint and a hairline border.
@@ -1342,20 +1422,6 @@ pub(crate) fn paint_spinner_every(
         .collect();
     ui.painter()
         .add(egui::Shape::line(points, Stroke::new(stroke_width, color)));
-}
-
-/// A titled group of controls in a Settings section: its 14 px medium label
-/// above a rounded card, then 20 px to the next group.
-pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label(title);
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_8;
-        field_label(ui, title);
-        settings_card(ui, add);
-    });
-    ui.add_space(SPACE_24);
 }
 
 /// A menu's frame: Noura's popover container with 4 px around its items.
@@ -1902,6 +1968,48 @@ mod tests {
         };
         assert!(!after(vec![click(true)]));
         assert!(!after(vec![click(false)]));
+        let cmd_comma = egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        assert!(!after(vec![cmd_comma]));
+        let letter = egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(!after(vec![letter]));
+        let shift_tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        };
+        assert!(after(vec![shift_tab]));
+        assert!(!after(vec![click(true)]));
+        let arrow = egui::Event::Key {
+            key: egui::Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(after(vec![arrow]));
+        assert!(!after(vec![click(true)]));
+        let space = egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(after(vec![space]));
     }
 
     #[test]

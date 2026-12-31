@@ -16,12 +16,12 @@ use crate::{
     ai::{alert, section_title},
     common::{
         self, Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
-        field_label, muted, section_card, switch,
+        field_label, muted, switch,
     },
     icons,
     theme::{
         BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_0, SPACE_2, SPACE_4, SPACE_8, SPACE_12,
-        SPACE_16, SPACE_48, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
+        SPACE_16, SPACE_48, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin,
     },
 };
 
@@ -184,15 +184,14 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView
         .accessibility_role(Role::Group)
         .accessibility_label(heading(lang));
     ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_8;
+        ui.spacing_mut().item_spacing.y = SPACE_0;
         section_title(ui, heading(lang));
         if let Some(problem) = &view.problem {
             alert(ui, problem);
+            ui.add_space(SPACE_8);
         }
         let mut add = false;
-        section_card(ui.ctx()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_0;
+        common::settings_list_card(ui, |ui| {
             for (index, row) in rows.iter().enumerate() {
                 if index > 0 {
                     line(ui);
@@ -207,28 +206,24 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView
             if !rows.is_empty() {
                 line(ui);
             }
-            Frame::new()
-                .inner_margin(margin_xy(SPACE_16, SPACE_12))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if rows.is_empty() {
-                            muted(
-                                ui,
-                                lang.pick(
-                                    "No connected tools",
-                                    "Aucun outil connecté",
-                                    "Sin herramientas conectadas",
-                                ),
-                            );
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            add = Btn::new(connect_words(lang))
-                                .size(Size::Sm)
-                                .show(ui)
-                                .clicked();
-                        });
-                    });
+            common::settings_row(ui, |ui| {
+                if rows.is_empty() {
+                    muted(
+                        ui,
+                        lang.pick(
+                            "No connected tools",
+                            "Aucun outil connecté",
+                            "Sin herramientas conectadas",
+                        ),
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    add = Btn::new(connect_words(lang))
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked();
                 });
+            });
         });
         if add {
             app.end_mcp_saving();

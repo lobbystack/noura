@@ -357,7 +357,7 @@ impl Dictation {
             View::ROOT,
             "words-heading",
             lang.pick(
-                "Custom Words",
+                "Custom words",
                 "Mots personnalisés",
                 "Palabras personalizadas",
             ),

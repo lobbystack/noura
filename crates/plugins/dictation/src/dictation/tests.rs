@@ -686,7 +686,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
     let mut dictation = Dictation::new();
     assert_eq!(
         labels(&dictation.render_settings(&fake)),
-        ["Shortcut mode", "Indicator", "Custom Words", "Add", "Word",]
+        ["Shortcut mode", "Indicator", "Custom words", "Add", "Word",]
     );
     assert!(fake.settings.borrow().is_none());
 
@@ -719,7 +719,7 @@ fn the_settings_page_writes_the_file_the_first_time_you_change_something() {
         [
             "Shortcut mode",
             "Indicator",
-            "Custom Words",
+            "Custom words",
             "Noura",
             "Remove",
             "Add",

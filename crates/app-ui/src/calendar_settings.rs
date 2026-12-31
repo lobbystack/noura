@@ -2,19 +2,14 @@
 //! `Settings > Plugins > Calendar`.
 
 use app_core::{App, CalDavStatus};
-use egui::{
-    Align, Color32, Layout, RichText, Sense, TextEdit, Ui, UiBuilder, accesskit::Role, vec2,
-};
+use egui::{Align, Color32, Layout, RichText, Sense, TextEdit, Ui, vec2};
 use zeroize::Zeroizing;
 
 use crate::{
     ai::alert,
-    common::{Btn, NodeBounds, Size, Variant, field_label, muted, section_card},
+    common::{self, Btn, Size, Variant, field_label, muted},
     dialogs::{Dialogs, Purpose},
-    theme::{
-        BODY_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight, font,
-        margin,
-    },
+    theme::{BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SUPPORTING_SIZE, Weight, font},
 };
 
 /// Form state kept while the user enters CalDAV credentials.
@@ -31,43 +26,22 @@ impl CalendarSettingsView {
     }
 }
 
-/// Render the `Import` and `CalDAV` cards under `Settings > Plugins > Calendar`.
-pub(crate) fn section(
-    ui: &mut Ui,
-    app: &mut App,
-    dialogs: &mut Dialogs,
-    view: &mut CalendarSettingsView,
-) {
-    let lang = app.lang();
-    import_card(ui, lang, dialogs);
-    ui.add_space(SPACE_16);
-    caldav_card(ui, app, view);
-}
-
-fn import_card(ui: &mut Ui, lang: app_core::i18n::Lang, dialogs: &mut Dialogs) {
+/// Render the `Import .ics` row inside Calendar's top settings card.
+pub(crate) fn import_row(ui: &mut Ui, lang: app_core::i18n::Lang, dialogs: &mut Dialogs) {
     let mut pick = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            crate::common::centered_row(ui, 28.0, |ui| {
-                field_label(
-                    ui,
-                    lang.pick("Import .ics", "Importer .ics", "Importar .ics"),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    pick = Btn::new(lang.pick(
-                        "Import\u{2026}",
-                        "Importer\u{2026}",
-                        "Importar\u{2026}",
-                    ))
-                    .variant(Variant::Secondary)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked();
-                });
-            });
+    common::settings_row(ui, |ui| {
+        field_label(
+            ui,
+            lang.pick("Import .ics", "Importer .ics", "Importar .ics"),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            pick = Btn::new(lang.pick("Import\u{2026}", "Importer\u{2026}", "Importar\u{2026}"))
+                .variant(Variant::Secondary)
+                .size(Size::Sm)
+                .show(ui)
+                .clicked();
         });
+    });
     if pick {
         let title = lang.pick(
             "Choose a calendar file",
@@ -78,26 +52,17 @@ fn import_card(ui: &mut Ui, lang: app_core::i18n::Lang, dialogs: &mut Dialogs) {
     }
 }
 
-fn caldav_card(ui: &mut Ui, app: &mut App, view: &mut CalendarSettingsView) {
+/// Render the `CalDAV` card under `Settings > Plugins > Calendar`.
+pub(crate) fn caldav_section(ui: &mut Ui, app: &mut App, view: &mut CalendarSettingsView) {
     let lang = app.lang();
     let title = lang.pick("CalDAV", "CalDAV", "CalDAV");
     let status = app.caldav_status();
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label(title);
-    ui.bounded_scope(builder, |ui| {
-        section_card(ui.ctx())
-            .inner_margin(margin(SPACE_16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_12;
-                ui.label(RichText::new(title).font(font(ui.ctx(), BODY_SIZE, Weight::Semibold)));
-                if status.connected {
-                    connected_body(ui, app, view, &status);
-                } else {
-                    connect_form(ui, app, view, &status);
-                }
-            });
+    crate::settings::card_group(ui, title, |ui| {
+        if status.connected {
+            connected_body(ui, app, view, &status);
+        } else {
+            connect_form(ui, app, view, &status);
+        }
     });
 }
 
@@ -179,7 +144,7 @@ fn connected_body(
     let dark = ui.visuals().dark_mode;
     for cal in &status.calendars {
         let mut enabled = cal.enabled;
-        ui.horizontal(|ui| {
+        common::centered_row(ui, ROW_HEIGHT, |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             let (dot_rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
             ui.painter().circle_filled(
@@ -187,7 +152,7 @@ fn connected_body(
                 4.0,
                 dot_color(&cal.color, dark, &palette),
             );
-            let changed = ui.checkbox(&mut enabled, &cal.name).changed();
+            field_label(ui, &cal.name);
             if cal.supports_tasks && !cal.supports_events {
                 ui.label(
                     RichText::new(lang.pick("Tasks", "Tâches", "Tareas"))
@@ -195,9 +160,11 @@ fn connected_body(
                         .color(palette.muted_foreground),
                 );
             }
-            if changed {
-                toggles.push((cal.href.clone(), enabled));
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if common::switch(ui, &mut enabled, &cal.name, true).changed() {
+                    toggles.push((cal.href.clone(), enabled));
+                }
+            });
         });
     }
     for (href, enabled) in toggles {

@@ -75,8 +75,13 @@ fn language_picker_updates_settings_rail_and_menus_live() {
             .query_by_role_and_label(Role::ComboBox, "Langue")
             .is_some()
     );
-    assert!(harness.query_all_by_label("Comportement").next().is_some());
-    assert!(harness.query_all_by_label("Mises à jour").next().is_some());
+    assert!(
+        harness
+            .query_all_by_label("Lancer à l'ouverture de session")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_all_by_label("Version").next().is_some());
     assert!(harness.query_all_by_label("Fichiers").next().is_some());
     let fr_menus: Vec<String> = harness
         .state()
@@ -114,16 +119,11 @@ fn language_picker_updates_settings_rail_and_menus_live() {
     );
     assert!(
         harness
-            .query_all_by_label("Comportamiento")
+            .query_all_by_label("Abrir al iniciar sesión")
             .next()
             .is_some()
     );
-    assert!(
-        harness
-            .query_all_by_label("Actualizaciones")
-            .next()
-            .is_some()
-    );
+    assert!(harness.query_all_by_label("Versión").next().is_some());
     assert!(harness.query_all_by_label("Archivos").next().is_some());
     let es_menus: Vec<String> = harness
         .state()

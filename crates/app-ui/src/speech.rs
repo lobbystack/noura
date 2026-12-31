@@ -687,17 +687,18 @@ fn title_row(
     let lang = app.lang();
     if !show_language {
         ui.horizontal(|ui| {
-            field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
+            common::settings_heading(ui, lang.pick("Models", "Modèles", "Modelos"));
         });
         return None;
     }
     let language = app.speech_languages().swap_remove(0);
     let mut chosen = None;
     ui.horizontal(|ui| {
-        field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
+        common::settings_heading(ui, lang.pick("Models", "Modèles", "Modelos"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let current = lang.message(speech_language_name(&language));
-            let trigger = common::dropdown(ui, &current, lang.pick("Language", "Langue", "Idioma"));
+            let trigger =
+                common::dropdown_outlined(ui, &current, lang.pick("Language", "Langue", "Idioma"));
             egui::Popup::menu(&trigger)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
@@ -856,7 +857,7 @@ pub(crate) fn models_settings(
     }
     let mut action = None;
     let mut changed = title_row(ui, app, show_language);
-    ui.add_space(SPACE_8);
+    ui.add_space(SPACE_12);
 
     let built = models_page(app, view.page.take(), &view.filter);
     // A download moves on outside any frame and changes no version.
@@ -1025,7 +1026,7 @@ pub(crate) fn shortcut_rows(
     let only = shortcuts.len() == 1;
     for (index, shortcut) in shortcuts.iter().enumerate() {
         if index > 0 {
-            divider(ui);
+            common::settings_divider(ui);
         }
         let key = format!("{}/{}", shortcut.plugin, shortcut.id);
         let title = if only {
@@ -1037,19 +1038,17 @@ pub(crate) fn shortcut_rows(
             .accessibility_role(Role::Group)
             .accessibility_label(title);
         ui.push_id(("shortcut", &key), |ui| {
-            ui.bounded_scope(builder, |ui| {
-                ui.spacing_mut().item_spacing.y = SPACE_8;
-                shortcut_row(ui, app, view, shortcut, title, &key);
+            common::settings_row(ui, |ui| {
+                ui.bounded_scope(builder, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = SPACE_8;
+                        shortcut_row(ui, app, view, shortcut, title, &key);
+                    });
+                });
             });
         });
     }
-}
-
-/// The line between a shortcut and what follows it.
-pub(crate) fn divider(ui: &mut Ui) {
-    ui.add_space(SPACE_4);
-    ui.separator();
-    ui.add_space(SPACE_4);
 }
 
 /// The speech language selector (`Default` or one of [`SPEECH_LANGUAGES`])
@@ -1064,12 +1063,14 @@ pub(crate) fn language_row(ui: &mut Ui, app: &mut App, view: &mut SpeechSettings
         .map(|code| lang.message(speech_language_name(code)).into_owned())
         .unwrap_or_else(|| default_label.to_owned());
     let mut chosen: Option<Option<&'static str>> = None;
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+    common::centered_row(ui, crate::theme::ROW_HEIGHT, |ui| {
         field_label(ui, title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let trigger = common::dropdown(ui, &current_label, title);
+            let popup_id = ui.make_persistent_id("speech-language-popup");
+            let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+            let trigger = common::dropdown_open(ui, &current_label, title, open);
             egui::Popup::menu(&trigger)
+                .id(popup_id)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
                 .gap(SPACE_4)
@@ -1204,8 +1205,7 @@ fn shortcut_row(
         outside = recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
         reset = restore.is_some_and(|button| button.show(ui).clicked());
     });
-    ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+    common::centered_row(ui, crate::theme::ROW_HEIGHT, |ui| {
         field_label(ui, title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;

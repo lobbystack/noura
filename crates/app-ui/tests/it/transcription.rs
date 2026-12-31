@@ -272,7 +272,7 @@ fn the_settings_page_holds_each_setting() {
             "{expected}: {labels:?}"
         );
     }
-    let system_audio = harness.get_by_role_and_label(Role::CheckBox, "System audio");
+    let system_audio = harness.get_by_role_and_label(Role::Switch, "System audio");
     assert_eq!(
         system_audio.accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::True)
