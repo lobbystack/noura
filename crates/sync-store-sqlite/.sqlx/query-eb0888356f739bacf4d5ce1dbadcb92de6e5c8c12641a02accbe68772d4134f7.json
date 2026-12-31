@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT device, recipient, revision, by_owner, envelope\n             FROM device_name_envelopes\n             WHERE account = ?1\n             ORDER BY device, recipient",
+  "describe": {
+    "columns": [
+      {
+        "name": "device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "recipient",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "by_owner",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "by_owner"
+          }
+        }
+      },
+      {
+        "name": "envelope",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "envelope"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eb0888356f739bacf4d5ce1dbadcb92de6e5c8c12641a02accbe68772d4134f7"
+}

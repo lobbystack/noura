@@ -11,6 +11,19 @@ use crate::operation_types::Operation;
 use crate::resolvers::{LinkState, ResolvedLink};
 use crate::spans::SpanKind;
 
+/// What Return does when the caret stands in a Markdown link or image.
+pub(crate) enum LinkNewline {
+    /// The link or image has an address: move past its closing `)`.
+    Exit(Grapheme),
+    /// The link has no address (empty or whitespace-only): unwrap it to its
+    /// label and place the caret at the end of that label.
+    Unwrap {
+        range: (Grapheme, Grapheme),
+        label: String,
+        caret: Grapheme,
+    },
+}
+
 /// How far before the caret the `[[` of a link being typed may start, in
 /// graphemes.
 const LINK_QUERY_REACH: usize = 200;
@@ -370,27 +383,48 @@ impl<'ast> MdDoc {
         }
     }
 
-    /// Where the link or image ends whose address, as in
-    /// `[label](address)`, holds the caret.
-    pub(crate) fn end_of_link_with_address_at_caret(
+    /// What Return does when the caret stands in a Markdown link or image:
+    /// jump past a link or image with an address, or unwrap a link whose
+    /// address is empty or whitespace-only so pressing Return never leaves
+    /// an empty `[text]()` link behind.
+    pub(crate) fn newline_in_link_at_caret(
         &self,
         root: &'ast AstNode<'ast>,
-    ) -> Option<Grapheme> {
+    ) -> Option<LinkNewline> {
         let caret = self.selection_offset()?;
         root.descendants().find_map(|node| {
-            if !matches!(
-                node.data.borrow().value,
-                NodeValue::Link(_) | NodeValue::Image(_)
-            ) {
-                return None;
-            }
+            let is_link = match node.data.borrow().value {
+                NodeValue::Link(_) => true,
+                NodeValue::Image(_) => false,
+                _ => return None,
+            };
             let node_range = self.node_range(node);
             if caret <= node_range.start() || caret >= node_range.end() {
                 return None;
             }
             let (address, bare) = self.atom_edit_selection(node);
-            (!bare && address.start() <= caret && caret <= address.end())
-                .then_some(node_range.end())
+            if bare {
+                return None;
+            }
+            let in_address = address.start() <= caret && caret <= address.end();
+            if is_link && self.buffer[address].trim().is_empty() {
+                let label_start = node_range.start() + 1;
+                let label_end = match self.postfix_range(node) {
+                    Some(postfix) => postfix.start(),
+                    None => label_start,
+                };
+                let in_empty_label = label_start == label_end && caret == label_start;
+                if in_address || in_empty_label {
+                    let label = self.buffer[(label_start, label_end)].to_owned();
+                    let label_len = label_end.0.saturating_sub(label_start.0);
+                    return Some(LinkNewline::Unwrap {
+                        range: node_range,
+                        label,
+                        caret: Grapheme(node_range.start().0 + label_len),
+                    });
+                }
+            }
+            in_address.then_some(LinkNewline::Exit(node_range.end()))
         })
     }
 

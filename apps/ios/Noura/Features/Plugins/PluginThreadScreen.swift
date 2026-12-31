@@ -119,10 +119,74 @@ struct PluginThreadScreen: View {
         }
     }
 
+    static func fallbackDisplayName(pluginID: String, title: String) -> String {
+        if let route = PluginRoute(rawValue: pluginID) {
+            return route.title
+        }
+        return title.isEmpty ? pluginID : title
+    }
+
+    static func resolveMissingPageState(
+        pluginID: String,
+        title: String,
+        enabled: Bool,
+        plugin: PluginInfo?
+    ) -> PluginHostState {
+        let name = fallbackDisplayName(pluginID: pluginID, title: title)
+        let problem = plugin?.problem.flatMap { $0.isEmpty ? nil : $0 }
+        if plugin?.failed == true {
+            return .failed(problem ?? L10n.format("%@ isn't running.", name), canRetry: plugin?.canRetry ?? true)
+        }
+        if enabled {
+            if let problem {
+                return .failed(problem, canRetry: plugin?.canRetry ?? true)
+            }
+            return .loading
+        }
+        return .off
+    }
+
     private var conversation: some View {
         Group {
             if pageID == nil {
-                ContentUnavailableView(L10n.format("%@ isn't running.", title), systemImage: "puzzlepiece.extension")
+                let info = app.pluginInfo(thread.pluginID)
+                let enabled = app.isPluginEnabled(thread.pluginID)
+                let name = Self.fallbackDisplayName(pluginID: thread.pluginID, title: title)
+                switch Self.resolveMissingPageState(
+                    pluginID: thread.pluginID,
+                    title: title,
+                    enabled: enabled,
+                    plugin: info
+                ) {
+                case .loading:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .failed(let problem, let canRetry):
+                    if let route = PluginRoute(rawValue: thread.pluginID) {
+                        PluginFailedView(route: route, problem: problem, canRetry: canRetry)
+                    } else {
+                        ContentUnavailableView {
+                            Label(name, systemImage: "puzzlepiece.extension")
+                        } description: {
+                            if let problem, !problem.isEmpty {
+                                Text(problem)
+                            }
+                        } actions: {
+                            if canRetry {
+                                Button(L10n.tr("Try again")) {
+                                    Task { @MainActor in
+                                        await app.restartPlugin(id: thread.pluginID)
+                                    }
+                                }
+                                .primaryButton()
+                            }
+                        }
+                    }
+                default:
+                    ContentUnavailableView(
+                        L10n.format("%@ isn't running.", name),
+                        systemImage: "puzzlepiece.extension"
+                    )
+                }
             } else {
                 switch state {
                 case .none:

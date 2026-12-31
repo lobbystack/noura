@@ -59,11 +59,11 @@ pub(crate) struct Drawn {
     typed: Vec<Typed>,
 }
 
-/// Text you typed, and the one its field showed.
+/// Text you typed, and the one its field showed when it replaces existing text.
 #[derive(Clone)]
 struct Typed {
     event: PluginEvent,
-    over: String,
+    over: Option<String>,
 }
 
 /// Where egui's memory holds the popovers the window with the salt
@@ -108,7 +108,7 @@ pub(crate) fn close_left(
             continue;
         }
         for typed in &left.typed {
-            app.send_plugin_text(&left.place, &typed.event, Some(&typed.over));
+            app.send_plugin_text(&left.place, &typed.event, typed.over.as_deref());
         }
         app.send_plugin_event(&left.place, &PluginEvent::Cancelled(left.id));
     }
@@ -320,7 +320,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         let mut closing: Vec<PluginEvent> = Vec::new();
         for (event, over) in sent {
-            if let PluginEvent::Changed(field) = &event {
+            if let (PluginEvent::Changed(field), Some(over)) = (&event, over) {
                 kit.overs.push((field.node.clone(), over));
             }
             closing.push(event);
@@ -348,18 +348,40 @@ fn rows(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let ends = kit.ends;
     let mut from = 0;
     while from < nodes.len() {
+        if kit
+            .view
+            .is_some_and(|view| view.is_attached_panel(&nodes[from].id))
+        {
+            from += 1;
+            continue;
+        }
         let run = nodes[from..].iter().take_while(|node| inline(node)).count();
         let row = &nodes[from..from + run.max(1)];
         from += row.len();
-        kit.ends = ends && from == nodes.len();
-        let start = edit::CHIP_INSET - inset(&row[0]);
+        kit.ends = ends
+            && nodes[from..].iter().all(|node| {
+                kit.view
+                    .is_some_and(|view| view.is_attached_panel(&node.id))
+            });
+        let grouped = match row {
+            [node]
+                if matches!(node.kind, ViewKind::Panel { label: None })
+                    && !node.children.is_empty()
+                    && node.children.iter().all(inline) =>
+            {
+                Some(node.children.as_slice())
+            }
+            _ => None,
+        };
+        let items = grouped.unwrap_or(row);
+        let start = edit::CHIP_INSET - inset(&items[0]);
         Frame::new()
             .inner_margin(margin_xy(start, 0.0))
             .show(ui, |ui| {
-                if row.len() > 1 && inset(&row[0]) > 0.0 {
-                    fields(ui, row, kit);
+                if items.len() > 1 && inset(&items[0]) > 0.0 {
+                    fields(ui, items, kit);
                 } else {
-                    children(ui, row, kit);
+                    children(ui, items, kit);
                 }
             });
     }
@@ -416,7 +438,7 @@ fn pending(
     nodes: &[ViewNode],
     kit: &Kit,
     leaving: bool,
-    found: &mut Vec<(PluginEvent, String)>,
+    found: &mut Vec<(PluginEvent, Option<String>)>,
 ) {
     for node in nodes {
         if let Some(event) = edit::pending(ui, node, kit, leaving) {

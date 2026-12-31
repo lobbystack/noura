@@ -29,7 +29,9 @@ use speech::audio::{AudioBackend, FakeAudio, FakeBackend, Source};
 use speech::engine::{Engine, FakeEngine};
 use speech::paste::Paster;
 use speech::recording::{Change, State};
-use speech::signals::{Choice, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position};
+use speech::signals::{
+    Choice, DictationSound, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position,
+};
 use speech::state::PluginSpeech;
 use speech::{Event, Speech, SpeechConfig, SpeechError};
 
@@ -86,6 +88,20 @@ pub trait Notifier: Send + Sync {
     /// asks for one, as when you start your first run. The system asks
     /// you once; later calls change nothing.
     fn request_permission(&self) {}
+    /// Schedule `notification` for OS-level delivery at `at` (even if Noura is
+    /// closed before `at`).
+    fn schedule(
+        &self,
+        _notification: SystemNotification,
+        _at: SystemTime,
+        _chosen: NotificationChosen,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether this platform supports OS-level scheduled delivery while closed.
+    fn supports_scheduled(&self) -> bool {
+        false
+    }
 }
 
 /// A notification center that shows nothing.
@@ -153,6 +169,14 @@ pub struct MenuBarItems {
     pub entries: Vec<MenuBarEntry>,
 }
 
+/// A notification that the operating system did not show (such as when
+/// notification permission is denied), queued to show as an in-app notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FallbackNotice {
+    pub(crate) title: String,
+    pub(crate) body: String,
+}
+
 /// What windows read and plugins reach: the speech service, the menu bar
 /// entries and the shortcuts the system took.
 pub(crate) struct SpeechKernel {
@@ -174,6 +198,12 @@ pub(crate) struct SpeechKernel {
     notified: Mutex<BTreeMap<String, Vec<String>>>,
     /// The notification of each plugin that waits for its time.
     waiting: Mutex<BTreeMap<String, Waiting>>,
+    /// Scheduled reminders coordinator for plugins with the `reminders`
+    /// capability.
+    reminders: Arc<crate::reminders::ReminderScheduler>,
+    /// Notifications that couldn't be delivered by the OS notifier and should
+    /// be surfaced as in-app notices.
+    fallback_notices: Mutex<Vec<FallbackNotice>>,
     /// Where shortcut times count from.
     epoch: std::time::Instant,
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -201,7 +231,7 @@ impl SpeechKernel {
             indicator: devices.indicator,
             player: devices.player,
             catalog: speech::catalog::catalog(),
-            languages,
+            languages: Arc::clone(&languages),
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             download: speech::download::DownloadOptions {
                 endpoint: devices.download_endpoint,
@@ -209,20 +239,39 @@ impl SpeechKernel {
             },
             microphone_watch: devices.microphone_watch,
         });
+        if !speech.has_saved_sound() && legacy_dictation_sounds_disabled(app_data) {
+            let _ = speech.set_sound(DictationSound::Off);
+        }
         let notifier = devices.notifier;
-        let kernel = Arc::new_cyclic(|this| Self {
-            this: this.clone(),
-            speech,
-            menus: Mutex::new(BTreeMap::new()),
-            registered: Mutex::new(BTreeMap::new()),
-            recording: Mutex::new(None),
-            pending: Mutex::new(Vec::new()),
-            version: AtomicU64::new(0),
-            notifier,
-            notified: Mutex::new(BTreeMap::new()),
-            waiting: Mutex::new(BTreeMap::new()),
-            epoch: std::time::Instant::now(),
-            wake: Mutex::new(None),
+        let reminder_languages = languages.clone();
+        let reminders_dir = app_data.join("reminders");
+        let kernel = Arc::new_cyclic(|this: &std::sync::Weak<Self>| {
+            let wake_this = this.clone();
+            let reminders = crate::reminders::ReminderScheduler::new(
+                reminders_dir,
+                notifier.clone(),
+                Arc::new(move || {
+                    if let Some(kernel) = wake_this.upgrade() {
+                        kernel.wake();
+                    }
+                }),
+            );
+            Self {
+                this: this.clone(),
+                speech,
+                menus: Mutex::new(BTreeMap::new()),
+                registered: Mutex::new(BTreeMap::new()),
+                recording: Mutex::new(None),
+                pending: Mutex::new(Vec::new()),
+                version: AtomicU64::new(0),
+                notifier,
+                notified: Mutex::new(BTreeMap::new()),
+                waiting: Mutex::new(BTreeMap::new()),
+                reminders,
+                fallback_notices: Mutex::new(Vec::new()),
+                epoch: std::time::Instant::now(),
+                wake: Mutex::new(None),
+            }
         });
         let weak = Arc::downgrade(&kernel);
         kernel.speech.subscribe(move |event| {
@@ -241,7 +290,13 @@ impl SpeechKernel {
                     let Some(kernel) = weak.upgrade() else {
                         return;
                     };
-                    kernel.show_due(SystemTime::now());
+                    let now = SystemTime::now();
+                    kernel.show_due(now);
+                    let lang = reminder_languages()
+                        .first()
+                        .map(|tag| crate::i18n::Lang::from_tag(tag))
+                        .unwrap_or(crate::i18n::Lang::En);
+                    kernel.reminders.tick(now, lang);
                     let recording = kernel.speech.recording_plugins();
                     if recording.is_empty() {
                         continue;
@@ -310,6 +365,12 @@ impl SpeechKernel {
         std::mem::take(&mut *self.pending.lock())
     }
 
+    /// Take any notifications that couldn't be delivered by the OS notifier
+    /// so the app can surface them as in-app notices.
+    pub(crate) fn take_fallback_notices(&self) -> Vec<FallbackNotice> {
+        std::mem::take(&mut *self.fallback_notices.lock())
+    }
+
     /// Milliseconds from Noura's start to `at`, for shortcut events.
     pub(crate) fn since_start(&self, at: std::time::Instant) -> u64 {
         u64::try_from(at.saturating_duration_since(self.epoch).as_millis()).unwrap_or(u64::MAX)
@@ -319,6 +380,7 @@ impl SpeechKernel {
     /// notifications go.
     pub(crate) fn forget_plugin(&self, plugin: &str) {
         self.speech.forget_plugin(plugin);
+        self.reminders.forget_plugin(plugin);
         self.waiting.lock().remove(plugin);
         for key in self.notified.lock().remove(plugin).unwrap_or_default() {
             self.notifier.withdraw(&key);
@@ -329,6 +391,11 @@ impl SpeechKernel {
         self.registered
             .lock()
             .retain(|(owner, _), _| owner != plugin);
+    }
+
+    /// The scheduled reminders coordinator shared by running plugins.
+    pub(crate) fn reminders(&self) -> Arc<crate::reminders::ReminderScheduler> {
+        self.reminders.clone()
     }
 
     pub(crate) fn menus(&self) -> Vec<MenuBarItems> {
@@ -853,6 +920,8 @@ impl SpeechKernel {
             kernel.pending.lock().push((owner.clone(), Some(event)));
             kernel.wake();
         });
+        let title = notification.title.clone();
+        let body = notification.body.clone();
         self.notifier
             .show(
                 SystemNotification {
@@ -868,7 +937,11 @@ impl SpeechKernel {
                 chosen,
             )
             .map_err(|message| {
-                tracing::warn!(%message, "a notification didn't show");
+                tracing::warn!(%message, "a notification didn't show; showing in-app notice");
+                self.fallback_notices
+                    .lock()
+                    .push(FallbackNotice { title, body });
+                self.wake();
                 ServiceError::Failed("Noura couldn't show the notification.".to_owned())
             })?;
         let mut notified = self.notified.lock();
@@ -878,4 +951,21 @@ impl SpeechKernel {
         }
         Ok(())
     }
+}
+
+/// Whether an older Dictation plugin settings file on this device had
+/// `sounds: false`, used once to carry that choice into `speech/state.json`.
+fn legacy_dictation_sounds_disabled(app_data: &std::path::Path) -> bool {
+    let path = app_data.join("plugin-settings/dictation.yaml");
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(settings) = workspace_format::parse_plugin_settings(&bytes) else {
+        return false;
+    };
+    let json = workspace_format::plugin_settings_to_json(&settings);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return false;
+    };
+    value.get("sounds").and_then(serde_json::Value::as_bool) == Some(false)
 }

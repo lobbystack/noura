@@ -32,7 +32,6 @@ const OPEN_SETTINGS: &str = "open-settings";
 
 const ACTIVATION: &str = "activation";
 const INDICATOR: &str = "indicator";
-const SOUNDS: &str = "sounds";
 const ADD_WORD: &str = "add-word";
 const WORD: &str = "word";
 const REMOVE_PREFIX: &str = "remove-";
@@ -337,12 +336,6 @@ impl Dictation {
                 ),
             );
         }
-        view.input(
-            View::ROOT,
-            SOUNDS,
-            lang.pick("Sounds", "Sons", "Sonidos"),
-            Value::Checkbox(settings.sounds),
-        );
 
         view.section_heading(
             View::ROOT,
@@ -421,10 +414,6 @@ impl Dictation {
                 Value::Choice(Some(value)) => Indicator::from_value(&value).map(Change::Indicator),
                 _ => None,
             },
-            Event::Changed(field) if field.node == SOUNDS => match field.value {
-                Value::Checkbox(on) => Some(Change::Sounds(on)),
-                _ => None,
-            },
             Event::Submitted(submission) if submission.node == ADD_WORD => submission
                 .fields
                 .into_iter()
@@ -464,16 +453,12 @@ impl Dictation {
     }
 }
 
-/// What to show or play so you see or hear `change`.
+/// What to show so you see `change`.
 fn preview(change: &Change) -> Option<Signals> {
     match change {
         Change::Indicator(indicator) => Some(Signals {
             indicator: Some(indicator.position()?),
             sounds: false,
-        }),
-        Change::Sounds(true) => Some(Signals {
-            indicator: None,
-            sounds: true,
         }),
         _ => None,
     }

@@ -166,6 +166,13 @@ final class FFINouraStore: NouraStore {
         snapshot?.workspace?.root
     }
 
+    var diagnosticLogURL: URL? {
+        let url = URL(fileURLWithPath: appDataPath)
+            .appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent("noura.log")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// Called on the main actor when the kernel reports a change.
     var onChange: (() -> Void)?
 
@@ -224,21 +231,27 @@ final class FFINouraStore: NouraStore {
     /// background; `prepare` waits for it.
     static func boot(documentsURL: URL, appDataURL: URL) async throws -> FFINouraStore {
         try FileManager.default.createDirectory(at: appDataURL, withIntermediateDirectories: true)
-        let tablet = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad }
+        let (tablet, deviceName) = await MainActor.run {
+            (UIDevice.current.userInterfaceIdiom == .pad, UIDevice.current.name)
+        }
         let config = MobileConfig(
             appDataPath: appDataURL.path,
             documentsPath: documentsURL.path,
             platform: .ios,
             locale: Locale.current.identifier,
             timeZone: TimeZone.current.identifier,
-            tablet: tablet
+            tablet: tablet,
+            deviceName: deviceName
         )
         let platform = FFIPlatformBridge()
+        let notifications = FFINotificationBridge()
         let folders = WorkspaceFolders(documents: documentsURL, appData: appDataURL)
         let app = try await FFIKernelQueue.run {
             Self.follow(folders.open(), appDataPath: appDataURL.path)
             relocateWorkspaces(appDataPath: appDataURL.path, documentsPath: documentsURL.path)
-            return try MobileApp.launch(config: config, platform: platform)
+            let launched = try MobileApp.launch(config: config, platform: platform)
+            launched.setNotificationBridge(bridge: notifications)
+            return launched
         }
         return FFINouraStore(app: app, documentsPath: documentsURL.path, appDataPath: appDataURL.path)
     }
@@ -1136,6 +1149,7 @@ final class FFINouraStore: NouraStore {
                     enabled: row?.enabled ?? match.enabled,
                     running: row?.running ?? match.running,
                     failed: row?.failed ?? false,
+                    canRetry: row?.canRetry ?? true,
                     problem: row?.problem.map(readable)
                 )
             )
@@ -1157,6 +1171,7 @@ final class FFINouraStore: NouraStore {
                     enabled: row.enabled,
                     running: row.running,
                     failed: row.failed,
+                    canRetry: row.canRetry,
                     problem: row.problem.map(readable)
                 )
             )
@@ -1301,6 +1316,18 @@ final class FFINouraStore: NouraStore {
     func backgroundRefresh() async {
         _ = await read("background-refresh") { [box] in
             box.app.backgroundRefresh()
+        }
+    }
+
+    func updateDeviceName(_ name: String?) async {
+        _ = await read("update-device-name") { [box] in
+            box.app.updateDeviceName(name: name)
+        }
+    }
+
+    func notificationActed(key: String, action: String?) async {
+        _ = await read("notification-acted") { [box] in
+            box.app.notificationActed(key: key, action: action)
         }
     }
 
@@ -2107,11 +2134,19 @@ final class FFINouraStore: NouraStore {
     }
 
     private static func mapPluginNode(_ node: PluginNodeSnapshot) -> PluginViewNode {
-        PluginViewNode(
+        let chip = node.chip.map {
+            PluginChipView(icon: $0.icon, detail: $0.detail, marks: $0.marks)
+        }
+        return PluginViewNode(
             id: node.id,
             kind: mapPluginKind(node.kind),
             children: node.children.map(mapPluginNode),
-            icon: node.icon
+            icon: node.icon,
+            itemIcon: node.itemIcon,
+            chip: chip,
+            attachedPopover: node.attachedPopover,
+            isAttachedPanel: node.isAttachedPanel,
+            isPillStrip: node.isPillStrip
         )
     }
 
@@ -2437,6 +2472,7 @@ final class FFINouraStore: NouraStore {
         case .confirmRemove: return .confirmRemove
         case .cancelRemove: return .cancelRemove
         case .endSessions(let device): return .endSessions(device: device)
+        case .renameDevice(let name): return .renameDevice(name: name)
         case .exportKit(let path): return .exportKit(path: path)
         case .confirmExportKit: return .confirmExportKit
         case .cancelExportKit: return .cancelExportKit
@@ -2525,8 +2561,8 @@ final class FFINouraStore: NouraStore {
         switch snapshot.phase {
         case .signedOut:
             state.phase = .signedOut
-        case .signingIn(let userCode):
-            state.phase = .signingIn(userCode: userCode)
+        case .signingIn(let userCode, let verificationUri):
+            state.phase = .signingIn(userCode: userCode, verificationUri: verificationUri)
         case .waitingForApproval(let fingerprint, let code, let confirmed):
             state.phase = .waitingForApproval(fingerprint: fingerprint, code: code, confirmed: confirmed)
         case .recovering(let view):
@@ -2535,7 +2571,7 @@ final class FFINouraStore: NouraStore {
                 members: view.members,
                 unverified: view.unverified,
                 devices: view.devices.map {
-                    AccountLabeledDeviceView(device: $0.device, label: words($0.label), keep: $0.keep)
+                    AccountLabeledDeviceView(device: $0.device, label: $0.label, keep: $0.keep)
                 }
             ))
         case .signedIn(let view):
@@ -2561,6 +2597,7 @@ final class FFINouraStore: NouraStore {
                     device: $0.device,
                     fingerprint: $0.fingerprint,
                     title: $0.title,
+                    subtitle: $0.subtitle,
                     thisDevice: $0.thisDevice,
                     recovery: $0.recovery,
                     removed: $0.removed
@@ -2573,12 +2610,12 @@ final class FFINouraStore: NouraStore {
                 AccountWorkspaceView(workspace: $0.workspace, name: $0.name, folder: $0.folder)
             },
             requests: view.requests.map {
-                AccountRequestView(device: $0.device, label: words($0.label), fingerprint: $0.fingerprint)
+                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
             },
             approval: view.approval.map {
                 AccountApprovalView(
                     device: $0.device,
-                    label: words($0.label),
+                    label: $0.label,
                     fingerprint: $0.fingerprint,
                     code: $0.code
                 )
@@ -2586,11 +2623,11 @@ final class FFINouraStore: NouraStore {
             removal: view.removal.map { removal in
                 AccountRemovalView(
                     target: removal.target,
-                    label: words(removal.label),
+                    label: removal.label,
                     withIt: removal.withIt.map {
                         AccountRemovalChoiceView(
                             device: $0.device,
-                            label: words($0.label),
+                            label: $0.label,
                             keepable: $0.keepable,
                             keep: $0.keep
                         )
@@ -2605,7 +2642,7 @@ final class FFINouraStore: NouraStore {
                     devices: replacement.devices.map {
                         AccountKitReplacementDeviceView(
                             device: $0.device,
-                            label: words($0.label),
+                            label: $0.label,
                             keep: $0.keep
                         )
                     }
@@ -2626,12 +2663,12 @@ final class FFINouraStore: NouraStore {
                 )
             },
             resetRequests: view.resetRequests.map {
-                AccountRequestView(device: $0.device, label: words($0.label), fingerprint: $0.fingerprint)
+                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
             },
             resetApproval: view.resetApproval.map {
                 AccountApprovalView(
                     device: $0.device,
-                    label: words($0.label),
+                    label: $0.label,
                     fingerprint: $0.fingerprint,
                     code: $0.code
                 )

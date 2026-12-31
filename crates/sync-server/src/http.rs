@@ -17,9 +17,10 @@ use axum::routing::{get, post};
 use sync_protocol::codec::{Bytes, Decode, Encode, Nested, Text};
 use sync_protocol::messages::{
     ActiveWorkspacesRequest, ChainAppendRequest, ChainsRequest, CreateInvitationRequest,
-    CreateShareRequest, DeviceTokenRequest, EnrollRequest, ErrorBody, ExpiresAtResponse,
-    LiveCursor, MAX_BODY, MEDIA_TYPE, OfferRequest, PullRequest, RESTORE_GENERATION_HEADER,
-    RecoveryRequest, RevealBody, RewrapBody, ShareBody,
+    CreateShareRequest, DeviceNameEnvelopesRequest, DeviceTokenRequest, EnrollRequest, ErrorBody,
+    ExpiresAtResponse, LiveCursor, MAX_BODY, MEDIA_TYPE, OfferRequest, PullRequest,
+    PutDeviceNameRequest, RESTORE_GENERATION_HEADER, RecoveryRequest, RevealBody, RewrapBody,
+    ShareBody,
 };
 use sync_protocol::records::{BrowserStateBody, LeaseBody, LeaseRequestBody};
 use sync_protocol::types::{Digest, Id, from_base64url, from_decimal};
@@ -731,6 +732,39 @@ async fn end_device<B: Backend>(
     Ok(empty())
 }
 
+async fn put_device_name<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments(device): Segments<String>,
+    request: Body,
+) -> Result<Response, ApiError> {
+    let request: PutDeviceNameRequest = decode(&body(request).await?)?;
+    store
+        .put_device_name(session, id(&device)?, request)
+        .await?;
+    Ok(empty())
+}
+
+async fn device_names<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    RawQuery(raw): RawQuery,
+) -> Result<Response, ApiError> {
+    let parameters = query(raw.as_deref())?;
+    let recipient = parameters.get("recipient").map(|r| id(r)).transpose()?;
+    Ok(ok(&store.device_names(session, recipient).await?))
+}
+
+async fn post_device_name_envelopes<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    request: Body,
+) -> Result<Response, ApiError> {
+    let request: DeviceNameEnvelopesRequest = decode(&body(request).await?)?;
+    store.post_device_name_envelopes(session, request).await?;
+    Ok(empty())
+}
+
 async fn post_approval_request<B: Backend>(
     State(store): State<Arc<Store<B>>>,
     Auth(session): Auth,
@@ -1143,9 +1177,18 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
         .route("/v2/device/authorize", post(device_authorize::<B>))
         .route("/v2/device/token", post(device_token::<B>))
         .route("/v2/devices", get(devices::<B>).post(enroll::<B>))
+        .route("/v2/devices/names", get(device_names::<B>))
+        .route(
+            "/v2/devices/names/envelopes",
+            post(post_device_name_envelopes::<B>),
+        )
         .route(
             "/v2/devices/{device}",
             axum::routing::delete(end_device::<B>),
+        )
+        .route(
+            "/v2/devices/{device}/name",
+            axum::routing::put(put_device_name::<B>),
         )
         .route(
             "/v2/approval-requests",

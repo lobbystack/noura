@@ -69,7 +69,7 @@ impl Shown {
     /// The stable ID of the entry's object and the property it comes
     /// from, which the entry's node ID starts with.
     pub fn source(&self) -> (String, String) {
-        let mut parts = self.id.splitn(3, ':');
+        let mut parts = self.id.splitn(3, [':', '@']);
         let id = parts.next().unwrap_or_default().to_owned();
         let property = parts.next().unwrap_or_default().to_owned();
         (id, property)
@@ -125,6 +125,45 @@ pub fn press(app: &mut App, node: &str) {
         &PluginEvent::Pressed(node.to_owned()),
     );
     super::settle(app);
+}
+
+/// Change the popover's control `node` to `value`, as a pick or leaving
+/// a text does.
+pub fn change(app: &mut App, node: &str, value: InputValue) {
+    let node = control(app, node);
+    send(app, PluginEvent::Changed(Field { node, value }));
+}
+
+/// The ID of the popover's control `node`. The ID of one you type in ends
+/// with what its event goes by.
+pub fn control(app: &App, node: &str) -> String {
+    fn typed(at: &ViewNode, node: &str) -> Option<String> {
+        let rest = at.id.strip_prefix(node);
+        if rest.is_some_and(|rest| rest.starts_with(':')) {
+            return Some(at.id.clone());
+        }
+        at.children.iter().find_map(|child| typed(child, node))
+    }
+    typed(page(app).root(), node).unwrap_or_else(|| node.to_owned())
+}
+
+/// The option `value` of a picker.
+pub fn choice(value: &str) -> InputValue {
+    InputValue::Choice(Some(value.to_owned()))
+}
+
+/// The day `value` of a date picker.
+pub fn day(value: &str) -> InputValue {
+    InputValue::Date(Some(value.to_owned()))
+}
+
+/// The option the picker `id` of the page shows chosen.
+pub fn chosen(app: &App, id: &str) -> Option<String> {
+    let view = page(app);
+    match &find(view.root(), id)?.kind {
+        ViewKind::Picker { chosen, .. } => chosen.clone(),
+        _ => None,
+    }
 }
 
 /// Show the grid in `mode`, as choosing it in the page's View input does.

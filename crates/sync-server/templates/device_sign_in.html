@@ -1,7 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Sign in a device{% endblock %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>Sign in a device</h1>
-<p>Sign in to your account first. Then come back to this page and enter the code that Noura shows on your computer.</p>
-<p><a href="/account/sign-in">Sign in</a></p>
+<h1>{{ heading }}</h1>
+<p>{{ body }}</p>
+<p><a href="/account/sign-in">{{ sign_in_link }}</a></p>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

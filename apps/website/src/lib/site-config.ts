@@ -109,7 +109,7 @@ export const siteConfig: SiteConfig = {
 		syncRegionEs: 'Vint Hill, Virginia',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
-		effectiveDate: '2026-12-26',
+		effectiveDate: '2026-12-29',
 	},
 	downloads: [
 		{

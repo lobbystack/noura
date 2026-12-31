@@ -248,6 +248,7 @@ pub(crate) struct Answers {
 /// the newest query, and only the newest search's answer is taken.
 pub(crate) struct Searcher {
     requests: Option<Sender<Request>>,
+    thread: Option<std::thread::JoinHandle<()>>,
     answers: Receiver<Answer>,
     answer_sender: Sender<Answer>,
     /// Called on the background thread once an answer arrives.
@@ -268,6 +269,7 @@ impl Searcher {
         let (answer_sender, answers) = channel();
         Self {
             requests: None,
+            thread: None,
             answers,
             answer_sender,
             answered: Arc::new(answered),
@@ -330,6 +332,11 @@ impl Searcher {
                 Err(returned) => request = returned.0,
             }
         }
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
         let (sender, receiver) = channel();
         let answers = self.answer_sender.clone();
         let answered = self.answered.clone();
@@ -337,11 +344,12 @@ impl Searcher {
             .name("search".into())
             .spawn(move || serve(&receiver, &answers, answered.as_ref()));
         match spawned {
-            Ok(_) => {
+            Ok(thread) => {
                 // The thread is waiting for this request, so the send
                 // can't fail.
                 let _ = sender.send(request);
                 self.requests = Some(sender);
+                self.thread = Some(thread);
             }
             Err(error) => {
                 tracing::error!(%error, "could not start the search thread");
@@ -349,6 +357,21 @@ impl Searcher {
             }
         }
         number
+    }
+
+    /// Stop the search thread and wait for it, so any workspace it holds
+    /// closes its index before this returns.
+    pub(crate) fn finish(&mut self) {
+        self.cancel();
+        self.requests = None;
+        let (answer_sender, answers) = channel();
+        self.answer_sender = answer_sender;
+        self.answers = answers;
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
     }
 
     /// The answers to the newest search and type list, once they arrive.
@@ -374,6 +397,12 @@ impl Searcher {
             }
         }
         newest
+    }
+}
+
+impl Drop for Searcher {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 

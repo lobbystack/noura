@@ -447,3 +447,546 @@ async fn an_attachment_on_its_way_down_survives_a_restart() {
         );
     }
 }
+
+/// Single-segment, multi-segment, and run-blob uploads send zero `HEAD`
+/// requests on the happy path, and still recover via `HEAD` on
+/// `blob_offset_conflict` or a dropped `PATCH` response.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn blob_uploads_send_zero_head_requests_and_recover_via_head_on_conflict_or_drop() {
+    use app_core::RunBlobSite;
+    use app_core::sync::run_blobs::ServerRunBlobs;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use sync_protocol::codec::{Encode, Text};
+    use sync_protocol::messages::ErrorBody;
+    use sync_protocol::records::{LeaseState, RunLease, Signed, lease_id};
+    use sync_protocol::types::Digest;
+    use sync_store::Session;
+
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+
+    // Happy path: one single-segment blob (~400 KB) and one multi-segment blob (~2.3 MB).
+    pair.proxy.forget_recorded();
+    let small = attachment(b"%PDF-1.7\n", 400_000, 11);
+    let large = attachment(b"\x89PNG\r\n\x1a\n", 2_300_000, 12);
+    pair.a.write("Docs/Small.pdf", &small);
+    pair.a.write("Images/Large.png", &large);
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("happy upload round");
+    let heads = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "HEAD" && r.path.contains("/blobs/"))
+        .count();
+    assert_eq!(heads, 0, "happy-path blob uploads must send zero HEADs");
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files()["Docs/Small.pdf"], small);
+    assert_eq!(pair.b.files()["Images/Large.png"], large);
+
+    // Run-blob happy path (multi-segment > 1 MiB): also zero HEAD requests.
+    let workspace = pair.sync_a.workspace();
+    let account = pair.laptop.credentials.account;
+    let laptop = pair.laptop.id();
+    let lease = lease_id(&workspace, "upload-speed-run");
+    let session = Session {
+        account,
+        device: laptop,
+        recovery: None,
+    };
+    let lease_record = Signed::sign(
+        RunLease {
+            workspace,
+            lease,
+            account,
+            epoch: 1,
+            holder: Some(laptop),
+            previous: Digest::ZERO,
+            ttl: 60,
+            state: LeaseState::Held,
+            signer: laptop,
+        },
+        pair.laptop.credentials.keys.signing(),
+    );
+    pair.server
+        .store
+        .put_lease(session, workspace, lease, lease_record)
+        .await
+        .expect("lease held");
+    let temp = tempfile::tempdir().unwrap();
+    let transport_a = ServerRunBlobs::new(
+        &pair.proxy.base,
+        &pair.laptop.credentials.session_token,
+        temp.path(),
+    )
+    .unwrap();
+    let site_a = RunBlobSite {
+        workspace,
+        account,
+        keys: pair.laptop.credentials.keys.clone(),
+        cards: pair.sync_a.account_cards(&account),
+        transport: transport_a,
+    };
+    let recipients = site_a.all_cards();
+    let run_payload = attachment(b"RUNBLOB", 1_400_000, 13);
+    pair.proxy.forget_recorded();
+    let site_upload = site_a.clone();
+    let payload_upload = run_payload.clone();
+    let recipients_upload = recipients.clone();
+    tokio::task::spawn_blocking(move || {
+        site_upload.upload_archive(lease, &payload_upload, &recipients_upload)
+    })
+    .await
+    .unwrap()
+    .expect("run blob upload");
+    let run_heads = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "HEAD" && r.path.contains("/blobs/"))
+        .count();
+    assert_eq!(
+        run_heads, 0,
+        "happy-path run-blob upload must send zero HEADs"
+    );
+
+    // Conflict recovery: forge 409 blob_offset_conflict on the first PATCH.
+    pair.proxy.forget_recorded();
+    let conflicts = Arc::new(AtomicUsize::new(0));
+    let seen = conflicts.clone();
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "PATCH" && path.contains("/blobs/") && seen.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            let body = ErrorBody {
+                code: Text("blob_offset_conflict".into()),
+                message: Text("offset mismatch".into()),
+                detail: None,
+                retry_after_seconds: None,
+            }
+            .to_bytes();
+            return Some((409, body));
+        }
+        None
+    }));
+    let conflicted = attachment(b"%PDF-1.7\n", 1_500_000, 14);
+    pair.a.write("Docs/Conflict.pdf", &conflicted);
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("recovered after blob_offset_conflict");
+    pair.proxy.honest();
+    let conflict_heads = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "HEAD" && r.path.contains("/blobs/"))
+        .count();
+    assert!(
+        conflict_heads >= 1,
+        "blob_offset_conflict must fall back to HEAD"
+    );
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files()["Docs/Conflict.pdf"], conflicted);
+
+    // Transient network drop: lose the response of the first PATCH after server stored it.
+    pair.proxy.forget_recorded();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let seen_drops = drops.clone();
+    pair.proxy.lose(Box::new(move |method, path| {
+        method == "PATCH"
+            && path.contains("/blobs/")
+            && seen_drops.fetch_add(1, Ordering::SeqCst) == 0
+    }));
+    let dropped = attachment(b"\x89PNG\r\n\x1a\n", 2_200_000, 15);
+    pair.a.write("Images/Dropped.png", &dropped);
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("recovered after transient PATCH drop");
+    pair.proxy.honest();
+    let drop_heads = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "HEAD" && r.path.contains("/blobs/"))
+        .count();
+    assert!(
+        drop_heads >= 1,
+        "dropped PATCH response must fall back to HEAD"
+    );
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files()["Images/Dropped.png"], dropped);
+}
+
+/// Multiple blobs upload concurrently (up to 4 in flight), progress stays
+/// accurate without double-counting, and refusals (`quota_exceeded`,
+/// `file_too_large`, `over_plan`) preserve deterministic outbox semantics.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_blob_uploads_stream_in_parallel_and_handle_refusals() {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use sync_protocol::codec::{Bytes, Encode, Text};
+    use sync_protocol::messages::{ErrorBody, FileTooLargeDetail};
+
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+
+    // Hold the very first blob POST briefly to prove additional blob POSTs
+    // arrive concurrently before the first one finishes, and verify live
+    // progress stays accurate without double-counting.
+    let seen_progress = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record_progress = seen_progress.clone();
+    pair.sync_a.set_progress_sink(Some(Arc::new(move |p| {
+        if let Some(p) = p {
+            record_progress.lock().unwrap().push(p);
+        }
+    })));
+    pair.proxy.forget_recorded();
+    let (arrived, release) = pair.proxy.hold("/blobs");
+    for i in 0..5u8 {
+        let data = attachment(b"%PDF-1.7\n", 400_000, 20 + i);
+        pair.a.write(&format!("Batch/File{i}.pdf"), &data);
+    }
+    let proxy = &pair.proxy;
+    let observer = async {
+        arrived.notified().await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut distinct_posts = 0usize;
+        while std::time::Instant::now() < deadline {
+            distinct_posts = proxy
+                .requests()
+                .into_iter()
+                .filter(|r| r.method == "POST" && r.path.ends_with("/blobs"))
+                .count();
+            if distinct_posts >= 3 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        release.notify_one();
+        distinct_posts
+    };
+    let (concurrent_posts, round_result) =
+        tokio::join!(observer, pair.sync_a.round(&mut pair.service, 0));
+    round_result.expect("concurrent batch round");
+    assert!(
+        concurrent_posts >= 3,
+        "expected concurrent blob POSTs while first POST was held, saw {concurrent_posts}"
+    );
+    let snapshots = seen_progress.lock().unwrap().clone();
+    let upload_snaps: Vec<_> = snapshots
+        .iter()
+        .filter(|p| p.phase == app_core::folder_sync::SyncProgressPhase::Uploading)
+        .collect();
+    assert!(
+        !upload_snaps.is_empty(),
+        "expected upload progress snapshots"
+    );
+    for snap in &upload_snaps {
+        assert!(
+            snap.done_bytes <= snap.total_bytes,
+            "done_bytes must never exceed total_bytes (double-counting): {snap:?}"
+        );
+        assert!(
+            snap.done_files <= snap.total_files,
+            "done_files must never exceed total_files: {snap:?}"
+        );
+    }
+    pair.sync_a.set_progress_sink(None);
+    assert_eq!(pair.sync_a.status().pending, 0);
+    assert_eq!(pair.sync_a.status().progress, None);
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files(), pair.a.files());
+
+    // Refusal 1: `quota_exceeded` on two blobs in a concurrent wave while a
+    // third blob and a note succeed.
+    let quota_blobs = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+    let q_refused = quota_blobs.clone();
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "PATCH" && path.contains("/blobs/") {
+            let mut set = q_refused.lock().unwrap();
+            if set.len() < 2 {
+                set.insert(path.to_owned());
+            }
+            if set.contains(path) {
+                let body = ErrorBody {
+                    code: Text("quota_exceeded".into()),
+                    message: Text("workspace full".into()),
+                    detail: None,
+                    retry_after_seconds: None,
+                }
+                .to_bytes();
+                return Some((507, body));
+            }
+        }
+        None
+    }));
+    for i in 0..3u8 {
+        pair.a.write(
+            &format!("Quota/Q{i}.pdf"),
+            &attachment(b"%PDF-1.7\n", 400_000, 40 + i),
+        );
+    }
+    pair.a.write("Quota/Note.md", b"# Fits\n");
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("quota wave finishes");
+    pair.proxy.honest();
+    assert_eq!(pair.sync_a.status().waiting_for_space, 2);
+    assert_eq!(pair.sync_a.status().pending, 0);
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files()["Quota/Note.md"], b"# Fits\n");
+    // Remove the held-back quota files so later refusal sub-tests start clean.
+    for i in 0..3u8 {
+        let _ = std::fs::remove_file(pair.a.path(&format!("Quota/Q{i}.pdf")));
+    }
+    rounds(&mut pair).await;
+
+    // Refusal 2: `file_too_large` on one blob in a concurrent wave records
+    // `max_file`, drops the too-large file from outbox, and still uploads the
+    // other file.
+    let too_large_once = Arc::new(AtomicUsize::new(0));
+    let seen_tl = too_large_once.clone();
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "PATCH"
+            && path.contains("/blobs/")
+            && seen_tl.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            let detail = FileTooLargeDetail {
+                max_file_bytes: 500_000,
+            }
+            .to_bytes();
+            let body = ErrorBody {
+                code: Text("file_too_large".into()),
+                message: Text("too large".into()),
+                detail: Some(Bytes(detail)),
+                retry_after_seconds: None,
+            }
+            .to_bytes();
+            return Some((413, body));
+        }
+        None
+    }));
+    pair.a
+        .write("Large/Big.pdf", &attachment(b"%PDF-1.7\n", 600_000, 50));
+    pair.a
+        .write("Large/Ok.pdf", &attachment(b"%PDF-1.7\n", 400_000, 51));
+    pair.sync_a.capture().expect("capture");
+    pair.sync_a
+        .push_everything(&mut pair.service)
+        .await
+        .expect("file_too_large wave finishes");
+    pair.proxy.honest();
+    assert_eq!(pair.sync_a.status().max_file, Some(500_000));
+    assert_eq!(pair.sync_a.status().pending, 0);
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    let received_large = usize::from(pair.b.files().contains_key("Large/Big.pdf"))
+        + usize::from(pair.b.files().contains_key("Large/Ok.pdf"));
+    assert_eq!(
+        received_large, 1,
+        "only the non-refused blob should upload after file_too_large"
+    );
+    let _ = std::fs::remove_file(pair.a.path("Large/Big.pdf"));
+    let _ = std::fs::remove_file(pair.a.path("Large/Ok.pdf"));
+    rounds(&mut pair).await;
+
+    // Refusal 3: `forbidden` on one blob in a concurrent wave invokes
+    // `refused_at` cleanly (dropping from that outbox position onward and
+    // keeping local files so a later round re-captures and delivers both).
+    let forbidden_once = Arc::new(AtomicUsize::new(0));
+    let seen_fb = forbidden_once.clone();
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "PATCH"
+            && path.contains("/blobs/")
+            && seen_fb.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            let body = ErrorBody {
+                code: Text("forbidden".into()),
+                message: Text("forbidden".into()),
+                detail: None,
+                retry_after_seconds: None,
+            }
+            .to_bytes();
+            return Some((403, body));
+        }
+        None
+    }));
+    pair.a
+        .write("Perm/A.pdf", &attachment(b"%PDF-1.7\n", 350_000, 55));
+    pair.a
+        .write("Perm/B.pdf", &attachment(b"%PDF-1.7\n", 350_000, 56));
+    pair.sync_a.capture().expect("capture");
+    let pushed = pair
+        .sync_a
+        .push_everything(&mut pair.service)
+        .await
+        .expect("forbidden refusal handled cleanly");
+    assert!(
+        pushed <= 1,
+        "at least the refused blob must be dropped, pushed {pushed}"
+    );
+    assert_eq!(pair.sync_a.status().pending, 0);
+    pair.proxy.honest();
+    rounds(&mut pair).await;
+    assert!(pair.b.files().contains_key("Perm/A.pdf"));
+    assert!(pair.b.files().contains_key("Perm/B.pdf"));
+
+    // Refusal 4: `over_plan` stops the wave and marks workspace over_plan.
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "POST" && path.ends_with("/blobs") {
+            let body = ErrorBody {
+                code: Text("over_plan".into()),
+                message: Text("over plan".into()),
+                detail: None,
+                retry_after_seconds: None,
+            }
+            .to_bytes();
+            return Some((403, body));
+        }
+        None
+    }));
+    pair.a
+        .write("Plan/A.pdf", &attachment(b"%PDF-1.7\n", 400_000, 60));
+    pair.a
+        .write("Plan/B.pdf", &attachment(b"%PDF-1.7\n", 400_000, 61));
+    pair.sync_a.capture().expect("capture");
+    pair.sync_a
+        .push_everything(&mut pair.service)
+        .await
+        .expect("over_plan wave stops cleanly");
+    pair.proxy.honest();
+    assert!(pair.sync_a.status().over_plan);
+    assert!(pair.sync_a.status().pending >= 2);
+}
+
+/// Idle bulk uploads run continuously within a generous turn without chopping
+/// every second, while raising the transfer interrupt yields at the next
+/// segment boundary so small notes pass immediately and the resumed upload
+/// skips redundant `POST` and `HEAD` requests.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bulk_turn_uploads_continuously_when_idle_and_yields_on_interrupt() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let mut pair = pair().await;
+    rounds(&mut pair).await;
+
+    let interrupt = Arc::new(AtomicBool::new(false));
+    pair.sync_a.set_upload_turn(Duration::from_secs(15));
+    pair.sync_a.set_transfer_interrupt(Some(interrupt.clone()));
+
+    // Idle bulk upload: 4 multi-segment/single-segment files finish in one round.
+    for i in 0..4u8 {
+        pair.a.write(
+            &format!("Idle/File{i}.bin"),
+            &attachment(b"IDLE", 1_100_000, 70 + i),
+        );
+    }
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("idle bulk round");
+    assert!(
+        !pair.sync_a.uploading(),
+        "idle bulk turn should finish all 4 files in one round"
+    );
+    assert_eq!(pair.sync_a.status().pending, 0);
+
+    // Now raise interrupt as soon as the first PATCH of a 5 MB file hits the proxy.
+    let big = attachment(b"YIELD", 5_000_000, 80);
+    pair.a.write("Interrupt/Big.bin", &big);
+    pair.a.write("Interrupt/Quick.md", b"# Urgent note\n");
+    pair.proxy.forget_recorded();
+    let flag = interrupt.clone();
+    pair.proxy.forge(Box::new(move |method, path| {
+        if method == "PATCH" && path.contains("/blobs/") {
+            flag.store(true, Ordering::Relaxed);
+        }
+        None
+    }));
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("interrupted round");
+    pair.proxy.honest();
+    assert!(
+        pair.sync_a.uploading(),
+        "interrupted transfer should yield before uploading all 5 segments"
+    );
+    let patches_first_round = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PATCH" && r.path.contains("/blobs/"))
+        .count();
+    assert!(
+        patches_first_round < 5,
+        "expected early yield, sent {patches_first_round} PATCHes"
+    );
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(
+        pair.b.files()["Interrupt/Quick.md"],
+        b"# Urgent note\n",
+        "small note must pass ahead of interrupted attachment"
+    );
+    assert!(!pair.b.files().contains_key("Interrupt/Big.bin"));
+
+    // Clear interrupt and finish in the next round: must resume directly with
+    // PATCH (0 new POSTs and 0 HEADs).
+    interrupt.store(false, Ordering::Relaxed);
+    pair.proxy.forget_recorded();
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("resumed round");
+    let posts_resumed = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "POST" && r.path.ends_with("/blobs"))
+        .count();
+    let heads_resumed = pair
+        .proxy
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "HEAD" && r.path.contains("/blobs/"))
+        .count();
+    assert_eq!(
+        posts_resumed, 0,
+        "in-session resume must skip redundant POST"
+    );
+    assert_eq!(heads_resumed, 0, "in-session resume must send zero HEADs");
+    assert!(!pair.sync_a.uploading());
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("peer pull");
+    assert_eq!(pair.b.files()["Interrupt/Big.bin"], big);
+}

@@ -282,7 +282,7 @@ struct OrbThreadScreen: View {
     let orbID: String
     let initialOrb: OrbSummaryView
 
-    @State private var title = ""
+    @State private var title = L10n.tr("Orbs")
     @State private var runs: [OrbRunSummaryView] = []
     /// Asks for the settings, which a tap on an existing Orb leaves closed.
     @State var showingSettings = false

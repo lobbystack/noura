@@ -368,6 +368,8 @@ pub(crate) fn plugin_row(row: &PluginRow) -> PluginSnapshot {
         enabled: row.enabled,
         running: row.running,
         failed: row.failed,
+        needs_newer_noura: row.needs_newer_noura,
+        can_retry: !row.needs_newer_noura,
         problem: row.problem.clone(),
         approved: lines(&row.approved),
         revoked: lines(&row.revoked),
@@ -579,24 +581,31 @@ fn account_device(
         device: device.device.to_hex(),
         fingerprint: device.fingerprint.clone(),
         title: device.name_in(lang).to_owned(),
+        subtitle: device.subtitle_in(lang).map(str::to_owned),
         this_device: device.this_device,
         recovery: device.recovery,
         removed: device.removed,
     }
 }
 
-fn account_request(request: &app_core::account::RequestEntry) -> AccountRequestSnapshot {
+fn account_request(
+    request: &app_core::account::RequestEntry,
+    lang: app_core::i18n::Lang,
+) -> AccountRequestSnapshot {
     AccountRequestSnapshot {
         device: request.device.to_hex(),
-        label: request.label(),
+        label: request.label_in(lang),
         fingerprint: request.fingerprint.clone(),
     }
 }
 
-fn account_approval(approval: &app_core::account::ApprovalView) -> AccountApprovalSnapshot {
+fn account_approval(
+    approval: &app_core::account::ApprovalView,
+    lang: app_core::i18n::Lang,
+) -> AccountApprovalSnapshot {
     AccountApprovalSnapshot {
         device: approval.device.to_hex(),
-        label: approval.label(),
+        label: approval.label_in(lang),
         fingerprint: approval.fingerprint.clone(),
         code: approval.code.clone(),
     }
@@ -633,8 +642,15 @@ fn account_signed_in(
                     .map(|folder| folder.to_string_lossy().into_owned()),
             })
             .collect(),
-        requests: view.requests.iter().map(account_request).collect(),
-        approval: view.approval.as_ref().map(account_approval),
+        requests: view
+            .requests
+            .iter()
+            .map(|request| account_request(request, lang))
+            .collect(),
+        approval: view
+            .approval
+            .as_ref()
+            .map(|approval| account_approval(approval, lang)),
         removal: view.removal.as_ref().map(|removal| AccountRemovalSnapshot {
             target: removal.target.to_hex(),
             label: removal.label.clone(),
@@ -692,8 +708,15 @@ fn account_signed_in(
                 set_up_again: wait.set_up_again,
             })
             .collect(),
-        reset_requests: view.reset_requests.iter().map(account_request).collect(),
-        reset_approval: view.reset_approval.as_ref().map(account_approval),
+        reset_requests: view
+            .reset_requests
+            .iter()
+            .map(|request| account_request(request, lang))
+            .collect(),
+        reset_approval: view
+            .reset_approval
+            .as_ref()
+            .map(|approval| account_approval(approval, lang)),
         added_members: view.added_members.clone(),
         removed_changes: view.removed_changes.clone(),
     }
@@ -720,8 +743,12 @@ pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
     let screen = app.account();
     let phase = match &screen.phase {
         AccountPhase::SignedOut => AccountPhaseSnapshot::SignedOut,
-        AccountPhase::SigningIn { user_code } => AccountPhaseSnapshot::SigningIn {
+        AccountPhase::SigningIn {
+            user_code,
+            verification_uri,
+        } => AccountPhaseSnapshot::SigningIn {
             user_code: user_code.clone(),
+            verification_uri: verification_uri.clone(),
         },
         AccountPhase::WaitingForApproval {
             fingerprint,
@@ -1405,19 +1432,57 @@ fn button_icon_name(icon: plugin_host::ButtonIcon) -> &'static str {
     }
 }
 
-fn plugin_node(node: &plugin_host::ViewNode) -> PluginNodeSnapshot {
+fn item_icon_name(icon: app_core::ItemIcon) -> &'static str {
+    match icon {
+        app_core::ItemIcon::Repeat => "repeat",
+    }
+}
+
+fn chip_icon_name(icon: app_core::ChipIcon) -> &'static str {
+    match icon {
+        app_core::ChipIcon::Repeat => "repeat",
+        app_core::ChipIcon::Reminder => "reminder",
+        app_core::ChipIcon::Clock => "clock",
+    }
+}
+
+fn plugin_node(node: &plugin_host::ViewNode, view: &plugin_host::View) -> PluginNodeSnapshot {
+    let item_icon = view
+        .item_icon(&node.id)
+        .map(|icon| item_icon_name(icon).to_owned());
+    let chip = view.chip(&node.id).map(|style| PluginChipSnapshot {
+        icon: style.icon.map(|icon| chip_icon_name(icon).to_owned()),
+        detail: style.detail.clone(),
+        marks: style
+            .marks
+            .iter()
+            .map(|icon| chip_icon_name(*icon).to_owned())
+            .collect(),
+    });
+    let attached_popover = view.attached_popover(&node.id).map(str::to_owned);
+    let is_attached_panel = view.is_attached_panel(&node.id);
+    let is_pill_strip = view.is_pill_strip(&node.id);
     PluginNodeSnapshot {
         id: node.id.clone(),
         kind: plugin_node_kind(&node.kind),
         icon: node.icon.map(|icon| button_icon_name(icon).to_owned()),
-        children: node.children.iter().map(plugin_node).collect(),
+        item_icon,
+        chip,
+        attached_popover,
+        is_attached_panel,
+        is_pill_strip,
+        children: node
+            .children
+            .iter()
+            .map(|child| plugin_node(child, view))
+            .collect(),
     }
 }
 
 pub(crate) fn plugin_view(view: &app_core::PluginView) -> PluginViewSnapshot {
     match view {
         Ok(view) => {
-            let mut root = plugin_node(view.root());
+            let mut root = plugin_node(view.root(), view);
             // The last panel makes room for the graph.
             if view.graph().is_some()
                 && let Some(panel) = root.children.last_mut()

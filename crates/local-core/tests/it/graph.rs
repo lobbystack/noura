@@ -107,6 +107,42 @@ fn every_note_and_what_it_links_to_is_in_the_graph() {
 }
 
 #[test]
+fn existing_images_in_subfolders_resolve_instead_of_showing_as_missing() {
+    let fixture = Fixture::new(&[
+        (
+            "Notes/Trip.md",
+            "![[harbor.png]] and [[beacon.png]] and ![[missing.png]].\n",
+        ),
+        ("Attachments/harbor.png", "png"),
+        ("Media/Beacon.png", "png"),
+    ]);
+    let graph = fixture.graph();
+    assert_eq!(
+        files(&graph),
+        [
+            "Attachments/harbor.png",
+            "Media/Beacon.png",
+            "Notes/Trip.md",
+            "missing.png?",
+        ]
+    );
+    assert_eq!(
+        links(&graph),
+        [
+            "Attachments/harbor.png - Notes/Trip.md",
+            "Media/Beacon.png - Notes/Trip.md",
+            "Notes/Trip.md - missing.png",
+        ]
+    );
+    let harbor = graph
+        .files
+        .iter()
+        .find(|file| file.path == "Attachments/harbor.png")
+        .expect("harbor.png is in the graph");
+    assert!(!harbor.missing);
+}
+
+#[test]
 fn properties_that_name_an_object_link_to_it() {
     let project = "project_01j00000000000000000000001";
     let task = "task_01j00000000000000000000002";

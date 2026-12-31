@@ -339,7 +339,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                     ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
                 let label = match lang {
                     Lang::En => format!("{} settings", row.name),
-                    Lang::Fr => format!("Réglages de {}", row.name),
+                    Lang::Fr => format!("Réglages {}", app_core::i18n::fr_de(&row.name)),
                     Lang::Es => format!("Ajustes de {}", row.name),
                 };
                 response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
@@ -518,7 +518,8 @@ fn details_page(
     let plugin_section = format!("plugin-settings:{}", row.id);
     let declared = pages.pass.frame.settings(&plugin_section).is_some();
     let shortcuts = crate::speech::has_shortcuts(app, &row.id);
-    if row.enabled && (declared || shortcuts) {
+    let dictation_sound = row.id == app_core::DICTATION_PLUGIN;
+    if row.enabled && (declared || shortcuts || dictation_sound) {
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
@@ -529,6 +530,12 @@ fn details_page(
                         crate::speech::divider(ui);
                     }
                     crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+                }
+                if dictation_sound {
+                    if shortcuts || declared {
+                        crate::speech::divider(ui);
+                    }
+                    crate::speech::sound_row(ui, app, pages.speech);
                 }
             });
         ui.add_space(SPACE_24);

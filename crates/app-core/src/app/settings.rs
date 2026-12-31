@@ -46,6 +46,7 @@ impl App {
         } else {
             settings_section::GENERAL.to_owned()
         };
+        self.settings_notice_source = None;
         self.settings = Some(Settings {
             section,
             open_at_login: OpenAtLogin::read(self.login_item.as_ref()),
@@ -76,6 +77,7 @@ impl App {
 
     pub fn close_settings(&mut self) {
         self.stop_recording_shortcut();
+        self.settings_notice_source = None;
         if self.settings.take().is_some() {
             self.close_ignored_files();
             self.listeners.emit(Change::Settings);
@@ -225,6 +227,7 @@ impl App {
         {
             if settings.section != id {
                 settings.notice = None;
+                self.settings_notice_source = None;
             }
             settings.section = id.to_owned();
             settings.plugin_details = plugin;
@@ -482,9 +485,11 @@ impl App {
             kind,
             stays: false,
         };
-        notice.translate(self.lang());
+        let lang = self.lang();
         match &mut self.settings {
             Some(settings) => {
+                self.settings_notice_source = Some((title.to_owned(), message.to_owned()));
+                notice.translate(lang);
                 settings.notice = Some(notice);
                 self.listeners.emit(Change::Settings);
             }

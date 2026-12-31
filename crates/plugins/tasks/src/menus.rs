@@ -11,7 +11,7 @@ use plugin_sdk::{
     objects,
 };
 
-use crate::{complete, reason, state, task::Task};
+use crate::{ask_listed, complete, reason, repeat::Ask, state, task::Task};
 
 /// The name field a row shows while you rename its task, before the task's
 /// ID.
@@ -74,7 +74,7 @@ pub(crate) fn add(view: &mut View, item: u32, task: &Task, renaming: bool) {
     } else {
         view.menu_item(
             menu,
-            &format!("done:{id}"),
+            &format!("done:{}", task.row()),
             lang.pick(
                 "Mark as done",
                 "Marquer comme terminée",
@@ -82,6 +82,14 @@ pub(crate) fn add(view: &mut View, item: u32, task: &Task, renaming: bool) {
             ),
             true,
         );
+        if task.stands.is_some() {
+            view.menu_item(
+                menu,
+                &format!("skip:{}", task.row()),
+                skip_label(lang),
+                true,
+            );
+        }
     }
     view.separator(menu, &format!("gap-trash:{id}"));
     view.menu_item(
@@ -94,6 +102,11 @@ pub(crate) fn add(view: &mut View, item: u32, task: &Task, renaming: bool) {
         ),
         true,
     );
+}
+
+/// What passes over the date a repeating task stands at.
+pub(crate) fn skip_label(lang: Lang) -> &'static str {
+    lang.pick("Skip", "Sauter", "Omitir")
 }
 
 /// Do what the menu item with the node ID `node` says.
@@ -112,6 +125,7 @@ pub(crate) fn choose(node: &str) {
         }
         "done" => complete(id, true),
         "undone" => complete(id, false),
+        "skip" => ask_listed(id, Ask::Skip),
         "trash" => trash(id),
         _ => {}
     }

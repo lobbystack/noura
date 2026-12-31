@@ -17,8 +17,9 @@ use sync_protocol::account::AccountChain;
 use sync_protocol::codec::{Decode, Encode, ExactBytes, Nested, Text};
 use sync_protocol::crypto::{RandomError, SigningKey, hash, random_array};
 use sync_protocol::records::{
-    AccountHead, AccountLink, BlobEnvelope, BlobEnvelopeKind, Card, ENCAPSULATED_KEY_LEN,
-    ENVELOPE_CIPHERTEXT_LEN, Enroll, Envelope, LinkKind, RecoveryProof, Signed,
+    AccountHead, AccountLink, BlobEnvelope, BlobEnvelopeKind, Card, DeviceNameEnvelope,
+    ENCAPSULATED_KEY_LEN, ENVELOPE_CIPHERTEXT_LEN, Enroll, Envelope, LinkKind, RecoveryProof,
+    Signed,
 };
 use sync_protocol::types::{Digest, Id, Key, SecretKey};
 use zeroize::Zeroizing;
@@ -491,6 +492,114 @@ pub fn wrap_blob_for_cards(
 /// Unwraps a blob envelope addressed to `keys`, whose card is `card`.
 pub fn unwrap_blob(
     envelope: &BlobEnvelope,
+    keys: &DeviceKeys,
+    card: &Card,
+) -> Result<SecretKey, EnvelopeError> {
+    if envelope.recipient != card.device
+        || envelope.recipient_hpke_digest != card.hpke_digest()
+        || !keys.matches(card)
+    {
+        return Err(EnvelopeError::Recipient);
+    }
+    let enc = <XWing as hpke::Kem>::EncappedKey::from_bytes(envelope.enc.as_slice())
+        .map_err(|_| EnvelopeError::Open)?;
+    let plaintext = Zeroizing::new(
+        hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, XWing>(
+            &OpModeR::Base,
+            &keys.hpke_private(),
+            &enc,
+            &envelope.info(),
+            envelope.ciphertext.as_slice(),
+            &[],
+        )
+        .map_err(|_| EnvelopeError::Open)?,
+    );
+    let key: [u8; 32] = plaintext
+        .as_slice()
+        .try_into()
+        .map_err(|_| EnvelopeError::Open)?;
+    Ok(SecretKey(key))
+}
+
+/// The device name envelope fields a wrapping device fills in (§7).
+#[derive(Clone, Debug)]
+pub struct DeviceNameEnvelopeHeader {
+    /// The account.
+    pub account: Id,
+    /// The device whose `DeviceName` record this envelope opens.
+    pub device: Id,
+    /// Matches `DeviceName.revision`.
+    pub revision: u64,
+    /// The wrapping device that signs the envelope.
+    pub wrapping_device: Id,
+}
+
+/// Wraps a device name record's fresh 32-byte `name_key` for `recipient`,
+/// signing the envelope with `wrapper` (§7). `rng` supplies the X-Wing
+/// encapsulation's randomness.
+pub fn wrap_device_name_with_rng(
+    header: &DeviceNameEnvelopeHeader,
+    name_key: &SecretKey,
+    recipient: &Card,
+    wrapper: &DeviceKeys,
+    rng: &mut impl CryptoRng,
+) -> Result<Signed<DeviceNameEnvelope>, EnvelopeError> {
+    let public = <XWing as hpke::Kem>::PublicKey::from_bytes(recipient.hpke_public.as_slice())
+        .map_err(|_| EnvelopeError::RecipientKey)?;
+    let mut envelope = DeviceNameEnvelope {
+        account: header.account,
+        device: header.device,
+        revision: header.revision,
+        recipient: recipient.device,
+        recipient_hpke_digest: recipient.hpke_digest(),
+        wrapping_device: header.wrapping_device,
+        enc: ExactBytes::new(vec![0; ENCAPSULATED_KEY_LEN]).expect("fixed length"),
+        ciphertext: ExactBytes::new(vec![0; ENVELOPE_CIPHERTEXT_LEN]).expect("fixed length"),
+    };
+    let (enc, ciphertext) = hpke::single_shot_seal_with_rng::<ChaCha20Poly1305, HkdfSha256, XWing>(
+        &OpModeS::Base,
+        &public,
+        &envelope.info(),
+        name_key.expose(),
+        &[],
+        rng,
+    )
+    .map_err(|_| EnvelopeError::Seal)?;
+    envelope.enc = ExactBytes::new(enc.to_bytes().to_vec()).map_err(|_| EnvelopeError::Seal)?;
+    envelope.ciphertext = ExactBytes::new(ciphertext).map_err(|_| EnvelopeError::Seal)?;
+    Ok(Signed::sign(envelope, wrapper.signing()))
+}
+
+/// Wraps a device name record's `name_key` for `recipient` using the
+/// operating system's CSPRNG (§7).
+pub fn wrap_device_name(
+    header: &DeviceNameEnvelopeHeader,
+    name_key: &SecretKey,
+    recipient: &Card,
+    wrapper: &DeviceKeys,
+) -> Result<Signed<DeviceNameEnvelope>, EnvelopeError> {
+    wrap_device_name_with_rng(header, name_key, recipient, wrapper, &mut SystemRng)
+}
+
+/// Wraps `name_key` for each card in `recipients`, one envelope per card,
+/// in order (§7).
+pub fn wrap_device_name_for_cards(
+    header: &DeviceNameEnvelopeHeader,
+    name_key: &SecretKey,
+    recipients: &[Card],
+    wrapper: &DeviceKeys,
+) -> Result<Vec<Signed<DeviceNameEnvelope>>, EnvelopeError> {
+    recipients
+        .iter()
+        .map(|recipient| wrap_device_name(header, name_key, recipient, wrapper))
+        .collect()
+}
+
+/// Unwraps a device name envelope addressed to `keys`, whose card is `card`.
+/// The caller still verifies `envelope.wrapping_device`'s signature and
+/// checks the recovered `name_key` against `DeviceName.key_check` (§7).
+pub fn unwrap_device_name(
+    envelope: &DeviceNameEnvelope,
     keys: &DeviceKeys,
     card: &Card,
 ) -> Result<SecretKey, EnvelopeError> {

@@ -6,6 +6,7 @@
 //! notify you, through its own prompt.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use app_core::{NotificationChosen, Notifier, SystemNotification};
 
@@ -48,12 +49,28 @@ impl Notifier for SystemNotifier {
     fn request_permission(&self) {
         self.permission.request(platform::request_permission);
     }
+
+    fn schedule(
+        &self,
+        notification: SystemNotification,
+        at: SystemTime,
+        chosen: NotificationChosen,
+    ) -> Result<(), String> {
+        platform::schedule(notification, at, chosen)
+    }
+
+    fn supports_scheduled(&self) -> bool {
+        platform::supports_scheduled()
+    }
 }
 
 #[cfg(target_os = "macos")]
 mod platform {
     use std::collections::BTreeMap;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU8, Ordering};
     use std::sync::{Mutex, Once};
+    use std::time::Duration;
 
     use block2::RcBlock;
     use objc2::rc::Retained;
@@ -61,14 +78,27 @@ mod platform {
     use objc2::{AllocAnyThread, define_class, msg_send};
     use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
-        UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-        UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier,
-        UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-        UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+        UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
+        UNNotification, UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+        UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
+        UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions,
+        UNNotificationRequest, UNNotificationResponse, UNNotificationSettings,
+        UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
+        UNUserNotificationCenterDelegate,
     };
 
-    use super::{NotificationChosen, SystemNotification};
+    use super::{NotificationChosen, SystemNotification, SystemTime};
+
+    const AUTH_UNKNOWN: u8 = 0;
+    const AUTH_ALLOWED: u8 = 1;
+    const AUTH_DENIED: u8 = 2;
+
+    /// Last known macOS notification authorization state for Noura.
+    static AUTHORIZED: AtomicU8 = AtomicU8::new(AUTH_UNKNOWN);
+
+    /// How long to wait for `UNUserNotificationCenter`'s XPC callbacks before
+    /// falling back to the cached authorization state.
+    const CALLBACK_WAIT: Duration = Duration::from_millis(250);
 
     /// What each shown notification calls back, and the action sets
     /// registered as categories, by category ID.
@@ -155,7 +185,10 @@ mod platform {
             // as Noura.
             std::mem::forget(delegate);
             let answered = RcBlock::new(|granted: Bool, _error: *mut NSError| {
-                if !granted.as_bool() {
+                if granted.as_bool() {
+                    AUTHORIZED.store(AUTH_ALLOWED, Ordering::SeqCst);
+                } else {
+                    AUTHORIZED.store(AUTH_DENIED, Ordering::SeqCst);
                     tracing::info!("notifications are off for Noura in System Settings");
                 }
             });
@@ -165,6 +198,31 @@ mod platform {
             );
         });
         Some(center)
+    }
+
+    /// Ask macOS whether notifications are allowed right now so a change made
+    /// in System Settings is noticed immediately, falling back to the last
+    /// known answer if the XPC callback takes too long.
+    fn is_denied(center: &UNUserNotificationCenter) -> bool {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let checked = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+            // SAFETY: UserNotifications passes a valid settings object for the
+            // duration of the completion handler.
+            let status = unsafe { settings.as_ref() }.authorizationStatus();
+            let mapped = match status {
+                UNAuthorizationStatus::Denied => AUTH_DENIED,
+                UNAuthorizationStatus::Authorized
+                | UNAuthorizationStatus::Provisional
+                | UNAuthorizationStatus::Ephemeral => AUTH_ALLOWED,
+                _ => AUTH_UNKNOWN,
+            };
+            AUTHORIZED.store(mapped, Ordering::SeqCst);
+            let _ = tx.try_send(mapped);
+        });
+        center.getNotificationSettingsWithCompletionHandler(&checked);
+        rx.recv_timeout(CALLBACK_WAIT)
+            .unwrap_or_else(|_| AUTHORIZED.load(Ordering::SeqCst))
+            == AUTH_DENIED
     }
 
     /// The category whose buttons are `actions`, registered with the
@@ -218,8 +276,12 @@ mod platform {
     ) -> Result<(), String> {
         let Some(center) = center() else {
             tracing::info!("no notification center outside an app bundle");
-            return Ok(());
+            return Err("no notification center outside an app bundle".to_owned());
         };
+        if is_denied(&center) {
+            tracing::info!("notifications are off for Noura in System Settings");
+            return Err("notifications are off in system settings".to_owned());
+        }
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(&notification.title));
         content.setBody(&NSString::from_str(&notification.body));
@@ -233,12 +295,19 @@ mod platform {
             None,
         );
         with_state(|state| state.chosen.insert(notification.key.clone(), chosen));
-        let added = RcBlock::new(|error: *mut NSError| {
-            if !error.is_null() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let added = RcBlock::new(move |error: *mut NSError| {
+            let refused = !error.is_null();
+            if refused {
                 tracing::warn!("the notification center refused a notification");
             }
+            let _ = tx.try_send(refused);
         });
         center.addNotificationRequest_withCompletionHandler(&request, Some(&added));
+        if rx.recv_timeout(CALLBACK_WAIT).unwrap_or(false) {
+            with_state(|state| state.chosen.remove(&notification.key));
+            return Err("the notification center refused the notification".to_owned());
+        }
         Ok(())
     }
 
@@ -257,6 +326,57 @@ mod platform {
     pub(super) fn request_permission() {
         let _ = center();
     }
+
+    pub(super) fn supports_scheduled() -> bool {
+        true
+    }
+
+    pub(super) fn schedule(
+        notification: SystemNotification,
+        at: SystemTime,
+        chosen: NotificationChosen,
+    ) -> Result<(), String> {
+        let Some(center) = center() else {
+            return Err("no notification center outside an app bundle".to_owned());
+        };
+        if is_denied(&center) {
+            return Err("notifications are off in system settings".to_owned());
+        }
+        let delta = at
+            .duration_since(SystemTime::now())
+            .unwrap_or(Duration::from_secs(1))
+            .as_secs_f64()
+            .max(1.0);
+        let trigger =
+            UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(delta, false);
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(&notification.title));
+        content.setBody(&NSString::from_str(&notification.body));
+        if !notification.actions.is_empty() {
+            let category = category(&center, &notification.actions);
+            content.setCategoryIdentifier(&NSString::from_str(&category));
+        }
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(&notification.key),
+            &content,
+            Some(&trigger),
+        );
+        with_state(|state| state.chosen.insert(notification.key.clone(), chosen));
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let added = RcBlock::new(move |error: *mut NSError| {
+            let refused = !error.is_null();
+            if refused {
+                tracing::warn!("the notification center refused a scheduled reminder");
+            }
+            let _ = tx.try_send(refused);
+        });
+        center.addNotificationRequest_withCompletionHandler(&request, Some(&added));
+        if rx.recv_timeout(CALLBACK_WAIT).unwrap_or(false) {
+            with_state(|state| state.chosen.remove(&notification.key));
+            return Err("the notification center refused the scheduled reminder".to_owned());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -265,13 +385,14 @@ mod platform {
     use std::sync::{Mutex, Once};
 
     use windows::Data::Xml::Dom::XmlDocument;
-    use windows::Foundation::TypedEventHandler;
+    use windows::Foundation::{DateTime, TypedEventHandler};
     use windows::UI::Notifications::{
-        ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+        ScheduledToastNotification, ToastActivatedEventArgs, ToastNotification,
+        ToastNotificationManager,
     };
     use windows::core::{HSTRING, IInspectable, Interface};
 
-    use super::{NotificationChosen, SystemNotification};
+    use super::{NotificationChosen, SystemNotification, SystemTime};
 
     /// The app ID toasts carry, which names Noura in the Action Center.
     const APP_ID: &str = "org.noura.desktop";
@@ -431,8 +552,22 @@ mod platform {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(key);
+        let (tag, group) = (HSTRING::from(tag(key)), HSTRING::from(GROUP));
+        if let Ok(notifier) = if packaged() {
+            ToastNotificationManager::CreateToastNotifier()
+        } else {
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))
+        } && let Ok(scheduled) = notifier.GetScheduledToastNotifications()
+        {
+            for item in scheduled {
+                if item.Tag().ok().as_ref() == Some(&tag)
+                    && item.Group().ok().as_ref() == Some(&group)
+                {
+                    let _ = notifier.RemoveFromSchedule(&item);
+                }
+            }
+        }
         if let Ok(history) = ToastNotificationManager::History() {
-            let (tag, group) = (HSTRING::from(tag(key)), HSTRING::from(GROUP));
             let _ = if packaged() {
                 history.RemoveGroupedTag(&tag, &group)
             } else {
@@ -443,11 +578,69 @@ mod platform {
 
     /// Windows shows toasts without asking.
     pub(super) fn request_permission() {}
+
+    pub(super) fn supports_scheduled() -> bool {
+        true
+    }
+
+    /// Seconds between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01).
+    const WIN_EPOCH_DELTA_SECS: i64 = 11_644_473_600;
+
+    pub(super) fn schedule(
+        notification: SystemNotification,
+        at: SystemTime,
+        _chosen: NotificationChosen,
+    ) -> Result<(), String> {
+        register();
+        let unix = at
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let delivery = DateTime {
+            UniversalTime: (unix + WIN_EPOCH_DELTA_SECS) * 10_000_000,
+        };
+        let add = || -> windows::core::Result<()> {
+            let mut xml = format!(
+                "<toast launch=\"\"><visual><binding template=\"ToastGeneric\"><text>{}</text>",
+                escape(&notification.title)
+            );
+            if !notification.body.is_empty() {
+                xml.push_str(&format!("<text>{}</text>", escape(&notification.body)));
+            }
+            xml.push_str("</binding></visual>");
+            if !notification.actions.is_empty() {
+                xml.push_str("<actions>");
+                for (id, label) in &notification.actions {
+                    xml.push_str(&format!(
+                        "<action content=\"{}\" arguments=\"{}\" activationType=\"foreground\"/>",
+                        escape(label),
+                        escape(id)
+                    ));
+                }
+                xml.push_str("</actions>");
+            }
+            xml.push_str("</toast>");
+            let document = XmlDocument::new()?;
+            document.LoadXml(&HSTRING::from(xml))?;
+            let scheduled =
+                ScheduledToastNotification::CreateScheduledToastNotification(&document, delivery)?;
+            scheduled.SetTag(&HSTRING::from(tag(&notification.key)))?;
+            scheduled.SetGroup(&HSTRING::from(GROUP))?;
+            let notifier = if packaged() {
+                ToastNotificationManager::CreateToastNotifier()?
+            } else {
+                ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?
+            };
+            notifier.AddToSchedule(&scheduled)?;
+            Ok(())
+        };
+        add().map_err(|error| error.message())
+    }
 }
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{NotificationChosen, SystemNotification};
+    use super::{NotificationChosen, SystemNotification, SystemTime};
 
     pub(super) fn show(
         notification: SystemNotification,
@@ -464,11 +657,23 @@ mod platform {
     /// The desktop's notification server shows notifications without
     /// asking.
     pub(super) fn request_permission() {}
+
+    pub(super) fn supports_scheduled() -> bool {
+        false
+    }
+
+    pub(super) fn schedule(
+        _: SystemNotification,
+        _: SystemTime,
+        _: NotificationChosen,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod platform {
-    use super::{NotificationChosen, SystemNotification};
+    use super::{NotificationChosen, SystemNotification, SystemTime};
 
     pub(super) fn show(_: SystemNotification, _: NotificationChosen) -> Result<(), String> {
         Ok(())
@@ -477,6 +682,18 @@ mod platform {
     pub(super) fn withdraw(_: &str) {}
 
     pub(super) fn request_permission() {}
+
+    pub(super) fn supports_scheduled() -> bool {
+        false
+    }
+
+    pub(super) fn schedule(
+        _: SystemNotification,
+        _: SystemTime,
+        _: NotificationChosen,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

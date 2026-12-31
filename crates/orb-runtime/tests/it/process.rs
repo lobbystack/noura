@@ -147,6 +147,49 @@ fn terminate_kills_a_group_that_ignores_sigterm() {
 }
 
 #[test]
+fn background_child_is_terminated_when_command_exits() {
+    each_mode(|sandbox| {
+        for redirect_stdio in [false, true] {
+            let beat = scratch_of(sandbox).join("beat");
+            let _ = std::fs::remove_file(&beat);
+            let argv = if cfg!(windows) {
+                powershell(
+                    "$c = 'Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility; $i = 0; while ($true) { $i++; Set-Content -LiteralPath (Join-Path $env:NOURA_SCRATCH beat) -Value $i; Start-Sleep -Milliseconds 100 }'; \
+                     $b = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c)); \
+                     Start-Process -NoNewWindow -FilePath powershell.exe -ArgumentList '-NoProfile','-EncodedCommand',$b; \
+                     Start-Sleep -Milliseconds 400; \
+                     [Console]::Out.WriteLine('done')",
+                )
+            } else {
+                let redir = if redirect_stdio {
+                    " </dev/null >/dev/null 2>&1"
+                } else {
+                    ""
+                };
+                shell(
+                    &format!(
+                        "( i=0; while :; do i=$((i+1)); echo $i > \"$NOURA_SCRATCH/beat\"; sleep 0.1; done ){redir} & \
+                         sleep 0.3; echo done"
+                    ),
+                    "",
+                )
+            };
+            let id = sandbox.start(StartRequest::new(argv)).expect("starts");
+            let finished = finish(sandbox, id, Duration::from_secs(30));
+            assert_eq!(finished.exit.code, Some(0), "{finished:?}");
+            assert!(!finished.exit.terminated, "{finished:?}");
+            assert!(!finished.exit.timed_out, "{finished:?}");
+            assert!(
+                finished.stdout.contains("done"),
+                "stdout missing done: {:?}",
+                finished.stdout
+            );
+            assert_stopped(&beat);
+        }
+    });
+}
+
+#[test]
 fn stdin_reaches_the_command() {
     each_mode(|sandbox| {
         let argv = if cfg!(windows) {

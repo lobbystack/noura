@@ -167,28 +167,39 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         }
                         job
                     };
-                    let job = job_of(ui, text);
+                    let full_job = job_of(ui, text);
+                    let row_width = ui.available_width();
+                    let fold = fold(ui, node, row_width - SPACE_16 - wanted(ui, &full_job));
+                    let controls_w = controls_width(ui, node, fold);
+                    let room = row_width - controls_w - SPACE_16;
+                    let short_job =
+                        short_month(crate::common::lang(ui.ctx()), text).map(|s| job_of(ui, &s));
+                    let fits_short = short_job.as_ref().is_some_and(|s| wanted(ui, s) <= room);
+                    if wanted(ui, &full_job) > room && !fits_short {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            ui.add(egui::Label::new(full_job).wrap());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                controls(ui, node, page, fold, kit);
+                            });
+                        });
+                        return;
+                    }
+                    let job = match short_job {
+                        Some(short) if wanted(ui, &full_job) > room => short,
+                        _ => full_job,
+                    };
                     // The buttons take their room first, from the end, and
                     // the title shortens to fit what's left in a narrow
                     // window.
-                    let row = egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        vec2(ui.available_width(), height),
-                    );
+                    let row = egui::Rect::from_min_size(ui.cursor().min, vec2(row_width, height));
                     let mut end = ui.new_child(
                         UiBuilder::new()
                             .max_rect(row)
                             .layout(Layout::right_to_left(Align::Center)),
                     );
-                    let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &job));
                     controls(&mut end, node, page, fold, kit);
                     let room = row.width() - end.min_rect().width() - SPACE_16;
-                    // A title that still doesn't fit keeps its year and
-                    // shortens its month.
-                    let job = match short_month(crate::common::lang(ui.ctx()), text) {
-                        Some(short) if wanted(ui, &job) > room => job_of(ui, &short),
-                        _ => job,
-                    };
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         ui.add(egui::Label::new(job).truncate());

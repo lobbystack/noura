@@ -5,7 +5,7 @@ enum PluginHostState: Equatable {
     case chat
     case orbs
     case page(String)
-    case failed(String?)
+    case failed(String?, canRetry: Bool)
     case loading
     case off
 }
@@ -28,15 +28,17 @@ struct PluginHostView: View {
         case .orbs where enabled:
             return .orbs
         default:
+            if plugin?.failed == true {
+                return .failed(plugin?.problem, canRetry: plugin?.canRetry ?? true)
+            }
             if route != .chat,
                route != .orbs,
-               plugin?.failed != true,
                let page = pages.first(where: { $0.pluginID == route.rawValue }) {
                 return .page(page.pageID)
             }
             if enabled {
-                if let plugin, plugin.failed {
-                    return .failed(plugin.problem)
+                if let plugin, let problem = plugin.problem, !problem.isEmpty {
+                    return .failed(problem, canRetry: plugin.canRetry)
                 }
                 return .loading
             }
@@ -61,8 +63,8 @@ struct PluginHostView: View {
             OrbsHomeScreen()
         case .page(let pageID):
             PluginPageScreen(pageID: pageID)
-        case .failed(let problem):
-            PluginFailedView(route: route, problem: problem)
+        case .failed(let problem, let canRetry):
+            PluginFailedView(route: route, problem: problem, canRetry: canRetry)
                 .navigationTitle(route.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { rootToolbar }
@@ -94,11 +96,12 @@ struct PluginHostView: View {
     }
 }
 
-/// Stands in for an enabled plugin that stopped after repeated failures.
-private struct PluginFailedView: View {
+/// Stands in for an enabled plugin that stopped or failed to start.
+struct PluginFailedView: View {
     @Environment(AppModel.self) private var app
     let route: PluginRoute
     let problem: String?
+    let canRetry: Bool
     @State private var restarting = false
 
     var body: some View {
@@ -109,16 +112,18 @@ private struct PluginFailedView: View {
                 Text(problem)
             }
         } actions: {
-            Button(L10n.tr("Try again")) {
-                restarting = true
-                Task { @MainActor in
-                    await app.restartPlugin(id: route.rawValue)
-                    restarting = false
+            if canRetry {
+                Button(L10n.tr("Try again")) {
+                    restarting = true
+                    Task { @MainActor in
+                        await app.restartPlugin(id: route.rawValue)
+                        restarting = false
+                    }
                 }
+                .primaryButton()
+                .disabled(restarting)
+                .accessibilityIdentifier("plugin-retry-\(route.rawValue)")
             }
-            .primaryButton()
-            .disabled(restarting)
-            .accessibilityIdentifier("plugin-retry-\(route.rawValue)")
         }
         .accessibilityIdentifier("plugin-failed-\(route.rawValue)")
     }

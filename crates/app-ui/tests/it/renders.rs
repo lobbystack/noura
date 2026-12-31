@@ -2876,6 +2876,143 @@ fn what_waits_where_renders() {
 /// event, the questions before a delete, a week's times and a month's
 /// expanded week, in light and dark, then in a narrow window and French.
 #[test]
+#[ignore = "needs a GPU or a software Vulkan driver"]
+fn repeating_tasks_render() {
+    use app_core::LanguageChoice;
+
+    const LOG: &str = "repeat_log:\n- 2026-11-30 done 2026-11-30T14:00:00Z\n\
+                       - 2026-12-07 skipped 2026-12-07T14:00:00Z\n\
+                       - 2026-12-14 done 2026-12-14T14:00:00Z\n";
+    let looks = [
+        ("en", Theme::Light, LanguageChoice::En),
+        ("en", Theme::Dark, LanguageChoice::En),
+        ("fr", Theme::Light, LanguageChoice::Fr),
+        ("fr", Theme::Dark, LanguageChoice::Fr),
+        ("es", Theme::Light, LanguageChoice::Es),
+        ("es", Theme::Dark, LanguageChoice::Es),
+    ];
+    for (code, theme, language) in looks {
+        let Some(Scene {
+            mut harness,
+            folder,
+            ..
+        }) = render("tasks-page", theme)
+        else {
+            return;
+        };
+        let today = harness.state().app().today();
+        let task = |name: &str, last: char, more: &str| {
+            let text = format!(
+                "---\nid: task_01jbcdefghjkmnpqrstvwxyzr{last}\ntype: task\nstatus: todo\n\
+                 priority: medium\ndue: {today}\n{more}created: 2026-10-01T10:00:00Z\n\
+                 updated: 2026-10-01T10:00:00Z\n---\n- [ ] Kitchen\n- [ ] Hall\n"
+            );
+            std::fs::write(folder.join(format!("tasks/{name}.md")), text).unwrap();
+        };
+        task("Call the vet", '1', "");
+        task(
+            "Clean the filters",
+            '2',
+            &format!("repeat: FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;COUNT=8\n{LOG}"),
+        );
+        task(
+            "Pay the rent",
+            '3',
+            &format!("repeat: FREQ=MONTHLY;BYMONTHDAY={}\n", today.day()),
+        );
+        task("Read the meter", '4', "repeat: every blue moon\n");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Read the meter")
+                .is_some()
+        });
+        harness.state_mut().app_mut().set_language(language);
+        settle(&mut harness);
+        let pick = |harness: &mut Ui, title: &str| {
+            harness
+                .get_by_role_and_label(Role::ListBoxOption, title)
+                .click();
+            settle(harness);
+        };
+        let shot = |harness: &mut Ui, name: &str| {
+            idle(harness);
+            save(harness, &format!("repeat-{code}-{name}"), theme);
+        };
+        let words = app_core::i18n::Lang::from_code(code).unwrap();
+        let repeat = words.pick("Repeat", "Répéter", "Repetir");
+        let more = words.pick("More", "Plus", "Más");
+        let custom = words.pick("Custom", "Personnalisé", "Personalizado");
+        let past = words.pick("Done", "Terminé", "Hecho");
+
+        pick(&mut harness, "Call the vet");
+        shot(&mut harness, "1-none");
+        open_picker(&mut harness, repeat);
+        shot(&mut harness, "2-picker");
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
+
+        pick(&mut harness, "Clean the filters");
+        shot(&mut harness, "3-repeats");
+        open_picker(&mut harness, past);
+        shot(&mut harness, "5-past");
+        open_picker(&mut harness, past);
+        open_picker(&mut harness, repeat);
+        harness
+            .get_by_role_and_label(Role::MenuItemRadio, custom)
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "4-custom");
+
+        pick(&mut harness, "Pay the rent");
+        open_picker(&mut harness, repeat);
+        harness
+            .get_by_role_and_label(Role::MenuItemRadio, custom)
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "6-month");
+        harness
+            .get_all_by_role_and_label(Role::Button, more)
+            .last()
+            .expect("the details have a menu")
+            .click();
+        settle(&mut harness);
+        shot(&mut harness, "7-menu");
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
+
+        pick(&mut harness, "Read the meter");
+        shot(&mut harness, "8-unreadable");
+
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Clean the filters")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness.state().app().notice().is_some()
+        });
+        shot(&mut harness, "9-done");
+    }
+}
+
+/// Open the details' picker named `label`.
+fn open_picker(harness: &mut Ui, label: &str) {
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|picker| {
+            picker
+                .accesskit_node()
+                .label()
+                .is_some_and(|name| name.starts_with(label))
+        })
+        .expect("the details show the picker")
+        .click();
+    settle(harness);
+}
+
+#[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_planning_screens_render() {
     use app_core::LanguageChoice;

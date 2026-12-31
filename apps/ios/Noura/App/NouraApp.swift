@@ -10,6 +10,10 @@ struct NouraApp: App {
     @State private var pendingOpenURL: URL?
     @AppStorage("noura.appearance") private var appearance = "system"
 
+    init() {
+        LocalNotificationCoordinator.shared.installDelegate()
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -87,6 +91,9 @@ struct NouraApp: App {
         }
         BackgroundSync.shared.configure {
             await model.backgroundRefresh()
+        }
+        LocalNotificationCoordinator.shared.configure { key, action in
+            Task { await model.handleNotificationAction(key: key, action: action) }
         }
     }
 

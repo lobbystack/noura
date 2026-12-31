@@ -56,6 +56,18 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
                 divider(ui);
             }
             choice = choice.or(access_line(ui, &shown));
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                divider(ui);
+                let mut browser = shown.browser;
+                if switch_line(
+                    ui,
+                    lang.pick("Browser", "Navigateur", "Navegador"),
+                    &mut browser,
+                ) {
+                    choice = Some(CapabilityChoice::Browser(browser));
+                }
+            }
             if !shown.connectors.is_empty() {
                 divider(ui);
                 common::muted(ui, crate::connected_tools::short_heading(lang));

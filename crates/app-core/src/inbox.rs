@@ -871,11 +871,18 @@ fn clean_inline_markdown(input: &str) -> String {
     };
 
     while i < bytes.len() {
-        // Wikilink: [[target|alias]] or [[target]]
-        if bytes[i..].starts_with(b"[[")
-            && let Some(end_rel) = input[i + 2..].find("]]")
+        // Embedded wikilink or wikilink: ![[target|alias]], [[target|alias]], or target
+        let link_prefix = if bytes[i..].starts_with(b"![[") {
+            3
+        } else if bytes[i..].starts_with(b"[[") {
+            2
+        } else {
+            0
+        };
+        if link_prefix > 0
+            && let Some(end_rel) = input[i + link_prefix..].find("]]")
         {
-            let inner = &input[i + 2..i + 2 + end_rel];
+            let inner = &input[i + link_prefix..i + link_prefix + end_rel];
             let shown = inner
                 .split_once('|')
                 .map_or(inner, |(_, alias)| alias)
@@ -883,7 +890,7 @@ fn clean_inline_markdown(input: &str) -> String {
             for ch in shown.chars() {
                 push_char(&mut out, ch, &mut prev_space, &mut prev_alnum);
             }
-            i += 2 + end_rel + 2;
+            i += link_prefix + end_rel + 2;
             continue;
         }
         // Image: ![alt](url) -> alt
@@ -1214,6 +1221,16 @@ let x = 1;
         let truncated = extract_preview(&long_utf8);
         assert!(truncated.chars().count() <= PREVIEW_MAX_CHARS);
         assert!(truncated.ends_with("café"));
+    }
+
+    #[test]
+    fn extract_preview_formats_embedded_wikilinks_without_leading_bang() {
+        assert_eq!(extract_preview("![[Small note]]"), "Small note");
+        assert_eq!(
+            extract_preview("See ![[Small note|Alias]] here."),
+            "See Alias here."
+        );
+        assert_eq!(extract_preview("![[photo.png]]"), "photo.png");
     }
 
     #[test]

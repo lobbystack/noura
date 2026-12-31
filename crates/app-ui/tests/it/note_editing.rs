@@ -60,6 +60,15 @@ fn mod_k_in_a_note_links_the_selection_and_elsewhere_opens_the_palette() {
             .is_none()
     );
 
+    // Pressing Return without entering a URL unwraps the empty link.
+    press_with(&mut harness, Modifiers::NONE, egui::Key::Enter);
+    assert_eq!(note_text(&harness), "docs");
+
+    // Re-wrap for the caret-without-selection search test below.
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::A);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::K);
+    assert_eq!(note_text(&harness), "[docs]()");
+
     // With the caret in the text and nothing selected, Mod-K opens search,
     // and what you type next goes there and not into the note.
     press_with(&mut harness, Modifiers::NONE, egui::Key::ArrowRight);

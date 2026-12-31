@@ -33,6 +33,7 @@ struct Request {
     text: String,
     disable_images: bool,
     plaintext: bool,
+    frontmatter: bool,
 }
 
 /// The thread that parses a note's text versions, newest first.
@@ -104,6 +105,7 @@ impl BackgroundParser {
                 text: doc.buffer.current.text_with("\n"),
                 disable_images: doc.disable_images,
                 plaintext: doc.plaintext,
+                frontmatter: doc.frontmatter,
             });
         }
     }
@@ -158,6 +160,7 @@ fn parse(request: Request) -> Parsed {
     let mut doc = MdDoc::new(&text);
     doc.disable_images = request.disable_images;
     doc.plaintext = request.plaintext;
+    doc.frontmatter = request.frontmatter;
     doc.text_seq = request.text_seq;
     let mut ast = doc.take_full_ast();
     ast.set_text_seq(request.text_seq);

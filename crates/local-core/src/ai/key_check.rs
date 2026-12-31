@@ -13,11 +13,12 @@ use serde_json::json;
 use url::Url;
 
 use super::{
-    AiProviderConfig,
+    AiProviderConfig, LM_STUDIO_KIND,
     failures::{
         PROVIDER_AUTH_FAILED, PROVIDER_BILLING, PROVIDER_MODEL_OFF, ProviderFailure, of_reqwest,
     },
     genai_streamer::opencode_headers,
+    validate_lm_studio_endpoint,
 };
 
 /// How long each request may take.
@@ -101,8 +102,14 @@ impl Asks<'_> {
             Said::Nothing => AiKeyCheck::Unknown,
             Said::KeyWorks => AiKeyCheck::Accepted,
             // The makers' own lists need a key, as does OpenRouter's page
-            // about one.
-            Said::Yes if self.provider.endpoint.is_none() || open_router => AiKeyCheck::Accepted,
+            // about one. LM Studio runs locally without auth by default, so
+            // check whether the server also answers without a key.
+            Said::Yes
+                if self.provider.kind != LM_STUDIO_KIND
+                    && (self.provider.endpoint.is_none() || open_router) =>
+            {
+                AiKeyCheck::Accepted
+            }
             Said::Yes => match self.get(path, None).await {
                 Said::NoKey | Said::Forbidden => AiKeyCheck::Accepted,
                 _ => self.check_with_a_message(key).await,
@@ -112,7 +119,10 @@ impl Asks<'_> {
     }
 
     async fn check_with_a_message(&self, key: &str) -> AiKeyCheck {
-        if !matches!(self.provider.kind.as_str(), "openai" | "open_router") {
+        if !matches!(
+            self.provider.kind.as_str(),
+            "openai" | "open_router" | LM_STUDIO_KIND
+        ) {
             return AiKeyCheck::Unknown;
         }
         match self.empty_message(Some(key)).await {
@@ -187,6 +197,11 @@ impl Asks<'_> {
 /// The address the requests of `provider` go to: the one it has, or its
 /// kind's own.
 fn base(provider: &AiProviderConfig) -> Option<Url> {
+    if provider.kind == LM_STUDIO_KIND {
+        let normalized =
+            validate_lm_studio_endpoint(provider.endpoint.as_deref(), "ai_key_check").ok()?;
+        return Url::parse(&normalized).ok();
+    }
     let own = match provider.kind.as_str() {
         "openai" | "openai_resp" => "https://api.openai.com/v1/",
         "anthropic" => "https://api.anthropic.com/v1/",

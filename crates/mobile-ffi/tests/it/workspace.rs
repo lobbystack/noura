@@ -96,6 +96,7 @@ fn config(paths: &Paths) -> MobileConfig {
         locale: Some("en-US".to_owned()),
         time_zone: Some("UTC".to_owned()),
         tablet: false,
+        device_name: None,
     }
 }
 

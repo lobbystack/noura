@@ -71,7 +71,6 @@ fn return_in_a_links_address_goes_on_after_the_link() {
     for (text, caret, after) in [
         ("Read the [guide](https://a.example) now", 34, 35),
         ("Read the [guide](https://a.example) now", 20, 35),
-        ("Read the [guide]() now", 17, 18),
         ("- [guide](a.md)", 14, 15),
         ("![plan](a.png)", 13, 14),
     ] {
@@ -95,6 +94,59 @@ fn return_in_a_links_address_goes_on_after_the_link() {
 
         assert_eq!(doc.text(), broken);
     }
+}
+
+/// Pressing Cmd+K then Return without entering an address (or with only
+/// spaces) unwraps the empty link instead of leaving `[text]()` or `[]()`.
+#[test]
+fn return_without_a_link_address_unwraps_the_empty_link() {
+    // With selected text: Cmd+K wraps the selection, and Return without a URL
+    // restores the plain text with no empty Markdown link left behind.
+    let mut doc = MdDoc::new("Read the guide now");
+    doc.apply(
+        [Event::Select {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(g(9)),
+                end: Location::Grapheme(g(14)),
+            },
+        }],
+        &NoLayout,
+    );
+    doc.apply(
+        [Event::Format(editor_core::commands::Format::Link)],
+        &NoLayout,
+    );
+    assert_eq!(doc.text(), "Read the [guide]() now");
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Read the guide now");
+    assert_eq!(doc.selection(), (g(14), g(14)));
+
+    // Whitespace-only address also unwraps on Return.
+    let mut doc = MdDoc::new("Read the [guide](   ) now");
+    caret_at(&mut doc, 19);
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Read the guide now");
+    assert_eq!(doc.selection(), (g(14), g(14)));
+
+    // Without selected text: Format::Link inserts `[]()` with caret inside `[]`,
+    // and Return removes it instead of leaving `[]()` or splitting it.
+    let mut doc = MdDoc::new("Start ");
+    caret_at(&mut doc, 6);
+    doc.apply(
+        [Event::Format(editor_core::commands::Format::Link)],
+        &NoLayout,
+    );
+    assert_eq!(doc.text(), "Start []()");
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Start ");
+    assert_eq!(doc.selection(), (g(6), g(6)));
+
+    // Caret in the empty `()` of `[]()` also removes the empty link on Return.
+    let mut doc = MdDoc::new("Start []()");
+    caret_at(&mut doc, 9);
+    doc.apply([Event::Newline { shift: false }], &NoLayout);
+    assert_eq!(doc.text(), "Start ");
+    assert_eq!(doc.selection(), (g(6), g(6)));
 }
 
 #[test]
@@ -136,6 +188,179 @@ fn typing_over_a_selection_replaces_it() {
 
     assert_eq!(doc.text(), "hello there");
     assert_eq!(doc.selection(), (g(11), g(11)));
+}
+
+#[test]
+fn same_frame_select_then_replace_replaces_the_selected_range() {
+    let mut doc = MdDoc::new("hello world");
+    caret_at(&mut doc, 0);
+
+    doc.apply(
+        [
+            Event::Select {
+                region: Region::BetweenLocations {
+                    start: Location::Grapheme(g(6)),
+                    end: Location::Grapheme(g(11)),
+                },
+            },
+            Event::Replace {
+                region: Region::Selection,
+                text: "there".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(doc.text(), "hello there");
+    assert_eq!(doc.selection(), (g(11), g(11)));
+
+    // Undo restores the original text in one step.
+    doc.apply([Event::Undo], &NoLayout);
+    assert_eq!(doc.text(), "hello world");
+}
+
+#[test]
+fn same_frame_select_then_delete_removes_the_selected_range() {
+    let mut doc = MdDoc::new("hello world");
+    caret_at(&mut doc, 0);
+
+    doc.apply(
+        [
+            Event::Select {
+                region: Region::BetweenLocations {
+                    start: Location::Grapheme(g(5)),
+                    end: Location::Grapheme(g(11)),
+                },
+            },
+            backspace(),
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(doc.text(), "hello");
+    assert_eq!(doc.selection(), (g(5), g(5)));
+}
+
+#[test]
+fn same_frame_type_then_select_word_then_replace_uses_fresh_text() {
+    let mut doc = MdDoc::new("See the ");
+    caret_at(&mut doc, 8);
+
+    doc.apply(
+        [
+            Event::Replace {
+                region: Region::Selection,
+                text: "catalog".into(),
+                advance_cursor: true,
+            },
+            Event::Select {
+                region: Region::ToAdvance {
+                    advance: Advance::Next(editor_core::input::Bound::Word),
+                    backwards: true,
+                    extend_selection: true,
+                },
+            },
+            Event::Replace {
+                region: Region::Selection,
+                text: "guide".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(doc.text(), "See the guide");
+    assert_eq!(doc.selection(), (g(13), g(13)));
+}
+
+#[test]
+fn same_frame_enter_in_link_and_text_lands_after_closing_paren() {
+    let mut doc = MdDoc::new("See the [catalog](https://example.com/seeds)");
+    // Caret right before the closing `)`.
+    caret_at(&mut doc, 43);
+
+    doc.apply(
+        [
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
+}
+
+#[test]
+fn same_frame_url_enter_and_text_exits_the_link() {
+    let mut doc = MdDoc::new("See the [catalog]()");
+    // Caret inside the empty `()`.
+    caret_at(&mut doc, 18);
+
+    doc.apply(
+        [
+            Event::Replace {
+                region: Region::Selection,
+                text: "https://example.com/seeds".into(),
+                advance_cursor: true,
+            },
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
+}
+
+#[test]
+fn same_frame_select_link_url_enter_and_text_works_in_one_batch() {
+    let mut doc = MdDoc::new("See the catalog");
+    caret_at(&mut doc, 15);
+
+    doc.apply(
+        [
+            Event::Select {
+                region: Region::ToAdvance {
+                    advance: Advance::Next(editor_core::input::Bound::Word),
+                    backwards: true,
+                    extend_selection: true,
+                },
+            },
+            Event::Format(editor_core::commands::Format::Link),
+            Event::Replace {
+                region: Region::Selection,
+                text: "https://example.com/seeds".into(),
+                advance_cursor: true,
+            },
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
 }
 
 #[test]

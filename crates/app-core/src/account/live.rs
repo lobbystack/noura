@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,9 +24,11 @@ use super::{
     AccountAction, AccountBackend, AccountPhase, AccountScreen, AccountWorkspace, AlertEntry,
     ApprovalView, DeviceEntry, InvitationStage, InvitationView, KitReplacementView, KitView,
     RecoveryView, RemovalView, RequestEntry, SIGN_IN_AGAIN, SignOutView, SignedInView, fingerprint,
-    link_words, policy_change_words, problem_text, short_id,
+    link_sentence, policy_change_sentence, problem_text, removed_change_sentence, short_id,
 };
-use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
+use crate::folder_sync::{
+    FolderSyncAction, FolderSyncBackend, FolderSyncPhase, FolderSyncScreen, SyncProgress,
+};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
 use crate::shares::{ShareAction, ShareBackend, ShareScreen};
 use crate::sync::approval::{Candidate, CandidateStep, OutstandingOffer, PendingDevice};
@@ -107,6 +109,9 @@ impl Default for Remembered {
 /// Opens a web page in the system browser.
 pub type OpenBrowser = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 
+/// Returns this computer's operating-system display name, if available.
+pub type DeviceNameProvider = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 struct Shared {
     screen: Mutex<AccountScreen>,
     folder: Mutex<FolderSyncScreen>,
@@ -115,6 +120,9 @@ struct Shared {
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Ends a round's waiting pull when a message arrives.
     interrupt: tokio::sync::Notify,
+    /// Signals an in-flight bulk transfer to yield at the next segment
+    /// boundary for interactive work, typing, or user actions.
+    yield_transfer: Arc<AtomicBool>,
     /// When the app let go of the account. It stays set.
     leaving: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
     /// The notes whose last words only the thread can save.
@@ -228,6 +236,27 @@ impl Shared {
         }
     }
 
+    fn show_folder_progress(&self, progress: Option<SyncProgress>) {
+        let mut shown = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        if shown.phase != FolderSyncPhase::On || shown.ended.is_some() {
+            return;
+        }
+        let mut changed = false;
+        if progress.is_some() && !shown.syncing {
+            shown.syncing = true;
+            changed = true;
+        }
+        if shown.progress != progress {
+            shown.progress = progress;
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        drop(shown);
+        self.wake();
+    }
+
     fn update(&self, change: impl FnOnce(&mut AccountScreen)) {
         change(&mut self.screen.lock().unwrap_or_else(PoisonError::into_inner));
         let wake = self
@@ -317,6 +346,7 @@ impl Drop for LiveAccount {
     fn drop(&mut self) {
         let now = tokio::time::Instant::now();
         self.shared.leaving.send_replace(Some(now));
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         let (closed, _) = channel();
         drop(std::mem::replace(
             &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
@@ -339,6 +369,17 @@ impl LiveAccount {
     /// and keeps the device's secrets in `store`, and opens the device
     /// page with `open_browser`.
     pub fn start(app_data: PathBuf, store: Secrets, open_browser: OpenBrowser) -> Self {
+        Self::start_with_device_name(app_data, store, open_browser, Arc::new(|| None))
+    }
+
+    /// Starts the backend with a provider for this device's operating-system
+    /// computer name (docs/workspace-format/sync-v2.md §7).
+    pub fn start_with_device_name(
+        app_data: PathBuf,
+        store: Secrets,
+        open_browser: OpenBrowser,
+        device_name: DeviceNameProvider,
+    ) -> Self {
         let remembered: Remembered = std::fs::read(app_data.join(ACCOUNT_FILE))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -354,6 +395,7 @@ impl LiveAccount {
             members: Mutex::new(MembersScreen::default()),
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
+            yield_transfer: Arc::new(AtomicBool::new(false)),
             leaving: tokio::sync::watch::Sender::new(None),
             open_notes: Arc::default(),
             typing_save: Mutex::default(),
@@ -378,14 +420,23 @@ impl LiveAccount {
                     .send(Message::TextWork);
             }
             if let Some(shared) = interrupted.upgrade() {
+                shared.yield_transfer.store(true, Ordering::Relaxed);
                 shared.interrupt.notify_one();
             }
         }));
+        let progress_shared = Arc::downgrade(&shared);
+        let progress_sink: crate::sync::workspace::ProgressSink = Arc::new(move |progress| {
+            if let Some(shared) = progress_shared.upgrade() {
+                shared.show_folder_progress(progress);
+            }
+        });
         let driver = Driver {
             shared: shared.clone(),
             app_data,
             store,
             open_browser,
+            device_name,
+            device_names: BTreeMap::new(),
             server: remembered.server,
             sign_in_again: remembered.sign_in_again,
             sign_in: None,
@@ -400,7 +451,11 @@ impl LiveAccount {
             last_part: None,
             members_last: false,
             upkeep: Upkeep::default(),
-            folder: Folder::telling(shared.open_notes.clone()),
+            folder: Folder::telling(
+                shared.open_notes.clone(),
+                Some(progress_sink),
+                Some(shared.yield_transfer.clone()),
+            ),
             sharing: Sharing::default(),
             membership: Membership::default(),
             invited: None,
@@ -488,6 +543,7 @@ impl LiveAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .send(message);
+        self.shared.yield_transfer.store(true, Ordering::Relaxed);
         self.shared.interrupt.notify_one();
     }
 }
@@ -799,6 +855,10 @@ struct Driver {
     app_data: PathBuf,
     store: Secrets,
     open_browser: OpenBrowser,
+    device_name: DeviceNameProvider,
+    /// Verified and cached device names for active, pending, and recently
+    /// removed devices of this account.
+    device_names: BTreeMap<Id, String>,
     server: String,
     sign_in_again: bool,
     sign_in: Option<PendingSignIn>,
@@ -904,13 +964,14 @@ fn message(error: &SyncError) -> String {
     }
 }
 
-/// What the device list says about `alert`, naming devices with `short`.
-pub(crate) fn alert_text(alert: &DeviceAlert, short: &dyn Fn(&Id) -> String) -> String {
+/// What the device list says about `alert`, naming devices with `names`
+/// (verified/cached real names only, never raw hex codes or untrusted names).
+pub(crate) fn alert_text(alert: &DeviceAlert, names: &BTreeMap<Id, String>) -> String {
+    let name_of = |id: &Id| names.get(id).map(String::as_str);
     match alert {
-        DeviceAlert::UnknownCard { card, .. } => format!(
-            "A device that nobody approved signed in to your account: Device {}.",
-            short_id(&card.device)
-        ),
+        DeviceAlert::UnknownCard { .. } => {
+            "An unapproved device signed in to your account.".to_owned()
+        }
         DeviceAlert::UnverifiedWorkspace { workspace, .. } => format!(
             "Noura can't verify workspace {}, so it doesn't sync here.",
             short_id(workspace)
@@ -922,24 +983,15 @@ pub(crate) fn alert_text(alert: &DeviceAlert, short: &dyn Fn(&Id) -> String) -> 
             recovery,
             ..
         } => {
-            let (signer, did, device) = (short(signer), link_words(kind), short_id(&card.device));
-            if *recovery {
-                format!("Device {signer} {did}: recovery kit Device {device}.")
-            } else {
-                format!("Device {signer} {did}: Device {device}.")
-            }
+            let target = (!*recovery).then(|| name_of(&card.device)).flatten();
+            link_sentence(name_of(signer), kind, target)
         }
         DeviceAlert::PolicyChange {
             workspace,
             revision,
             kind,
             signer,
-        } => format!(
-            "Device {} {} in workspace {} at revision {revision}.",
-            short(signer),
-            policy_change_words(kind),
-            short_id(workspace)
-        ),
+        } => policy_change_sentence(name_of(signer), kind, &short_id(workspace), *revision),
     }
 }
 
@@ -954,20 +1006,36 @@ pub(crate) fn recovery_view(account: Id, review: &RecoveryReview) -> RecoveryVie
             format!("account {}", short_id(id))
         }
     };
+    let disambig_input: Vec<(Id, u64, Option<&str>)> = review
+        .devices
+        .iter()
+        .enumerate()
+        .map(|(index, card)| {
+            (
+                card.device,
+                index as u64,
+                review.device_names.get(&card.device).map(String::as_str),
+            )
+        })
+        .collect();
+    let dup = crate::sync::device_names::disambiguate_active_devices(&disambig_input);
     RecoveryView {
         changes: review
             .links
             .iter()
             .map(|l| {
-                format!("Device {} {}.", short_id(&l.signer), link_words(l.kind))
+                link_sentence(
+                    review.device_names.get(&l.signer).map(String::as_str),
+                    l.kind,
+                    None,
+                )
             })
             .chain(review.changes.iter().map(|c| {
-                format!(
-                    "Device {} {} in workspace {} at revision {}.",
-                    short_id(&c.signer),
-                    policy_change_words(c.kind),
-                    short_id(&c.workspace),
-                    c.revision
+                policy_change_sentence(
+                    review.device_names.get(&c.signer).map(String::as_str),
+                    c.kind,
+                    &short_id(&c.workspace),
+                    c.revision,
                 )
             }))
             .collect(),
@@ -999,7 +1067,18 @@ pub(crate) fn recovery_view(account: Id, review: &RecoveryReview) -> RecoveryVie
         devices: review
             .devices
             .iter()
-            .map(|c| (c.device, format!("Device {}", short_id(&c.device))))
+            .map(|c| {
+                let label = match (
+                    review.device_names.get(&c.device).map(String::as_str),
+                    dup.get(&c.device).copied().flatten(),
+                ) {
+                    (Some(name), Some(index)) => format!("{name} ({index})"),
+                    (Some(name), None) => name.to_owned(),
+                    (None, Some(index)) => format!("Device ({index})"),
+                    (None, None) => "Device".to_owned(),
+                };
+                (c.device, label)
+            })
             .collect(),
         keep: BTreeSet::new(),
     }
@@ -1051,8 +1130,10 @@ impl Driver {
                 return;
             }
             // While a note is open, its edits and cursors can't wait a tick,
-            // and neither can what the realtime channel brings.
-            let wait = if self.folder.followed() {
+            // and neither can catch-up work or what the realtime channel brings.
+            let wait = if self.folder.followed()
+                || (self.service.is_some() && self.folder.needs_round())
+            {
                 LIVE_WAIT
             } else if self.folder.text_active() || self.shared.text.has_work() {
                 TEXT_WAIT
@@ -1061,16 +1142,18 @@ impl Driver {
             } else {
                 TICK
             };
+            self.shared.yield_transfer.store(false, Ordering::Relaxed);
             match actions.recv_timeout(wait) {
                 Ok(Message::Account(action)) => {
                     work.run(Box::pin(self.handle(action)));
                 }
                 Ok(Message::Folder(action)) => {
                     work.run(Box::pin(async {
-                        Box::pin(
-                            self.folder
-                                .act(action, self.service.as_mut(), &self.app_data),
-                        )
+                        let ok = Box::pin(self.folder.act(
+                            action,
+                            self.service.as_mut(),
+                            &self.app_data,
+                        ))
                         .await;
                         if self.folder.take_session_ended() {
                             self.session_ended();
@@ -1080,7 +1163,9 @@ impl Driver {
                         }
                         // What you answered goes out in the next round, rather
                         // than at the minute's pull.
-                        self.shared.interrupt.notify_one();
+                        if ok {
+                            self.shared.interrupt.notify_one();
+                        }
                     }));
                 }
                 Ok(Message::Share(number, action)) => {
@@ -1170,10 +1255,6 @@ impl Driver {
                     return;
                 }
             }
-            self.shared.show_folder(
-                self.folder
-                    .screen(self.service.is_some(), self.reconnect.is_some()),
-            );
             let site = self.lease_site();
             *self
                 .shared
@@ -1186,6 +1267,10 @@ impl Driver {
                 .run_blob_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = blob_site;
+            self.shared.show_folder(
+                self.folder
+                    .screen(self.service.is_some(), self.reconnect.is_some()),
+            );
         }
     }
 
@@ -1214,7 +1299,20 @@ impl Driver {
         let base = service.client().base().to_owned();
         let sync = self.folder.sync_mut()?;
         let workspace = sync.workspace();
-        let devices = sync.account_devices(&credentials.account);
+        let mut devices = sync.account_devices(&credentials.account);
+        if devices.is_empty()
+            && let Some(remote) = self.workspaces.iter().find(|r| r.workspace == workspace)
+        {
+            let snapshot = remote.policy().head_snapshot();
+            devices = snapshot
+                .devices
+                .iter()
+                .filter(|(device, _)| {
+                    snapshot.account_of(device).as_ref() == Some(&credentials.account)
+                })
+                .map(|(device, active)| (*device, active.card.signing_public))
+                .collect();
+        }
         let leases = match &self.leases {
             Some(leases) if leases.serves(&base, &credentials.session_token) => leases.clone(),
             _ => {
@@ -1287,6 +1385,7 @@ impl Driver {
     /// open approvals and the lists the screens showed.
     fn drop_service(&mut self) {
         self.service = None;
+        self.device_names.clear();
         self.workspaces.clear();
         self.requests.clear();
         self.reset_requests.clear();
@@ -1514,10 +1613,14 @@ impl Driver {
                 || self.unopened.contains(&workspace)
                 || self.reset_waits.iter().any(|c| c.workspace() == workspace);
             if !known {
-                match service.open_workspace(workspace).await {
-                    Ok(remote) => self.workspaces.push(remote),
-                    Err(_) => {
-                        self.unopened.insert(workspace);
+                if service.workspace_held(workspace) {
+                    self.held_out.insert(workspace);
+                } else {
+                    match service.open_workspace(workspace).await {
+                        Ok(remote) => self.workspaces.push(remote),
+                        Err(_) => {
+                            self.unopened.insert(workspace);
+                        }
                     }
                 }
             }
@@ -1843,13 +1946,97 @@ impl Driver {
         let two_chains = service.kept_heads().two_current_chains();
         let refused = service.kept_heads().refused_accounts();
         let this = service.credentials().keys.device();
-        let short = |id: &Id| short_id(id);
+        let own_keys = service.credentials().keys.clone();
+        let own_account = service.credentials().account;
+        let effective_name = crate::sync::device_names::effective_device_name(
+            &self.app_data,
+            (self.device_name)().as_deref(),
+        );
+        let pending_cards: BTreeMap<Id, sync_protocol::records::Card> = self
+            .requests
+            .iter()
+            .map(|request| (request.card.device, request.card.clone()))
+            .collect();
+        let mut live_names: BTreeMap<Id, String> = BTreeMap::new();
+        if let Ok(chain) = service.own_chain().await {
+            let verified = service
+                .fetch_device_names(&chain, &pending_cards)
+                .await
+                .ok()
+                .flatten();
+            let server_own = verified.as_ref().and_then(|v| v.names.get(&this));
+            if let Err(error) = service
+                .sync_own_device_name(&chain, effective_name.as_deref(), server_own, false)
+                .await
+            {
+                tracing::debug!(?error, "own device name sync skipped");
+            }
+            if let Some(verified_ref) = verified.as_ref() {
+                let active_ids: Vec<Id> = chain
+                    .active_at(chain.head_seqno())
+                    .into_iter()
+                    .map(|state| state.card.device)
+                    .collect();
+                let needs_backfill = verified_ref.names.values().any(|info| {
+                    active_ids
+                        .iter()
+                        .any(|recipient| !info.wrapped_for.contains(recipient))
+                });
+                if needs_backfill
+                    && let Err(error) = crate::sync::device_names::backfill_missing_envelopes(
+                        service.client(),
+                        &own_keys,
+                        own_account,
+                        &chain,
+                        verified_ref,
+                        None,
+                    )
+                    .await
+                {
+                    tracing::debug!(?error, "device name backfill skipped");
+                }
+                for (device, info) in &verified_ref.names {
+                    live_names.insert(*device, info.name.clone());
+                }
+            }
+        }
+        if let Some(name) = effective_name {
+            live_names.insert(this, name);
+        }
+        let mut alert_names = service
+            .device_name_cache()
+            .map(|cache| cache.cached_names())
+            .unwrap_or_default();
+        alert_names.extend(live_names.iter().map(|(id, name)| (*id, name.clone())));
+        self.device_names = alert_names.clone();
+
+        let disambig_input: Vec<(Id, u64, Option<&str>)> = list
+            .active
+            .iter()
+            .filter(|row| !row.recovery)
+            .filter(|row| !(row.card.device == this && !live_names.contains_key(&row.card.device)))
+            .map(|row| {
+                (
+                    row.card.device,
+                    row.added_at,
+                    live_names.get(&row.card.device).map(String::as_str),
+                )
+            })
+            .collect();
+        let active_dups = crate::sync::device_names::disambiguate_active_devices(&disambig_input);
         let mut devices = Vec::new();
         for row in &list.active {
+            let is_this = row.card.device == this;
+            let display_name = (!row.recovery)
+                .then(|| live_names.get(&row.card.device).cloned())
+                .flatten();
+            let duplicate_index = active_dups.get(&row.card.device).copied().flatten();
             devices.push(DeviceEntry {
                 device: row.card.device,
                 fingerprint: fingerprint(&row.fingerprint),
-                this_device: row.card.device == this,
+                display_name,
+                duplicate_index,
+                this_device: is_this,
                 recovery: row.recovery,
                 removed: false,
             });
@@ -1859,9 +2046,8 @@ impl Driver {
             .iter()
             .map(|request| AlertEntry {
                 text: format!(
-                    "The devices of account {} changed. Device {} wants to join. Compare the approval code with that person before you accept.",
-                    short_id(&request.head.account),
-                    short_id(&request.card.device)
+                    "The devices of account {} changed. A new device wants to join. Compare the approval code with that person before you accept.",
+                    short_id(&request.head.account)
                 ),
                 end_sessions: None,
                 check_again: None,
@@ -1897,7 +2083,7 @@ impl Driver {
             .alerts
             .iter()
             .map(|alert| {
-                let text = alert_text(alert, &short);
+                let text = alert_text(alert, &alert_names);
                 if let DeviceAlert::UnverifiedWorkspace { code, .. } = alert {
                     tracing::debug!(code, "a workspace didn't verify");
                 }
@@ -1922,14 +2108,30 @@ impl Driver {
             .map(|request| RequestEntry {
                 device: request.card.device,
                 fingerprint: fingerprint(&request.fingerprint),
+                display_name: None,
+                duplicate_index: None,
             })
             .collect();
+        let pending_input: Vec<(Id, Option<&str>)> = self
+            .requests
+            .iter()
+            .map(|request| {
+                (
+                    request.card.device,
+                    live_names.get(&request.card.device).map(String::as_str),
+                )
+            })
+            .collect();
+        let pending_dups = crate::sync::device_names::disambiguate_pending_requests(&pending_input);
         let requests = self
             .requests
             .iter()
-            .map(|request| RequestEntry {
+            .zip(pending_dups)
+            .map(|(request, duplicate_index)| RequestEntry {
                 device: request.card.device,
                 fingerprint: fingerprint(&request.fingerprint),
+                display_name: live_names.get(&request.card.device).cloned(),
+                duplicate_index,
             })
             .collect();
         // A sign-in, reset or recovery under way keeps its screen, such as
@@ -2044,6 +2246,24 @@ impl Driver {
                     .get(index)
                     .cloned()
                     .ok_or_else(|| SyncError::Invalid("That request ended.".into()))?;
+                let (display_name, duplicate_index) = {
+                    let screen = self
+                        .shared
+                        .screen
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    match &screen.phase {
+                        AccountPhase::SignedIn(view) => view
+                            .requests
+                            .iter()
+                            .find(|entry| entry.device == request.card.device)
+                            .map(|entry| (entry.display_name.clone(), entry.duplicate_index))
+                            .unwrap_or_else(|| {
+                                (self.device_names.get(&request.card.device).cloned(), None)
+                            }),
+                        _ => (self.device_names.get(&request.card.device).cloned(), None),
+                    }
+                };
                 let service = self.service.as_mut().ok_or_else(not_signed_in)?;
                 let offer = service
                     .offer_approval(&request, &mut self.workspaces)
@@ -2051,6 +2271,8 @@ impl Driver {
                 let view = ApprovalView {
                     device: request.card.device,
                     fingerprint: fingerprint(&offer.fingerprint()),
+                    display_name,
+                    duplicate_index,
                     code: None,
                 };
                 self.offer = Some(offer);
@@ -2085,7 +2307,7 @@ impl Driver {
                     labels
                         .get(id)
                         .cloned()
-                        .unwrap_or_else(|| format!("Device {}", short_id(id)))
+                        .unwrap_or_else(|| "Device".to_owned())
                 };
                 let view = RemovalView {
                     target: device,
@@ -2104,6 +2326,28 @@ impl Driver {
                     keep: BTreeSet::new(),
                 };
                 self.signed_in(|signed_in| signed_in.removal = Some(view));
+            }
+            AccountAction::RenameDevice(raw) => {
+                let _ = crate::sync::device_names::write_local_override(&self.app_data, &raw)?;
+                let effective = crate::sync::device_names::effective_device_name(
+                    &self.app_data,
+                    (self.device_name)().as_deref(),
+                );
+                if let Some(service) = self.service.as_mut() {
+                    let chain = service.own_chain().await?;
+                    let this = service.credentials().keys.device();
+                    let pending = BTreeMap::new();
+                    let verified = service
+                        .fetch_device_names(&chain, &pending)
+                        .await
+                        .ok()
+                        .flatten();
+                    let server_entry = verified.as_ref().and_then(|v| v.names.get(&this));
+                    service
+                        .sync_own_device_name(&chain, effective.as_deref(), server_entry, true)
+                        .await?;
+                    self.refresh().await?;
+                }
             }
             AccountAction::ToggleKeep(device) => {
                 self.shared.update(|screen| match &mut screen.phase {
@@ -2150,30 +2394,19 @@ impl Driver {
                 let done = service
                     .remove_device(removal.target, &keep, &mut self.workspaces)
                     .await?;
-                let mut names: BTreeMap<Id, String> = removal
-                    .with_it
-                    .iter()
-                    .map(|(device, shown, _)| (*device, shown.clone()))
-                    .collect();
-                names.insert(removal.target, removal.label.clone());
                 let changes = done
                     .changes
                     .iter()
                     .map(|change| {
-                        let by = names
-                            .get(&change.signer)
-                            .cloned()
-                            .unwrap_or_else(|| format!("Device {}", short_id(&change.signer)));
+                        let by = self.device_names.get(&change.signer).map(String::as_str);
                         let workspace: String = change.workspace.to_hex().chars().take(8).collect();
                         let undo = if change.undo.is_some() {
                             "Your role can undo it."
                         } else {
                             "Your role can't undo it."
                         };
-                        format!(
-                            "{by} {} in workspace {workspace}, and that stays. {undo}",
-                            policy_change_words(change.kind)
-                        )
+                        let summary = removed_change_sentence(by, change.kind, &workspace);
+                        format!("{summary} {undo}")
                     })
                     .collect();
                 self.signed_in(|view| {
@@ -2204,10 +2437,10 @@ impl Driver {
                         devices: recovered
                             .iter()
                             .map(|card| {
-                                let label =
-                                    labels.get(&card.device).cloned().unwrap_or_else(|| {
-                                        format!("Device {}", short_id(&card.device))
-                                    });
+                                let label = labels
+                                    .get(&card.device)
+                                    .cloned()
+                                    .unwrap_or_else(|| "Device".to_owned());
                                 (card.device, label)
                             })
                             .collect(),
@@ -2422,6 +2655,8 @@ impl Driver {
                 let view = ApprovalView {
                     device: request.card.device,
                     fingerprint: fingerprint(&request.fingerprint),
+                    display_name: None,
+                    duplicate_index: None,
                     code: None,
                 };
                 self.accepting = Some(offer);
@@ -2472,6 +2707,7 @@ impl Driver {
                 service
                     .sign_out(&mut self.workspaces, &kept, &*self.store)
                     .await?;
+                crate::sync::device_names::delete_local_override(&self.app_data);
                 self.drop_service();
                 self.clear_sign_in_again();
                 self.shared.update(|screen| {
@@ -2513,6 +2749,7 @@ impl Driver {
                     }
                 }
                 let _ = std::fs::remove_dir_all(self.state_dir(&device));
+                crate::sync::device_names::delete_local_override(&self.app_data);
                 self.reset = None;
                 self.retired = None;
                 self.reset_waits.clear();
@@ -2709,7 +2946,15 @@ impl Driver {
             return Ok(());
         }
         match waiting.candidate.post_again().await {
-            Ok(()) => waiting.candidate.posted_at(now),
+            Ok(()) => {
+                waiting.candidate.posted_at(now);
+                if let Some(name) = crate::sync::device_names::effective_device_name(
+                    &self.app_data,
+                    (self.device_name)().as_deref(),
+                ) {
+                    waiting.candidate.publish_device_name(&name).await;
+                }
+            }
             // A server it can't reach leaves the request for the next poll.
             Err(error @ SyncError::Network(_)) => return Err(error),
             Err(error) => {
@@ -3016,6 +3261,9 @@ impl Driver {
             return;
         }
         for task in self.upkeep.plan(tasks, Instant::now()) {
+            if service.workspace_held(task.workspace()) {
+                continue;
+            }
             let Some(remote) = self
                 .workspaces
                 .iter_mut()
@@ -3035,6 +3283,7 @@ impl Driver {
         let open = self.open_browser.clone();
         let grant = DeviceSignIn::start(&self.server, &move |url| open(url)).await?;
         let user_code = grant.user_code().to_owned();
+        let verification_uri = grant.verification_uri().to_owned();
         self.sign_in = Some(PendingSignIn {
             next_poll: Instant::now() + Duration::from_secs(grant.interval()),
             grant,
@@ -3044,7 +3293,10 @@ impl Driver {
             screen.busy = false;
             screen.can_retry = false;
             screen.offline = false;
-            screen.phase = AccountPhase::SigningIn { user_code };
+            screen.phase = AccountPhase::SigningIn {
+                user_code,
+                verification_uri,
+            };
         });
         Ok(())
     }
@@ -3357,6 +3609,12 @@ impl Driver {
                 let heads = KeptHeads::open(&state, signed_in.account, device, &*self.store)?;
                 let mut candidate =
                     Candidate::request_with(client, keys, signed_in.account, setup.nonce).await?;
+                if let Some(name) = crate::sync::device_names::effective_device_name(
+                    &self.app_data,
+                    (self.device_name)().as_deref(),
+                ) {
+                    candidate.publish_device_name(&name).await;
+                }
                 candidate.posted_at(self.request_clock());
                 let shown = fingerprint(&candidate.fingerprint());
                 self.candidate = Some(Waiting { candidate, heads });
@@ -3389,7 +3647,10 @@ mod tests {
 
     #[test]
     fn a_policy_change_alert_names_the_device_the_workspace_and_the_change() {
-        let short = |device: &Id| format!("fp-{}", device.0[0]);
+        let named = BTreeMap::from([
+            (id(2), "MacBook Pro".to_owned()),
+            (id(4), "Work iPad".to_owned()),
+        ]);
         let text = alert_text(
             &DeviceAlert::PolicyChange {
                 workspace: id(0xab),
@@ -3397,18 +3658,18 @@ mod tests {
                 kind: "set_role",
                 signer: id(2),
             },
-            &short,
+            &named,
         );
         assert_eq!(
             text,
-            "Device fp-2 changed a member's role in workspace abababab at revision 7."
+            "MacBook Pro changed a member's role in workspace abababab at revision 7."
         );
         let text = alert_text(
             &DeviceAlert::UnverifiedWorkspace {
                 workspace: id(0xcd),
                 code: "sync_policy_forked",
             },
-            &short,
+            &named,
         );
         assert_eq!(
             text,
@@ -3423,15 +3684,17 @@ mod tests {
                 card: card.clone(),
                 recovery: false,
             },
-            &short,
+            &named,
         );
-        assert_eq!(
-            text,
-            format!(
-                "Device fp-4 added a device to your account: Device {}.",
-                short_id(&card.device)
-            )
+        assert_eq!(text, "Work iPad added a device to your account.");
+        let unknown = alert_text(
+            &DeviceAlert::UnknownCard {
+                card: card.clone(),
+                sessions: 1,
+            },
+            &named,
         );
+        assert_eq!(unknown, "An unapproved device signed in to your account.");
     }
 
     /// No sentence a screen shows carries a code of the protocol.
@@ -3478,14 +3741,18 @@ mod tests {
             }],
             members: vec![(id(0x33), vec![account, id(0x55)])],
             devices: vec![other.clone()],
+            device_names: BTreeMap::from([
+                (id(0x22), "Studio Mac".to_owned()),
+                (other.device, "Raph's MacBook Pro".to_owned()),
+            ]),
             unverified: vec![(id(0x66), "sync_workspace_unverified")],
         };
         let view = recovery_view(account, &review);
         assert_eq!(
             view.changes,
             vec![
-                "Device 22222222 added a device to your account.".to_owned(),
-                "Device 44444444 added a member in workspace 33333333 at revision 2.".to_owned(),
+                "Studio Mac added a device to your account.".to_owned(),
+                "Another device added a member in workspace 33333333 at revision 2.".to_owned(),
             ]
         );
         assert_eq!(
@@ -3503,7 +3770,7 @@ mod tests {
         );
         assert_eq!(
             view.devices,
-            vec![(other.device, format!("Device {}", short_id(&other.device)))]
+            vec![(other.device, "Raph's MacBook Pro".to_owned())]
         );
         assert_eq!(
             added_member_lines(&[(id(0x33), id(0x77))]),

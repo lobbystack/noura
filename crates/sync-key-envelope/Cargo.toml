@@ -12,7 +12,7 @@ rust-version.workspace = true
 # three.
 hpke = { version = "=0.14.1", default-features = false, features = ["alloc", "chacha", "getrandom", "hkdfsha2", "mlkem", "x25519"] }
 rand_core = { version = "0.10.1", default-features = false }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases"] }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases", "device-names"] }
 thiserror.workspace = true
 zeroize.workspace = true
 
@@ -23,7 +23,7 @@ serde_json.workspace = true
 # The fixtures encode `file` payloads with the path exceptions clients use,
 # such as kind 5 for a skill's file (sync-v2.md §13), and the run leases
 # (§34).
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases"] }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases", "device-names"] }
 # Published test vectors: Wycheproof's X25519 cases, low-order points
 # included, against the x25519-dalek release that X-Wing uses.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["xdh"] }

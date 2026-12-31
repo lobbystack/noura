@@ -1014,6 +1014,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     };
     let mut send = false;
     let mut stop = parts.stop.is_some() && draft.escaped(ui, text_id);
+    let mut composer_focused = focused;
     // While something is under way, the box sends once it holds something
     // to send, with a quiet Stop beside Send, and otherwise stops it.
     let sends_along = draft.sends_along();
@@ -1039,6 +1040,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         let keys = draft.keys(parts.stop.is_some());
                         let drawn = TextEdit::multiline(draft.text())
                             .id(text_id)
+                            .align(Align2::LEFT_TOP)
                             .hint_text(parts.label)
                             .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
                             .desired_rows(1)
@@ -1059,6 +1061,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         if response.clicked() || replying || starts {
                             response.request_focus();
                         }
+                        composer_focused = response.has_focus();
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
@@ -1132,7 +1135,9 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 });
             });
-        crate::toasts::keep_off(ui.ctx(), frame.response.rect);
+        if composer_focused {
+            crate::toasts::in_composer(ui.ctx());
+        }
         draft.menu(ui, text_id, frame.response.rect, kit);
         if focused {
             ui.painter().rect_stroke(
@@ -1615,6 +1620,7 @@ mod tests {
                 redraws: 0,
                 window: Id::unique("window"),
                 place: Place::Page("chat"),
+                view: None,
                 app: &mut app,
                 events: Vec::new(),
                 overs: Vec::new(),

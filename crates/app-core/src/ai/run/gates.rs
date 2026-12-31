@@ -116,12 +116,18 @@ pub(crate) struct Ask {
     pub(crate) outgoing: Option<String>,
 }
 
-/// The names of the web tools as a run offers them: what they return came
-/// from the web.
+/// The names of the web tools and browser tools as a run offers them:
+/// what they return came from the web or a browser.
 fn is_web_call(name: &str) -> bool {
     orbs::is_web_tool(name)
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn is_browser_call(name: &str) -> bool {
+    crate::ai::browser::is_browser_tool(name)
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn is_browser_call(_name: &str) -> bool {
     false
 }
@@ -441,6 +447,18 @@ fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String 
 }
 
 impl Policy {
+    /// The Orb's name.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub(crate) fn orb_title(&self) -> &str {
+        &self.orb_title
+    }
+
+    /// The run's chat's title.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub(crate) fn run_title(&self) -> &str {
+        &self.run_title
+    }
+
     /// The private and trusted text a sheet marks against.
     pub(crate) fn ask_text(&self, exclude_untrusted: bool) -> AskText {
         AskText {
@@ -1077,6 +1095,55 @@ impl Ai {
                     touches.extend(address_touch(policy, url));
                 }
             }
+            "browser_open" => {
+                if let Some(url) = text("url") {
+                    touches.extend(address_touch(policy, url));
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            "browser_click" => {
+                if let Some(url) = self.browser_click_url(run, &arguments) {
+                    touches.extend(address_touch(policy, &url));
+                }
+                let (site, sensitive, _) = self.browser_target(run, "browser_click", &arguments);
+                if let Some(site) = site
+                    && sensitive.is_none()
+                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
+                {
+                    touches.push(Touch::Site(site));
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tool if crate::ai::browser::acts_on_site(tool) => {
+                let (site, sensitive, _) = self.browser_target(run, tool, &arguments);
+                let fills = matches!(tool, "browser_type" | "browser_select");
+                if policy.context.tainted
+                    && let Some(site) = &site
+                    && !policy.network_has(site)
+                    && !(fills && sensitive.is_some())
+                {
+                    let outgoing = match tool {
+                        "browser_type" => text("text").map(str::to_owned),
+                        "browser_select" => text("value").map(str::to_owned),
+                        "browser_upload" => self
+                            .browser_upload_text(run, &arguments)
+                            .or_else(|| text("path").map(str::to_owned)),
+                        _ => None,
+                    };
+                    if outgoing.is_some_and(|out| policy.match_text(&out, true).is_some()) {
+                        touches.push(Touch::SendsText {
+                            site: site.clone(),
+                            to: site.clone(),
+                        });
+                    }
+                }
+                if let Some(site) = site
+                    && !(fills && sensitive.is_some())
+                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
+                {
+                    touches.push(Touch::Site(site));
+                }
+            }
             "bash" => {
                 let command = arguments
                     .get("command")
@@ -1187,6 +1254,18 @@ impl Ai {
                 .touches
                 .retain(|touch| !matches!(touch, Touch::ShareText { .. }));
         };
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let outgoing = match &reason {
+            Reason::SendsText { .. }
+                if target.plugin == KERNEL_PLUGIN_ID && target.tool == "browser_upload" =>
+            {
+                serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|arguments| self.browser_upload_text(run, &arguments))
+            }
+            _ => None,
+        };
+        #[cfg(any(target_os = "ios", target_os = "android"))]
         let outgoing: Option<String> = None;
         let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
         let path = (target.plugin == KERNEL_PLUGIN_ID
@@ -1211,6 +1290,13 @@ impl Ai {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let browsing = (target.plugin == KERNEL_PLUGIN_ID
+            && crate::ai::browser::acts_on_site(&target.tool))
+        .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
+        .flatten()
+        .and_then(|arguments| self.browser_ask(run, &target.tool, &arguments));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
         let browsing: Option<String> = None;
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),

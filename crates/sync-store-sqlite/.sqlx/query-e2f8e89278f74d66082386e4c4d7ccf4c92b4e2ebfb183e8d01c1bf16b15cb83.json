@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO device_name_envelopes\n                     (account, device, recipient, revision, by_owner, envelope)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "e2f8e89278f74d66082386e4c4d7ccf4c92b4e2ebfb183e8d01c1bf16b15cb83"
+}

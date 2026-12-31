@@ -21,7 +21,7 @@
 use std::{collections::HashMap, ops::Range};
 
 use app_core::{
-    Column, ColumnPress, ItemStatus, PluginAvatar, PluginCheck, PluginColor, PluginEvent,
+    Column, ColumnPress, ItemIcon, ItemStatus, PluginAvatar, PluginCheck, PluginColor, PluginEvent,
     PluginMove, SortOrder, Target, ViewKind, ViewNode,
 };
 use egui::{
@@ -89,21 +89,24 @@ fn list_key(key: Key, modifiers: Modifiers, horizontal: bool) -> Option<ListKey>
 
 /// Take the list's keys out of this frame's input, so neither egui's focus
 /// moves nor a click on the focused row sees them. `horizontal` takes the
-/// left and right arrows too.
+/// left and right arrows too. Holding Space presses it once: a box it
+/// checks may leave another row in its place.
 pub(super) fn take_keys(ui: &Ui, horizontal: bool) -> Vec<ListKey> {
     ui.input_mut(|input| {
         let mut taken = Vec::new();
         input.events.retain(|event| {
-            let key = match event {
+            let (key, repeat) = match event {
                 Event::Key {
                     key,
                     pressed: true,
+                    repeat,
                     modifiers,
                     ..
-                } => list_key(*key, *modifiers, horizontal),
-                _ => None,
+                } => (list_key(*key, *modifiers, horizontal), *repeat),
+                _ => (None, false),
             };
             match key {
+                Some(ListKey::Select) if repeat => false,
                 Some(key) => {
                     taken.push(key);
                     false
@@ -130,6 +133,8 @@ struct Row<'a> {
     status: Option<ItemStatus>,
     /// The warning after the label.
     warning: Option<String>,
+    /// Subtle inline icon beside the due date/detail (e.g. repeating task).
+    item_icon: Option<ItemIcon>,
     cells: Vec<String>,
     menu: Option<&'a ViewNode>,
     /// The name field the item shows in its place, as for a rename.
@@ -147,6 +152,7 @@ impl<'a> Row<'a> {
             avatar: None,
             status: None,
             warning: None,
+            item_icon: None,
             cells: Vec::new(),
             menu: node
                 .children
@@ -184,13 +190,17 @@ impl<'a> Row<'a> {
         row
     }
 
-    /// The name screen readers give the row: its label, then its status
-    /// and its warning.
-    fn spoken(&self) -> String {
+    /// The name screen readers give the row: its label, then its status,
+    /// its warning, and whether it repeats.
+    fn spoken(&self, lang: app_core::i18n::Lang) -> String {
         let mut spoken = self.label.clone();
+        let repeats = self
+            .item_icon
+            .map(|ItemIcon::Repeat| lang.pick("Repeats", "Se répète", "Se repite"));
         for said in [
             self.status.as_ref().map(|status| status.label.as_str()),
             self.warning.as_deref(),
+            repeats,
         ]
         .into_iter()
         .flatten()
@@ -236,6 +246,7 @@ impl<'a> Source<'a> {
                 .iter()
                 .map(|node| {
                     let mut row = Row::of(node);
+                    row.item_icon = kit.view.and_then(|view| view.item_icon(&row.id));
                     if let super::Place::Sidebar(page) = kit.place
                         && let Some(mark) = crate::waiting::sidebar_mark(kit.app, page, &row.id)
                     {
@@ -269,6 +280,7 @@ impl<'a> Source<'a> {
                                 .item
                                 .warning
                                 .filter(|warning| !warning.trim().is_empty()),
+                            item_icon: None,
                             cells: Vec::new(),
                             menu: None,
                             name_field: None,
@@ -853,7 +865,7 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
         }
         let response = ui.interact(rect, id, sense);
         kit.anchor(&row.id, rect, false);
-        let spoken = row.spoken();
+        let spoken = row.spoken(crate::common::lang(ui.ctx()));
         response.widget_info(|| WidgetInfo::labeled(role, true, spoken.as_str()));
         let detail = row.detail.clone();
         let has_menu = row.menu.is_some();
@@ -1410,7 +1422,9 @@ fn cells(ui: &mut Ui, rect: Rect, row_id: Id, row: &Row, columns: &[Column], pal
 
 /// The checkbox before an item's label, a child of its row `row_id` in
 /// the accessibility tree, named by the item's label. Returns whether a
-/// click checked or unchecked it.
+/// click checked or unchecked it. The second click of two that lands on
+/// another row's box than the first, since checking that one moved the rows
+/// or gave the task its next date, does nothing.
 fn checkbox(
     ui: &mut Ui,
     rect: Rect,
@@ -1438,7 +1452,17 @@ fn checkbox(
             .map(|color| crate::theme::plugin_color(ui.ctx(), color));
         paint_checkbox_box(&box_ui, box_rect, &response, checked, color, palette);
     }
-    response.clicked()
+    if !response.clicked() {
+        return false;
+    }
+    let first = Id::unique("plugin-checkbox-clicked");
+    let before = ui.ctx().data_mut(|data| {
+        let before = data.get_temp::<Id>(first);
+        data.insert_temp(first, response.id);
+        before
+    });
+    let again = response.double_clicked() || response.triple_clicked();
+    !again || before == Some(response.id)
 }
 
 /// Paint a 16 px checkbox square with 4 px corners, so that it doesn't pass
@@ -1741,8 +1765,10 @@ fn paint_row_with(
         .warning
         .as_deref()
         .map(|warning| text(ui, warning, inner.width() * 0.3, SUPPORTING_SIZE));
+    let icon_width = if row.item_icon.is_some() { 16.0 } else { 0.0 };
     let warning_width = warning.as_ref().map_or(0.0, |galley| galley.size().x + 8.0)
-        + if row.status.is_some() { 16.0 } else { 0.0 };
+        + if row.status.is_some() { 16.0 } else { 0.0 }
+        + icon_width;
     let start = if row.leads() { 32.0 } else { 8.0 };
     // The label comes first: the detail takes the room it leaves.
     let room = inner.width() - start - 8.0 - warning_width - menu_room;
@@ -1796,6 +1822,16 @@ fn paint_row_with(
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), warning.size());
         end = at.left() - 8.0;
         painter.galley(at.min, warning, palette.destructive);
+    }
+    if let Some(ItemIcon::Repeat) = row.item_icon {
+        let tint = if row.warning.is_some() {
+            palette.destructive
+        } else {
+            palette.muted_foreground
+        };
+        let square = Rect::from_center_size(pos2(end - 6.0, rect.center().y), vec2(12.0, 12.0));
+        crate::icons::paint(painter, crate::icons::ARROWS_CLOCKWISE, square, tint, false);
+        end -= 16.0;
     }
     if let Some(detail) = detail {
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), detail.size());

@@ -309,6 +309,7 @@ impl MobileEditorSurface {
             toolbar: false,
             label: "Note text".to_owned(),
             mac_keys: Some(true),
+            frontmatter: true,
         };
         let editor = Editor::new(&ctx, &config.initial_text, md_config);
         Arc::new(Self {

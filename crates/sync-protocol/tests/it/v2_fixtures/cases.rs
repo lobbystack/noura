@@ -310,6 +310,16 @@ pub fn run(file: &str, _doc: &Value, case: &Value) -> Outcome {
                 (other, _) => Err(format!("{other:?}")),
             }
         }
+        "device_name_open" => {
+            let record = Signed::<DeviceName>::from_bytes(&hex(&case["record"]))
+                .map_err(|e| e.to_string())?;
+            let opened = record.body.open_payload(&secret_of(&case["name_key"]));
+            match (opened, expect_str(case)) {
+                (Err(_), "invalid") => Ok(()),
+                (Ok(p), e) if from_hex(e) == Some(p.to_bytes()) => Ok(()),
+                (other, _) => Err(format!("{other:?}")),
+            }
+        }
         other => super::behavior::run(other, case),
     }
 }

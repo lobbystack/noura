@@ -289,6 +289,8 @@ struct Kit<'a> {
     /// The window's salt for IDs.
     window: Id,
     place: Place<'a>,
+    /// The view being drawn, for sideband control hints (`controls` interface).
+    view: Option<&'a View>,
     /// The type and ID of the object whose properties panel this is.
     object: Option<(String, String)>,
     app: &'a mut App,
@@ -851,6 +853,7 @@ fn draw(
     let mut kit = Kit {
         window,
         place,
+        view: Some(view),
         object: app.plugin_object(&place.plugin_place()),
         acts: Acts::count(ui, window),
         redraws: Redraws::count(ui, app, window, place, view),
@@ -1032,6 +1035,13 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             && nodes[index + 1..]
                 .iter()
                 .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
+        if kit
+            .view
+            .is_some_and(|view| view.is_attached_panel(&nodes[index].id))
+        {
+            index += 1;
+            continue;
+        }
         let run = if settings {
             0
         } else if panel {
@@ -1120,7 +1130,23 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {
                     ui.add_space(heading::SECTION_GAP * 2.0);
-                    self::node(ui, &nodes[index], kit);
+                    // Under text you edit in place, it starts where that
+                    // text does.
+                    let edited = !settings
+                        && !sidebar
+                        && !kit.side
+                        && nodes[..index]
+                            .iter()
+                            .any(|node| matches!(node.kind, ViewKind::Editable { .. }));
+                    if edited {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(edit::TEXT_INSET);
+                            ui.vertical(|ui| self::node(ui, &nodes[index], kit));
+                        });
+                    } else {
+                        self::node(ui, &nodes[index], kit);
+                    }
                 }
                 // A popover floats, so it takes no room among the others.
                 ViewKind::Popover { .. } => {
@@ -1226,6 +1252,16 @@ fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     ui.push_id(&node.id, |ui| match &node.kind {
         ViewKind::Panel { label } => {
+            if kit
+                .view
+                .is_some_and(|view| view.is_attached_panel(&node.id))
+            {
+                return;
+            }
+            if kit.view.is_some_and(|view| view.is_pill_strip(&node.id)) {
+                edit::pill_strip(ui, node, kit);
+                return;
+            }
             kit.depth += 1;
             if kit.depth == 1 {
                 // The view's own panel is the page, so it draws no box.
@@ -1253,6 +1289,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         }
                     }
                 });
+            } else if label.is_none() && kit.in_popover {
+                // A borderless grouping panel inside a popover draws no card box.
+                ui.vertical(|ui| children(ui, &node.children, kit));
             } else {
                 boxed(ui, Role::Group, label.as_deref(), |ui| {
                     children(ui, &node.children, kit);

@@ -22,6 +22,10 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Unlinked mention**: Text in another file that names a file by its title or an alias without linking to it. _Avoid_: mention, suggestion
 
+**Series**: A task or event that repeats. One file holds all of its dates. _Avoid_: recurring item, recurrence, template
+
+**Original date**: The date a series' rule gives, which names one of its dates even after you move or delete that one. _Avoid_: occurrence ID, instance
+
 **Graph**: The plugin that shows the workspace's files as dots and the links between them as lines. _Avoid_: map, network, mind map
 
 ### Chat and Orbs

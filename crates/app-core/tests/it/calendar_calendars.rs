@@ -15,7 +15,8 @@ use app_core::{
 use support::{
     FakeSystem, Fixture,
     calendar::{
-        self, find, grid, listed, page, press, send, send_sidebar, show, texts_under, with_calendar,
+        self, change, choice, chosen, control, day, find, grid, listed, page, press, send,
+        send_sidebar, show, texts_under, with_calendar,
     },
     index_files,
     plugins::wait_until,
@@ -129,43 +130,6 @@ fn field(node: &str, value: InputValue) -> Field {
     Field {
         node: node.to_owned(),
         value,
-    }
-}
-
-/// Change the popover's control `node` to `value`, as a pick or leaving
-/// a text does.
-fn change(app: &mut App, node: &str, value: InputValue) {
-    let node = control(app, node);
-    send(app, PluginEvent::Changed(field(&node, value)));
-}
-
-/// The ID of the popover's control `node`. The ID of one you type in ends
-/// with what its event goes by.
-fn control(app: &App, node: &str) -> String {
-    fn typed(at: &app_core::ViewNode, node: &str) -> Option<String> {
-        let rest = at.id.strip_prefix(node);
-        if rest.is_some_and(|rest| rest.starts_with(':')) {
-            return Some(at.id.clone());
-        }
-        at.children.iter().find_map(|child| typed(child, node))
-    }
-    typed(page(app).root(), node).unwrap_or_else(|| node.to_owned())
-}
-
-fn choice(value: &str) -> InputValue {
-    InputValue::Choice(Some(value.to_owned()))
-}
-
-fn day(value: &str) -> InputValue {
-    InputValue::Date(Some(value.to_owned()))
-}
-
-/// The option the picker `id` of the page shows chosen.
-fn chosen(app: &App, id: &str) -> Option<String> {
-    let view = page(app);
-    match &find(view.root(), id)?.kind {
-        ViewKind::Picker { chosen, .. } => chosen.clone(),
-        _ => None,
     }
 }
 

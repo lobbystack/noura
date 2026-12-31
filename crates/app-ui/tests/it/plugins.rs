@@ -260,7 +260,7 @@ fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revok
 fn a_plugin_for_a_later_noura_asks_you_to_update() {
     let mut opened = opened(|_, _| {});
     let manifest = HELLO_MANIFEST.replace(
-        "interface-version = \"0.1.2\"",
+        "interface-version = \"0.1.3\"",
         "interface-version = \"9.0.0\"",
     );
     assert_ne!(manifest, HELLO_MANIFEST);

@@ -98,6 +98,7 @@ impl App {
             // Every window draws with the same preferences.
             self.preferences_seen = self.session.set_preferences(self.key, self.preferences);
             if language_changed {
+                self.retranslate_notices();
                 *self
                     .tray_menu
                     .lock()

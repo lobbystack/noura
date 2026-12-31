@@ -2,14 +2,20 @@
 //! property of any object, whatever its type and whichever plugin owns
 //! it, with the object's `end` beside it. Each object's file is read
 //! again only when the listing's revision differs from the revision of
-//! the bytes last read.
+//! the bytes last read. An event that repeats is one entry here, which
+//! [`crate::period`] gives a date of its own for each day it shows.
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use jiff::{civil::Date, tz::TimeZone};
 use plugin_sdk::workspace::{self, EntryKind};
 use serde_json::{Map, Value};
 
-use crate::rules::{CalendarItem, all_day_end, calendar_date, calendar_instant, timed_end};
+use crate::{
+    rules::{CalendarItem, all_day_end, calendar_date, calendar_instant, timed_end},
+    series::{Occurrence, Series},
+    types::{EVENT, TASK},
+};
 
 /// The properties an entry can start from.
 const STARTS: [&str; 3] = ["due", "date", "start"];
@@ -18,7 +24,8 @@ const STARTS: [&str; 3] = ["due", "date", "start"];
 #[derive(Debug, Clone)]
 pub(crate) struct Entry {
     /// Unique among the entries: the object's stable ID and the property,
-    /// and a number after a second file with the same ID.
+    /// and a number after a second file with the same ID. A date of a
+    /// series adds `@` and the day its rule gives.
     pub(crate) key: String,
     pub(crate) source_id: String,
     /// Whether another file holds the same stable ID.
@@ -31,6 +38,10 @@ pub(crate) struct Entry {
     /// The object's other properties, as its frontmatter holds them,
     /// shared by the object's entries.
     pub(crate) properties: Arc<Map<String, Value>>,
+    /// The series the entry stands for, when it repeats.
+    pub(crate) series: Option<Arc<Series>>,
+    /// The date of its series, by the day the rule gives.
+    pub(crate) date: Option<Date>,
 }
 
 impl CalendarItem for Entry {
@@ -55,9 +66,58 @@ impl CalendarItem for Entry {
 }
 
 impl Entry {
+    /// The entry of one date of its series. The date a task stands at is the
+    /// one its file has, so it keeps the key of a task that's due once.
+    pub(crate) fn on(&self, date: &Occurrence) -> Self {
+        let stands = self.source_type == TASK
+            && self
+                .series
+                .as_ref()
+                .is_some_and(|series| series.first() == date.date);
+        if stands {
+            return self.clone();
+        }
+        let title = date.title.as_ref().filter(|title| !title.trim().is_empty());
+        Self {
+            key: format!("{}@{}", self.key, date.date),
+            title: title.unwrap_or(&self.title).clone(),
+            start: date.span.start.text(),
+            end: date.span.end.as_ref().map(|end| end.text()),
+            date: Some(date.date),
+            ..self.clone()
+        }
+    }
+
+    /// The entry of an event whose file holds `properties`.
+    #[cfg(test)]
+    pub(crate) fn of_event(
+        id: &str,
+        title: &str,
+        properties: Map<String, Value>,
+        zone: &TimeZone,
+    ) -> Self {
+        Self::of(EVENT, id, title, properties, zone)
+    }
+
+    /// The first entry of an object of the type `of` whose file holds
+    /// `properties`.
+    #[cfg(test)]
+    pub(crate) fn of(
+        of: &str,
+        id: &str,
+        title: &str,
+        properties: Map<String, Value>,
+        zone: &TimeZone,
+    ) -> Self {
+        let properties = Value::Object(properties).to_string();
+        let mut object = Object::new(id.into(), of.into(), title.into(), &properties);
+        object.read_series(zone);
+        dated(std::iter::once(&object)).remove(0)
+    }
+
     /// Whether it's a task that's done or cancelled.
     pub(crate) fn closed(&self) -> bool {
-        self.source_type == "task"
+        self.source_type == TASK
             && matches!(
                 self.properties.get("status").and_then(Value::as_str),
                 Some("done" | "cancelled")
@@ -98,27 +158,39 @@ struct Object {
     /// The title as the file name holds it, even when blank.
     raw_title: String,
     properties: Arc<Map<String, Value>>,
+    /// How it repeats, for an event that does.
+    series: Option<Arc<Series>>,
 }
 
 /// The objects read so far, by the path of their files.
 #[derive(Default)]
 pub(crate) struct Entries {
     reads: BTreeMap<String, Read>,
+    /// The device's time zone the series were read in.
+    zone: Option<TimeZone>,
 }
 
 impl Entries {
     pub(crate) const fn new() -> Self {
         Self {
             reads: BTreeMap::new(),
+            zone: None,
         }
     }
 
     /// Every dated entry in the workspace now, in the order of the paths
     /// of their files. A file that fails to read, such as one that lives
     /// only in the cloud for now, keeps the entries of its last read, or
-    /// has none until a read succeeds. Each listing tries it again.
-    pub(crate) fn all(&mut self) -> Result<Vec<Entry>, plugin_sdk::Error> {
+    /// has none until a read succeeds. Each listing tries it again. A
+    /// series that names no time zone may take `zone`, the device's.
+    pub(crate) fn all(&mut self, zone: &TimeZone) -> Result<Vec<Entry>, plugin_sdk::Error> {
         let listed = workspace::list_entries()?;
+        if self.zone.as_ref() != Some(zone) {
+            self.zone = Some(zone.clone());
+            for read in self.reads.values_mut() {
+                read.object.read_series(zone);
+            }
+        }
         let mut kept = BTreeMap::new();
         for entry in listed.into_iter().flatten() {
             if entry.kind != EntryKind::File || entry.object_id.is_none() {
@@ -127,7 +199,7 @@ impl Entries {
             let revision = entry.revision.unwrap_or_default();
             let read = match self.reads.remove(&entry.path) {
                 Some(read) if read.revision == revision && !revision.is_empty() => Some(read),
-                last => read_at(&entry.path).or(last),
+                last => read_at(&entry.path, zone).or(last),
             };
             if let Some(read) = read {
                 kept.insert(entry.path, read);
@@ -193,6 +265,15 @@ fn dated<'a>(objects: impl Iterator<Item = &'a Object> + Clone) -> Vec<Entry> {
                 start: start.to_owned(),
                 end: end.clone(),
                 properties: object.properties.clone(),
+                series: object.series.clone().filter(|_| {
+                    let repeats = if object.object_type == TASK {
+                        "due"
+                    } else {
+                        "start"
+                    };
+                    property == repeats
+                }),
+                date: None,
             });
         }
     }
@@ -201,16 +282,13 @@ fn dated<'a>(objects: impl Iterator<Item = &'a Object> + Clone) -> Vec<Entry> {
 
 /// The object in the file at `path` and the revision of the bytes read,
 /// or `None` when the file couldn't be read.
-fn read_at(path: &str) -> Option<Read> {
-    let object = workspace::read_object_at(path).ok()?;
+fn read_at(path: &str, zone: &TimeZone) -> Option<Read> {
+    let read = workspace::read_object_at(path).ok()?;
+    let mut object = Object::new(read.id, read.object_type, read.title, &read.properties);
+    object.read_series(zone);
     Some(Read {
-        revision: object.revision,
-        object: Object::new(
-            object.id,
-            object.object_type,
-            object.title,
-            &object.properties,
-        ),
+        revision: read.revision,
+        object,
     })
 }
 
@@ -232,7 +310,18 @@ impl Object {
             },
             raw_title: title,
             properties: Arc::new(serde_json::from_str(properties).unwrap_or_default()),
+            series: None,
         }
+    }
+
+    /// Read how an event repeats, on a device in `zone`.
+    fn read_series(&mut self, zone: &TimeZone) {
+        let series = match self.object_type.as_str() {
+            EVENT => Series::read(&self.properties, zone),
+            TASK => Series::of_task(&self.properties, zone),
+            _ => None,
+        };
+        self.series = series.map(Arc::new);
     }
 }
 

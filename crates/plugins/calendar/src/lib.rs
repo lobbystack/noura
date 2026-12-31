@@ -26,7 +26,10 @@ mod dates;
 mod details;
 mod entries;
 mod names;
+mod period;
+mod question;
 mod rules;
+mod series;
 mod sidebar;
 mod types;
 
@@ -35,22 +38,30 @@ use std::{
     sync::Mutex,
 };
 
-use jiff::{ToSpan, civil::Date};
+use jiff::{Timestamp, ToSpan, civil::Date};
 use plugin_sdk::{
     CalendarMode, Color, Command, EntryChange, Error, Event, Icon, InboxSection, Node, ObjectType,
-    Page, Plugin, Target, Value, View,
+    Page, Plugin, Reminder as HostReminder, Target, Value, View,
     buttons::Icon as ButtonIcon,
-    config::ConfigError,
+    config::{self, ConfigError, Scope as ConfigScope},
     locale::{self, Lang},
     navigation::{self, Placement},
     objects,
 };
+use repeats::{
+    controls,
+    reminder::{Kind as ReminderKind, Reminder as Trigger},
+    when::When,
+};
+use serde_json::{Value as Json, json};
 
 use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
 use details::{Draft, Edit};
 use entries::{Entries, Entry};
-use rules::select_calendar_entries;
+use period::{Period, find, period};
+use question::{Asked, Asking, Change};
+use series::{Scope, Series};
 use types::{CALENDAR, EVENT};
 
 /// The Calendar page.
@@ -196,6 +207,15 @@ pub(crate) struct State {
     entries: Entries,
     /// The grid's entries you can move, as last drawn.
     movable: Vec<Entry>,
+    /// The change to a date of a series that waits for you to say which
+    /// dates it's for.
+    asking: Option<Asking>,
+    /// Whether the details show the rows that make a rule.
+    repeat_rows: bool,
+    /// The series, by its stable ID, whose new rule you said is for all its
+    /// dates, while its details show. A rule takes a few controls to make,
+    /// and each writes.
+    repeat_all: Option<String>,
 }
 
 /// An event that didn't take the text you typed in it. The click that left
@@ -237,16 +257,42 @@ static STATE: Mutex<State> = Mutex::new(State {
     sidebar_notice: None,
     entries: Entries::new(),
     movable: Vec::new(),
+    asking: None,
+    repeat_rows: false,
+    repeat_all: None,
 });
 
 impl State {
     /// Show the popover of the entry `key`, or none. A new event you
-    /// haven't changed goes away unless `key` is its own.
+    /// haven't changed goes away unless `key` is its own. So does a change
+    /// that asks which dates it's for, unless `key` is the date it asks
+    /// about: the question then stays in the popover's place.
     fn select(&mut self, key: Option<String>) {
+        if let Some(asking) = &self.asking
+            && key.as_ref() == Some(&asking.entry.key)
+        {
+            return;
+        }
+        self.asking = None;
         if key.as_deref() != Some(details::DRAFT) {
             self.draft = None;
         }
+        // A date of one series leads to another of it.
+        let object = |key: &String| period::split(key).0.to_owned();
+        if key.as_ref().map(object) != self.selected.as_ref().map(object) {
+            self.repeat_rows = false;
+            self.repeat_all = None;
+        }
         self.selected = key;
+    }
+
+    /// Show the details of the entry `key` after the change you made in the
+    /// ones of `before`, as they were, whichever file holds it now.
+    fn go_on(&mut self, before: String, key: Option<String>) {
+        let rows = self.repeat_rows;
+        self.selected = Some(before);
+        self.select(key);
+        self.repeat_rows = rows && self.selected.is_some();
     }
 
     /// The event `entry` as its file has it. While Noura can't read the file,
@@ -301,11 +347,13 @@ fn draft_name(number: u64) -> String {
 
 /// Write `text`, which you typed in the field `name` of the event `owner`
 /// names. A new event gets its file with it, and one that closed before it
-/// had a file takes nothing.
+/// had a file takes nothing. A title goes to the date `owner` names in a
+/// series, and then a question asks for which others it is.
 fn write_text(name: &str, owner: &str, text: Value) {
     let Some(edit) = Edit::of(name, text) else {
         return;
     };
+    let (owner, date) = period::split(owner);
     let (draft, id) = {
         let state = state();
         let open = draft_name(state.drafts) == owner;
@@ -321,7 +369,24 @@ fn write_text(name: &str, owner: &str, text: Value) {
             read.map(|(_, read)| read.clone())
         };
         let none = serde_json::Map::new();
-        let written = details::apply(&Now::read(), &id, &none, shown.as_ref(), edit);
+        let now = Now::read();
+        let dated = match (&edit, date) {
+            (Edit::Title(title), Some(date)) => {
+                details::rename_date(&now, &id, date, shown.as_ref(), title).transpose()
+            }
+            _ => None,
+        };
+        let mut news = None;
+        let written = match dated {
+            Some(dated) => dated.map(|(read, title)| {
+                news = title;
+                read
+            }),
+            None => details::apply(&now, &id, &none, shown.as_ref(), edit),
+        };
+        if let (Some(title), Some(date), Ok(read)) = (news, date, &written) {
+            ask_title(&format!("{id}:start@{date}"), &read.path, title);
+        }
         let mut state = state();
         state.problem = match written {
             // What you type next goes over this.
@@ -354,6 +419,25 @@ fn write_text(name: &str, owner: &str, text: Value) {
         },
     );
     state().unsaved = Some(Unsaved { event, notice, why });
+}
+
+/// Ask which other dates get the title `title`, which the date `key` of the
+/// file at `path` just took. The question takes the place of its details.
+fn ask_title(key: &str, path: &str, title: String) {
+    let mut state = state();
+    let entry = all_entries(&mut state)
+        .ok()
+        .and_then(|entries| find(entries.iter(), key));
+    let Some(mut asking) =
+        entry.and_then(|entry| question::ask_title(entry, path.to_owned(), title))
+    else {
+        return;
+    };
+    asking.in_details = state.selected.as_deref() == Some(key);
+    if state.selected.is_none() || asking.in_details {
+        state.selected = None;
+        state.asking = Some(asking);
+    }
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -428,6 +512,7 @@ impl Plugin for Calendar {
 
     fn handle_panel_event(object: String, event: Event) {
         if matches!(event, Event::Pressed(ref node) if node == "open-event") {
+            let now = Now::read();
             let mut target_date = None;
             let mut key = format!("{object}:start");
             if let Ok(item) = objects::get(&object)
@@ -442,6 +527,14 @@ impl Plugin for Calendar {
                     {
                         target_date = Some(date);
                         key = format!("{object}:{prop}");
+                        // One that repeats opens at its next date.
+                        let next = Series::read(&props, &now.zone)
+                            .filter(|_| prop == "start")
+                            .and_then(|series| series.next(now.today));
+                        if let Some(next) = next {
+                            target_date = Some(now.day(&next.span.start));
+                            key = format!("{key}@{}", next.date);
+                        }
                         break;
                     }
                 }
@@ -524,11 +617,130 @@ impl Plugin for Calendar {
             }),
         }
     }
+
+    fn settings_page() -> Option<String> {
+        Some(
+            locale::lang()
+                .pick("Calendar", "Calendrier", "Calendario")
+                .to_owned(),
+        )
+    }
+
+    fn render_settings() -> Vec<Node> {
+        let lang = locale::lang();
+        let mut view = View::panel(
+            "calendar-settings",
+            Some(lang.pick("Calendar", "Calendrier", "Calendario")),
+        );
+        view.input(
+            View::ROOT,
+            "reminders-enabled",
+            lang.pick("Reminders", "Rappels", "Recordatorios"),
+            Value::Checkbox(reminders_enabled()),
+        );
+        view.into_nodes()
+    }
+
+    fn handle_settings_event(event: Event) {
+        if let Event::Changed(field) = event
+            && field.node == "reminders-enabled"
+            && let Value::Checkbox(on) = field.value
+        {
+            set_reminders_enabled(on);
+        }
+    }
+
+    fn upcoming_reminders(from: String, to: String) -> Vec<HostReminder> {
+        upcoming_event_reminders(&from, &to)
+    }
+
+    fn reminder_acted(id: String, object: String, action: Option<String>) {
+        if action.is_none() {
+            let mut state = state();
+            if let Some((_, start)) = id.split_once('@')
+                && let Ok(day) = start.get(..10).unwrap_or("").parse::<Date>()
+            {
+                state.focus = Some(day);
+            }
+            state.selected = Some(object);
+            drop(state);
+            let _ = navigation::open_page(PAGE);
+        }
+    }
+}
+
+/// Device-scoped Calendar reminders switch (defaults to on).
+fn reminders_enabled() -> bool {
+    config::load_object(ConfigScope::Device)
+        .ok()
+        .and_then(|map| map.get("reminders").and_then(Json::as_bool))
+        .unwrap_or(true)
+}
+
+fn set_reminders_enabled(on: bool) {
+    let _ = config::update(ConfigScope::Device, |map| {
+        map.insert("reminders".to_owned(), json!(on));
+    });
+}
+
+fn upcoming_event_reminders(from: &str, to: &str) -> Vec<HostReminder> {
+    if !reminders_enabled() {
+        return Vec::new();
+    }
+    let (Ok(from), Ok(to)) = (from.parse::<Timestamp>(), to.parse::<Timestamp>()) else {
+        return Vec::new();
+    };
+    let now = Now::read();
+    let mut st = state();
+    let Ok(all) = all_entries(&mut st) else {
+        return Vec::new();
+    };
+    let first = add_days(from.to_zoned(now.zone.clone()).date(), -1);
+    let last = add_days(to.to_zoned(now.zone.clone()).date(), 2);
+    let days = (last - first).get_days().max(1);
+    let events_only: Vec<(Entry, Color)> = all
+        .into_iter()
+        .filter(|entry| entry.source_type == EVENT)
+        .map(|entry| (entry, Color::Blue))
+        .collect();
+    let Ok(expanded) = period(events_only, &now, (first, i64::from(days)), MOST_SHOWN) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (entry, _) in expanded.entries {
+        let text = |key: &str| entry.properties.get(key).and_then(Json::as_str);
+        let Some(when) = When::parse(&entry.start, text("time_zone"), &now.zone) else {
+            continue;
+        };
+        let trigger = Trigger::resolve(text("reminder"), ReminderKind::Event, &when);
+        let Some(fire_at) = trigger.fire_at(&when, &now.zone) else {
+            continue;
+        };
+        if fire_at < from || fire_at >= to {
+            continue;
+        }
+        let body = match &when {
+            When::At(at) => {
+                let local = at.with_time_zone(now.zone.clone());
+                locale::time(local.hour(), local.minute())
+            }
+            When::Day(_) => String::new(),
+        };
+        out.push(HostReminder {
+            id: format!("{}@{}", entry.source_id, entry.start),
+            at: fire_at.to_string(),
+            title: entry.title,
+            body,
+            object: entry.source_id,
+            actions: Vec::new(),
+        });
+    }
+    out
 }
 
 /// Every dated entry in the workspace, or why it couldn't be read.
 fn all_entries(state: &mut State) -> Result<Vec<Entry>, String> {
-    state.entries.all().map_err(|_| {
+    state.entries.all(&Now::read().zone).map_err(|_| {
         locale::lang()
             .pick(
                 "Noura couldn't read the workspace.",
@@ -600,17 +812,16 @@ fn default_calendar(state: &State, own: &[Own]) -> Option<String> {
         .or_else(|| own.first().map(|calendar| calendar.id.clone()))
 }
 
-/// The entries of `all` in the `count` days from `first`, in the order
-/// the rules set.
-fn within<T: rules::CalendarItem>(
-    all: Vec<T>,
+/// What the `count` days from `first` hold of `all`, for a view that draws
+/// the first `most`.
+fn within(
+    all: Vec<(Entry, Color)>,
     now: &Now,
     first: Date,
     count: i64,
-) -> Result<Vec<T>, String> {
-    let start = now.midnight(first);
-    let end = now.midnight(add_days(first, count));
-    select_calendar_entries(all, &start, &end).map_err(|_| {
+    most: usize,
+) -> Result<Period, String> {
+    period(all, now, (first, count), most).map_err(|_| {
         locale::lang()
             .pick(
                 "The period has no days.",
@@ -662,22 +873,41 @@ fn page() -> Vec<Node> {
     }
     let selected = match (&state.selected, &all) {
         (Some(key), Ok(all)) => {
-            let found = all
-                .entries
-                .iter()
-                .map(|(entry, _)| entry)
-                .find(|entry| &entry.key == key)
-                .cloned();
-            if found.is_none() {
+            let found = find(all.entries.iter().map(|(entry, _)| entry), key);
+            match &found {
+                // An event that starts or stops repeating changes its key.
+                Some(found) => state.selected = Some(found.key.clone()),
                 // Its date or its object went away, or you hid its
                 // calendar.
-                state.select(None);
+                None => {
+                    state.select(None);
+                    // What failed there says so on the page.
+                    if let Some(problem) = state.problem.take() {
+                        state.notice = Some(problem);
+                    }
+                }
             }
             found
         }
         _ => None,
     };
-    let shown = all.and_then(|all| within(all.entries, &now, first, count));
+    let asked = state.asking.as_ref().zip(all.as_mut().ok());
+    let asked = asked.and_then(|(asking, all)| {
+        let key = &asking.entry.key;
+        find(all.entries.iter().map(|(entry, _)| entry), key)?;
+        let (base, _) = period::split(key);
+        let (_, color) = all.entries.iter().find(|(entry, _)| entry.key == base)?;
+        let color = *color;
+        let shown = asking.shown();
+        let moved = shown.is_some();
+        all.entries.extend(shown.map(|shown| (shown, color)));
+        Some((key.clone(), moved))
+    });
+    if asked.is_none() {
+        // Its date or its event went away, or you hid its calendar.
+        state.asking = None;
+    }
+    let shown = all.and_then(|all| within(all.entries, &now, first, count, MOST_SHOWN));
 
     let lang = locale::lang();
     let mut view = View::panel("root", None);
@@ -725,15 +955,18 @@ fn page() -> Vec<Node> {
     {
         view.text(View::ROOT, "unsaved", &unsaved.notice);
     }
-    let entries = match shown {
-        Ok(entries) => entries,
-        Err(problem) => {
-            view.text(View::ROOT, "problem", &problem);
-            Vec::new()
+    let Period { mut entries, count } = shown.unwrap_or_else(|problem| {
+        view.text(View::ROOT, "problem", &problem);
+        Period {
+            entries: Vec::new(),
+            count: 0,
         }
-    };
-    if entries.len() > MOST_SHOWN {
-        let count = entries.len();
+    });
+    if let Some((key, true)) = &asked {
+        // It shows only where you put it.
+        entries.retain(|(entry, _)| entry.key != *key || entry.series.is_none());
+    }
+    if count > MOST_SHOWN {
         let msg = match lang {
             Lang::En => format!("Showing the first 5,000 of {count} entries."),
             Lang::Fr => format!("Affichage des 5 000 premières entrées sur {count}."),
@@ -749,6 +982,7 @@ fn page() -> Vec<Node> {
         &focus.to_string(),
     );
     let mut drawn = false;
+    let mut asks = false;
     state.movable.clear();
     for (entry, color) in entries.iter().take(MOST_SHOWN) {
         if details::movable(entry) {
@@ -760,7 +994,12 @@ fn page() -> Vec<Node> {
             drawn |= selected
                 .as_ref()
                 .is_some_and(|selected| selected.key == entry.key);
+            asks |= asked.as_ref().is_some_and(|(key, _)| *key == entry.key);
         }
+    }
+    if let Some(asking) = state.asking.as_ref().filter(|_| asks) {
+        question::render(&mut view, asking);
+        return view.into_nodes();
     }
     // The popover points at its entry, so it shows only while the grid
     // draws the entry.
@@ -774,7 +1013,7 @@ fn page() -> Vec<Node> {
             let mut read = details::Read::default();
             if entry.key != details::DRAFT {
                 read = state.read(&entry);
-                entry.title.clone_from(&read.title);
+                entry.title = read.title_on(entry.date, &now);
             }
             details::render(
                 &mut view,
@@ -785,6 +1024,7 @@ fn page() -> Vec<Node> {
                     &own,
                     calendar.as_deref(),
                     &state.owner(&entry),
+                    state.repeat_rows,
                 )),
                 state.problem.as_deref(),
             );
@@ -817,14 +1057,23 @@ fn sidebar_nodes() -> Vec<Node> {
 }
 
 fn handle(event: Event) {
+    if let Event::Pressed(node) = &event
+        && let Some(scope) = question::answer(node)
+    {
+        answer_question(scope);
+        return;
+    }
     match event {
         Event::Pressed(node) => match node.as_str() {
             "new-event" => new_event(),
             details::DELETE if state().draft.is_some() => state().select(None),
             details::DELETE => {
-                let source = selected_entry().map(|entry| entry.source_id);
-                if let Some(id) = source {
-                    let deleted = details::delete(&id);
+                if let Some(entry) = selected_entry() {
+                    if entry.date.is_some() {
+                        change_date(&entry, Change::Delete);
+                        return;
+                    }
+                    let deleted = details::delete(&entry.source_id);
                     let mut state = state();
                     match deleted {
                         Ok(()) => {
@@ -869,14 +1118,24 @@ fn handle(event: Event) {
             _ => {}
         },
         Event::Cancelled(node) if node == sidebar::ASK_DELETE => state().deleting = None,
+        Event::Cancelled(node) if node == question::POPOVER => state().asking = None,
         Event::Cancelled(node) if node == details::POPOVER => {
             let mut state = state();
-            state.select(None);
+            if let Some(asking) = &mut state.asking {
+                // The title you left asks now, and nothing comes after it.
+                asking.in_details = false;
+            } else {
+                state.select(None);
+            }
             state.problem = None;
         }
         Event::Changed(field) if field.node.starts_with("event-") => {
             if let Some((name, owner)) = field.node.split_once(':') {
                 write_text(name, owner, field.value);
+                return;
+            }
+            if let Some(control) = details::repeat_control(&field.node) {
+                change_repeat(control, &field.value);
                 return;
             }
             let Some(edit) = Edit::of(&field.node, field.value) else {
@@ -891,6 +1150,16 @@ fn handle(event: Event) {
                 return;
             };
             let now = Now::read();
+            if entry.date.is_some()
+                && let Some(span) = details::Span::shown(&entry)
+                && let Some(span) = edit.moves(span, &now)
+            {
+                match question::placed(&now, &entry, span) {
+                    Some(to) => change_date(&entry, Change::Time(to)),
+                    None => state().problem = None,
+                }
+                return;
+            }
             let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
             state().problem = written.err();
         }
@@ -980,6 +1249,9 @@ fn handle(event: Event) {
                 .unsaved
                 .take_if(|unsaved| unsaved.is(&item))
                 .map(|unsaved| unsaved.why);
+            if state.selected.as_deref() != Some(item.as_str()) {
+                state.repeat_all = None;
+            }
             state.select(Some(item));
             state.notice = None;
         }
@@ -991,37 +1263,158 @@ fn handle(event: Event) {
     }
 }
 
-/// The entry whose popover shows, as the workspace holds it now.
+/// The entry whose popover shows, as the workspace holds it now. While a
+/// title you left asks, that's still its date: a click on another control of
+/// its details brings both.
 fn selected_entry() -> Option<Entry> {
     let mut state = state();
-    let key = state.selected.clone()?;
-    all_entries(&mut state)
-        .ok()?
-        .into_iter()
-        .find(|entry| entry.key == key)
+    let asking = state.asking.as_ref().map(|asking| &asking.entry.key);
+    let key = state.selected.as_ref().or(asking).cloned()?;
+    find(all_entries(&mut state).ok()?.iter(), &key)
 }
 
-/// Move the event you dropped on the grid, or its end, and show the period
-/// it went to when it left the one that shows, as one the keyboard moves
-/// can.
+/// Move the event you dropped on the grid, or its end. A date of a series
+/// first asks which dates the move is for.
 fn move_event(change: &EntryChange) -> Result<(), Error> {
-    let entry = state()
-        .movable
-        .iter()
-        .find(|entry| entry.key == change.entry)
-        .cloned()
-        .ok_or_else(|| Error::NotFound(change.entry.clone()))?;
+    let entry = {
+        let state = state();
+        // One that asks already is where its file has it.
+        let asks = state.asking.as_ref().map(|asking| &asking.entry);
+        asks.into_iter()
+            .chain(&state.movable)
+            .find(|entry| entry.key == change.entry)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(change.entry.clone()))?
+    };
     let now = Now::read();
-    let covered = details::move_to(&now, &entry, &change.start, &change.end)?;
+    let covered = if entry.date.is_some() {
+        move_date(&now, &entry, change)?
+    } else {
+        details::move_to(&now, &entry, &change.start, &change.end)?
+    };
     let mut state = state();
     state.problem = None;
-    if let Some((first, last)) = covered {
-        let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
-        if last < shows || first >= add_days(shows, count) {
-            state.focus = Some(first);
-        }
+    if let Some(days) = covered {
+        follow(&mut state, &now, days);
     }
     Ok(())
+}
+
+/// Show the period an entry that covers the days from `first` to `last`
+/// went to when it left the one that shows, as one the keyboard moves can.
+fn follow(state: &mut State, now: &Now, (first, last): (Date, Date)) {
+    let (shows, count) = state.mode.days(state.focus.unwrap_or(now.today));
+    if last < shows || first >= add_days(shows, count) {
+        state.focus = Some(first);
+    }
+}
+
+/// Put the date `entry` of a series where you dropped it, and ask which
+/// dates that's for. One you put back where it was asks nothing. Returns
+/// the first and the last day it covers there.
+fn move_date(
+    now: &Now,
+    entry: &Entry,
+    change: &EntryChange,
+) -> Result<Option<(Date, Date)>, Error> {
+    state().asking = None;
+    let Some(span) = details::Span::between(&change.start, Some(&change.end)) else {
+        return Ok(None);
+    };
+    let Some(to) = question::placed(now, entry, span) else {
+        return Ok(None);
+    };
+    let asked = question::ask(now, entry, Change::Time(to), false, false)?;
+    let mut state = state();
+    state.select(None);
+    if let Asked::Waits(asking) = asked {
+        state.asking = Some(*asking);
+    }
+    Ok(Some(span.days(now)))
+}
+
+/// Make `change` to the date `entry`, as its details say, or ask which
+/// dates it's for in their place.
+fn change_date(entry: &Entry, change: Change) {
+    let all = matches!(change, Change::Repeat(_))
+        && state().repeat_all.as_ref() == Some(&entry.source_id);
+    let asked = question::ask(&Now::read(), entry, change, true, all);
+    let mut state = state();
+    state.asking = None;
+    state.problem = None;
+    match asked {
+        Ok(Asked::Waits(asking)) => {
+            state.selected = None;
+            state.asking = Some(*asking);
+        }
+        Ok(Asked::Written(next)) => state.go_on(entry.key.clone(), next),
+        Err(error) => {
+            state.select(Some(entry.key.clone()));
+            state.problem = Some(details::problem(&error));
+        }
+    }
+}
+
+/// Have the event whose details show repeat as their control `name` says
+/// with `value`. Custom only shows the rows of one that repeats already.
+fn change_repeat(name: &str, value: &Value) {
+    let now = Now::read();
+    let draft = state().draft.clone();
+    let entry = match &draft {
+        Some(draft) => Some(draft.entry(&now)),
+        None => selected_entry().filter(|entry| entry.source_type == EVENT),
+    };
+    let Some(entry) = entry else {
+        return;
+    };
+    let Some(repeating) = details::repeating(&now, &entry) else {
+        return;
+    };
+    let repeat = match value {
+        Value::Choice(Some(choice)) if name == controls::PICKER => {
+            state().repeat_rows = choice == controls::CUSTOM;
+            repeating.choose(choice)
+        }
+        _ => repeating.change(name, value),
+    };
+    let rule = match repeat {
+        Some(controls::Repeat::By(rule, _)) => Some(rule),
+        Some(controls::Repeat::Never) => None,
+        None => return,
+    };
+    if let Some(draft) = draft {
+        create(draft, Edit::Repeat(rule));
+    } else if entry.date.is_some() {
+        change_date(&entry, Change::Repeat(rule));
+    } else {
+        let edit = Edit::Repeat(rule);
+        let written = details::apply(&now, &entry.source_id, &entry.properties, None, edit);
+        state().problem = written.err();
+    }
+}
+
+/// Make the change that waits for the dates `scope` says. When it can't
+/// be, the date's popover says why.
+fn answer_question(scope: Scope) {
+    let Some(asking) = state().asking.take() else {
+        return;
+    };
+    let written = asking.write(&Now::read(), scope);
+    let mut state = state();
+    state.problem = None;
+    match written {
+        Ok(next) if asking.in_details => {
+            state.go_on(asking.entry.key.clone(), next);
+            if asking.repeats() && scope == Scope::All {
+                state.repeat_all = Some(asking.entry.source_id);
+            }
+        }
+        Ok(_) => {}
+        Err(error) => {
+            state.select(Some(asking.entry.key));
+            state.problem = Some(details::problem(&error));
+        }
+    }
 }
 
 /// Show a new event on the day the grid shows, in the calendar you
@@ -1054,7 +1447,7 @@ fn create(draft: Draft, edit: Edit) {
     match created {
         Ok(Some(id)) => {
             state.made = Some((state.drafts, id.clone()));
-            state.select(Some(format!("{id}:start")));
+            state.go_on(details::DRAFT.to_owned(), Some(format!("{id}:start")));
             state.problem = None;
         }
         Ok(None) => state.problem = None,
@@ -1138,7 +1531,7 @@ fn calendar_problem(error: &plugin_sdk::Error) -> String {
 fn open(key: &str) {
     let source = all_entries(&mut state())
         .ok()
-        .and_then(|entries| entries.into_iter().find(|entry| entry.key == key))
+        .and_then(|entries| find(entries.iter(), key))
         .map(|entry| entry.source_id);
     let Some(id) = source else {
         return;
@@ -1167,8 +1560,8 @@ fn next_seven_days() -> Vec<Node> {
     let title = lang.pick("Next 7 days", "7 prochains jours", "Próximos 7 días");
     let now = Now::read();
     let entries = shown(&mut state())
-        .and_then(|all| within(all.entries, &now, now.today, 7))
-        .map(|mut entries| {
+        .and_then(|all| within(all.entries, &now, now.today, 7, MOST_SHOWN))
+        .map(|Period { mut entries, .. }| {
             // A stable sort keeps the rules' order between equal starts.
             entries.sort_by_key(|(entry, _)| now.instant(&entry.start));
             entries

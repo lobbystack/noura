@@ -6,10 +6,11 @@
 use sync_protocol::codec::{Encode, Nested, Text};
 use sync_protocol::messages::{
     ApprovalRequest, ChallengeResponse, CheckpointChainResponse, CheckpointResponse,
-    DeviceAuthorizeResponse, DeviceTokenRequest, DeviceTokenResponse, DevicesResponse,
-    EnrollRequest, Entry, EpochsResponse, HeadResponse, KeysResponse, LiveCursor, LiveResponse,
-    ManifestBucketsResponse, ManifestLeavesResponse, OfferRequest, OffersResponse, PendingResponse,
-    RecoveryRequest, RevealBody, RewrapBody, WorkspacesResponse,
+    DeviceAuthorizeResponse, DeviceNameEnvelopesRequest, DeviceNamesResponse, DeviceTokenRequest,
+    DeviceTokenResponse, DevicesResponse, EnrollRequest, Entry, EpochsResponse, HeadResponse,
+    KeysResponse, LiveCursor, LiveResponse, ManifestBucketsResponse, ManifestLeavesResponse,
+    OfferRequest, OffersResponse, PendingResponse, PutDeviceNameRequest, RecoveryRequest,
+    RevealBody, RewrapBody, WorkspacesResponse,
 };
 use sync_protocol::records::{Enroll, Offer, RecoveryProof, Signed};
 use sync_protocol::types::{Digest, Id, Key};
@@ -136,6 +137,42 @@ impl SyncClient {
     pub async fn end_device(&mut self, device: Id) -> Result<(), SyncError> {
         let path = format!("/v2/devices/{}", device.to_base64url());
         self.call_empty(reqwest::Method::DELETE, &path, None).await
+    }
+
+    /// `PUT /v2/devices/{device}/name` (§7, §26).
+    pub async fn put_device_name(
+        &mut self,
+        device: Id,
+        request: &PutDeviceNameRequest,
+    ) -> Result<(), SyncError> {
+        let path = format!("/v2/devices/{}/name", device.to_base64url());
+        self.call_empty(reqwest::Method::PUT, &path, Some(request.to_bytes()))
+            .await
+    }
+
+    /// `GET /v2/devices/names` (with optional `?recipient={device}`) (§7, §26).
+    pub async fn device_names(
+        &mut self,
+        recipient: Option<Id>,
+    ) -> Result<DeviceNamesResponse, SyncError> {
+        let path = match recipient {
+            Some(id) => format!("/v2/devices/names?recipient={}", id.to_base64url()),
+            None => "/v2/devices/names".to_owned(),
+        };
+        self.call(reqwest::Method::GET, &path, None).await
+    }
+
+    /// `POST /v2/devices/names/envelopes` (§7, §26).
+    pub async fn post_device_name_envelopes(
+        &mut self,
+        request: &DeviceNameEnvelopesRequest,
+    ) -> Result<(), SyncError> {
+        self.call_empty(
+            reqwest::Method::POST,
+            "/v2/devices/names/envelopes",
+            Some(request.to_bytes()),
+        )
+        .await
     }
 
     /// `POST /v2/approval-requests`.

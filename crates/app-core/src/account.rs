@@ -75,32 +75,179 @@ fn refused_text(code: &str) -> &'static str {
     }
 }
 
-/// A policy change, as what its signer did (§8).
-pub(crate) fn policy_change_words(kind: &str) -> &'static str {
-    match kind {
-        "genesis" => "started the workspace",
-        "add_member" => "added a member",
-        "set_role" => "changed a member's role",
-        "remove_member" => "removed a member",
-        "create_domain" => "restricted a folder",
-        "set_access" => "changed who can open a restricted folder",
-        "delete_domain" => "deleted a restricted folder",
-        "transfer_owner" => "transferred ownership",
-        "accept_reset" => "accepted a member's device reset",
-        "account_heads" => "recorded new devices",
-        _ => "changed the workspace",
+/// One sentence describing an account chain link (§7) with an optional
+/// decrypted signer name and optional target device name.
+pub(crate) fn link_sentence(signer: Option<&str>, kind: &str, target: Option<&str>) -> String {
+    match (signer, kind, target) {
+        (Some(s), "add_device", Some(t)) => format!("{s} added {t} to your account."),
+        (Some(s), "remove", Some(t)) => format!("{s} removed {t} from your account."),
+        (None, "add_device", Some(t)) => format!("Another device added {t} to your account."),
+        (None, "remove", Some(t)) => format!("Another device removed {t} from your account."),
+        (Some(s), "genesis", _) => format!("{s} started your account."),
+        (Some(s), "add_device", None) => format!("{s} added a device to your account."),
+        (Some(s), "add_recovery", _) => format!("{s} added a recovery kit to your account."),
+        (Some(s), "recover_device", _) => format!("{s} recovered your account with a kit."),
+        (Some(s), "remove", None) => format!("{s} removed a device from your account."),
+        (Some(s), _, _) => format!("{s} changed your account."),
+        (None, "genesis", _) => "Another device started your account.".to_owned(),
+        (None, "add_device", None) => "Another device added a device to your account.".to_owned(),
+        (None, "add_recovery", _) => {
+            "Another device added a recovery kit to your account.".to_owned()
+        }
+        (None, "recover_device", _) => {
+            "Another device recovered your account with a kit.".to_owned()
+        }
+        (None, "remove", None) => "Another device removed a device from your account.".to_owned(),
+        (None, _, _) => "Another device changed your account.".to_owned(),
     }
 }
 
-/// An account chain link, as what its signer did (§7).
-pub(crate) fn link_words(kind: &str) -> &'static str {
-    match kind {
-        "genesis" => "started your account",
-        "add_device" => "added a device to your account",
-        "add_recovery" => "added a recovery kit to your account",
-        "recover_device" => "recovered your account with a kit",
-        "remove" => "removed a device from your account",
-        _ => "changed your account",
+/// One sentence describing a workspace policy change at `revision` (§8).
+pub(crate) fn policy_change_sentence(
+    signer: Option<&str>,
+    kind: &str,
+    workspace: &str,
+    revision: u64,
+) -> String {
+    match (signer, kind) {
+        (Some(s), "genesis") => {
+            format!("{s} started the workspace in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "add_member") => {
+            format!("{s} added a member in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "set_role") => {
+            format!("{s} changed a member's role in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "remove_member") => {
+            format!("{s} removed a member in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "create_domain") => {
+            format!("{s} restricted a folder in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "set_access") => format!(
+            "{s} changed who can open a restricted folder in workspace {workspace} at revision {revision}."
+        ),
+        (Some(s), "delete_domain") => format!(
+            "{s} deleted a restricted folder in workspace {workspace} at revision {revision}."
+        ),
+        (Some(s), "transfer_owner") => {
+            format!("{s} transferred ownership in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), "accept_reset") => format!(
+            "{s} accepted a member's device reset in workspace {workspace} at revision {revision}."
+        ),
+        (Some(s), "account_heads") => {
+            format!("{s} recorded new devices in workspace {workspace} at revision {revision}.")
+        }
+        (Some(s), _) => {
+            format!("{s} changed the workspace in workspace {workspace} at revision {revision}.")
+        }
+        (None, "genesis") => format!(
+            "Another device started the workspace in workspace {workspace} at revision {revision}."
+        ),
+        (None, "add_member") => format!(
+            "Another device added a member in workspace {workspace} at revision {revision}."
+        ),
+        (None, "set_role") => format!(
+            "Another device changed a member's role in workspace {workspace} at revision {revision}."
+        ),
+        (None, "remove_member") => format!(
+            "Another device removed a member in workspace {workspace} at revision {revision}."
+        ),
+        (None, "create_domain") => format!(
+            "Another device restricted a folder in workspace {workspace} at revision {revision}."
+        ),
+        (None, "set_access") => format!(
+            "Another device changed who can open a restricted folder in workspace {workspace} at revision {revision}."
+        ),
+        (None, "delete_domain") => format!(
+            "Another device deleted a restricted folder in workspace {workspace} at revision {revision}."
+        ),
+        (None, "transfer_owner") => format!(
+            "Another device transferred ownership in workspace {workspace} at revision {revision}."
+        ),
+        (None, "accept_reset") => format!(
+            "Another device accepted a member's device reset in workspace {workspace} at revision {revision}."
+        ),
+        (None, "account_heads") => format!(
+            "Another device recorded new devices in workspace {workspace} at revision {revision}."
+        ),
+        (None, _) => format!(
+            "Another device changed the workspace in workspace {workspace} at revision {revision}."
+        ),
+    }
+}
+
+/// One sentence describing a surviving policy change signed by a removed device (§7).
+pub(crate) fn removed_change_sentence(signer: Option<&str>, kind: &str, workspace: &str) -> String {
+    match (signer, kind) {
+        (Some(s), "genesis") => {
+            format!("{s} started the workspace in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "add_member") => {
+            format!("{s} added a member in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "set_role") => {
+            format!("{s} changed a member's role in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "remove_member") => {
+            format!("{s} removed a member in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "create_domain") => {
+            format!("{s} restricted a folder in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "set_access") => format!(
+            "{s} changed who can open a restricted folder in workspace {workspace}, and that stays."
+        ),
+        (Some(s), "delete_domain") => {
+            format!("{s} deleted a restricted folder in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "transfer_owner") => {
+            format!("{s} transferred ownership in workspace {workspace}, and that stays.")
+        }
+        (Some(s), "accept_reset") => format!(
+            "{s} accepted a member's device reset in workspace {workspace}, and that stays."
+        ),
+        (Some(s), "account_heads") => {
+            format!("{s} recorded new devices in workspace {workspace}, and that stays.")
+        }
+        (Some(s), _) => {
+            format!("{s} changed the workspace in workspace {workspace}, and that stays.")
+        }
+        (None, "genesis") => format!(
+            "Another device started the workspace in workspace {workspace}, and that stays."
+        ),
+        (None, "add_member") => {
+            format!("Another device added a member in workspace {workspace}, and that stays.")
+        }
+        (None, "set_role") => format!(
+            "Another device changed a member's role in workspace {workspace}, and that stays."
+        ),
+        (None, "remove_member") => {
+            format!("Another device removed a member in workspace {workspace}, and that stays.")
+        }
+        (None, "create_domain") => {
+            format!("Another device restricted a folder in workspace {workspace}, and that stays.")
+        }
+        (None, "set_access") => format!(
+            "Another device changed who can open a restricted folder in workspace {workspace}, and that stays."
+        ),
+        (None, "delete_domain") => format!(
+            "Another device deleted a restricted folder in workspace {workspace}, and that stays."
+        ),
+        (None, "transfer_owner") => format!(
+            "Another device transferred ownership in workspace {workspace}, and that stays."
+        ),
+        (None, "accept_reset") => format!(
+            "Another device accepted a member's device reset in workspace {workspace}, and that stays."
+        ),
+        (None, "account_heads") => {
+            format!("Another device recorded new devices in workspace {workspace}, and that stays.")
+        }
+        (None, _) => format!(
+            "Another device changed the workspace in workspace {workspace}, and that stays."
+        ),
     }
 }
 
@@ -188,6 +335,8 @@ pub enum AccountPhase {
     SigningIn {
         /// The code, as two groups of 4.
         user_code: String,
+        /// The device page to open in a browser.
+        verification_uri: String,
     },
     /// This new device waits for a device you hold to approve it (§10).
     WaitingForApproval {
@@ -359,6 +508,12 @@ pub struct DeviceEntry {
     /// Its full fingerprint, kept for protocol checks and not shown in
     /// normal Settings views.
     pub fingerprint: String,
+    /// Decrypted computer name (or local OS/override name for `this_device`),
+    /// or `None` for recovery kits and unnamed older devices.
+    pub display_name: Option<String>,
+    /// Deterministic disambiguation number when 2+ active devices share a
+    /// display name (or are unnamed), ordered by chain `added_at`.
+    pub duplicate_index: Option<u32>,
     /// Whether it's this device.
     pub this_device: bool,
     /// Whether it's a recovery identity.
@@ -368,44 +523,93 @@ pub struct DeviceEntry {
 }
 
 impl DeviceEntry {
+    /// Whether this entry carries a user-facing device name (as opposed to a
+    /// localized fallback or recovery kit).
+    pub fn has_real_name(&self) -> bool {
+        !self.recovery
+            && self
+                .display_name
+                .as_deref()
+                .is_some_and(|name| !name.is_empty())
+    }
+
     /// What Noura calls it (English default).
     pub fn title(&self) -> String {
         self.title_in(crate::i18n::Lang::En)
     }
 
-    /// What Noura calls it, localized for `lang`, with the start of its ID
-    /// where that tells two of them apart. No device's name reaches your
-    /// other devices, and a name never shows its fingerprint.
+    /// What Noura calls it, localized for `lang`. User-supplied device names
+    /// are never passed through message translation, and raw device codes or
+    /// fingerprints never appear here.
     pub fn title_in(&self, lang: crate::i18n::Lang) -> String {
-        let name = self.name_in(lang);
-        if self.this_device || self.recovery {
-            name
-        } else {
-            format!("{name} {}", short_id(&self.device))
+        self.name_in(lang)
+    }
+
+    /// What its row calls it in Settings, localized for `lang`.
+    pub fn name_in(&self, lang: crate::i18n::Lang) -> String {
+        if self.recovery {
+            return if self.removed {
+                lang.pick(
+                    "Revoked recovery kit",
+                    "Trousse de récupération révoquée",
+                    "Kit de recuperación revocado",
+                )
+            } else {
+                lang.pick(
+                    "Recovery kit",
+                    "Trousse de récupération",
+                    "Kit de recuperación",
+                )
+            }
+            .to_owned();
+        }
+        if let Some(name) = self.display_name.as_deref().filter(|name| !name.is_empty()) {
+            return match self.duplicate_index {
+                Some(index) => format!("{name} ({index})"),
+                None => name.to_owned(),
+            };
+        }
+        if self.this_device {
+            return lang
+                .pick("This computer", "Cet ordinateur", "Este equipo")
+                .to_owned();
+        }
+        if self.removed {
+            return lang
+                .pick("Removed device", "Appareil retiré", "Dispositivo quitado")
+                .to_owned();
+        }
+        let base = lang.pick("Device", "Appareil", "Dispositivo");
+        match self.duplicate_index {
+            Some(index) => format!("{base} ({index})"),
+            None => base.to_owned(),
         }
     }
 
-    /// What its row calls it in Settings, localized for `lang`, without
-    /// the code the row shows muted beside it.
-    pub fn name_in(&self, lang: crate::i18n::Lang) -> String {
-        match (self.this_device, self.recovery, self.removed) {
-            (true, _, _) => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
-            (_, true, true) => lang.pick(
-                "Revoked recovery kit",
-                "Trousse de récupération révoquée",
-                "Kit de recuperación revocado",
-            ),
-            (_, true, false) => lang.pick(
-                "Recovery kit",
-                "Trousse de récupération",
-                "Kit de recuperación",
-            ),
-            (_, false, true) => {
-                lang.pick("Removed device", "Appareil retiré", "Dispositivo quitado")
-            }
-            (_, false, false) => lang.pick("Device", "Appareil", "Dispositivo"),
-        }
-        .to_owned()
+    /// Optional muted subtitle on `this_device` when a real name is shown.
+    pub fn subtitle_in(&self, lang: crate::i18n::Lang) -> Option<&'static str> {
+        (self.this_device && self.has_real_name())
+            .then(|| lang.pick("This device", "Cet appareil", "Este dispositivo"))
+    }
+}
+
+/// Formats a pending device's display label without translating user-supplied
+/// device names or exposing raw device hex codes.
+fn pending_device_label(
+    display_name: Option<&str>,
+    duplicate_index: Option<u32>,
+    lang: crate::i18n::Lang,
+) -> String {
+    if let Some(name) = display_name.filter(|name| !name.is_empty()) {
+        return match duplicate_index {
+            Some(index) => format!("{name} ({index})"),
+            None => name.to_owned(),
+        };
+    }
+    let base = lang.pick("New device", "Nouvel appareil", "Nuevo dispositivo");
+    match duplicate_index {
+        Some(index) => format!("{base} ({index})"),
+        None => base.to_owned(),
     }
 }
 
@@ -430,6 +634,11 @@ pub struct RequestEntry {
     /// The new device's fingerprint, kept for protocol checks and not
     /// shown in normal Settings views.
     pub fingerprint: String,
+    /// Decrypted computer name from the candidate's encrypted device name
+    /// record, or `None` if unnamed or from a cross-account reset.
+    pub display_name: Option<String>,
+    /// Deterministic disambiguation number when 2+ pending requests collide.
+    pub duplicate_index: Option<u32>,
 }
 
 impl RequestEntry {
@@ -440,11 +649,7 @@ impl RequestEntry {
 
     /// What the list calls this device, localized for `lang`.
     pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
-        format!(
-            "{} {}",
-            lang.pick("Device", "Appareil", "Dispositivo"),
-            short_id(&self.device)
-        )
+        pending_device_label(self.display_name.as_deref(), self.duplicate_index, lang)
     }
 }
 
@@ -456,6 +661,11 @@ pub struct ApprovalView {
     /// The new device's fingerprint, kept for protocol checks and not
     /// shown in normal Settings views.
     pub fingerprint: String,
+    /// Decrypted computer name from the candidate's encrypted device name
+    /// record.
+    pub display_name: Option<String>,
+    /// Deterministic disambiguation number when 2+ pending requests collide.
+    pub duplicate_index: Option<u32>,
     /// The approval code once the new device revealed its nonce.
     pub code: Option<String>,
 }
@@ -468,11 +678,7 @@ impl ApprovalView {
 
     /// What the approval calls this device, localized for `lang`.
     pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
-        format!(
-            "{} {}",
-            lang.pick("Device", "Appareil", "Dispositivo"),
-            short_id(&self.device)
-        )
+        pending_device_label(self.display_name.as_deref(), self.duplicate_index, lang)
     }
 }
 
@@ -578,6 +784,9 @@ pub enum AccountAction {
     CancelApproval,
     /// Start removing a device.
     Remove(Id),
+    /// Save a custom display name override for this device, or clear it when
+    /// empty to revert to the operating system's computer name.
+    RenameDevice(String),
     /// Keep or stop keeping a device that goes with the removal, or that a
     /// recovery would remove.
     ToggleKeep(Id),
@@ -680,6 +889,7 @@ impl std::fmt::Debug for AccountAction {
             AccountAction::ConfirmApproval => f.write_str("ConfirmApproval"),
             AccountAction::CancelApproval => f.write_str("CancelApproval"),
             AccountAction::Remove(id) => f.debug_tuple("Remove").field(id).finish(),
+            AccountAction::RenameDevice(_) => f.write_str("RenameDevice"),
             AccountAction::ToggleKeep(id) => f.debug_tuple("ToggleKeep").field(id).finish(),
             AccountAction::ConfirmRemove => f.write_str("ConfirmRemove"),
             AccountAction::CancelRemove => f.write_str("CancelRemove"),

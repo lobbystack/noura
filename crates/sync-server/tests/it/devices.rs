@@ -670,3 +670,259 @@ async fn the_device_page_limits_code_entries() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_device_pages_localize_for_en_fr_and_es() {
+    let site = site().await;
+    let anonymous = site.client(None);
+    let (_, cookie) = site.signed_in("ada@example.com").await;
+
+    for (
+        accept,
+        lang,
+        sign_in_heading,
+        signed_out_body,
+        signed_in_body,
+        confirm_heading,
+        done_heading,
+    ) in [
+        (
+            "en-US",
+            "en",
+            "Sign in a device",
+            "Sign in to your account first.",
+            "Enter the code that Noura shows on your computer.",
+            "Sign in this device?",
+            "Device signed in",
+        ),
+        (
+            "fr-CA,en;q=0.8",
+            "fr",
+            "Connecter un appareil",
+            "Connectez-vous d\u{2019}abord à votre compte.",
+            "Saisissez le code que Noura affiche sur votre ordinateur.",
+            "Connecter cet appareil ?",
+            "Appareil connecté",
+        ),
+        (
+            "es-MX,es;q=0.9",
+            "es",
+            "Conectar un dispositivo",
+            "Inicia sesión primero en tu cuenta.",
+            "Ingresa el código que muestra Noura en tu equipo.",
+            "¿Conectar este dispositivo?",
+            "Dispositivo conectado",
+        ),
+    ] {
+        let signed_out = site
+            .http
+            .get(format!("{}/device", site.base))
+            .header("accept-language", accept)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            signed_out.contains(&format!("<html lang=\"{lang}\">")),
+            "{signed_out}"
+        );
+        assert!(signed_out.contains(sign_in_heading), "{signed_out}");
+        assert!(signed_out.contains(signed_out_body), "{signed_out}");
+        assert!(
+            signed_out.contains("class=\"lang-switcher\""),
+            "{signed_out}"
+        );
+        assert!(
+            signed_out.contains("/account/language?to=fr&amp;back=/device"),
+            "{signed_out}"
+        );
+
+        let signed_in = site
+            .http
+            .get(format!("{}/device", site.base))
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            signed_in.contains(&format!("<html lang=\"{lang}\">")),
+            "{signed_in}"
+        );
+        assert!(signed_in.contains(signed_in_body), "{signed_in}");
+
+        let grant: DeviceAuthorizeResponse = anonymous
+            .post("/v2/device/authorize", Vec::new())
+            .await
+            .decode();
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([("user_code", grant.user_code.as_str())])
+            .finish();
+        let confirm = site
+            .http
+            .post(format!("{}/device", site.base))
+            .header("origin", &site.base)
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(confirm.contains(confirm_heading), "{confirm}");
+
+        let user_code = hidden(&confirm, "user_code");
+        let expires = hidden(&confirm, "expires");
+        let confirmation = hidden(&confirm, "confirmation");
+        let decide_body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("user_code", user_code.as_str()),
+                ("expires", expires.as_str()),
+                ("confirmation", confirmation.as_str()),
+                ("decision", "approve"),
+            ])
+            .finish();
+        let done = site
+            .http
+            .post(format!("{}/device/decide", site.base))
+            .header("origin", &site.base)
+            .header("cookie", &cookie)
+            .header("accept-language", accept)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(decide_body)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(done.contains(done_heading), "{done}");
+    }
+
+    // Switching language from /device returns to /device.
+    let switched = site
+        .http
+        .get(format!("{}/account/language?to=es&back=/device", site.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(switched.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        switched
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok()),
+        Some("/device")
+    );
+}
+
+#[tokio::test]
+async fn device_name_http_routes_and_server_blindness() {
+    use sync_key_envelope::v2::{
+        DeviceNameEnvelopeHeader, unwrap_device_name, wrap_device_name, wrap_device_name_for_cards,
+    };
+    use sync_protocol::codec::Bytes;
+    use sync_protocol::crypto::{random_array, random_nonce};
+    use sync_protocol::messages::{
+        DeviceNameEnvelopesRequest, DeviceNamesResponse, PutDeviceNameRequest,
+    };
+    use sync_protocol::records::{DeviceName, DeviceNamePayload};
+    use sync_protocol::types::{Nonce, SecretKey};
+
+    let site = site().await;
+    let seeded = support::seed_store(&site.store, 2).await;
+    let laptop = &seeded.keys[0];
+    let phone = &seeded.keys[1];
+    let laptop_client = Client::new(site.base.clone(), Some(seeded.token(0)));
+    let phone_client = Client::new(site.base.clone(), Some(seeded.token(1)));
+
+    // Publish laptop's name wrapped only for laptop first, then backfill phone.
+    let secret_name = "Secret-Workstation-42";
+    let name_key = SecretKey(random_array().unwrap());
+    let mut record = DeviceName {
+        account: seeded.account,
+        device: laptop.device(),
+        revision: 1,
+        key_check: Digest::ZERO,
+        nonce: Nonce::ZERO,
+        ciphertext: Bytes::default(),
+    };
+    record.seal_payload(
+        &DeviceNamePayload {
+            name: Text::new(secret_name).unwrap(),
+        },
+        &name_key,
+        random_nonce().unwrap(),
+    );
+    let signed_record = Signed::sign(record, laptop.signing());
+    let header = DeviceNameEnvelopeHeader {
+        account: seeded.account,
+        device: laptop.device(),
+        revision: 1,
+        wrapping_device: laptop.device(),
+    };
+    let envelopes =
+        wrap_device_name_for_cards(&header, &name_key, &[laptop.card(seeded.account)], laptop)
+            .unwrap()
+            .into_iter()
+            .map(Nested)
+            .collect();
+    let put_path = format!("/v2/devices/{}/name", laptop.device().to_base64url());
+    let reply = laptop_client
+        .put(
+            &put_path,
+            PutDeviceNameRequest {
+                record: Nested(signed_record),
+                envelopes: List(envelopes),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Backfill for phone via POST /v2/devices/names/envelopes.
+    let phone_env =
+        wrap_device_name(&header, &name_key, &phone.card(seeded.account), laptop).unwrap();
+    let reply = laptop_client
+        .post(
+            "/v2/devices/names/envelopes",
+            DeviceNameEnvelopesRequest {
+                envelopes: List(vec![Nested(phone_env)]),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Phone reads GET /v2/devices/names and decrypts the name.
+    let names: DeviceNamesResponse = phone_client.get("/v2/devices/names").await.decode();
+    assert_eq!(names.entries.len(), 1);
+    let entry = &names.entries[0];
+    let env = entry.envelope.as_ref().expect("phone envelope");
+    let opened_key =
+        unwrap_device_name(&env.0.body, phone, &phone.card(seeded.account)).expect("unwrap");
+    let payload = entry
+        .record
+        .0
+        .body
+        .open_payload(&opened_key)
+        .expect("open payload");
+    assert_eq!(payload.name.as_str(), secret_name);
+
+    // Server blindness: raw SQLite database file and tables must not contain plaintext device name.
+    let db_bytes = std::fs::read(site.data.join(DATABASE_FILE)).expect("read sqlite file");
+    assert!(
+        !db_bytes
+            .windows(secret_name.len())
+            .any(|window| window == secret_name.as_bytes()),
+        "plaintext device name must never appear in server database bytes"
+    );
+}

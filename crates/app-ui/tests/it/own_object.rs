@@ -1382,7 +1382,10 @@ fn a_window_stays_once_when_what_you_typed_wasnt_saved() {
             let theirs = files::task("b", "status: todo\n", "Theirs.\n");
             std::fs::write(&own, &theirs).unwrap();
             if left {
-                // The plugin may not have answered when you close.
+                // The plugin has not answered yet when you close.
+                if *way != "end" {
+                    ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
+                }
                 ui.key_press(Key::Tab);
                 ui.step();
             }
@@ -1394,6 +1397,9 @@ fn a_window_stays_once_when_what_you_typed_wasnt_saved() {
                 }
             };
             go(ui);
+            if left && *way != "end" {
+                ui.state().app().pause_plugin_for_testing(TASKS_PAGE, false);
+            }
             let start = Instant::now();
             while !went(ui) && ui.state().app().notice_text().is_none() {
                 assert!(start.elapsed() < 10 * LIMIT, "{way} did nothing");
@@ -1813,7 +1819,7 @@ fn a_stuck_plugin_holds_a_quit_once_for_every_window() {
         node: format!("selected-description:{OTHER_ID}"),
         value: app_core::InputValue::Multiline("Second.".to_owned()),
     };
-    second.hold_plugin_text(&place, field, "Same.");
+    second.hold_plugin_text(&place, field, Some("Same."));
     ui.state().app().pause_plugin_for_testing(TASKS_PAGE, true);
     ui.state_mut().app_mut().request_quit();
     let start = Instant::now();
@@ -1855,7 +1861,7 @@ fn quitting_again_waits_until_every_window_said_what_wasnt_saved() {
             node: format!("selected-description:{OTHER_ID}"),
             value: app_core::InputValue::Multiline("Second.".to_owned()),
         };
-        second.hold_plugin_text(&place, field, "Same.");
+        second.hold_plugin_text(&place, field, Some("Same."));
         let own = task_path(&folder, OWN);
         std::fs::write(&own, files::task("b", "status: todo\n", "Theirs.\n")).unwrap();
         ui.state_mut().app_mut().request_quit();
@@ -2668,4 +2674,74 @@ fn a_task_that_doesnt_take_your_text_says_so() {
     });
     select_task(ui, OTHER);
     assert!(!says(ui) && !why(ui));
+}
+
+/// Typing a subtask without pressing Return saves it when you close the
+/// window, quit, switch workspace, or when the system ends Noura.
+#[test]
+fn a_subtask_you_still_type_is_saved_when_noura_goes() {
+    for goes in GOES {
+        let Some(mut scene) = tasks("Same.\n") else {
+            return;
+        };
+        let (ui, own) = (&mut scene.harness, task_path(&scene.folder, OWN));
+        select_task(ui, OWN);
+        type_over(ui, "Add subtask", "Buy seeds");
+        go_with_a_name(ui, goes, "add-subtask", || {
+            std::fs::read_to_string(&own)
+                .unwrap()
+                .contains("- [ ] Buy seeds\n")
+        });
+    }
+}
+
+/// Typing a subtask without pressing Return saves it when you leave the page
+/// or click another task, and empties the input field afterward. Escape still
+/// cancels without adding it.
+#[test]
+fn a_subtask_you_still_type_saves_on_leave_and_blur_and_escape_cancels() {
+    let Some(mut scene) = tasks("Same.\n") else {
+        return;
+    };
+    let (ui, folder) = (&mut scene.harness, scene.folder.clone());
+    let own = task_path(&folder, OWN);
+
+    // Leaving the page without pressing Return adds the subtask and clears the box.
+    select_task(ui, OWN);
+    type_over(ui, "Add subtask", "First step");
+    leave_page(ui);
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&own)
+            .unwrap()
+            .contains("- [ ] First step\n")
+    });
+    kit::open_page(ui, "Tasks");
+    settle(ui);
+    assert_eq!(held(ui, "Add subtask").as_deref(), Some(""));
+
+    // Selecting another task without pressing Return saves the subtask to the first task.
+    type_over(ui, "Add subtask", "Second step");
+    select_task(ui, OTHER);
+    wait_until(ui, |_| {
+        std::fs::read_to_string(&own)
+            .unwrap()
+            .contains("- [ ] Second step\n")
+    });
+    assert!(
+        !std::fs::read_to_string(task_path(&folder, OTHER))
+            .unwrap()
+            .contains("Second step")
+    );
+
+    // Escape cancels without adding a subtask.
+    select_task(ui, OWN);
+    type_over(ui, "Add subtask", "Cancelled step");
+    press(ui, Key::Escape);
+    settle(ui);
+    assert_eq!(held(ui, "Add subtask").as_deref(), Some(""));
+    assert!(
+        !std::fs::read_to_string(&own)
+            .unwrap()
+            .contains("Cancelled step")
+    );
 }

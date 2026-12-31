@@ -1058,10 +1058,23 @@ impl WorkspaceSync {
             } = &payload.kind
             {
                 let downloads = self.journal.downloads()?;
+                self.progress.add_download_queue(1, blob.ciphertext_length);
+                let workspace = self.state.workspace;
+                let blob_id = blob.blob;
+                let progress = &mut self.progress;
                 let path = service
                     .client()
-                    .download_blob(self.state.workspace, blob, Some(revision), &downloads)
+                    .download_blob_progress(
+                        workspace,
+                        blob,
+                        Some(revision),
+                        &downloads,
+                        |offset, chunk| {
+                            progress.note_download_blob_chunk(blob_id, offset, chunk);
+                        },
+                    )
                     .await?;
+                self.progress.note_download_file_done();
                 contents.insert(*revision, Body::File(path));
             }
             carried(&payload, &mut contents, &self.blob_wrap);

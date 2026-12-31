@@ -185,6 +185,19 @@ impl Lang {
         }
     }
 
+    /// Abbreviated weekday name with `0 = Monday ..= 6 = Sunday`.
+    pub fn short_weekday_name(self, monday_zero: usize) -> &'static str {
+        const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const FR: [&str; 7] = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+        const ES: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+        let index = monday_zero.min(6);
+        match self {
+            Self::En => EN[index],
+            Self::Fr => FR[index],
+            Self::Es => ES[index],
+        }
+    }
+
     /// Weekday name with `0 = Sunday ..= 6 = Saturday`.
     pub fn sunday_weekday_name(self, sunday_zero: usize) -> &'static str {
         let monday_zero = (sunday_zero + 6) % 7;
@@ -248,6 +261,22 @@ impl Lang {
             Self::Fr | Self::Es => format!("{day} {short} {year}"),
         }
     }
+
+    /// `"Go to <page>"` in this language, with French article contractions
+    /// for built-in pages (`"Calendrier"` -> `"Aller au Calendrier"`,
+    /// `"Tâches"` -> `"Aller aux Tâches"`).
+    pub fn go_to_page(self, page_title: &str) -> String {
+        match self {
+            Lang::En => format!("Go to {page_title}"),
+            Lang::Fr => match page_title {
+                "Calendrier" | "Chat" | "Graphe" => format!("Aller au {page_title}"),
+                "Fichiers" | "Tâches" | "Projets" | "Orbs" => format!("Aller aux {page_title}"),
+                "Transcription" | "Dictée" => format!("Aller à la {page_title}"),
+                _ => format!("Aller à {page_title}"),
+            },
+            Lang::Es => format!("Ir a {page_title}"),
+        }
+    }
 }
 
 /// Formats the text of the language `$lang`, given as English, French and
@@ -261,6 +290,46 @@ macro_rules! format_in {
             $crate::i18n::Lang::Es => format!($es $(, $argument)*),
         }
     };
+}
+
+/// French preposition `de` with elision before a vowel or silent `h`:
+/// `"Orbs"` -> `"d'Orbs"`, `"Projets"` -> `"de Projets"`.
+pub fn fr_de(word: &str) -> String {
+    let elides = word.chars().next().is_some_and(|ch| {
+        matches!(
+            ch.to_lowercase().next(),
+            Some(
+                'a' | 'à'
+                    | 'â'
+                    | 'ä'
+                    | 'e'
+                    | 'é'
+                    | 'è'
+                    | 'ê'
+                    | 'ë'
+                    | 'i'
+                    | 'î'
+                    | 'ï'
+                    | 'o'
+                    | 'ô'
+                    | 'ö'
+                    | 'u'
+                    | 'ù'
+                    | 'û'
+                    | 'ü'
+                    | 'y'
+                    | 'ÿ'
+                    | 'æ'
+                    | 'œ'
+                    | 'h'
+            )
+        )
+    });
+    if elides {
+        format!("d'{word}")
+    } else {
+        format!("de {word}")
+    }
 }
 
 /// Capitalizes the first Unicode scalar value of `text`.
@@ -400,5 +469,29 @@ mod tests {
         assert_eq!(Lang::Es.weekday_name(0), "lunes");
         assert_eq!(Lang::Fr.month_heading(2), "Février");
         assert_eq!(Lang::Es.month_heading(2), "Febrero");
+    }
+
+    #[test]
+    fn french_elision_and_page_contractions() {
+        assert_eq!(fr_de("Orbs"), "d'Orbs");
+        assert_eq!(fr_de("Agenda"), "d'Agenda");
+        assert_eq!(fr_de("Événements"), "d'Événements");
+        assert_eq!(fr_de("Projets"), "de Projets");
+        assert_eq!(fr_de("Tâches"), "de Tâches");
+        assert_eq!(fr_de("Calendrier"), "de Calendrier");
+        assert_eq!(Lang::En.go_to_page("Calendar"), "Go to Calendar");
+        assert_eq!(Lang::Fr.go_to_page("Calendrier"), "Aller au Calendrier");
+        assert_eq!(Lang::Fr.go_to_page("Chat"), "Aller au Chat");
+        assert_eq!(Lang::Fr.go_to_page("Graphe"), "Aller au Graphe");
+        assert_eq!(Lang::Fr.go_to_page("Fichiers"), "Aller aux Fichiers");
+        assert_eq!(Lang::Fr.go_to_page("Tâches"), "Aller aux Tâches");
+        assert_eq!(Lang::Fr.go_to_page("Projets"), "Aller aux Projets");
+        assert_eq!(Lang::Fr.go_to_page("Orbs"), "Aller aux Orbs");
+        assert_eq!(
+            Lang::Fr.go_to_page("Transcription"),
+            "Aller à la Transcription"
+        );
+        assert_eq!(Lang::Fr.go_to_page("Hello"), "Aller à Hello");
+        assert_eq!(Lang::Es.go_to_page("Calendario"), "Ir a Calendario");
     }
 }

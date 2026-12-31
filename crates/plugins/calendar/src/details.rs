@@ -12,9 +12,16 @@ use jiff::{
     civil::{Date, Time},
 };
 use plugin_sdk::{
-    Color, EditableStyle, Error, Value, View,
+    Color, EditableStyle, Error, Value, View, controls as ui_controls,
     locale::{self, Lang},
+    navigation,
     objects::{self, Changes, NewObject, Object},
+};
+use repeats::{
+    Rule,
+    controls::{self, Controls, Held},
+    reminder::{self, Kind as ReminderKind, Reminder},
+    when::When,
 };
 use serde_json::{Map, Value as Json, json};
 
@@ -23,6 +30,7 @@ use crate::{
     dates::{Now, add_days, day_name},
     entries::Entry,
     names,
+    series::{Scope, Series},
     types::EVENT,
 };
 
@@ -34,13 +42,46 @@ pub(crate) const LAST: &str = "event-last";
 pub(crate) const START: &str = "event-start";
 pub(crate) const END: &str = "event-end";
 pub(crate) const ALL_DAY: &str = "event-all-day";
+pub(crate) const REMINDER: &str = "event-reminder";
 pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
 
+/// What the IDs of the controls that say how it repeats start with, before
+/// the names `repeats` gives them.
+const REPEAT: &str = "event-";
+
+/// The control of [`repeats::controls`] the node `node` is, by its name.
+pub(crate) fn repeat_control(node: &str) -> Option<&str> {
+    let name = node.strip_prefix(REPEAT)?;
+    (name == controls::PICKER || name.starts_with(controls::ROW)).then_some(name)
+}
+
+/// The controls that say how the event `entry` repeats, as the date it
+/// shows has them, or none without a start Noura can read.
+pub(crate) fn repeating(now: &Now, entry: &Entry) -> Option<Controls> {
+    let text = |key: &str| entry.properties.get(key).and_then(Json::as_str);
+    let held = match (&entry.series, text("repeat")) {
+        (Some(series), _) => Held::Every(series.rule.clone()),
+        (None, Some(rule)) if !rule.trim().is_empty() => Held::Unreadable,
+        _ => Held::Never,
+    };
+    Some(Controls {
+        date: When::parse(&entry.start, text("time_zone"), &now.zone)?,
+        held,
+        from_done: None,
+    })
+}
+
 /// What an event's details show besides its entry: its file's path and
-/// notes, your own calendars, the ID of the one it's in, and what its
-/// fields name it.
-pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>, &'a str);
+/// notes, your own calendars, the ID of the one it's in, what its fields
+/// name it, and whether the rows that make a rule show.
+pub(crate) type EventParts<'a> = (
+    (&'a str, &'a str),
+    &'a [Own],
+    Option<&'a str>,
+    &'a str,
+    bool,
+);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -96,6 +137,8 @@ impl Draft {
             start,
             end,
             properties: properties.into(),
+            series: None,
+            date: None,
         }
     }
 
@@ -112,6 +155,8 @@ impl Draft {
         let mut body = String::new();
         let mut calendar = self.calendar.clone();
         let mut span = self.span(now);
+        let mut repeat = None;
+        let mut reminder = None;
         match edit {
             Edit::Title(typed) => {
                 let typed = names::file_name(&typed);
@@ -122,6 +167,9 @@ impl Draft {
             }
             Edit::Calendar(chosen) => calendar = Some(chosen),
             Edit::Notes(notes) => body = notes,
+            Edit::Repeat(None) => return Ok(None),
+            Edit::Repeat(Some(rule)) => repeat = Some(rule),
+            Edit::Reminder(chosen) => reminder = Some(chosen),
             edit => span = edit.moves(span, now).unwrap_or(span),
         }
         let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
@@ -135,6 +183,15 @@ impl Draft {
         if let Some(end) = end {
             properties["end"] = json!(end);
         }
+        if let (Some(chosen), Some(when)) = (reminder, When::parse(&start, None, &now.zone))
+            && let Some(value) = chosen.property_value(ReminderKind::Event, &when)
+        {
+            properties["reminder"] = json!(value);
+        }
+        if let (Some(rule), Json::Object(properties)) = (repeat, &mut properties) {
+            let repeats = repeating_by(now, properties, &rule);
+            properties.extend(repeats);
+        }
         // Noura numbers the name after one that's taken.
         objects::create(&NewObject {
             object_type: EVENT.to_owned(),
@@ -146,6 +203,23 @@ impl Draft {
         .map(|object| Some(object.id))
         .map_err(|error| problem(&error))
     }
+}
+
+/// What an event whose file holds `properties` holds too once it repeats by
+/// `rule`: the rule, and the time zone that keeps its time when the clocks
+/// change, this device's unless it names one.
+fn repeating_by(now: &Now, properties: &Map<String, Json>, rule: &Rule) -> Map<String, Json> {
+    let mut held = Map::new();
+    held.insert("repeat".into(), json!(rule.text()));
+    let start = properties.get("start").and_then(Json::as_str);
+    let timed = start.is_some_and(|start| start.len() > 10);
+    if timed
+        && !properties.get("time_zone").is_some_and(Json::is_string)
+        && let Some(zone) = now.zone.iana_name()
+    {
+        held.insert("time_zone".into(), json!(zone));
+    }
+    held
 }
 
 /// How far apart the times to pick from are, and how long an event
@@ -173,17 +247,27 @@ impl Span {
     /// takes one day, or 30 minutes.
     pub(crate) fn of(properties: &Map<String, Json>) -> Option<Self> {
         let text = |key: &str| properties.get(key).and_then(Json::as_str);
-        let start = text("start")?;
+        Self::between(text("start")?, text("end"))
+    }
+
+    /// The span of the date `entry` shows, which isn't its file's own for
+    /// the later ones of a series.
+    pub(crate) fn shown(entry: &Entry) -> Option<Self> {
+        Self::between(&entry.start, entry.end.as_deref())
+    }
+
+    /// The span from `start` to `end`, as [`Self::of`] reads them.
+    pub(crate) fn between(start: &str, end: Option<&str>) -> Option<Self> {
         if start.len() == 10 {
             let first: Date = start.parse().ok()?;
-            let after = text("end")
+            let after = end
                 .and_then(|end| end.parse::<Date>().ok())
                 .filter(|after| *after > first)
                 .unwrap_or_else(|| add_days(first, 1));
             return Some(Self::AllDay { first, after });
         }
         let start: Timestamp = start.parse().ok()?;
-        let end = text("end")
+        let end = end
             .and_then(|end| end.parse::<Timestamp>().ok())
             .filter(|end| *end > start)
             .unwrap_or_else(|| start + SignedDuration::from_mins(POINT));
@@ -192,7 +276,7 @@ impl Span {
 
     /// The `start` and `end` the file holds. A one-day event holds no
     /// end.
-    fn written(self, now: &Now) -> (String, Option<String>) {
+    pub(crate) fn written(self, now: &Now) -> (String, Option<String>) {
         match self {
             Self::AllDay { first, after } => (
                 first.to_string(),
@@ -203,7 +287,7 @@ impl Span {
     }
 
     /// How long it lasts, in days or on the clock.
-    fn length(self) -> SignedDuration {
+    pub(crate) fn length(self) -> SignedDuration {
         match self {
             Self::AllDay { first, after } => {
                 SignedDuration::from_hours(24 * i64::from((after - first).get_days()))
@@ -214,7 +298,7 @@ impl Span {
 
     /// The first and the last day it covers. An end at midnight ends the
     /// day before.
-    fn days(self, now: &Now) -> (Date, Date) {
+    pub(crate) fn days(self, now: &Now) -> (Date, Date) {
         match self {
             Self::AllDay { first, after } => (first, add_days(after, -1)),
             Self::Timed { start, end } => {
@@ -424,19 +508,23 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    ((path, body), own, calendar, owner): EventParts<'_>,
+    ((path, body), own, calendar, owner, rows): EventParts<'_>,
 ) {
     let lang = locale::lang();
+    // A date of a series can have a title of its own.
+    let titled = entry
+        .date
+        .map_or_else(|| owner.to_owned(), |date| format!("{owner}@{date}"));
     view.editable(
         popover,
-        &field(TITLE, owner),
+        &field(TITLE, &titled),
         lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
         // A new event is ready for its name.
         entry.key == DRAFT,
     );
-    let span = Span::of(&entry.properties);
+    let span = Span::shown(entry);
     match span {
         Some(Span::AllDay { first, after }) => {
             view.date_picker(
@@ -491,6 +579,23 @@ fn event_details(
         lang.pick("All day", "Toute la journée", "Todo el día"),
         Value::Checkbox(all_day),
     );
+    if let Some(repeating) = repeating(now, entry) {
+        let schedule = view.add_panel(popover, "event-schedule", None);
+        let raw_reminder = entry.properties.get("reminder").and_then(Json::as_str);
+        let active_reminder = Reminder::resolve(raw_reminder, ReminderKind::Event, &repeating.date);
+        reminder::picker(view, schedule, REMINDER, active_reminder, &repeating.date);
+
+        let name = |name: &str| format!("{REPEAT}{name}");
+        let picker_id = name(controls::PICKER);
+        repeating.picker(view, schedule, &picker_id);
+        if matches!(repeating.held, Held::Unreadable) {
+            view.text(popover, "event-repeat-problem", controls::unreadable(lang));
+        }
+        if rows || repeating.wordless() {
+            repeating.rows(view, popover, &name);
+            ui_controls::attach_popover(&picker_id, &name("repeat-rows"));
+        }
+    }
     if !own.is_empty() {
         let options: Vec<(&str, &str, Option<Color>)> = own
             .iter()
@@ -553,13 +658,8 @@ fn kind(entry: &Entry) -> String {
 fn when(now: &Now, entry: &Entry) -> Option<String> {
     let lang = locale::lang();
     let to = lang.pick("to", "au", "al");
-    let mut properties = Map::new();
-    properties.insert("start".into(), json!(entry.start));
-    if let Some(end) = &entry.end {
-        properties.insert("end".into(), json!(end));
-    }
     let day = |day: Date| day_name(day, now.today);
-    Some(match Span::of(&properties)? {
+    Some(match Span::shown(entry)? {
         Span::AllDay { first, after } if after == add_days(first, 1) => day(first),
         Span::AllDay { first, after } => {
             format!("{} {to} {}", day(first), day(add_days(after, -1)))
@@ -669,6 +769,10 @@ pub(crate) enum Edit {
     AllDay(bool),
     Calendar(String),
     Notes(String),
+    /// It repeats by this rule, or no more.
+    Repeat(Option<Rule>),
+    /// Its reminder trigger, or none.
+    Reminder(Reminder),
 }
 
 impl Edit {
@@ -681,6 +785,9 @@ impl Edit {
             (START, Value::Choice(Some(time))) => time.parse().ok().map(Self::Start),
             (END, Value::Choice(Some(minutes))) => minutes.parse().ok().map(Self::Length),
             (ALL_DAY, Value::Checkbox(all_day)) => Some(Self::AllDay(all_day)),
+            (REMINDER, Value::Choice(Some(choice))) => {
+                reminder::choose(&choice).map(Self::Reminder)
+            }
             (CALENDAR, Value::Choice(Some(calendar))) => Some(Self::Calendar(calendar)),
             (NOTES, Value::Multiline(notes) | Value::Text(notes)) => Some(Self::Notes(notes)),
             _ => None,
@@ -689,14 +796,18 @@ impl Edit {
 
     /// `span` as the change makes it, or none when it changes something
     /// else.
-    fn moves(&self, span: Span, now: &Now) -> Option<Span> {
+    pub(crate) fn moves(&self, span: Span, now: &Now) -> Option<Span> {
         match self {
             Self::Day(day) => Some(span.on_day(now, *day)),
             Self::Last(last) => Some(span.ending(*last)),
             Self::Start(time) => Some(span.starting_at(now, *time)),
             Self::Length(minutes) => Some(span.lasting(*minutes)),
             Self::AllDay(all_day) => Some(span.all_day(now, *all_day)),
-            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) => None,
+            Self::Title(_)
+            | Self::Calendar(_)
+            | Self::Notes(_)
+            | Self::Repeat(_)
+            | Self::Reminder(_) => None,
         }
     }
 }
@@ -720,6 +831,13 @@ pub(crate) fn apply(
     }) {
         return Err(problem(&Error::RevisionConflict(id.to_owned())));
     }
+    if let Edit::Repeat(_) = &edit {
+        // A rule fits the date it was chosen for.
+        let held: Map<String, Json> = serde_json::from_str(&latest.properties).unwrap_or_default();
+        if held != *properties {
+            return Err(problem(&Error::RevisionConflict(id.to_owned())));
+        }
+    }
     let moved = Span::of(properties).and_then(|span| edit.moves(span, now));
     let changes = match edit {
         Edit::Title(title) => {
@@ -741,6 +859,37 @@ pub(crate) fn apply(
             properties: "{}".to_owned(),
             remove: Vec::new(),
         },
+        Edit::Repeat(Some(rule)) => Changes {
+            body: None,
+            properties: Json::Object(repeating_by(now, properties, &rule)).to_string(),
+            remove: Vec::new(),
+        },
+        Edit::Repeat(None) => Changes {
+            body: None,
+            properties: "{}".to_owned(),
+            remove: ["repeat", "repeat_except", "repeat_changes", "time_zone"]
+                .map(str::to_owned)
+                .to_vec(),
+        },
+        Edit::Reminder(chosen) => {
+            let start = properties.get("start").and_then(Json::as_str);
+            let zone = properties.get("time_zone").and_then(Json::as_str);
+            let Some(when) = start.and_then(|s| When::parse(s, zone, &now.zone)) else {
+                return Ok(latest.into());
+            };
+            match chosen.property_value(ReminderKind::Event, &when) {
+                Some(value) => Changes {
+                    body: None,
+                    properties: json!({ "reminder": value }).to_string(),
+                    remove: Vec::new(),
+                },
+                None => Changes {
+                    body: None,
+                    properties: "{}".to_owned(),
+                    remove: vec!["reminder".to_owned()],
+                },
+            }
+        }
         _ => {
             let Some(span) = moved else {
                 return Ok(latest.into());
@@ -766,9 +915,49 @@ pub(crate) fn apply(
         .map_err(|error| problem(&error))
 }
 
+/// Give the date `date` of the series `id` the title `typed`, and no other
+/// date of it, over the title in `shown`, as the popover last drew it.
+/// Returns the event as its file has it then, and the title when another
+/// date could take it too: one the whole series has already is no news to
+/// them. None when `id` has no such date, as once it stopped repeating.
+pub(crate) fn rename_date(
+    now: &Now,
+    id: &str,
+    date: Date,
+    shown: Option<&Read>,
+    typed: &str,
+) -> Result<Option<(Read, Option<String>)>, String> {
+    let latest = objects::get(id).map_err(|error| problem(&error))?;
+    let revision = latest.revision.clone();
+    let read = Read::from(latest);
+    let series = Series::read(&read.properties, &now.zone);
+    let Some(series) = series.filter(|series| series.occurrence(date).is_some()) else {
+        return Ok(None);
+    };
+    let held = read.title_on(Some(date), now);
+    if shown.is_some_and(|shown| shown.title_on(Some(date), now) != held) {
+        return Err(problem(&Error::RevisionConflict(id.to_owned())));
+    }
+    let title = typed.trim();
+    if title.is_empty() || title == held {
+        return Ok(Some((read, None)));
+    }
+    let own = Some(title).filter(|title| *title != read.title);
+    let Some(plan) = series.rename(&read.properties, date, Scope::One, own) else {
+        return Ok(None);
+    };
+    let changes = Changes {
+        body: None,
+        properties: Json::Object(plan.set).to_string(),
+        remove: plan.remove,
+    };
+    let written = objects::update(id, &revision, &changes).map_err(|error| problem(&error))?;
+    Ok(Some((written.into(), own.map(str::to_owned))))
+}
+
 /// The properties under which calendar apps keep the rule of an event that
-/// repeats. Calendar doesn't draw repeats, so a new time for the one it
-/// shows could move or break the others.
+/// repeats. When Calendar can't follow it, a new time for the one it shows
+/// could move or break the others.
 const REPEATS: [&str; 6] = [
     "recurrence",
     "recurring",
@@ -779,13 +968,13 @@ const REPEATS: [&str; 6] = [
 ];
 
 /// Whether you can move `entry` on the grid: it's an event, one file holds
-/// its ID, and it doesn't repeat.
+/// its ID, and it happens once or it's a date of a series.
 pub(crate) fn movable(entry: &Entry) -> bool {
     entry.source_type == EVENT
         && entry.property == "start"
         && entry.key != DRAFT
         && !entry.shared_id
-        && !repeats(&entry.properties)
+        && (entry.date.is_some() || !repeats(&entry.properties))
 }
 
 /// Whether an event that holds `properties` repeats. A rule left empty, or
@@ -864,13 +1053,27 @@ pub(crate) fn move_to(
     Ok(Some(span.days(now)))
 }
 
-/// An event as its file has it: its path, its title and its notes, which the
-/// file's body holds.
+/// An event as its file has it: its path, its title, its notes, which the
+/// file's body holds, and its properties.
 #[derive(Clone, Default)]
 pub(crate) struct Read {
     pub(crate) path: String,
     pub(crate) title: String,
     pub(crate) notes: String,
+    pub(crate) properties: Map<String, Json>,
+}
+
+impl Read {
+    /// The title it shows on the date `date` of its series, or the file's
+    /// own without one.
+    pub(crate) fn title_on(&self, date: Option<Date>, now: &Now) -> String {
+        let own = date.and_then(|date| {
+            let series = Series::read(&self.properties, &now.zone)?;
+            series.occurrence(date)?.title
+        });
+        own.filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| self.title.clone())
+    }
 }
 
 impl From<Object> for Read {
@@ -879,6 +1082,7 @@ impl From<Object> for Read {
             path: object.path,
             title: object.title,
             notes: object.body,
+            properties: serde_json::from_str(&object.properties).unwrap_or_default(),
         }
     }
 }
@@ -888,10 +1092,9 @@ pub(crate) fn read(id: &str) -> Option<Read> {
     objects::get(id).ok().map(Read::from)
 }
 
-/// Move the event `id` to the trash.
+/// Move the event `id` to the trash, from where Undo brings it back.
 pub(crate) fn delete(id: &str) -> Result<(), String> {
-    let latest = objects::get(id).map_err(|error| problem(&error))?;
-    objects::delete(id, &latest.revision).map_err(|error| problem(&error))
+    navigation::trash_object(id).map_err(|error| problem(&error))
 }
 
 /// What a failed write says, in one sentence.
@@ -1198,6 +1401,8 @@ mod tests {
                 start: "2026-11-21".into(),
                 end: None,
                 properties: properties.into(),
+                series: None,
+                date: None,
             }
         };
         let plain = json!({ "calendar": "calendar_a", "start": "2026-11-21", "end": null });

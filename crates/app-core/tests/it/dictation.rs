@@ -332,7 +332,7 @@ fn a_dictation_that_fails_partway_says_why_in_nouras_language() {
 /// after you change them on Dictation's page in Settings.
 #[test]
 fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
-    use app_core::{Field, InputValue, PluginEvent, PluginPlace};
+    use app_core::{DictationSound, Field, InputValue, PluginEvent, PluginPlace, SoundVoice};
     use speech::signals::{Phase, Position, Sound};
     let fixture = Fixture::new(&[]);
     downloaded(&fixture);
@@ -346,6 +346,7 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     wait_until(&mut app, "the menu shows", |app| {
         showing(app, "Copy Last Dictation")
     });
+    assert_eq!(app.dictation_sound(), DictationSound::Glass);
     press(&mut app, true, 0);
     wait_until(&mut app, "the recording starts", |app| {
         showing(app, "Cancel Dictation")
@@ -366,7 +367,10 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         system.signals.sight().unwrap().phase,
         Phase::Listening { .. }
     ));
-    assert_eq!(system.signals.played(), [Sound::Start]);
+    assert_eq!(
+        system.signals.played_voices(),
+        [(SoundVoice::Glass, Sound::Start)]
+    );
     press(&mut app, true, 5_000);
     wait_until(&mut app, "the text is pasted", |_| {
         !pasted(&system).is_empty()
@@ -375,10 +379,14 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         system.signals.sight().is_none()
     });
     wait_until(&mut app, "the stop sound plays", |_| {
-        system.signals.played() == [Sound::Start, Sound::Stop]
+        system.signals.played_voices()
+            == [
+                (SoundVoice::Glass, Sound::Start),
+                (SoundVoice::Glass, Sound::Stop),
+            ]
     });
 
-    // A choice in Settings applies at once, shows itself, and stays on
+    // A choice in Settings applies at once, previews itself, and stays on
     // this device.
     let settings = PluginPlace::Settings("plugin-settings:dictation".to_owned());
     let change = |app: &mut app_core::App, node: &str, value: InputValue| {
@@ -403,7 +411,19 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
             .last()
             .is_some_and(|sight| sight.preview && sight.position == Position::Bottom)
     });
-    change(&mut app, "sounds", InputValue::Checkbox(false));
+    app.set_dictation_sound(DictationSound::Felt).unwrap();
+    assert_eq!(
+        system.signals.played_voices().last().copied(),
+        Some((SoundVoice::Felt, Sound::Start)),
+        "picking Felt previews its start sound"
+    );
+    let before_off = system.signals.played_voices().len();
+    app.set_dictation_sound(DictationSound::Off).unwrap();
+    assert_eq!(
+        system.signals.played_voices().len(),
+        before_off,
+        "picking Off plays nothing"
+    );
     let kept = std::fs::read_to_string(
         fixture
             .app_data
@@ -411,7 +431,14 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
             .join("plugin-settings/dictation.yaml"),
     )
     .unwrap();
-    assert!(kept.contains("indicator: bottom") && kept.contains("sounds: false"));
+    assert!(kept.contains("indicator: bottom"));
+    let speech_state =
+        std::fs::read_to_string(fixture.app_data.path().join("speech/state.json")).unwrap();
+    assert!(
+        speech_state.contains("\"sound\": \"off\""),
+        "{speech_state}"
+    );
+    assert!(!fixture.exists("speech"));
 
     press(&mut app, true, 20_000);
     wait_until(&mut app, "the recording starts", |app| {
@@ -421,7 +448,11 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     let sight = system.signals.sight().unwrap();
     assert!(!sight.preview, "a recording takes the preview's place");
     assert_eq!(sight.position, Position::Bottom);
-    assert_eq!(system.signals.played().len(), 2, "sounds are off");
+    assert_eq!(
+        system.signals.played_voices().len(),
+        before_off,
+        "sounds are off"
+    );
     // Quitting Noura while it shows leaves nothing behind. A recording
     // that goes on has no end of its own, so only quitting ends it.
     let phase = system.signals.sight().unwrap().phase;
@@ -431,6 +462,27 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     );
     drop(app);
     system.signals.wait_until_gone();
+}
+
+#[test]
+fn legacy_dictation_sounds_off_migrates_to_speech_state() {
+    use app_core::DictationSound;
+    let fixture = Fixture::new(&[]);
+    let legacy_path = fixture
+        .app_data
+        .path()
+        .join("plugin-settings/dictation.yaml");
+    std::fs::create_dir_all(legacy_path.parent().unwrap()).unwrap();
+    std::fs::write(&legacy_path, "activation: toggle\nsounds: false\n").unwrap();
+
+    let mut app = fixture.app();
+    assert_eq!(app.dictation_sound(), DictationSound::Off);
+
+    // Switching to Hum persists in speech/state.json and stays on restart.
+    app.set_dictation_sound(DictationSound::Hum).unwrap();
+    drop(app);
+    let app = fixture.app();
+    assert_eq!(app.dictation_sound(), DictationSound::Hum);
 }
 
 /// A plugin previews only in answer to you on its own page in Settings.

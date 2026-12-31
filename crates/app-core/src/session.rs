@@ -340,8 +340,23 @@ impl Session {
                     local_core::ProfileKeys::unavailable(app_data, vault, error)
                 }
             };
-            if let Err(error) = profile_keys.ensure_migrated() {
-                tracing::warn!(code = %error.code, "the credential migration didn't finish at startup");
+            // Run the one-time credential migration off the UI thread so a
+            // keychain prompt at launch never leaves the window blank before
+            // its first frame renders. Every credential access also calls
+            // `ensure_migrated()` under `ProfileKeys`'s lock, so readers still
+            // wait for migration when they actually need a secret.
+            if !profile_keys.profile().migrated() {
+                let migrating = profile_keys.clone();
+                let _ = std::thread::Builder::new()
+                    .name("noura-credential-migration".into())
+                    .spawn(move || {
+                        if let Err(error) = migrating.ensure_migrated() {
+                            tracing::warn!(
+                                code = %error.code,
+                                "the credential migration didn't finish at startup"
+                            );
+                        }
+                    });
             }
             // AI runs wake every window as their answers arrive, keep
             // provider keys in the system's credential store, expire chats
@@ -501,14 +516,19 @@ impl Session {
         ) {
             return None;
         }
-        match self.account().screen().phase {
+        let from_account = match self.account().screen().phase {
             crate::account::AccountPhase::SignedIn(view) => view
                 .devices
                 .iter()
                 .find(|device| device.this_device)
                 .map(|device| device.device.to_hex()),
             _ => None,
-        }
+        };
+        from_account.or_else(|| {
+            self.folder_sync()
+                .lease_site()
+                .map(|site| site.device().to_hex())
+        })
     }
 
     /// The sync account backend every window shares.
@@ -666,6 +686,18 @@ impl Session {
         let waiting = state.window_gone(key);
         drop(state);
         wake(waiting);
+    }
+
+    /// Stop the session's background workers that hold the workspace engine
+    /// or upgrade the session and wait for them, so the workspace's index
+    /// closes before the last window finishes dropping.
+    pub(crate) fn finish_background(&self) {
+        let watch = self.lock().watch.take();
+        if let Some(watch) = watch {
+            watch.finish();
+        }
+        self.gallery_previews.finish();
+        self.ai.finish_background();
     }
 
     /// Whether a window still shows this session.

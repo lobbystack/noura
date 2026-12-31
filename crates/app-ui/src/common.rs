@@ -528,11 +528,14 @@ pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> 
     let known = ui.data(|data| data.get_temp::<f32>(id));
     ui.vertical(|ui| {
         ui.set_width(width);
+        let spacing_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let above = known.map_or(0.0, |known| ((row - known) / 2.0).max(0.0));
         ui.add_space(above);
         let top = ui.cursor().top();
         let text = ui
             .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = spacing_y;
                 ui.set_width(width);
                 add(ui)
             })
@@ -542,6 +545,9 @@ pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> 
             ui.data_mut(|data| data.insert_temp(id, height));
             ui.ctx().request_discard("a row's text changed height");
         }
+        // Match the space above so a row without a taller control stays
+        // vertically centered instead of shrinking up to the text bottom.
+        ui.add_space(above);
         text
     })
     .inner
@@ -1020,33 +1026,46 @@ pub(crate) fn empty_state_with(
         + if text.is_some() { 36.0 } else { 0.0 }
         + if controls.is_some() { 40.0 } else { 0.0 };
     let top = ((remaining - content_height) * 0.42).max(SPACE_48);
-    ui.vertical_centered(|ui| {
+    let available = ui.available_width().max(SPACE_0);
+    let max_text_width = available.min(384.0);
+    let left_pad = ((available - max_text_width) * 0.5).max(SPACE_0);
+    ui.vertical(|ui| {
+        ui.set_width(available);
         ui.add_space(top);
         ui.spacing_mut().item_spacing.y = SPACE_8;
-        ui.label(RichText::new(title).font(font(
-            ui.ctx(),
-            crate::theme::TITLE_SIZE,
-            Weight::Semibold,
-        )));
-        if let Some(text) = text {
-            ui.scope(|ui| {
-                // Only ever narrower: a wider line would let the page scroll
-                // sideways.
-                ui.set_max_width(ui.available_width().min(384.0));
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(text)
-                            .size(BODY_SIZE)
-                            .color(palette.muted_foreground),
-                    )
-                    .wrap(),
-                );
-            });
-        }
-        if let Some(controls) = controls {
-            ui.add_space(SPACE_8);
-            controls(ui);
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_0;
+            ui.add_space(left_pad);
+            ui.allocate_ui_with_layout(
+                vec2(max_text_width, SPACE_0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    ui.set_max_width(max_text_width);
+                    ui.add(
+                        egui::Label::new(RichText::new(title).font(font(
+                            ui.ctx(),
+                            crate::theme::TITLE_SIZE,
+                            Weight::Semibold,
+                        )))
+                        .wrap(),
+                    );
+                    if let Some(text) = text {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .size(BODY_SIZE)
+                                    .color(palette.muted_foreground),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    if let Some(controls) = controls {
+                        ui.add_space(SPACE_8);
+                        controls(ui);
+                    }
+                },
+            );
+        });
         ui.add_space(SPACE_48);
     });
 }
@@ -1114,11 +1133,16 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
         .shadow(surface_shadow(dark))
 }
 
+/// How wide [`dropdown`] draws `choice`, so a row can leave it room.
+pub(crate) fn dropdown_width(ui: &Ui, choice: &str) -> f32 {
+    Btn::new(choice).size(Size::Sm).measure(ui) + SPACE_16
+}
+
 /// The button of a menu that picks one choice: the choice, then an arrow
 /// down. It reads as `label` with the choice as its value.
 pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
     let button = Btn::new(choice).size(Size::Sm);
-    let width = (button.measure(ui) + SPACE_16).min(ui.available_width());
+    let width = dropdown_width(ui, choice).min(ui.available_width());
     let trigger = button.width(width).show(ui);
     let caret = egui::Rect::from_center_size(
         egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
@@ -1172,6 +1196,16 @@ pub(crate) fn status_callout(ctx: &egui::Context, destructive: bool) -> Frame {
 /// Paint a rotating circular arc spinner inside `rect`, holding a static arc
 /// when reduced motion is enabled and requesting repaints only while animating.
 pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
+    paint_spinner_every(ui, rect, color, std::time::Duration::from_millis(16));
+}
+
+/// [`paint_spinner`], requesting animation frames no faster than `interval`.
+pub(crate) fn paint_spinner_every(
+    ui: &mut Ui,
+    rect: Rect,
+    color: Color32,
+    interval: std::time::Duration,
+) {
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -1190,8 +1224,7 @@ pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
     let start_angle = if reduced {
         -std::f32::consts::FRAC_PI_2
     } else {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(16));
+        ui.ctx().request_repaint_after(interval);
         let time = ui.input(|input| input.time) as f32;
         (time * 4.5) % std::f32::consts::TAU
     };
@@ -1269,7 +1302,12 @@ pub(crate) fn menu_item_with(
     checked: bool,
     enabled: bool,
 ) -> Response {
-    menu_row(ui, leading, text, detail, checked, enabled, None).0
+    menu_row(ui, leading, text, detail, checked, enabled, false, None).0
+}
+
+/// A menu item for a destructive action, drawn in the destructive color.
+pub(crate) fn destructive_menu_item(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    menu_row(ui, Leading::None, text, None, false, enabled, true, None).0
 }
 
 /// [`menu_item_with`] with an icon-only button at its trailing end, in the
@@ -1282,10 +1320,20 @@ pub(crate) fn menu_item_with_action(
     enabled: bool,
     action: MenuAction<'_>,
 ) -> (Response, Response) {
-    let (row, action) = menu_row(ui, leading, text, detail, false, enabled, Some(action));
+    let (row, action) = menu_row(
+        ui,
+        leading,
+        text,
+        detail,
+        false,
+        enabled,
+        false,
+        Some(action),
+    );
     (row, action.expect("the row drew its action"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn menu_row(
     ui: &mut Ui,
     leading: Leading<'_>,
@@ -1293,6 +1341,7 @@ fn menu_row(
     detail: Option<&str>,
     checked: bool,
     enabled: bool,
+    destructive: bool,
     action: Option<MenuAction<'_>>,
 ) -> (Response, Option<Response>) {
     let palette = Palette::of(ui.ctx());
@@ -1396,16 +1445,21 @@ fn menu_row(
         if has_leading {
             x += icon_room;
         }
+        let title_ink = if destructive {
+            palette.destructive
+        } else {
+            palette.foreground
+        };
         match detail {
             Some(detail) => {
                 let y = rect.top() + 6.0;
                 let below = y + title.size().y + 2.0;
-                painter.galley(egui::pos2(x, y), title, fade(palette.foreground));
+                painter.galley(egui::pos2(x, y), title, fade(title_ink));
                 painter.galley(egui::pos2(x, below), detail, fade(palette.muted_foreground));
             }
             None => {
                 let y = rect.center().y - title.size().y / 2.0;
-                painter.galley(egui::pos2(x, y), title, fade(palette.foreground));
+                painter.galley(egui::pos2(x, y), title, fade(title_ink));
             }
         }
         if checked {

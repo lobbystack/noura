@@ -311,11 +311,25 @@ impl Shown {
     }
 }
 
+/// Joins a background thread when dropped, unless dropped on that thread.
+struct PendingThread(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for PendingThread {
+    fn drop(&mut self) {
+        if let Some(thread) = self.0.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// The job running in the background and where its result arrives:
 /// `None` when the folder holds the workspace that is open already.
 struct Pending {
     job: Job,
     result: Receiver<Result<Option<Opened>, AppError>>,
+    _thread: PendingThread,
 }
 
 /// One window's state, which a client draws: which screen shows, the
@@ -400,6 +414,11 @@ pub struct App {
     preferences: Preferences,
     preferences_store: PreferencesStore,
     notice: Option<Notice>,
+    /// Original untranslated `(title, message)` of the current window notice so
+    /// switching languages updates a visible notice cleanly.
+    notice_source: Option<(String, String)>,
+    /// Original untranslated `(title, message)` of the open Settings notice.
+    settings_notice_source: Option<(String, String)>,
     /// Runs once the window drew the notice.
     notice_clock: Option<NoticeClock>,
     /// The window stayed open once for text that wasn't saved, as the notice
@@ -604,6 +623,8 @@ impl App {
             preferences: Preferences::default(),
             preferences_store: PreferencesStore::new(&session.app_data),
             notice: None,
+            notice_source: None,
+            settings_notice_source: None,
             notice_clock: None,
             stayed: false,
             late: None,
@@ -847,6 +868,8 @@ impl App {
     /// another window replaced closes its index without waiting for the
     /// client to drop this window.
     fn release(&mut self) {
+        self.relisting.finish(!self.session.any_window_open());
+        self.restoring.clear();
         self.pending = None;
         self.workspace = None;
         self.tree = None;
@@ -855,9 +878,10 @@ impl App {
         self.pending_trash = None;
         self.drag_out = None;
         self.dragged_out = None;
-        self.searcher.cancel();
+        self.searcher.finish();
         self.palette = None;
         self.settings = None;
+        self.notes.finish();
         self.notes.sessions.clear();
         self.notes.unreadable.clear();
         self.viewers.clear();
@@ -992,6 +1016,7 @@ impl App {
     pub fn dismiss_notice(&mut self) {
         self.notice_text = None;
         self.kept_text_left_notice();
+        self.notice_source = None;
         self.stayed = false;
         self.leave_undo_notice();
         if self.notice.take().is_some() {
@@ -1007,6 +1032,7 @@ impl App {
 
     /// Show `notice` in place of any other, with all its time ahead of it.
     fn put_notice(&mut self, mut notice: Notice) {
+        self.notice_source = Some((notice.title.clone(), notice.message.clone()));
         notice.translate(self.lang());
         self.stayed = false;
         self.leave_undo_notice();
@@ -1015,6 +1041,25 @@ impl App {
         self.kept_text_left_notice();
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);
+    }
+
+    /// Re-translate any visible window notice and Settings notice after the
+    /// display language changes.
+    pub(super) fn retranslate_notices(&mut self) {
+        let lang = self.lang();
+        if let (Some(notice), Some((title, message))) = (&mut self.notice, &self.notice_source) {
+            notice.title = lang.message(title).into_owned();
+            notice.message = lang.message(message).into_owned();
+            self.listeners.emit(Change::Notice);
+        }
+        if let (Some(settings), Some((title, message))) =
+            (&mut self.settings, &self.settings_notice_source)
+            && let Some(notice) = &mut settings.notice
+        {
+            notice.title = lang.message(title).into_owned();
+            notice.message = lang.message(message).into_owned();
+            self.listeners.emit(Change::Settings);
+        }
     }
 
     /// Count down the notice that shows and dismiss it once its time runs
@@ -1237,6 +1282,7 @@ impl App {
         let preferences = self.poll_preferences();
         let departing = self.poll_departure();
         let plugins = self.poll_plugins();
+        let speech_notices = self.poll_speech_notices();
         let ai = self.poll_ai();
         let viewed = self.poll_viewers();
         let tested = self.poll_mcp_test();
@@ -1253,9 +1299,37 @@ impl App {
             | preferences
             | departing
             | plugins
+            | speech_notices
             | ai
             | viewed
             | tested
+    }
+
+    /// Surface any plugin/timer notifications that the OS notification center
+    /// refused (for example when macOS notification permission is denied) as
+    /// in-app corner notices so timers never finish silently.
+    fn poll_speech_notices(&mut self) -> bool {
+        let notices = self.session.speech.take_fallback_notices();
+        if notices.is_empty() {
+            return false;
+        }
+        for notice in notices {
+            let title = if notice.title.trim().is_empty() {
+                "Notification".to_owned()
+            } else {
+                notice.title
+            };
+            self.put_notice(Notice {
+                title,
+                message: notice.body,
+                remove_recent: None,
+                create_note: None,
+                settings_page: None,
+                kind: NoticeKind::Done,
+                stays: true,
+            });
+        }
+        true
     }
 
     /// Take the workspace a background job opened, or why it couldn't.
@@ -1377,7 +1451,11 @@ impl App {
         if self.preferences == preferences {
             return false;
         }
+        let language_changed = self.preferences.language != preferences.language;
         self.preferences = preferences;
+        if language_changed {
+            self.retranslate_notices();
+        }
         self.listeners.emit(Change::Preferences);
         true
     }
@@ -1416,7 +1494,10 @@ impl App {
         self.recents_seen = adopted.recents;
         self.failed_restore = None;
         self.onboarding = crate::Onboarding::default();
+        self.relisting.finish(true);
         self.close_palette();
+        self.searcher.finish();
+        self.notes.finish();
         self.forget_undoable();
         // What you typed belongs to the workspace before.
         self.session.typing(self.key, std::mem::take);
@@ -1439,6 +1520,7 @@ impl App {
         self.session.plugins().open_workspace(Some(workspace));
         self.poll_plugins();
         self.notice = None;
+        self.notice_source = None;
         self.notice_text = None;
         self.renaming = None;
         self.ignored_files = None;
@@ -1540,10 +1622,11 @@ impl App {
                 listeners.emit(Change::WorkFinished);
             });
         match spawned {
-            Ok(_) => {
+            Ok(thread) => {
                 self.pending = Some(Pending {
                     job,
                     result: receiver,
+                    _thread: PendingThread(Some(thread)),
                 });
             }
             Err(error) => {
@@ -1669,10 +1752,20 @@ impl Drop for App {
         self.save_view();
         self.session.ai.typed_note_closed(self.key, None);
         self.session.leave(self.key);
+        let last = !self.session.any_window_open();
+        // Wait for this window's own background threads so none keeps the
+        // session or the workspace's index open past drop.
+        self.relisting.finish(last);
+        self.restoring.clear();
+        self.pending = None;
+        self.searcher.finish();
+        self.notes.finish();
+        self.viewers.finish_images();
         // A background thread that wakes the windows holds the session for
-        // a moment. Once the last window goes, wait for it, so the session
-        // and the workspace's index close here rather than on that thread.
-        if self.session.any_window_open() {
+        // a moment. Once the last window goes, stop the session's workers
+        // and wait for any remaining session reference so the session and
+        // the workspace's index close here rather than on another thread.
+        if !last {
             return;
         }
         // The processes end while the last files save, so a slow disk takes
@@ -1682,6 +1775,7 @@ impl Drop for App {
         self.session.ai.keep_watched_files();
         self.session.ai.save_unsent_words();
         self.session.ai.wait_for_processes(&ended, quit_by);
+        self.session.finish_background();
         let deadline = quit_by.min(Instant::now() + LAST_WINDOW_WAIT);
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
@@ -2016,5 +2110,117 @@ mod tests {
         live.wait_until("the note shows as not downloaded", |app| {
             not_downloaded(app) == Some(true)
         });
+    }
+
+    #[test]
+    fn dropping_the_last_window_waits_for_in_flight_relist_to_release_the_index() {
+        let mut live = Live::open();
+        live.create_note("Pantry.md");
+        let engine = Arc::downgrade(&live.app.workspace().unwrap().shared_engine());
+        let session = Arc::downgrade(&live.app.session);
+        let workspace_id = live.app.workspace().unwrap().id().to_owned();
+
+        let (started_tx, started_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        live.app.relisting.set_before_run(move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+        });
+
+        live.app.duplicate("Pantry.md");
+        started_rx
+            .recv_timeout(PATIENCE)
+            .expect("workspace-relist thread did not start");
+
+        let released = Arc::new(AtomicBool::new(false));
+        let releaser = std::thread::spawn({
+            let released = Arc::clone(&released);
+            move || {
+                // Hold the relist longer than LAST_WINDOW_WAIT to prove drop
+                // joins the relist thread rather than timing out at 1 second.
+                std::thread::sleep(LAST_WINDOW_WAIT + Duration::from_millis(200));
+                released.store(true, Ordering::SeqCst);
+                let _ = release_tx.send(());
+            }
+        });
+
+        let Live {
+            app,
+            _app_data: app_data,
+            _folder,
+            ..
+        } = live;
+        drop(app);
+
+        assert!(
+            released.load(Ordering::SeqCst),
+            "App::drop returned before in-flight workspace-relist finished"
+        );
+        assert_eq!(
+            engine.strong_count(),
+            0,
+            "WorkspaceEngine was still alive after App::drop returned"
+        );
+        assert_eq!(
+            session.strong_count(),
+            0,
+            "Session was still alive after App::drop returned"
+        );
+        let index_dir = app_data.path().join("workspaces").join(workspace_id);
+        for name in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+            let path = index_dir.join(name);
+            if path.exists() {
+                std::fs::remove_file(&path).unwrap();
+            }
+        }
+        releaser.join().unwrap();
+    }
+
+    #[test]
+    fn dropping_a_non_last_window_waits_for_its_own_relist_thread() {
+        let mut live = Live::open();
+        live.create_note("Pantry.md");
+        let second = live.app.new_window().unwrap();
+        let engine = Arc::downgrade(&second.workspace().unwrap().shared_engine());
+        let session = Arc::downgrade(&second.session);
+
+        let (started_tx, started_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        live.app.relisting.set_before_run(move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+        });
+
+        live.app.duplicate("Pantry.md");
+        started_rx
+            .recv_timeout(PATIENCE)
+            .expect("workspace-relist thread did not start");
+
+        let released = Arc::new(AtomicBool::new(false));
+        let releaser = std::thread::spawn({
+            let released = Arc::clone(&released);
+            move || {
+                std::thread::sleep(Duration::from_millis(150));
+                released.store(true, Ordering::SeqCst);
+                let _ = release_tx.send(());
+            }
+        });
+
+        let Live {
+            app,
+            _app_data,
+            _folder,
+            ..
+        } = live;
+        drop(app);
+        assert!(
+            released.load(Ordering::SeqCst),
+            "dropping a non-last window left its workspace-relist thread running"
+        );
+        drop(second);
+
+        assert_eq!(engine.strong_count(), 0);
+        assert_eq!(session.strong_count(), 0);
+        releaser.join().unwrap();
     }
 }

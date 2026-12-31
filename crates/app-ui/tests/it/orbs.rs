@@ -1170,6 +1170,35 @@ fn a_new_orb_is_told_what_to_do_and_then_takes_a_routine() {
     );
     panel.get_by_role_and_label(Role::ComboBox, "Model");
     panel.get_by_role_and_label(Role::ComboBox, "Access");
+    let browser = panel.get_by_role_and_label(Role::Switch, "Browser");
+    assert_eq!(
+        browser.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+    browser.click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Meetings")
+            .and_then(|panel| panel.query_by_role_and_label(Role::Switch, "Browser"))
+            .is_some_and(|switch| {
+                switch.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+            })
+    });
+    harness
+        .get_by_role_and_label(Role::Complementary, "Meetings")
+        .get_by_role_and_label(Role::Switch, "Browser")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Meetings")
+            .and_then(|panel| panel.query_by_role_and_label(Role::Switch, "Browser"))
+            .is_some_and(|switch| {
+                switch.accesskit_node().toggled() == Some(egui::accesskit::Toggled::False)
+            })
+    });
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
     panel.get_by_role_and_label(Role::Heading, "Suggested");
     panel.get_by_role_and_label(Role::Button, "Hide");
     panel.get_by_role_and_label(Role::Button, "Close");

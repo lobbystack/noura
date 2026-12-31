@@ -451,6 +451,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let multiline = matches!(value, InputValue::Multiline(_));
             let field = if multiline {
                 TextEdit::multiline(&mut draft.text)
+                    .align(Align2::LEFT_TOP)
                     .desired_rows(3)
                     .lock_focus(false)
             } else if kit.inline {

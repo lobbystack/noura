@@ -1,7 +1,7 @@
 //! Noura's sounds, played through the library the recorder already uses.
 //!
-//! The three files in `sounds/` come from `scripts/dictation-sounds.rs`.
-//! To change how Noura sounds, put another set in their place.
+//! The three voices under `sounds/` (`glass`, `felt`, `hum`) come from
+//! `scripts/dictation-sounds.rs`.
 //!
 //! Each sound opens the default output for as long as it plays, so it
 //! follows the output and the volume you use now, and Noura holds no
@@ -14,11 +14,42 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
-use crate::signals::{Player, Sound};
+use crate::signals::{Player, Sound, SoundVoice};
 
-pub(crate) const START: &[u8] = include_bytes!("../sounds/start.wav");
-const STOP: &[u8] = include_bytes!("../sounds/stop.wav");
-const NOTHING: &[u8] = include_bytes!("../sounds/nothing.wav");
+struct VoiceBytes {
+    start: &'static [u8],
+    stop: &'static [u8],
+    nothing: &'static [u8],
+}
+
+const GLASS: VoiceBytes = VoiceBytes {
+    start: include_bytes!("../sounds/glass/start.wav"),
+    stop: include_bytes!("../sounds/glass/stop.wav"),
+    nothing: include_bytes!("../sounds/glass/nothing.wav"),
+};
+const FELT: VoiceBytes = VoiceBytes {
+    start: include_bytes!("../sounds/felt/start.wav"),
+    stop: include_bytes!("../sounds/felt/stop.wav"),
+    nothing: include_bytes!("../sounds/felt/nothing.wav"),
+};
+const HUM: VoiceBytes = VoiceBytes {
+    start: include_bytes!("../sounds/hum/start.wav"),
+    stop: include_bytes!("../sounds/hum/stop.wav"),
+    nothing: include_bytes!("../sounds/hum/nothing.wav"),
+};
+
+fn voice_bytes(voice: SoundVoice) -> &'static VoiceBytes {
+    match voice {
+        SoundVoice::Glass => &GLASS,
+        SoundVoice::Felt => &FELT,
+        SoundVoice::Hum => &HUM,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn start_bytes(voice: SoundVoice) -> &'static [u8] {
+    voice_bytes(voice).start
+}
 
 /// How long the output stays open after a sound, for what the device still
 /// holds.
@@ -71,15 +102,25 @@ pub(crate) fn samples_at(bytes: &[u8], rate: u32) -> Vec<f32> {
     (0..).map_while(|frame| clip.at(frame, rate)).collect()
 }
 
-fn clip(sound: Sound) -> Option<&'static Clip> {
-    static CLIPS: OnceLock<[Option<Clip>; 3]> = OnceLock::new();
-    let clips = CLIPS.get_or_init(|| [START, STOP, NOTHING].map(Clip::read));
-    clips[match sound {
+fn clip(voice: SoundVoice, sound: Sound) -> Option<&'static Clip> {
+    static CLIPS: OnceLock<[[Option<Clip>; 3]; 3]> = OnceLock::new();
+    let clips = CLIPS.get_or_init(|| {
+        [SoundVoice::Glass, SoundVoice::Felt, SoundVoice::Hum].map(|voice| {
+            let bytes = voice_bytes(voice);
+            [bytes.start, bytes.stop, bytes.nothing].map(Clip::read)
+        })
+    });
+    let voice_index = match voice {
+        SoundVoice::Glass => 0,
+        SoundVoice::Felt => 1,
+        SoundVoice::Hum => 2,
+    };
+    let sound_index = match sound {
         Sound::Start => 0,
         Sound::Stop => 1,
         Sound::Nothing => 2,
-    }]
-    .as_ref()
+    };
+    clips[voice_index][sound_index].as_ref()
 }
 
 /// The computer's default output.
@@ -91,8 +132,8 @@ pub struct SystemPlayer {
 }
 
 impl Player for SystemPlayer {
-    fn play(&self, sound: Sound) {
-        let Some(clip) = clip(sound) else {
+    fn play(&self, voice: SoundVoice, sound: Sound) {
+        let Some(clip) = clip(voice, sound) else {
             return;
         };
         let bluetooth = self.bluetooth.clone();
@@ -111,8 +152,8 @@ impl Player for SystemPlayer {
         }
     }
 
-    fn length(&self, sound: Sound) -> Duration {
-        clip(sound).map_or(Duration::ZERO, Clip::length)
+    fn length(&self, voice: SoundVoice, sound: Sound) -> Duration {
+        clip(voice, sound).map_or(Duration::ZERO, Clip::length)
     }
 
     fn over_bluetooth(&self) -> bool {
@@ -217,32 +258,45 @@ mod tests {
 
     #[test]
     fn every_sound_is_short_soft_and_starts_and_ends_in_silence() {
-        for sound in [Sound::Start, Sound::Stop, Sound::Nothing] {
-            let clip = clip(sound).expect("a mono WAV file");
-            assert!(clip.length() < Duration::from_millis(500), "{sound:?}");
-            let peak = clip.samples.iter().fold(0f32, |most, s| most.max(s.abs()));
-            assert!((0.03..0.3).contains(&peak), "{sound:?} peaks at {peak}");
-            assert!(
-                clip.samples[0].abs() < 0.002,
-                "{sound:?} starts with a click"
-            );
-            let last = clip.samples.last().unwrap().abs();
-            assert!(last < 0.002, "{sound:?} ends with a click");
+        for voice in SoundVoice::ALL {
+            for sound in [Sound::Start, Sound::Stop, Sound::Nothing] {
+                let clip = clip(voice, sound).expect("a mono WAV file");
+                assert!(
+                    clip.length() < Duration::from_millis(500),
+                    "{voice:?} {sound:?}"
+                );
+                let peak = clip.samples.iter().fold(0f32, |most, s| most.max(s.abs()));
+                assert!(
+                    (0.03..0.3).contains(&peak),
+                    "{voice:?} {sound:?} peaks at {peak}"
+                );
+                assert!(
+                    clip.samples[0].abs() < 0.002,
+                    "{voice:?} {sound:?} starts with a click"
+                );
+                let last = clip.samples.last().unwrap().abs();
+                assert!(last < 0.002, "{voice:?} {sound:?} ends with a click");
+            }
         }
+        assert_ne!(GLASS.start, FELT.start);
+        assert_ne!(GLASS.start, HUM.start);
+        assert_ne!(FELT.start, HUM.start);
     }
 
     #[test]
     fn a_sound_keeps_its_length_at_any_rate() {
-        let clip = clip(Sound::Start).unwrap();
-        for rate in [16_000u32, 44_100, 48_000, 96_000] {
-            let frames = (0..)
-                .take_while(|frame| clip.at(*frame, rate).is_some())
-                .count();
-            let seconds = frames as f64 / f64::from(rate);
-            assert!(
-                (seconds - clip.length().as_secs_f64()).abs() < 0.001,
-                "{rate}"
-            );
+        for voice in SoundVoice::ALL {
+            let clip = clip(voice, Sound::Start).unwrap();
+            for rate in [16_000u32, 44_100, 48_000, 96_000] {
+                let frames = (0..)
+                    .take_while(|frame| clip.at(*frame, rate).is_some())
+                    .count();
+                let seconds = frames as f64 / f64::from(rate);
+                assert!(
+                    (seconds - clip.length().as_secs_f64()).abs() < 0.001,
+                    "{voice:?} {rate}"
+                );
+            }
         }
     }
 }

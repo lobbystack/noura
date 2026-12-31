@@ -14,8 +14,10 @@ use plugin_sdk::{
 use serde_json::json;
 
 use crate::{
-    PAGE, cache, reason, set_done, state,
-    task::TASK,
+    PAGE, cache, reason,
+    repeat::Ask,
+    state,
+    task::{self, TASK},
     views::{self, Choice, Now},
 };
 
@@ -132,7 +134,7 @@ pub(crate) fn render() -> Vec<Node> {
         view.open_on_click(list);
         for &task in shown {
             let due = task.due.map(|due| views::due_label(due, &now));
-            let item = view.checkbox_item(list, &task.id, &task.title, due.as_deref(), false);
+            let item = view.checkbox_item(list, &task.row(), &task.title, due.as_deref(), false);
             if views::overdue(task, &now) {
                 view.warn(item, lang.pick("Overdue", "En retard", "Atrasada"));
             }
@@ -146,7 +148,9 @@ pub(crate) fn handle(event: Event) {
     let lang = locale::lang();
     match event {
         Event::Activated(target) if target.node == LIST => {
-            if let Err(error) = navigation::open_object(&target.item, Placement::Preview) {
+            if let Err(error) =
+                navigation::open_object(task::of_row(&target.item), Placement::Preview)
+            {
                 let why = reason(&error);
                 state().due_notice = Some(match lang {
                     Lang::En => format!("Couldn't open the task: {why}"),
@@ -178,10 +182,13 @@ pub(crate) fn handle(event: Event) {
             }
         }
         Event::Checked(check) if check.node == LIST => {
-            let Some(revision) = state().due_listed.get(&check.item).cloned() else {
+            let id = task::of_row(&check.item);
+            let Some(revision) = state().due_listed.get(id).cloned() else {
                 return;
             };
-            state().due_notice = set_done(&check.item, &revision, check.checked);
+            let status = if check.checked { "done" } else { "todo" };
+            let notice = crate::ask(&check.item, &revision, Ask::Status(status));
+            state().due_notice = notice;
         }
         _ => {}
     }

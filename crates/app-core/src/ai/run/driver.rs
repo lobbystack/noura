@@ -157,7 +157,8 @@ pub(crate) struct RunHooks {
 impl Ai {
     /// The tools a plain chat's run offers: Noura's core tools (`read`,
     /// `write`, `edit`, `ask`, plus `list`/`search` on mobile), `bash` and
-    /// `bash_poll` on desktop, and the web tools while web search works.
+    /// `bash_poll` on desktop, the web tools while web search works, and
+    /// the browser tools when Browser is turned on.
     pub(crate) fn plain_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         let mut tools = self.workspace_tools()?;
         tools.push(super::super::proposals::definition());
@@ -169,6 +170,10 @@ impl Ai {
         // The default Orb runs commands (ADR 0011).
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if self.default_orb_browser() {
+            tools.extend(super::super::browser::definitions());
+        }
         let has_bash = tools.iter().any(|tool| tool.name == "bash");
         if !has_bash && (!self.mcp.allowed_ids(None).is_empty() || self.any_plugin_tool(None)) {
             tools.extend(super::super::mcp::definitions());
@@ -1612,8 +1617,11 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing =
-                    copy::doing_in(&shown.name, &shown.arguments, plugin.as_ref(), ai.lang());
+                let doing = ai
+                    .browser_step(&run, &shown.name, &shown.arguments, false)
+                    .or_else(|| {
+                        copy::doing_in(&shown.name, &shown.arguments, plugin.as_ref(), ai.lang())
+                    });
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1678,13 +1686,17 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = copy::done_in(
-                    &shown.name,
-                    &shown.arguments,
-                    Some(&result),
-                    plugin.as_ref(),
-                    ai.lang(),
-                );
+                let done = ai
+                    .browser_step(&run, &shown.name, &shown.arguments, true)
+                    .or_else(|| {
+                        copy::done_in(
+                            &shown.name,
+                            &shown.arguments,
+                            Some(&result),
+                            plugin.as_ref(),
+                            ai.lang(),
+                        )
+                    });
                 if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
@@ -1920,6 +1932,16 @@ impl Ai {
                     }
                     _ => (None, String::new()),
                 },
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                tool if crate::ai::browser::is_browser_tool(tool) => {
+                    let source = serde_json::from_str::<Value>(content)
+                        .ok()
+                        .and_then(|value| {
+                            value.get("url").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .unwrap_or_else(|| tool.to_owned());
+                    (Some("browser".to_owned()), source)
+                }
                 "bash" | "bash_poll" => match gates::result_label(content) {
                     Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),
@@ -2830,9 +2852,11 @@ fn target_of(
 }
 
 /// Whether a call to `target` may send something outside the workspace:
-/// a web tool, or any plugin's tool.
+/// a web tool, a browser tool, or any plugin's tool.
 fn leaves_the_workspace(target: &Target) -> bool {
-    target.plugin != KERNEL_PLUGIN_ID || crate::ai::orbs::is_web_tool(&target.tool)
+    target.plugin != KERNEL_PLUGIN_ID
+        || crate::ai::orbs::is_web_tool(&target.tool)
+        || target.tool.starts_with("browser_")
 }
 
 fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {

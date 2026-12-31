@@ -50,7 +50,7 @@ These keys set up the workspace:
 
 | Key | Holds |
 |---|---|
-| `orb` | The Orb's `tools`, `reads`, `writes`, `network`, `approval`, `full_access`, `code`, `browser`, `memory` and `instructions`. `tools` defaults to `noura__*`, `code: true` offers `noura__run` and `browser: true` the `noura__browser_*` tools |
+| `orb` | The Orb's `tools`, `reads`, `writes`, `network`, `approval`, `full_access`, `code`, `browser`, `memory` and `instructions`. `tools` defaults to `*`, `code: true` offers `bash` and `browser: true` offers the `browser_*` tools |
 | `files` | Workspace files by path |
 | `skills` | Skills to turn on |
 | `plugins` | `tasks` or `projects` |

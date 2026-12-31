@@ -487,12 +487,14 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
         MdConfig {
             ext: "txt".into(),
             mac_keys: Some(mac_keys),
+            frontmatter: session.shows_whole_file(),
             ..MdConfig::default()
         }
     } else {
         MdConfig {
             toolbar: true,
             mac_keys: Some(mac_keys),
+            frontmatter: session.shows_whole_file(),
             ..MdConfig::default()
         }
     };
@@ -1081,6 +1083,7 @@ fn version(ui: &mut Ui, id: (&str, TabId), heading: &str, text: &str, height: f3
         .show(ui, |ui| {
             ui.add(
                 TextEdit::multiline(&mut &*text)
+                    .align(egui::Align2::LEFT_TOP)
                     .desired_width(f32::INFINITY)
                     .font(egui::TextStyle::Monospace),
             )

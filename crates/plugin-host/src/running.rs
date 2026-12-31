@@ -110,6 +110,7 @@ pub struct RunningPlugin {
     engine: Engine,
     epochs: Arc<EpochTicker>,
     limits: Limits,
+    start_deadline: Duration,
     grants: Grants,
     services: Services,
     slot: Mutex<Slot>,
@@ -122,12 +123,17 @@ pub struct RunningPlugin {
 }
 
 impl RunningPlugin {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal constructor taking the host's execution parameters"
+    )]
     pub(crate) fn new(
         manifest: PluginManifest,
         component: Component,
         engine: Engine,
         epochs: Arc<EpochTicker>,
         limits: Limits,
+        start_deadline: Duration,
         approved: &[Capability],
         services: Services,
     ) -> Self {
@@ -142,6 +148,7 @@ impl RunningPlugin {
             engine,
             epochs,
             limits,
+            start_deadline,
             grants,
             services,
             slot: Mutex::new(Slot::default()),
@@ -431,6 +438,25 @@ impl RunningPlugin {
         self.call(|instance| instance.change_entry(page, change))
     }
 
+    /// Every reminder this plugin schedules in `[from, to)`.
+    pub fn upcoming_reminders(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::Reminder>, PluginError> {
+        self.call(|instance| instance.upcoming_reminders(from, to))
+    }
+
+    /// Tell the plugin you clicked a reminder notification or one of its actions.
+    pub fn reminder_acted(
+        &self,
+        id: &str,
+        object: &str,
+        action: Option<&str>,
+    ) -> Result<(), PluginError> {
+        self.call(|instance| instance.reminder_acted(id, object, action))
+    }
+
     /// What the plugin's last failure was, for whoever wrote it.
     pub fn last_failure(&self) -> Option<String> {
         self.failures.lock().last.clone()
@@ -519,6 +545,7 @@ impl RunningPlugin {
                 &self.engine,
                 &self.epochs,
                 self.limits,
+                self.start_deadline,
                 Owner {
                     plugin: &self.manifest.id,
                     token: self.token,
@@ -537,16 +564,26 @@ impl RunningPlugin {
             },
         };
         instance.begin(chain);
+        let started = Instant::now();
         let result = call(instance);
-        if let Err(error) = &result
-            && error.is_failure()
-        {
-            // A store that trapped can't run again. Keep `slot.linked` so
-            // the next start reuses the pre-linked `InstancePre`.
-            slot.instance = None;
-            if record_failure {
-                self.failed(error);
+        let took = started.elapsed();
+        if let Err(error) = &result {
+            tracing::warn!(
+                plugin = %self.manifest.id,
+                ?took,
+                %error,
+                "plugin call failed"
+            );
+            if error.is_failure() {
+                // A store that trapped can't run again. Keep `slot.linked` so
+                // the next start reuses the pre-linked `InstancePre`.
+                slot.instance = None;
+                if record_failure {
+                    self.failed(error);
+                }
             }
+        } else if took >= Duration::from_millis(500) {
+            tracing::warn!(plugin = %self.manifest.id, ?took, "slow plugin call");
         }
         (result, false)
     }

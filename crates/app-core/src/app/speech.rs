@@ -11,7 +11,10 @@ use plugin_host::{KernelEvent, ShortcutEvent};
 
 use super::App;
 use crate::i18n::Lang;
-use crate::{AppError, GlobalShortcut, Key, KeyPress, MenuBarItems, Platform, Shortcut};
+use crate::{
+    AppError, DictationSound, GlobalShortcut, Key, KeyPress, MenuBarItems, Platform, Shortcut,
+    SoundVoice,
+};
 use crate::{plugins::PluginInput, speech_kernel::SpeechKernel};
 
 /// A model as Settings > Speech lists it.
@@ -254,6 +257,28 @@ impl App {
             .map_err(speech_error)?;
         kernel.models_changed();
         Ok(())
+    }
+
+    /// The dictation sound voice on this device, or `Off`.
+    pub fn dictation_sound(&self) -> DictationSound {
+        self.speech_kernel().speech.sound()
+    }
+
+    /// Save the dictation sound setting on this device and play a short
+    /// preview when picking a voice. Picking `Off` plays nothing.
+    pub fn set_dictation_sound(&mut self, sound: DictationSound) -> Result<(), AppError> {
+        let kernel = self.speech_kernel();
+        kernel.speech.set_sound(sound).map_err(speech_error)?;
+        kernel.changed();
+        if let Some(voice) = sound.voice() {
+            kernel.speech.preview_sound(voice);
+        }
+        Ok(())
+    }
+
+    /// Play a short preview of `voice`'s start sound while idle.
+    pub fn preview_dictation_sound(&self, voice: SoundVoice) {
+        self.speech_kernel().speech.preview_sound(voice);
     }
 
     /// The models for Settings > Speech, narrowed by `filter`, in their

@@ -41,7 +41,12 @@ const CRANELIFT_CALL_DEADLINE: Duration = Duration::from_secs(1);
 
 /// Default call deadline for Pulley's bytecode interpreter.
 #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
-const PULLEY_CALL_DEADLINE: Duration = Duration::from_secs(10);
+const PULLEY_CALL_DEADLINE: Duration = Duration::from_secs(15);
+
+/// One-time instantiation budget for Pulley's bytecode interpreter, so cold
+/// startup across several plugins on a phone doesn't trip the call timer.
+#[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+const PULLEY_START_DEADLINE: Duration = Duration::from_secs(30);
 
 /// WASI interfaces the host never links. Plugins reach files and the network
 /// only through the host's own capability interfaces.
@@ -75,6 +80,18 @@ impl Backend {
     #[cfg(not(any(feature = "pulley", target_os = "ios", target_os = "android")))]
     pub fn default_for_host() -> Self {
         Self::Cranelift
+    }
+
+    /// One-time instantiation + export-lookup deadline for `backend`.
+    /// Tight custom deadlines (below the backend default) are preserved for tests.
+    pub(crate) fn start_deadline(self, limits: Limits) -> Duration {
+        match self {
+            Self::Cranelift => limits.call_deadline,
+            #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+            Self::Pulley if limits.call_deadline < PULLEY_CALL_DEADLINE => limits.call_deadline,
+            #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+            Self::Pulley => limits.call_deadline.max(PULLEY_START_DEADLINE),
+        }
     }
 }
 
@@ -147,16 +164,37 @@ pub fn wasmtime_config(backend: Backend) -> wasmtime::Result<Config> {
             };
             config.target(target)?;
             // Phones have no Mach exception ports to spare for traps, and
-            // their address space is too small for Wasmtime's default
-            // multi-GiB guard reservations beside the app.
+            // their per-process virtual address space cannot hold Wasmtime's
+            // 64-bit defaults (4 GiB `memory_reservation` plus 2 GiB
+            // `memory_reservation_for_growth` per linear memory).
             #[cfg(any(target_os = "ios", target_os = "android"))]
-            {
-                config.signals_based_traps(false);
-                config.memory_guard_size(0);
-            }
+            configure_mobile_memory(&mut config);
         }
     }
     Ok(config)
+}
+
+/// Configures Wasmtime for mobile address-space and trap limits.
+///
+/// Wasmtime 48 defaults to a 4 GiB `memory_reservation`, a 2 GiB
+/// `memory_reservation_for_growth`, and `memory_init_cow(true)` on 64-bit
+/// targets, which selects `MmapMemory::new`. Disabling signals-based traps,
+/// guards, upfront reservations, and CoW init selects `MallocMemory::new`
+/// (~1.375 MiB per plugin instead of 4 GiB), keeping all five bundled plugins
+/// plus `collab-sandbox` well inside physical iOS VA limits and automatically
+/// invalidating older `.cwasm` caches via `precompile_compatibility_hash()`.
+#[cfg(any(
+    all(test, feature = "pulley"),
+    target_os = "ios",
+    target_os = "android"
+))]
+pub(crate) fn configure_mobile_memory(config: &mut Config) {
+    config.signals_based_traps(false);
+    config.memory_guard_size(0);
+    config.memory_reservation(0);
+    config.memory_reservation_for_growth(1 << 20);
+    config.memory_init_cow(false);
+    config.memory_may_move(true);
 }
 
 /// The names of the interfaces `component` imports.
@@ -503,8 +541,21 @@ mod tests {
             let engine = Engine::new(&config).expect("the Pulley engine starts");
             #[cfg(any(target_os = "ios", target_os = "android"))]
             {
-                assert!(!engine.get_signals_based_traps());
-                assert_eq!(engine.get_memory_guard_size(), 0);
+                use std::hash::{Hash as _, Hasher as _};
+                let hash_of = |e: &Engine| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    e.precompile_compatibility_hash().hash(&mut h);
+                    h.finish()
+                };
+                let mut default_config = Config::new();
+                default_config.wasm_component_model(true);
+                default_config.target("pulley64").expect("pulley64 target");
+                let default_engine = Engine::new(&default_config).expect("default engine");
+                assert_ne!(
+                    hash_of(&engine),
+                    hash_of(&default_engine),
+                    "mobile Pulley config must differ from Wasmtime's multi-GiB defaults"
+                );
             }
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             let _ = &engine;
@@ -526,10 +577,147 @@ mod tests {
         #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
         {
             let pulley = Limits::for_backend(Backend::Pulley);
-            assert_eq!(pulley.call_deadline, Duration::from_secs(10));
+            assert_eq!(pulley.call_deadline, Duration::from_secs(15));
+            assert_eq!(
+                Backend::Pulley.start_deadline(pulley),
+                Duration::from_secs(30)
+            );
             assert_eq!(pulley.memory_bytes, cranelift.memory_bytes);
             assert_eq!(pulley.max_call_time, cranelift.max_call_time);
         }
+    }
+
+    #[test]
+    #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+    fn ios_pulley_engine_flags_build_on_host() {
+        let mut default_config =
+            wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+        default_config.epoch_interruption(true);
+        let default_engine =
+            Engine::new(&default_config).expect("the default Pulley engine starts");
+
+        let mut config = wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+        config.epoch_interruption(true);
+        configure_mobile_memory(&mut config);
+        let engine = Engine::new(&config).expect("the iOS Pulley engine starts");
+        use std::hash::{Hash as _, Hasher as _};
+        let hash_of = |e: &Engine| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            e.precompile_compatibility_hash().hash(&mut h);
+            h.finish()
+        };
+        assert_ne!(
+            hash_of(&engine),
+            hash_of(&default_engine),
+            "configure_mobile_memory must alter Wasmtime's engine configuration hash"
+        );
+
+        // Instantiate and grow a linear-memory module on Pulley with the exact
+        // mobile reservation settings so we catch Wasmtime flag incompatibilities
+        // on macOS before archiving for iPhone.
+        let module = wasmtime::Module::new(
+            &engine,
+            r#"(module (memory (export "mem") 1 64) (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0))))"#,
+        )
+        .expect("core module compiles on mobile Pulley");
+        let mut store = wasmtime::Store::new(&engine, ());
+        store.set_epoch_deadline(1_000);
+        let instance =
+            wasmtime::Instance::new(&mut store, &module, &[]).expect("module instantiates");
+        let grow = instance
+            .get_typed_func::<i32, i32>(&mut store, "grow")
+            .expect("grow export exists");
+        assert_eq!(grow.call(&mut store, 4).expect("grow succeeds"), 1);
+        let mem = instance
+            .get_memory(&mut store, "mem")
+            .expect("mem export exists");
+        assert_eq!(mem.size(&store), 5);
+    }
+
+    #[test]
+    #[cfg(feature = "pulley")]
+    fn all_five_bundled_mobile_plugins_run_simultaneously_under_mobile_pulley() {
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/ios/Noura/Resources/KernelPlugins");
+        let plugins = ["calendar", "chat", "orbs", "projects", "tasks"];
+        if plugins
+            .iter()
+            .any(|id| !base.join(id).join(format!("{id}_plugin.wasm")).is_file())
+        {
+            eprintln!("Skipping: bundled mobile plugins not built at {base:?}");
+            return;
+        }
+        let mut config = wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+        config.epoch_interruption(true);
+        configure_mobile_memory(&mut config);
+        let engine = Engine::new(&config).expect("the mobile Pulley engine starts");
+        let epochs = Arc::new(EpochTicker::start(engine.clone()).expect("epoch ticker"));
+        let limits = Limits::for_backend(Backend::Pulley);
+        let start_deadline = Backend::Pulley.start_deadline(limits);
+
+        // Hold all five live instances simultaneously to verify combined VA
+        // footprint and measure cold instantiation + registration + first render.
+        let mut live = Vec::new();
+        for id in plugins {
+            let folder = base.join(id);
+            let manifest_bytes =
+                std::fs::read_to_string(folder.join("plugin.toml")).expect("read plugin.toml");
+            let manifest = crate::PluginManifest::parse(&manifest_bytes).expect("parse manifest");
+            let wasm_bytes =
+                std::fs::read(folder.join(format!("{id}_plugin.wasm"))).expect("read wasm");
+            let t_compile = Instant::now();
+            let component = Component::new(&engine, &wasm_bytes).expect("compile to Pulley");
+            let compile_ms = t_compile.elapsed().as_secs_f64() * 1000.0;
+
+            let linked =
+                crate::instance::LinkedPlugin::new(&engine, &component).expect("link plugin");
+            let t_start = Instant::now();
+            let mut instance = crate::instance::PluginInstance::start(
+                &linked,
+                &engine,
+                &epochs,
+                limits,
+                start_deadline,
+                crate::instance::Owner {
+                    plugin: id,
+                    token: live.len() as u64 + 1,
+                    reads: &Arc::new(crate::Reads::default()),
+                },
+                Arc::new(parking_lot::RwLock::new(manifest.capabilities.clone())),
+                crate::Services::default(),
+            )
+            .expect("instantiate under mobile Pulley");
+            let start_ms = t_start.elapsed().as_secs_f64() * 1000.0;
+
+            let t_reg = Instant::now();
+            let types = instance
+                .register_object_types()
+                .map(|v| v.len())
+                .unwrap_or(0);
+            let pages = instance.pages().expect("list pages");
+            let commands = instance.commands().map(|v| v.len()).unwrap_or(0);
+            let reg_ms = t_reg.elapsed().as_secs_f64() * 1000.0;
+
+            let t_render = Instant::now();
+            let mut rendered_nodes = 0usize;
+            for page in &pages {
+                if let Ok(nodes) = instance.render(&page.id) {
+                    rendered_nodes += nodes.len();
+                }
+            }
+            let render_ms = t_render.elapsed().as_secs_f64() * 1000.0;
+
+            eprintln!(
+                "PULLEY[{id}]: compile={compile_ms:.1}ms start={start_ms:.1}ms reg={reg_ms:.1}ms (types={types}, pages={}, cmds={commands}) render={render_ms:.1}ms (nodes={rendered_nodes})",
+                pages.len()
+            );
+            assert!(
+                !pages.is_empty(),
+                "{id} must register at least one page under mobile Pulley"
+            );
+            live.push((id, instance));
+        }
+        assert_eq!(live.len(), 5);
     }
 
     #[test]

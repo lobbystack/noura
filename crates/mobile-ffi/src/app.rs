@@ -26,7 +26,7 @@ use serde_json::Value;
 use crate::{
     notifier::{self, ListenerRegistry},
     snapshot::{self, TabMap},
-    system::MobileSystem,
+    system::{MobileNotifier, MobileSystem},
     types::*,
 };
 
@@ -85,6 +85,8 @@ pub struct MobileApp {
     inner: Mutex<Inner>,
     config: MobileConfig,
     platform: Arc<dyn PlatformBridge>,
+    device_name: Arc<std::sync::RwLock<Option<String>>>,
+    notifier: Arc<MobileNotifier>,
     account: Arc<LiveAccount>,
     listeners: Arc<ListenerRegistry>,
     next_listener: AtomicU64,
@@ -224,7 +226,14 @@ impl MobileApp {
         if config.tablet {
             app_core::copy::name_tablet();
         }
-        let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
+        let device_name = Arc::new(std::sync::RwLock::new(config.device_name.clone()));
+        let notifications = Arc::new(MobileNotifier::new());
+        let system = Arc::new(MobileSystem::new(
+            config.clone(),
+            platform.clone(),
+            device_name.clone(),
+            notifications.clone(),
+        ));
         let app = App::launch_with(&app_data, system);
         let mut app = app;
         app.set_executor_role(app_core::ExecutorRole::ClientOnly);
@@ -234,7 +243,18 @@ impl MobileApp {
             browser.open_auth_url(url.to_owned(), AUTH_CALLBACK_SCHEME.to_owned());
             Ok(())
         });
-        let account = Arc::new(LiveAccount::start(app_data.clone(), secrets, open_browser));
+        let name_reader = device_name.clone();
+        let account = Arc::new(LiveAccount::start_with_device_name(
+            app_data.clone(),
+            secrets,
+            open_browser,
+            Arc::new(move || {
+                name_reader
+                    .read()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clone()
+            }),
+        ));
         app.set_account_backend(account.clone());
         app.set_folder_sync_backend(account.clone());
         app.set_share_backend(account.clone());
@@ -249,10 +269,44 @@ impl MobileApp {
             }),
             config,
             platform,
+            device_name,
+            notifier: notifications,
             account,
             listeners,
             next_listener: AtomicU64::new(1),
         }))
+    }
+
+    /// Attach the native local-notification bridge so plugin reminders can
+    /// schedule through `UNUserNotificationCenter`.
+    pub fn set_notification_bridge(&self, bridge: Arc<dyn NotificationBridge>) {
+        self.notifier.set_bridge(bridge);
+    }
+
+    /// Forward a notification tap or action button (`Done`, `Snooze`) from
+    /// Swift into the kernel reminder scheduler.
+    pub fn notification_acted(&self, key: String, action: Option<String>) {
+        self.notifier.acted(key, action);
+    }
+
+    /// Update this device's operating-system name (for example, after
+    /// returning to the foreground) and wake sync when it changes.
+    pub fn update_device_name(&self, name: Option<String>) {
+        let changed = {
+            let mut slot = self
+                .device_name
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
+            if *slot == name {
+                false
+            } else {
+                *slot = name;
+                true
+            }
+        };
+        if changed {
+            self.account.wake();
+        }
     }
 
     /// Register a listener for coalesced change wakeups. Returns the
@@ -3133,6 +3187,7 @@ fn core_account_action(
         AccountAction::ConfirmRemove => Core::ConfirmRemove,
         AccountAction::CancelRemove => Core::CancelRemove,
         AccountAction::EndSessions { device } => Core::EndSessions(parse_id(&device)?),
+        AccountAction::RenameDevice { name } => Core::RenameDevice(name),
         AccountAction::DismissKit => Core::DismissKit,
         AccountAction::ExportKit { path } => Core::ExportKit(PathBuf::from(path)),
         AccountAction::ConfirmExportKit => Core::ConfirmExportKit,
@@ -3668,6 +3723,7 @@ mod tests {
                 locale: Some("en-US".to_owned()),
                 time_zone: Some("America/Toronto".to_owned()),
                 tablet: false,
+                device_name: None,
             },
             Arc::new(NoopBridge),
         )

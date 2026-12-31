@@ -1,7 +1,8 @@
 //! Seam 1: moving an entry of the Calendar page, as a drag or the keyboard
 //! does. The event's file takes the new time and Undo puts the old one
 //! back; one that changed or went away since you saw it stays as it is; and
-//! what Calendar can't write, and an event that repeats, can't move.
+//! what Calendar can't write can't move. `calendar_repeats` moves the dates
+//! of events that repeat.
 
 use crate::support;
 use app_core::{App, EntryMove, OpenAs, PluginPlace, Span, ViewKind};
@@ -413,16 +414,12 @@ fn parsed(path: &str, bytes: &[u8]) -> workspace_format::WorkspaceObject {
     }
 }
 
-/// An event that repeats stays put and its file keeps every byte, and so do
-/// one whose ID two files share, a task and a meeting.
+/// An event whose rule Noura can't follow stays put and its file keeps every
+/// byte, and so do one whose ID two files share, a task and a meeting.
 #[test]
-fn an_event_that_repeats_and_what_calendar_cant_write_stay_put() {
+fn what_calendar_cant_write_stays_put() {
     let times = "start: 2026-10-21T22:00:00Z\nend: 2026-10-21T23:00:00Z\n";
-    let repeats = event(
-        "1b",
-        &format!("repeat:   FREQ=WEEKLY;BYDAY=WE\n{times}"),
-        "",
-    );
+    let repeats = event("1b", &format!("repeat:   FREQ=HOURLY\n{times}"), "");
     let fixture = workspace(&[
         (DINNER, &dinner()),
         ("Events/Rowing.md", &repeats),

@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% block lang %}{{ lang }}{% endblock %}
 {% block scripts %}{% endblock %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
 <h1>{{ heading }}</h1>
 <p>{{ text }}</p>
+<div class="page-lang">
+{% include "lang_switcher.html" %}</div>
 {% endblock %}

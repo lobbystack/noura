@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM device_name_envelopes WHERE account = $1 AND (device = $2 OR recipient = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ec58bc5a446474f92ee51d66eb44bafdc74329eab52c82aea5e37e78de6cc73"
+}

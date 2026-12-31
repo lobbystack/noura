@@ -70,6 +70,7 @@ mod history;
 pub(crate) mod home;
 mod images;
 mod key_check;
+mod local_models;
 pub(crate) mod location;
 pub(crate) mod mcp;
 mod mentions;
@@ -103,6 +104,7 @@ mod yours;
 pub use catalog::{AiCatalogEffort, AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
 pub use key_check::{AiKeyTry, AiKeyTryState};
+pub use local_models::{LmStudioModelsState, LmStudioModelsStatus};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
 pub use location::{
@@ -825,6 +827,8 @@ pub(crate) struct Ai {
     chatgpt: Mutex<chatgpt::Flow>,
     /// The key you saved last, while its provider is asked about it.
     key_tries: Mutex<key_check::KeyTries>,
+    /// Models discovered from local servers such as LM Studio.
+    local_models: Mutex<local_models::LocalModels>,
     /// Says this device's ID in the open workspace's sync, which run
     /// records name as their executor, or none while it doesn't sync.
     executor: Mutex<Option<Executor>>,
@@ -924,28 +928,28 @@ pub(crate) struct Ai {
 /// How long a quit waits for its last signals to go out.
 const KILL_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
+impl Ai {
+    /// Stop the Orbs, lease, turn and expiry threads and wait for them, so
+    /// none holds the workspace's index or upgrades the session past drop.
+    pub(crate) fn finish_background(&self) {
+        let current = std::thread::current().id();
+        self.orb_signal.stop();
+        let mut threads = std::mem::take(&mut *lock(&self.expiries));
+        threads.extend(std::mem::take(&mut *lock(&self.orb_runner)));
+        for thread in threads {
+            if thread.thread().id() != current {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
 impl Drop for Ai {
     /// Wait for the expiry threads, so the workspace's index is free once
     /// the service goes. On an expiry thread itself, as when its wake
     /// outlived the session, leave that thread to finish.
     fn drop(&mut self) {
-        let current = std::thread::current().id();
-        self.orb_signal.stop();
-        let mut expiries = std::mem::take(
-            self.expiries
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        expiries.extend(std::mem::take(
-            self.orb_runner
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        ));
-        for thread in expiries {
-            if thread.thread().id() != current {
-                let _ = thread.join();
-            }
-        }
+        self.finish_background();
         self.mcp.shutdown();
     }
 }
@@ -1068,6 +1072,7 @@ impl Ai {
             chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             key_tries: Mutex::default(),
+            local_models: Mutex::default(),
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
             leases: Mutex::new(run::lease::Leases::default()),
@@ -1299,6 +1304,7 @@ impl Ai {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn set_client(&self, client: Arc<dyn AiStreamer>) {
         *lock(&self.client) = client;
+        self.reset_discovered_refresh();
     }
 
     pub(crate) fn version(&self) -> u64 {
@@ -1529,16 +1535,22 @@ impl Ai {
         let Some(provider) = providers.iter().find(|provider| provider.id == id) else {
             return Vec::new();
         };
-        models::offered(&self.model_list(), provider, self.system.now())
-            .into_iter()
-            .map(|model| AiProviderModel {
-                enabled: model.shown,
-                default: model.id == provider.model,
-                id: model.id,
-                name: model.name,
-                context_window: model.context_window,
-            })
-            .collect()
+        let discovered = self.discovered_models_for(id);
+        models::offered_with_discovered(
+            &self.model_list(),
+            provider,
+            &discovered,
+            self.system.now(),
+        )
+        .into_iter()
+        .map(|model| AiProviderModel {
+            enabled: model.shown,
+            default: model.id == provider.model,
+            id: model.id,
+            name: model.name,
+            context_window: model.context_window,
+        })
+        .collect()
     }
 
     /// Show or hide the model `model` of the provider `id` in the plugins'
@@ -1571,7 +1583,13 @@ impl Ai {
                 "That provider isn't set up anymore.",
             ));
         };
-        let offered = models::offered(&self.model_list(), &provider, self.system.now());
+        let discovered = self.discovered_models_for(id);
+        let offered = models::offered_with_discovered(
+            &self.model_list(),
+            &provider,
+            &discovered,
+            self.system.now(),
+        );
         if ids
             .iter()
             .any(|model| !offered.iter().any(|offered| offered.id == *model))
@@ -1654,9 +1672,10 @@ impl Ai {
         let hidden_models = chosen(input.hidden_models, |saved| &saved.hidden_models);
         let mut shown_models = chosen(input.shown_models, |saved| &saved.shown_models);
         shown_models.retain(|id| !hidden_models.contains(id));
+        let kind = input.kind.trim().to_owned();
         let provider = AiProviderConfig {
             id: id.clone(),
-            kind: input.kind.trim().to_owned(),
+            kind: kind.clone(),
             display_name: if name.is_empty() { id.clone() } else { name },
             model,
             endpoint,
@@ -1673,6 +1692,14 @@ impl Ai {
                 .set_credential(&id, key.trim())
                 .map_err(settings_error)?;
         }
+        if kind == local_core::LM_STUDIO_KIND
+            && let Some(saved) = store
+                .list_providers()
+                .ok()
+                .and_then(|providers| providers.into_iter().find(|provider| provider.id == id))
+        {
+            self.seed_discovered_from_probe(&id, saved.endpoint.as_deref());
+        }
         self.changed();
         Ok(id)
     }
@@ -1683,6 +1710,7 @@ impl Ai {
     pub(crate) fn remove_provider(&self, id: &str) -> Result<(), AppError> {
         let store = self.store()?;
         store.remove_provider(id).map_err(settings_error)?;
+        self.forget_discovered(id);
         if store
             .list_providers()
             .is_ok_and(|providers| providers.is_empty())
@@ -1724,6 +1752,29 @@ impl Ai {
     /// this device. Off by default.
     pub(crate) fn default_orb_full_access(&self) -> bool {
         lock(&self.default_orb).current().full_access()
+    }
+
+    /// Whether the default Orb, which runs plain chats, offers browser tools
+    /// on this device. Off by default.
+    pub(crate) fn default_orb_browser(&self) -> bool {
+        lock(&self.default_orb).current().browser()
+    }
+
+    /// Turn browser tools on or off for the default Orb on this device.
+    pub(crate) fn set_default_orb_browser(&self, on: bool) -> Result<(), AppError> {
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.set_browser(on);
+        settings.save(next).map_err(|error| {
+            tracing::warn!(%error, "the AI chat browser setting wasn't saved");
+            AppError::new(
+                "ai_settings_unsaved",
+                "Noura couldn't save this setting. Try again.",
+            )
+        })?;
+        drop(settings);
+        self.changed();
+        Ok(())
     }
 
     fn weak_self(&self) -> std::sync::Weak<Self> {
@@ -3587,9 +3638,11 @@ impl Ai {
             .into_iter()
             .filter(|provider| provider.enabled)
             .collect();
-        Ok(models::models(
+        let discovered = self.all_discovered_models();
+        Ok(models::models_with_discovered(
             &self.model_list(),
             &providers,
+            &discovered,
             &self.used_models(),
             self.system.now(),
         ))

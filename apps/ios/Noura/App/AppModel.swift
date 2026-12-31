@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -408,6 +409,8 @@ final class AppModel {
         publishWidgetSnapshot()
     }
 
+    var diagnosticLogURL: URL? { store.diagnosticLogURL }
+
     /// Refreshes workspace content without re-reading the workspace list.
     func refreshContent() async {
         let inbox = await store.inbox()
@@ -416,6 +419,7 @@ final class AppModel {
         let sync = await store.syncStatus()
         let account = await store.accountState()
         let syncState = await store.syncState()
+        let plugins = await store.plugins()
         let pluginPages = await store.pluginPages()
         let pluginSettingsPages = await store.pluginSettingsPages()
         let pluginInboxSections = await store.pluginInboxSections()
@@ -435,6 +439,7 @@ final class AppModel {
         self.syncStatus = sync
         self.account = account
         self.sync = syncState
+        self.plugins = plugins
         self.pluginPages = pluginPages
         self.pluginSettingsPages = pluginSettingsPages
         self.pluginInboxSections = pluginInboxSections
@@ -1167,11 +1172,17 @@ final class AppModel {
         await refreshContent()
     }
 
+    func handleNotificationAction(key: String, action: String?) async {
+        await store.notificationActed(key: key, action: action)
+        await refreshContent()
+    }
+
     /// Runs on return to the foreground and from `BGAppRefreshTask`: ingest
-    /// staged captures, flush notes, reconcile external files, and let sync run
-    /// a round now.
+    /// staged captures, flush notes, reconcile external files, update this
+    /// device's OS name, and let sync run a round now.
     func backgroundRefresh() async {
         await ingestSharedInboxAndReconcile(triggerRefresh: false)
+        await store.updateDeviceName(UIDevice.current.name)
         await store.backgroundRefresh()
         await refreshAccountAndSync()
         await refreshContent()

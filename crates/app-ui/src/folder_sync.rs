@@ -5,12 +5,16 @@
 
 use app_core::App;
 use app_core::account::AccountPhase;
-use app_core::folder_sync::{BranchEntry, FolderSyncAction, FolderSyncPhase, HeldEntry, Standing};
+use app_core::folder_sync::{
+    BranchEntry, FolderSyncAction, FolderSyncPhase, HeldEntry, Standing, SyncProgress,
+};
 use app_core::i18n::Lang;
-use egui::{Ui, UiBuilder, accesskit::Role};
+use egui::{Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, vec2};
 
-use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button, section_card};
-use crate::theme::{Palette, SPACE_8, SPACE_16, SPACE_24, margin};
+use crate::common::{
+    Btn, NodeBounds, Size, Variant, description, paint_spinner_every, primary_button, section_card,
+};
+use crate::theme::{ICON_SMALL, Palette, SPACE_4, SPACE_8, SPACE_16, SPACE_24, margin};
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -40,7 +44,7 @@ fn alert(ui: &mut Ui, text: &str) {
 /// and the button that chooses it at the row's end. Returns whether you
 /// pressed it.
 fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
-    let name = lang.message(&branch.name);
+    let name = branch.name_in(lang);
     let label = lang.message(&branch.label);
     let text = if branch.deletes {
         lang.pick("Delete", "Supprimer", "Eliminar")
@@ -166,6 +170,34 @@ fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     clicked
 }
 
+/// Compact spinner throttled to ~20 FPS so indeterminate sync states don't
+/// re-render the window behind Settings at full display refresh rate.
+fn throttled_spinner(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
+    let color = Palette::of(ui.ctx()).muted_foreground;
+    paint_spinner_every(ui, rect, color, std::time::Duration::from_millis(50));
+}
+
+/// A thin full-width bar filled as far as the current sync burst came.
+fn sync_progress_bar(ui: &mut Ui, fraction: f32, label: &str) {
+    let palette = Palette::of(ui.ctx());
+    let share = fraction.clamp(0.0, 1.0);
+    let (bar, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), SPACE_4), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, label));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_numeric_value(f64::from(share * 100.0).round());
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(100.0);
+    });
+    let radius = SPACE_4 / 2.0;
+    ui.painter().rect_filled(bar, radius, palette.border);
+    let filled = egui::Rect::from_min_size(bar.min, vec2(bar.width() * share, bar.height()));
+    if filled.width() > 0.0 {
+        ui.painter().rect_filled(filled, radius, palette.primary);
+    }
+}
+
 /// Draws the Sync section.
 pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let lang = app.lang();
@@ -191,7 +223,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     if screen.busy {
         ui.horizontal(|ui| {
-            ui.spinner();
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            throttled_spinner(ui);
             description(
                 ui,
                 if screen.deleting_synced_copy {
@@ -653,10 +686,22 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         );
                     }
                     Standing::Syncing => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(line);
-                        });
+                        let fraction = screen.progress.as_ref().and_then(SyncProgress::fraction);
+                        if let Some(fraction) = fraction {
+                            ui.label(&line);
+                            sync_progress_bar(ui, fraction, &line);
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_8;
+                                throttled_spinner(ui);
+                                ui.label(&line);
+                            });
+                        }
+                        if let Some(detail) =
+                            screen.progress.as_ref().and_then(|p| p.detail_in(lang))
+                        {
+                            description(ui, &detail);
+                        }
                     }
                     Standing::Paused | Standing::Waiting | Standing::UpToDate => {
                         ui.label(line);

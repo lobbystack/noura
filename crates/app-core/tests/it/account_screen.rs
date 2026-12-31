@@ -66,9 +66,14 @@ fn the_account_screens_sign_in_export_a_kit_and_sign_out() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn {
+        user_code,
+        verification_uri,
+    } = screen.phase
+    else {
         unreachable!()
     };
+    assert_eq!(verification_uri, format!("{}/device", server.base));
     assert_eq!(
         *opened.lock().unwrap(),
         vec![format!("{}/device", server.base)]
@@ -205,7 +210,7 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -361,7 +366,7 @@ fn a_lost_session_offers_to_try_again_and_signing_in_keeps_the_device() {
         let screen = wait_for(account, "the sign-in code", |s| {
             matches!(s.phase, AccountPhase::SigningIn { .. })
         });
-        let AccountPhase::SigningIn { user_code } = screen.phase else {
+        let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
             unreachable!()
         };
         runtime
@@ -464,7 +469,7 @@ fn a_forged_device_removed_answer_keeps_the_account() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -581,7 +586,7 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The backend keeps answering while the code waits.
@@ -623,13 +628,7 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
         "{review:?}"
     );
     assert_eq!(review.devices.len(), 1);
-    assert_eq!(
-        review.devices[0].1,
-        format!(
-            "Device {}",
-            app_core::account::short_id(&laptop.credentials.card().device)
-        )
-    );
+    assert_eq!(review.devices[0].1, "Device");
 
     account.act(AccountAction::ConfirmRecovery);
     let screen = wait_for(
@@ -719,7 +718,7 @@ fn a_sign_in_outlasts_an_unreachable_server_and_a_failed_approval_leaves_the_scr
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // A gateway that answers outside the protocol.
@@ -808,7 +807,7 @@ fn an_approval_that_expires_ends_and_the_next_request_can_be_approved() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -883,7 +882,7 @@ fn a_waiting_pull_doesnt_hold_up_what_you_do() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -972,7 +971,7 @@ fn a_kit_the_server_lost_offers_reset_devices() {
         let screen = wait_for(account, "the sign-in code", |s| {
             matches!(s.phase, AccountPhase::SigningIn { .. })
         });
-        let AccountPhase::SigningIn { user_code } = screen.phase else {
+        let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
             unreachable!()
         };
         runtime
@@ -1029,7 +1028,7 @@ fn reset_devices_starts_a_new_chain_from_the_emailed_code() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     assert!(
@@ -1296,7 +1295,7 @@ fn the_app_turns_a_folder_on_after_the_server_lost_its_secret() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     assert!(
@@ -1586,6 +1585,77 @@ fn a_stopped_workspace_stays_out_of_the_account_backend() {
     drop(runtime);
 }
 
+/// A server restore landing mid-`open_workspace` (after `own_chain` read the
+/// old generation and before `policy_changes` reads the new one) reports
+/// `sync_restore_generation` instead of judging a member's shortened chain
+/// as `sync_account_forked` (§14).
+#[test]
+fn a_restore_mid_policy_verification_records_no_fork_refusal() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(async { pair_of_accounts_on(Server::start().await).await });
+    let workspace = pair.sync_a.workspace();
+    let member = pair.desktop.credentials.account;
+    let copy = runtime.block_on(pair.server.backup("before.sqlite3"));
+    let _third = runtime.block_on(sync_support::approve(
+        &pair.server,
+        &mut pair.desktop,
+        &mut [],
+    ));
+    let genesis = pair.desktop.credentials.reference_head.genesis;
+    runtime
+        .block_on(pair.service.follow_account(member, genesis))
+        .expect("the owner keeps the head");
+    let restored = runtime.block_on(pair.server.put_back(&copy, true));
+
+    // Hold the initial `own_chain` request so it still completes against the
+    // pre-restore server while the very next request (`policy_changes`) hits
+    // the restored server with the higher restore generation.
+    let (arrived, release) = pair.proxy.hold("/accounts/chains");
+    let result = runtime.block_on(async {
+        let switch = async {
+            arrived.notified().await;
+            pair.proxy.retarget(&restored.base);
+            release.notify_one();
+        };
+        let (result, ()) = tokio::join!(pair.service.open_workspace(workspace), switch);
+        result
+    });
+    let outcome = result.map(|_| ());
+    assert!(
+        matches!(
+            outcome,
+            Err(app_core::sync::SyncError::Check("sync_restore_generation"))
+        ),
+        "expected sync_restore_generation, got {outcome:?}"
+    );
+    assert_eq!(
+        pair.service.kept_heads().stopped([member]),
+        None,
+        "a restore mid-verification must not record a lasting refusal"
+    );
+    // Even once the client already knows the newer restore generation,
+    // opening the held workspace must still report sync_restore_generation
+    // rather than recording sync_account_forked.
+    let again = runtime
+        .block_on(pair.service.open_workspace(workspace))
+        .map(|_| ());
+    assert!(
+        matches!(
+            again,
+            Err(app_core::sync::SyncError::Check("sync_restore_generation"))
+        ),
+        "expected sync_restore_generation on held workspace, got {again:?}"
+    );
+    assert_eq!(
+        pair.service.kept_heads().stopped([member]),
+        None,
+        "a held workspace must never record a lasting refusal"
+    );
+    drop(restored);
+    drop(pair);
+    drop(runtime);
+}
+
 /// A computer on the retired chain (§7 step 3): the next read shows that
 /// the account's devices were reset with the new fingerprint, it signs in
 /// as a new device, the reset device approves it, and it signs in again
@@ -1616,7 +1686,7 @@ fn a_retired_computer_comes_back_through_the_new_chain() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     runtime
@@ -1732,7 +1802,7 @@ fn a_lost_answer_while_a_reset_sets_up_its_device_keeps_the_reset() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The server takes the card and sends the code, and each answer is
@@ -1795,7 +1865,7 @@ fn signing_in(proxy: &Proxy) -> (LiveAccount, String, tempfile::TempDir) {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     (account, user_code, app_data)
@@ -1931,7 +2001,7 @@ fn a_recovery_that_loses_answers_still_shows_its_review() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     let enrolled = Arc::new(AtomicBool::new(false));
@@ -1986,7 +2056,7 @@ fn the_account_backend_sets_up_sync_again_after_a_reset() {
     let screen = wait_for(&account, "the sign-in code", |s| {
         matches!(s.phase, AccountPhase::SigningIn { .. })
     });
-    let AccountPhase::SigningIn { user_code } = screen.phase else {
+    let AccountPhase::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     // The account's periodic refresh leaves the reset's screens alone.
@@ -2776,6 +2846,7 @@ fn over_plan_with_a_change() -> (tokio::runtime::Runtime, LiveAccount, OwnerApp)
         true,
     ));
     app.a.write("Later.md", b"# Later\n");
+    crate::sync_following::heard(&app.a, &["Later.md"]);
     wait_for_folder(&account, "the change waiting over plan", |s| {
         s.over_plan.is_some() && s.pending > 0
     });
@@ -2905,6 +2976,7 @@ fn the_account_rebuilds_rolled_back_kept_heads_and_syncs_on() {
     let (account, app) = owner_app_at(pair, &base);
     wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);
     app.a.write("After.md", b"# After the rollback\n");
+    crate::sync_following::heard(&app.a, &["After.md"]);
     let mut sync_b = app.sync_b;
     let mut desktop = app.desktop;
     let deadline = Instant::now() + Duration::from_secs(60);

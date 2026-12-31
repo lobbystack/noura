@@ -145,6 +145,19 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("bash_poll", Class::Read, ["runs"; 5]),
+    // Browser tools read pages; acting on a site or opening an unseen URL
+    // asks through `Touch::Site` and `Touch::UnseenUrl` on each call.
+    ("browser_open", Class::Read, ["runs"; 5]),
+    ("browser_snapshot", Class::Read, ["runs"; 5]),
+    ("browser_click", Class::Read, ["runs"; 5]),
+    ("browser_type", Class::Read, ["runs"; 5]),
+    ("browser_select", Class::Read, ["runs"; 5]),
+    ("browser_press", Class::Read, ["runs"; 5]),
+    ("browser_scroll", Class::Read, ["runs"; 5]),
+    ("browser_back", Class::Read, ["runs"; 5]),
+    ("browser_tabs", Class::Read, ["runs"; 5]),
+    ("browser_screenshot", Class::Read, ["runs"; 5]),
+    ("browser_upload", Class::Read, ["runs"; 5]),
 ];
 
 #[test]

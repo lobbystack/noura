@@ -275,6 +275,31 @@ pub(crate) fn same_layout(old: &[app_core::Menu], new: &[app_core::Menu]) -> boo
     layout_of(old) == layout_of(new)
 }
 
+/// Whether `item` uses Command+K (Mod+K) as its shortcut.
+fn is_command_k(item: &MenuItem) -> bool {
+    matches!(
+        item,
+        MenuItem::Command {
+            shortcut: Some(shortcut),
+            ..
+        } if *shortcut == Shortcut::command(Key::K)
+    )
+}
+
+/// The `(submenu_index, item_index)` positions of every menu item bound to
+/// Command+K, in the order `native::fill` appends them.
+pub(crate) fn command_k_positions(menus: &[app_core::Menu]) -> Vec<(usize, usize)> {
+    let mut positions = Vec::new();
+    for (menu_idx, spec) in menus.iter().enumerate() {
+        for (item_idx, item) in spec.items.iter().enumerate() {
+            if is_command_k(item) {
+                positions.push((menu_idx, item_idx));
+            }
+        }
+    }
+    positions
+}
+
 /// The muda item ID and enabled state of each item the app handles.
 pub(crate) fn enabled_items(menus: &[app_core::Menu]) -> HashMap<String, bool> {
     menus
@@ -293,7 +318,7 @@ pub(crate) mod native {
     use app_core::{Menu, MenuItem, SystemItem, i18n::Lang};
     use muda::{IsMenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 
-    use super::{accelerator, enabled_items, item_id, own_item, same_layout};
+    use super::{accelerator, command_k_positions, enabled_items, item_id, own_item, same_layout};
 
     /// The installed menu bar and the model it shows.
     pub(crate) struct NativeMenu {
@@ -323,10 +348,11 @@ pub(crate) mod native {
     ) -> muda::Result<NativeMenu> {
         let menu = muda::Menu::new();
         let window_menu = fill(&menu, menus, lang)?;
+        let k_positions = command_k_positions(menus);
         #[cfg(target_os = "windows")]
-        let main = attach(cc, &menu, window_menu.as_ref())?;
+        let main = attach(cc, &menu, window_menu.as_ref(), &k_positions)?;
         #[cfg(not(target_os = "windows"))]
-        attach(cc, &menu, window_menu.as_ref())?;
+        attach(cc, &menu, window_menu.as_ref(), &k_positions)?;
         let native = NativeMenu {
             menu,
             shown: menus.to_vec(),
@@ -365,14 +391,23 @@ pub(crate) mod native {
                 return Ok(());
             }
             let window_menu = refill(&self.menu, menus, lang)?;
-            after_update(&self.menu, window_menu.as_ref());
+            let k_positions = command_k_positions(menus);
+            after_update(&self.menu, window_menu.as_ref(), &k_positions);
             #[cfg(target_os = "windows")]
             {
                 self.lang = lang;
+                let mut error = None;
                 for (_, menu) in &self.others {
-                    refill(menu, menus, lang)?;
+                    if let Err(err) = refill(menu, menus, lang) {
+                        error.get_or_insert(err);
+                    }
                 }
+                // Always republish accelerator tables after any refill so the
+                // hook never holds a destroyed HACCEL.
                 self.publish_accelerators();
+                if let Some(err) = error {
+                    return Err(err);
+                }
             }
             self.shown = menus.to_vec();
             Ok(())
@@ -473,17 +508,109 @@ pub(crate) mod native {
         _cc: &eframe::CreationContext<'_>,
         menu: &muda::Menu,
         window_menu: Option<&Submenu>,
+        k_positions: &[(usize, usize)],
     ) -> muda::Result<()> {
         menu.init_for_nsapp();
-        after_update(menu, window_menu);
+        after_update(menu, window_menu, k_positions);
         Ok(())
     }
 
     #[cfg(target_os = "macos")]
-    fn after_update(_menu: &muda::Menu, window_menu: Option<&Submenu>) {
+    fn after_update(
+        _menu: &muda::Menu,
+        window_menu: Option<&Submenu>,
+        k_positions: &[(usize, usize)],
+    ) {
         if let Some(window_menu) = window_menu {
             window_menu.set_as_windows_menu_for_nsapp();
         }
+        capture_k_items(k_positions);
+        if K_LINKS.load(std::sync::atomic::Ordering::Relaxed) {
+            apply_k_shortcut(true);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Drop for NativeMenu {
+        fn drop(&mut self) {
+            K_ITEMS.with(|items| items.borrow_mut().clear());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    thread_local! {
+        /// The live `NSMenuItem`s whose shortcut is Command+K, captured by
+        /// position after each menu build so `leave_k_to_the_note` can clear
+        /// and restore their key equivalent regardless of display language.
+        static K_ITEMS: std::cell::RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSMenuItem>>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Capture the live `NSMenuItem`s at `positions` in `NSApp.mainMenu()`.
+    #[cfg(target_os = "macos")]
+    fn capture_k_items(positions: &[(usize, usize)]) {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        let Some(main_menu) = app.mainMenu() else {
+            K_ITEMS.with(|items| items.borrow_mut().clear());
+            return;
+        };
+        let mut found = Vec::with_capacity(positions.len());
+        let menu_count = main_menu.numberOfItems();
+        for &(menu_idx, item_idx) in positions {
+            let Ok(menu_idx) = isize::try_from(menu_idx) else {
+                continue;
+            };
+            let Ok(item_idx) = isize::try_from(item_idx) else {
+                continue;
+            };
+            if menu_idx >= menu_count {
+                continue;
+            }
+            let Some(top) = main_menu.itemAtIndex(menu_idx) else {
+                continue;
+            };
+            let Some(submenu) = top.submenu() else {
+                continue;
+            };
+            if item_idx >= submenu.numberOfItems() {
+                continue;
+            }
+            if let Some(item) = submenu.itemAtIndex(item_idx) {
+                found.push(item);
+            }
+        }
+        K_ITEMS.with(|items| *items.borrow_mut() = found);
+    }
+
+    /// Clear or restore `⌘K` on every captured menu item directly via AppKit.
+    /// `muda 0.21.2`'s `MenuItem::set_accelerator(None)` is a no-op on macOS,
+    /// so we update `keyEquivalent` and `keyEquivalentModifierMask` directly.
+    #[cfg(target_os = "macos")]
+    fn apply_k_shortcut(links: bool) {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSEventModifierFlags;
+        use objc2_foundation::NSString;
+
+        if MainThreadMarker::new().is_none() {
+            return;
+        }
+        let (key, modifiers) = if links {
+            (NSString::from_str(""), NSEventModifierFlags::empty())
+        } else {
+            (NSString::from_str("k"), NSEventModifierFlags::Command)
+        };
+        K_ITEMS.with(|items| {
+            for item in items.borrow().iter() {
+                item.setKeyEquivalent(&key);
+                item.setKeyEquivalentModifierMask(modifiers);
+            }
+        });
     }
 
     /// Attach the menu bar to the main window. Returns the window.
@@ -492,6 +619,7 @@ pub(crate) mod native {
         cc: &eframe::CreationContext<'_>,
         menu: &muda::Menu,
         _window_menu: Option<&Submenu>,
+        _k_positions: &[(usize, usize)],
     ) -> muda::Result<isize> {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -509,7 +637,12 @@ pub(crate) mod native {
     }
 
     #[cfg(target_os = "windows")]
-    fn after_update(_menu: &muda::Menu, _window_menu: Option<&Submenu>) {}
+    fn after_update(
+        _menu: &muda::Menu,
+        _window_menu: Option<&Submenu>,
+        _k_positions: &[(usize, usize)],
+    ) {
+    }
 
     /// The menu bar's theme for the appearance Noura draws with, which
     /// can differ from the system's.
@@ -586,6 +719,18 @@ pub(crate) mod native {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    impl Drop for NativeMenu {
+        fn drop(&mut self) {
+            ACCELERATORS
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .retain(|(hwnd, _)| {
+                    *hwnd != self.main && !self.others.iter().any(|(other, _)| other == hwnd)
+                });
+        }
+    }
+
     /// This thread's eframe windows that have no menu bar yet: windows
     /// that opened since the last look. winit gives each of its windows
     /// the class "Window Class".
@@ -633,14 +778,27 @@ pub(crate) mod native {
     #[cfg(target_os = "windows")]
     static ACCELERATORS: std::sync::Mutex<Vec<(isize, isize)>> = std::sync::Mutex::new(Vec::new());
 
-    /// Whether the focused window's note links its selection with Ctrl+K,
+    /// Whether the focused window's note links its selection with Mod+K,
     /// so the key stays with it rather than opening search from the menu.
-    #[cfg(target_os = "windows")]
     static K_LINKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// Note whether Ctrl+K belongs to the focused window's note now.
-    #[cfg(target_os = "windows")]
+    /// Update `slot` and run `apply` only when the state actually changes.
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn transition_k_links(
+        slot: &std::sync::atomic::AtomicBool,
+        links: bool,
+        apply: impl FnOnce(bool),
+    ) {
+        if slot.swap(links, std::sync::atomic::Ordering::Relaxed) != links {
+            apply(links);
+        }
+    }
+
+    /// Note whether Mod+K belongs to the focused window's note now.
     pub(crate) fn leave_k_to_the_note(links: bool) {
+        #[cfg(target_os = "macos")]
+        transition_k_links(&K_LINKS, links, apply_k_shortcut);
+        #[cfg(target_os = "windows")]
         K_LINKS.store(links, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -753,6 +911,38 @@ mod tests {
         );
         let undo = own_item(&MenuItem::System(SystemItem::Undo), Lang::Fr).unwrap();
         assert_eq!(undo.label, "Annuler");
+        let fr_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Fr))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            fr_labels,
+            [
+                "Annuler",
+                "Rétablir",
+                "Couper",
+                "Copier",
+                "Coller",
+                "Tout sélectionner",
+            ]
+        );
+        let es_labels: Vec<String> = OWN_ITEMS
+            .into_iter()
+            .filter_map(|item| own_item(&MenuItem::System(item), Lang::Es))
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(
+            es_labels,
+            [
+                "Deshacer",
+                "Rehacer",
+                "Cortar",
+                "Copiar",
+                "Pegar",
+                "Seleccionar todo",
+            ]
+        );
     }
 
     #[test]
@@ -914,5 +1104,71 @@ mod tests {
             ctx.set_theme(preference);
             assert_eq!(native::menu_theme(ctx.theme()), theme, "{preference:?}");
         }
+    }
+
+    #[test]
+    fn command_k_positions_find_search_in_every_language() {
+        for (file_title, search_label) in [
+            ("File", "Search…"),
+            ("Fichier", "Rechercher…"),
+            ("Archivo", "Buscar…"),
+        ] {
+            let menus = vec![
+                app_core::Menu {
+                    title: "Noura".to_owned(),
+                    items: vec![MenuItem::System(SystemItem::Hide)],
+                },
+                app_core::Menu {
+                    title: file_title.to_owned(),
+                    items: vec![
+                        MenuItem::Command {
+                            id: "new-note".to_owned(),
+                            label: "New note".to_owned(),
+                            shortcut: Some(Shortcut::command(Key::N)),
+                            enabled: true,
+                        },
+                        MenuItem::Separator,
+                        MenuItem::Command {
+                            id: "command-palette".to_owned(),
+                            label: search_label.to_owned(),
+                            shortcut: Some(Shortcut::command(Key::K)),
+                            enabled: true,
+                        },
+                        MenuItem::Command {
+                            id: "other-k".to_owned(),
+                            label: "Other".to_owned(),
+                            shortcut: Some(Shortcut::command(Key::K).with_shift()),
+                            enabled: true,
+                        },
+                    ],
+                },
+            ];
+            assert_eq!(command_k_positions(&menus), vec![(1, 2)], "{search_label}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn leave_k_to_the_note_toggles_cleanly() {
+        use std::sync::atomic::AtomicBool;
+
+        let slot = AtomicBool::new(false);
+        let mut applied = Vec::new();
+
+        native::transition_k_links(&slot, false, |v| applied.push(v));
+        assert!(applied.is_empty(), "unchanged false should not apply");
+
+        native::transition_k_links(&slot, true, |v| applied.push(v));
+        assert_eq!(applied, vec![true]);
+
+        native::transition_k_links(&slot, true, |v| applied.push(v));
+        assert_eq!(applied, vec![true], "unchanged true should not apply again");
+
+        native::transition_k_links(&slot, false, |v| applied.push(v));
+        assert_eq!(applied, vec![true, false]);
+
+        // Calling the public entry point off the main thread stays safe.
+        native::leave_k_to_the_note(true);
+        native::leave_k_to_the_note(false);
     }
 }

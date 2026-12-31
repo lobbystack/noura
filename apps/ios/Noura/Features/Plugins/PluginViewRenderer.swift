@@ -51,7 +51,8 @@ struct PluginViewRenderer: View {
     }
 
     private var tree: some View {
-        PluginNodeView(
+        let lookup = Self.indexNodes(root)
+        return PluginNodeView(
             node: root,
             onEvent: forward,
             loadRows: loadRows,
@@ -60,9 +61,20 @@ struct PluginViewRenderer: View {
             calendarContext: nil,
             suppressTitle: suppressTitle,
             hiddenNodeIDs: hiddenNodeIDs,
-            suppressCalendarHeader: suppressCalendarHeader
+            suppressCalendarHeader: suppressCalendarHeader,
+            nodesByID: lookup
         )
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static func indexNodes(_ root: PluginViewNode) -> [String: PluginViewNode] {
+        var map: [String: PluginViewNode] = [:]
+        func visit(_ node: PluginViewNode) {
+            map[node.id] = node
+            for child in node.children { visit(child) }
+        }
+        visit(root)
+        return map
     }
 }
 
@@ -125,11 +137,15 @@ struct PluginNodeView: View {
     var suppressTitle: String? = nil
     var hiddenNodeIDs: Set<String> = []
     var suppressCalendarHeader = false
+    /// When true, renders a panel even if it's attached to a chip popover.
+    var allowAttachedPanel = false
+    /// Nodes by ID for resolving `attachedPopover` panels within a view.
+    var nodesByID: [String: PluginViewNode] = [:]
 
     @EnvironmentObject private var fields: PluginFieldStore
 
     var body: some View {
-        if hiddenNodeIDs.contains(node.id) {
+        if hiddenNodeIDs.contains(node.id) || (node.isAttachedPanel && !allowAttachedPanel) {
             EmptyView()
         } else {
             nodeContent
@@ -142,25 +158,30 @@ struct PluginNodeView: View {
         case .unsupported:
             ContentUnavailableView(L10n.tr("Open this on a computer to see it."), systemImage: "desktopcomputer")
         case .panel, .column, .popover, .sidePanel:
-            VStack(alignment: .leading, spacing: 12) {
-                if case .sidePanel(_, let width) = node.kind, width > 0 {
-                    EmptyView()
+            if case .panel = node.kind, node.isPillStrip {
+                PluginPillStripView(node: node, onEvent: onEvent)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if case .sidePanel(_, let width) = node.kind, width > 0 {
+                        EmptyView()
+                    }
+                    ForEach(node.children) { child in
+                        PluginNodeView(
+                            node: child,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            listContext: listContext,
+                            boardContext: boardContext,
+                            calendarContext: calendarContext,
+                            suppressTitle: suppressTitle,
+                            hiddenNodeIDs: hiddenNodeIDs,
+                            suppressCalendarHeader: suppressCalendarHeader,
+                            nodesByID: nodesByID
+                        )
+                    }
                 }
-                ForEach(node.children) { child in
-                    PluginNodeView(
-                        node: child,
-                        onEvent: onEvent,
-                        loadRows: loadRows,
-                        listContext: listContext,
-                        boardContext: boardContext,
-                        calendarContext: calendarContext,
-                        suppressTitle: suppressTitle,
-                        hiddenNodeIDs: hiddenNodeIDs,
-                        suppressCalendarHeader: suppressCalendarHeader
-                    )
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         case .split:
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
@@ -377,7 +398,8 @@ struct PluginNodeView: View {
                 color: color,
                 avatar: avatar,
                 statusLabel: statusLabel,
-                statusColor: statusColor
+                statusColor: statusColor,
+                itemIcon: node.itemIcon
             )
             if let listContext {
                 PluginListRow(
@@ -633,9 +655,28 @@ struct PluginNodeView: View {
                 onEvent: onEvent
             )
         case .datePicker(let label, let value):
-            PluginDatePickerView(nodeID: node.id, label: label, initialValue: value, onEvent: onEvent)
+            PluginDatePickerView(
+                nodeID: node.id,
+                label: label,
+                initialValue: value,
+                chip: node.chip,
+                attachedPanel: node.attachedPopover.flatMap { nodesByID[$0] },
+                nodesByID: nodesByID,
+                loadRows: loadRows,
+                onEvent: onEvent
+            )
         case .picker(let label, let options, let chosen):
-            PluginPickerView(nodeID: node.id, label: label, options: options, chosen: chosen, onEvent: onEvent)
+            PluginPickerView(
+                nodeID: node.id,
+                label: label,
+                options: options,
+                chosen: chosen,
+                chip: node.chip,
+                attachedPanel: node.attachedPopover.flatMap { nodesByID[$0] },
+                nodesByID: nodesByID,
+                loadRows: loadRows,
+                onEvent: onEvent
+            )
         case .groupedPicker(let label, let search, let sections, let chosen):
             PluginGroupedPickerView(
                 nodeID: node.id,
@@ -759,7 +800,21 @@ private struct PluginListRow: View {
                             .strikethrough(row.checked == true)
                             .multilineTextAlignment(.leading)
                         if let detail = row.detail {
-                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 4) {
+                                Text(detail)
+                                if row.itemIcon == "repeat" {
+                                    Image(systemName: "repeat")
+                                        .font(.caption2)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        } else if row.itemIcon == "repeat" {
+                            Image(systemName: "repeat")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
                         if let warning = row.warning {
                             Text(warning).font(.caption).foregroundStyle(Theme.tint(named: "orange"))
@@ -1148,24 +1203,86 @@ struct PluginEditableView: View {
     }
 }
 
+private func chipSymbol(for name: String) -> String {
+    switch name {
+    case "repeat": return "repeat"
+    case "reminder": return "bell"
+    case "clock": return "clock"
+    default: return "circle"
+    }
+}
+
+private struct PluginPillStripView: View {
+    let node: PluginViewNode
+    let onEvent: (PluginEvent) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(node.children) { child in
+                if case .input(let label, let value, _) = child.kind, value.kind == "checkbox" {
+                    let selected = value.flag ?? false
+                    let short = String(label.prefix(1)).uppercased()
+                    Button {
+                        onEvent(.changed(node: child.id, value: .checkbox(!selected)))
+                    } label: {
+                        Text(short)
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 30, height: 30)
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .background(Circle().fill(selected ? Theme.brand : Color(uiColor: .tertiarySystemFill)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 private struct PluginDatePickerView: View {
     let nodeID: String
     let label: String
     let initialValue: String?
+    var chip: PluginChipView? = nil
+    var attachedPanel: PluginViewNode? = nil
+    var nodesByID: [String: PluginViewNode] = [:]
+    var loadRows: ((String, Int, Int) async -> PluginRowsResult)? = nil
     let onEvent: (PluginEvent) -> Void
 
     @State private var text: String
+    @State private var showingPopover = false
 
-    init(nodeID: String, label: String, initialValue: String?, onEvent: @escaping (PluginEvent) -> Void) {
+    init(
+        nodeID: String,
+        label: String,
+        initialValue: String?,
+        chip: PluginChipView? = nil,
+        attachedPanel: PluginViewNode? = nil,
+        nodesByID: [String: PluginViewNode] = [:],
+        loadRows: ((String, Int, Int) async -> PluginRowsResult)? = nil,
+        onEvent: @escaping (PluginEvent) -> Void
+    ) {
         self.nodeID = nodeID
         self.label = label
         self.initialValue = initialValue
+        self.chip = chip
+        self.attachedPanel = attachedPanel
+        self.nodesByID = nodesByID
+        self.loadRows = loadRows
         self.onEvent = onEvent
         _text = State(initialValue: initialValue ?? "")
     }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
+            if let icon = chip?.icon {
+                Image(systemName: chipSymbol(for: icon))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             Text(label)
             Spacer()
             TextField(L10n.tr("Choose a date"), text: $text)
@@ -1176,6 +1293,44 @@ private struct PluginDatePickerView: View {
                     onEvent(.changed(node: nodeID, value: value))
                 }
                 .onChange(of: initialValue) { _, newValue in text = newValue ?? "" }
+            if let detail = chip?.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let marks = chip?.marks, !marks.isEmpty {
+                ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
+                    Image(systemName: chipSymbol(for: mark))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let attachedPanel {
+                Button {
+                    showingPopover = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                .popover(isPresented: $showingPopover) {
+                    ScrollView {
+                        PluginNodeView(
+                            node: attachedPanel,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            allowAttachedPanel: true,
+                            nodesByID: nodesByID
+                        )
+                        .padding(16)
+                    }
+                    .frame(minWidth: 260, maxHeight: 420)
+                    .presentationCompactAdaptation(.popover)
+                }
+            }
         }
     }
 }
@@ -1185,41 +1340,93 @@ private struct PluginPickerView: View {
     let label: String
     let options: [PluginPickerOptionView]
     let chosen: String?
+    var chip: PluginChipView? = nil
+    var attachedPanel: PluginViewNode? = nil
+    var nodesByID: [String: PluginViewNode] = [:]
+    var loadRows: ((String, Int, Int) async -> PluginRowsResult)? = nil
     let onEvent: (PluginEvent) -> Void
 
+    @State private var showingPopover = false
+
     var body: some View {
-        Menu {
-            ForEach(options) { option in
-                Button {
-                    onEvent(.changed(node: nodeID, value: .choice(option.id)))
-                } label: {
-                    if option.id == chosen {
-                        Label(option.label, systemImage: "checkmark")
-                    } else {
-                        Text(option.label)
-                    }
-                }
-            }
-        } label: {
-            HStack {
-                Text(label).foregroundStyle(.primary)
-                Spacer()
-                if let chosen, let option = options.first(where: { $0.id == chosen }) {
-                    HStack(spacing: 5) {
-                        if let color = option.color {
-                            Circle().fill(Theme.tint(named: color)).frame(width: 8, height: 8)
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(options) { option in
+                    Button {
+                        onEvent(.changed(node: nodeID, value: .choice(option.id)))
+                    } label: {
+                        if option.id == chosen {
+                            Label(option.label, systemImage: "checkmark")
+                        } else {
+                            Text(option.label)
                         }
-                        Text(option.label)
                     }
-                    .foregroundStyle(.secondary)
-                } else {
-                    Text(L10n.tr("Choose")).foregroundStyle(.secondary)
                 }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } label: {
+                HStack(spacing: 6) {
+                    if let icon = chip?.icon {
+                        Image(systemName: chipSymbol(for: icon))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(label).foregroundStyle(.primary)
+                    Spacer()
+                    if let chosen, let option = options.first(where: { $0.id == chosen }) {
+                        HStack(spacing: 5) {
+                            if let color = option.color {
+                                Circle().fill(Theme.tint(named: color)).frame(width: 8, height: 8)
+                            }
+                            Text(option.label)
+                        }
+                        .foregroundStyle(.secondary)
+                    } else {
+                        Text(L10n.tr("Choose")).foregroundStyle(.secondary)
+                    }
+                    if let detail = chip?.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let marks = chip?.marks, !marks.isEmpty {
+                        ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
+                            Image(systemName: chipSymbol(for: mark))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+            if let attachedPanel {
+                Button {
+                    showingPopover = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                .popover(isPresented: $showingPopover) {
+                    ScrollView {
+                        PluginNodeView(
+                            node: attachedPanel,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            allowAttachedPanel: true,
+                            nodesByID: nodesByID
+                        )
+                        .padding(16)
+                    }
+                    .frame(minWidth: 260, maxHeight: 420)
+                    .presentationCompactAdaptation(.popover)
+                }
+            }
         }
     }
 }

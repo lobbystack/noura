@@ -253,6 +253,7 @@ struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
     var enabled: Bool = false
     var running: Bool = false
     var failed: Bool = false
+    var canRetry: Bool = true
     var problem: String? = nil
 }
 
@@ -298,10 +299,29 @@ struct AccountDeviceView: Identifiable, Hashable, Sendable {
     let device: String
     let fingerprint: String
     let title: String
+    let subtitle: String?
     let thisDevice: Bool
     let recovery: Bool
     let removed: Bool
     var id: String { device + fingerprint }
+
+    init(
+        device: String,
+        fingerprint: String,
+        title: String,
+        subtitle: String? = nil,
+        thisDevice: Bool,
+        recovery: Bool,
+        removed: Bool
+    ) {
+        self.device = device
+        self.fingerprint = fingerprint
+        self.title = title
+        self.subtitle = subtitle
+        self.thisDevice = thisDevice
+        self.recovery = recovery
+        self.removed = removed
+    }
 }
 
 struct AccountAlertView: Identifiable, Hashable, Sendable {
@@ -419,7 +439,7 @@ struct AccountSignedInView: Hashable, Sendable {
 
 enum AccountPhaseView: Hashable, Sendable {
     case signedOut
-    case signingIn(userCode: String)
+    case signingIn(userCode: String, verificationUri: String)
     case waitingForApproval(fingerprint: String, code: String?, confirmed: Bool)
     case recovering(AccountRecoveryView)
     case signedIn(AccountSignedInView)
@@ -440,7 +460,7 @@ enum AccountPhaseView: Hashable, Sendable {
     }
 
     var signingInCode: String? {
-        if case .signingIn(let code) = self { return code }
+        if case .signingIn(let code, _) = self { return code }
         return nil
     }
 }
@@ -488,6 +508,7 @@ enum AccountCommand: Hashable, Sendable {
     case confirmRemove
     case cancelRemove
     case endSessions(String)
+    case renameDevice(String)
     case exportKit(path: String)
     case confirmExportKit
     case cancelExportKit
@@ -929,6 +950,12 @@ struct FieldDraft: Hashable, Sendable {
     }
 }
 
+struct PluginChipView: Hashable, Sendable {
+    let icon: String?
+    let detail: String?
+    let marks: [String]
+}
+
 struct PluginRowItem: Identifiable, Hashable, Sendable {
     let id: String
     let label: String
@@ -939,6 +966,7 @@ struct PluginRowItem: Identifiable, Hashable, Sendable {
     let avatar: PluginAvatarView?
     let statusLabel: String?
     let statusColor: String?
+    var itemIcon: String? = nil
 }
 
 struct PluginRowsResult: Hashable, Sendable {

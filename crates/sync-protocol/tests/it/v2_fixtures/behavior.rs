@@ -307,6 +307,7 @@ pub fn run(kind: &str, case: &Value) -> Outcome {
         | "enrollment"
         | "envelope_unwrap"
         | "blob_envelope_unwrap"
+        | "device_name_envelope_unwrap"
         | "recovery_proof_check" => Ok(()),
         "recovery_order" => {
             let chain = AccountChain::verify(&links(&case["links"]), &BTreeSet::new()).unwrap();

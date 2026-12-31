@@ -62,7 +62,7 @@ impl Paster for NoPaste {
 /// Writes down what plays and shows.
 #[derive(Default)]
 struct Stage {
-    played: Mutex<Vec<(Sound, Instant)>>,
+    played: Mutex<Vec<(SoundVoice, Sound, Instant)>>,
     said: Mutex<Vec<Option<Message>>>,
     sights: Mutex<Option<Sights>>,
     shows: AtomicU32,
@@ -73,14 +73,14 @@ struct Stage {
 }
 
 impl Player for Stage {
-    fn play(&self, sound: Sound) {
-        self.played.lock().push((sound, Instant::now()));
+    fn play(&self, voice: SoundVoice, sound: Sound) {
+        self.played.lock().push((voice, sound, Instant::now()));
         if let Some(audio) = self.audio.lock().as_ref() {
             self.open.lock().push(audio.open_count());
         }
     }
 
-    fn length(&self, _: Sound) -> Duration {
+    fn length(&self, _: SoundVoice, _: Sound) -> Duration {
         Duration::from_millis(300)
     }
 
@@ -106,7 +106,19 @@ impl Indicator for Stage {
 
 impl Stage {
     fn sounds(&self) -> Vec<Sound> {
-        self.played.lock().iter().map(|(sound, _)| *sound).collect()
+        self.played
+            .lock()
+            .iter()
+            .map(|(_, sound, _)| *sound)
+            .collect()
+    }
+
+    fn played_voices(&self) -> Vec<(SoundVoice, Sound)> {
+        self.played
+            .lock()
+            .iter()
+            .map(|(voice, sound, _)| (*voice, *sound))
+            .collect()
     }
 
     fn sight(&self) -> Option<Sight> {
@@ -413,9 +425,9 @@ fn one_plugin_never_sounds_more_than_once_a_second_but_to_end_a_recording() {
     assert!(round > 20, "only {round} rounds");
     assert!(played.len() <= 10, "{played:?}");
     for pair in played.windows(2) {
-        let apart = pair[1].1.duration_since(pair[0].1);
+        let apart = pair[1].2.duration_since(pair[0].2);
         // Only a recording's end comes sooner, and only after a start.
-        let ends = pair[0].0 == Sound::Start && pair[1].0 != Sound::Start;
+        let ends = pair[0].1 == Sound::Start && pair[1].1 != Sound::Start;
         assert!(ends || apart >= SOUND_EVERY, "{apart:?} in {played:?}");
     }
 }
@@ -430,8 +442,11 @@ fn a_short_dictation_sounds_when_it_stops() {
     until("it sounds", || kit.stage.sounds().len() > 1);
     assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Stop]);
     let played = kit.stage.played.lock().clone();
-    let apart = played[1].1.duration_since(played[0].1);
-    assert!(apart >= kit.stage.length(Sound::Start), "{apart:?}");
+    let apart = played[1].2.duration_since(played[0].2);
+    assert!(
+        apart >= kit.stage.length(SoundVoice::Glass, Sound::Start),
+        "{apart:?}"
+    );
     assert!(apart < SOUND_EVERY, "{apart:?}");
 
     // The next recording's sounds keep their distance from this one's.
@@ -685,28 +700,72 @@ fn leaked(sound: &[u8], gain: f32) -> Vec<f32> {
 
 #[test]
 fn nouras_own_sound_isnt_taken_for_speech_the_detector_missed() {
-    let texts = |after: f32| {
-        let engine = FakeEngine::default();
-        let heard = engine.heard.clone();
-        let kit = kit_with(engine);
-        let id = kit.start("dictation").unwrap();
-        // The room, then the start sound through the speakers, quiet
-        // enough that the detector calls none of it speech.
-        kit.audio.feed(Source::Microphone, &[0.000_2; 480]);
-        for piece in leaked(crate::sounds::START, 0.05).chunks(480) {
-            kit.audio.feed(Source::Microphone, piece);
-        }
-        std::thread::sleep(Duration::from_millis(600));
-        let murmur: Vec<f32> = (0..4_800).map(|n| (n as f32 * 0.3).sin() * after).collect();
-        for piece in murmur.chunks(480) {
-            kit.audio.feed(Source::Microphone, piece);
-        }
-        kit.speech.stop("dictation", &id).unwrap();
-        kit.wait(&id, State::Finished);
-        heard.lock().len()
-    };
-    assert_eq!(texts(0.000_2), 0, "only Noura's sound and the room");
-    assert_eq!(texts(0.004), 1, "a murmur after it still counts");
+    for voice in SoundVoice::ALL {
+        let texts = |after: f32| {
+            let engine = FakeEngine::default();
+            let heard = engine.heard.clone();
+            let kit = kit_with(engine);
+            let id = kit.start("dictation").unwrap();
+            // The room, then the start sound through the speakers, quiet
+            // enough that the detector calls none of it speech.
+            kit.audio.feed(Source::Microphone, &[0.000_2; 480]);
+            for piece in leaked(crate::sounds::start_bytes(voice), 0.05).chunks(480) {
+                kit.audio.feed(Source::Microphone, piece);
+            }
+            std::thread::sleep(Duration::from_millis(600));
+            let murmur: Vec<f32> = (0..4_800).map(|n| (n as f32 * 0.3).sin() * after).collect();
+            for piece in murmur.chunks(480) {
+                kit.audio.feed(Source::Microphone, piece);
+            }
+            kit.speech.stop("dictation", &id).unwrap();
+            kit.wait(&id, State::Finished);
+            heard.lock().len()
+        };
+        assert_eq!(texts(0.000_2), 0, "{voice:?}: only Noura's sound and room");
+        assert_eq!(texts(0.004), 1, "{voice:?}: a murmur after it still counts");
+    }
+}
+
+#[test]
+fn sound_voice_follows_device_setting_and_previews_when_idle() {
+    let kit = kit();
+    assert_eq!(kit.speech.sound(), DictationSound::Glass);
+
+    kit.speech.preview_sound(SoundVoice::Felt);
+    kit.speech.preview_sound(SoundVoice::Hum);
+    assert_eq!(
+        kit.stage.played_voices(),
+        [
+            (SoundVoice::Felt, Sound::Start),
+            (SoundVoice::Hum, Sound::Start),
+        ]
+    );
+
+    kit.speech.set_sound(DictationSound::Felt).unwrap();
+    let id = kit.start("dictation").unwrap();
+    // A preview stays silent while a microphone is open.
+    kit.speech.preview_sound(SoundVoice::Glass);
+    kit.speak(90);
+    std::thread::sleep(SOUND_EVERY);
+    kit.speech.stop("dictation", &id).unwrap();
+    kit.wait(&id, State::Finished);
+    assert_eq!(
+        kit.stage.played_voices(),
+        [
+            (SoundVoice::Felt, Sound::Start),
+            (SoundVoice::Hum, Sound::Start),
+            (SoundVoice::Felt, Sound::Start),
+            (SoundVoice::Felt, Sound::Stop),
+        ]
+    );
+
+    kit.speech.set_sound(DictationSound::Off).unwrap();
+    let before = kit.stage.played_voices().len();
+    let id = kit.start("dictation").unwrap();
+    kit.speak(90);
+    kit.speech.stop("dictation", &id).unwrap();
+    kit.wait(&id, State::Finished);
+    assert_eq!(kit.stage.played_voices().len(), before, "Off plays nothing");
 }
 
 /// The real recorder over a microphone that plays a file at its own pace.

@@ -219,14 +219,14 @@ private func draft(_ id: String, in root: PluginViewNode) -> FieldDraft {
     FieldDraft(node: fieldID(id, in: root), shown: textValue(id, in: root) ?? "")
 }
 
-private func choiceField(_ id: String, in root: PluginViewNode) -> (options: [PluginPickerOptionView], selected: String?)? {
+private func choiceField(_ id: String, in root: PluginViewNode, fallbackFirst: Bool = true) -> (options: [PluginPickerOptionView], selected: String?)? {
     guard let node = findNode(id, in: root) else { return nil }
     switch node.kind {
     case .picker(_, let options, let chosen):
-        return (options, chosen ?? options.first?.id)
+        return (options, chosen ?? (fallbackFirst ? options.first?.id : nil))
     case .input(_, let value, let choices):
         let mapped = choices.map { PluginPickerOptionView(id: $0.id, label: $0.label, color: nil) }
-        return (mapped, value.choice ?? mapped.first?.id)
+        return (mapped, value.choice ?? (fallbackFirst ? mapped.first?.id : nil))
     default:
         return nil
     }
@@ -241,6 +241,61 @@ private func dateValue(_ id: String, in root: PluginViewNode) -> String? {
         return value.date
     default:
         return nil
+    }
+}
+
+private func selectedOptionLabel(
+    _ choice: (options: [PluginPickerOptionView], selected: String?)
+) -> String? {
+    guard let selected = choice.selected else { return nil }
+    return choice.options.first(where: { $0.id == selected })?.label
+}
+
+/// Finds custom `repeat-*` child nodes (excluding the picker itself and
+/// `repeat-problem` warnings) inside a task or event details container.
+private func customRepeatNodes(in root: PluginViewNode, prefix: String) -> [PluginViewNode] {
+    var result: [PluginViewNode] = []
+    let repeatPrefix = "\(prefix)repeat-"
+    let problemPrefix = "\(prefix)repeat-problem"
+    let skipIDs = Set(["\(prefix)repeat-rows", "\(prefix)repeat-weekdays"])
+    func visit(_ node: PluginViewNode) {
+        if node.id.hasPrefix(repeatPrefix)
+            && !node.id.hasPrefix(problemPrefix)
+            && !skipIDs.contains(node.id)
+        {
+            if node.id.hasPrefix("\(prefix)repeat-day-") { return }
+            result.append(node)
+            return
+        }
+        if node.id == "\(prefix)repeat-weekdays" {
+            result.append(node)
+            return
+        }
+        for child in node.children { visit(child) }
+    }
+    visit(root)
+    return result
+}
+
+private struct ScheduleCustomRepeatRows: View {
+    let nodes: [PluginViewNode]
+    let onEvent: (PluginEvent) -> Void
+    @StateObject private var fields = PluginFieldStore()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(nodes) { node in
+                PluginNodeView(
+                    node: node,
+                    onEvent: onEvent,
+                    loadRows: nil,
+                    allowAttachedPanel: true
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .environmentObject(fields)
     }
 }
 
@@ -317,6 +372,25 @@ struct CalendarEntryDetailsSheet: View {
 
     private var entryAttendees: String? {
         textValue("entry-attendees", in: popover)
+    }
+
+    private var eventReminderChoice: (options: [PluginPickerOptionView], selected: String?)? {
+        choiceField("event-reminder", in: popover, fallbackFirst: false)
+    }
+
+    private var eventRepeatChoice: (options: [PluginPickerOptionView], selected: String?)? {
+        choiceField("event-repeat", in: popover, fallbackFirst: false)
+    }
+
+    private var eventCustomRepeatNodes: [PluginViewNode] {
+        guard let rows = findNode("event-repeat-rows", in: popover) else {
+            return customRepeatNodes(in: popover, prefix: "event-")
+        }
+        return [rows]
+    }
+
+    private var eventRepeatProblem: String? {
+        textValue("event-repeat-problem", in: popover)
     }
 
     private var noticeText: String? {
@@ -453,6 +527,21 @@ struct CalendarEntryDetailsSheet: View {
                     }
                 }
 
+                if let eventRepeatProblem, !eventRepeatProblem.isEmpty {
+                    DetailsCard {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(Theme.tint(named: "orange"))
+                            Text(eventRepeatProblem)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
+                }
+
                 if isEditableEvent {
                     DetailsActionCardButton(
                         title: L10n.tr("Delete event"),
@@ -482,6 +571,58 @@ struct CalendarEntryDetailsSheet: View {
 
     @ViewBuilder
     private var editableEventOptionCards: some View {
+        if eventReminderChoice != nil || eventRepeatChoice != nil {
+            DetailsCard {
+                if let reminder = eventReminderChoice {
+                    DetailsRow(icon: "bell", title: L10n.tr("Reminder")) {
+                        Menu {
+                            ForEach(reminder.options) { option in
+                                Button {
+                                    onEvent(.changed(node: fieldID("event-reminder", in: popover), value: .choice(option.id)))
+                                } label: {
+                                    if option.id == reminder.selected {
+                                        Label(option.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.label)
+                                    }
+                                }
+                            }
+                        } label: {
+                            DetailsPickerValueLabel(text: selectedOptionLabel(reminder) ?? L10n.tr("None"))
+                        }
+                        .tint(.secondary)
+                    }
+                }
+                if eventReminderChoice != nil && eventRepeatChoice != nil {
+                    DetailsRowDivider()
+                }
+                if let rep = eventRepeatChoice {
+                    DetailsRow(icon: "repeat", title: L10n.tr("Repeat")) {
+                        Menu {
+                            ForEach(rep.options) { option in
+                                Button {
+                                    onEvent(.changed(node: fieldID("event-repeat", in: popover), value: .choice(option.id)))
+                                } label: {
+                                    if option.id == rep.selected {
+                                        Label(option.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.label)
+                                    }
+                                }
+                            }
+                        } label: {
+                            DetailsPickerValueLabel(text: selectedOptionLabel(rep) ?? L10n.tr("Never"))
+                        }
+                        .tint(.secondary)
+                    }
+                }
+                if !eventCustomRepeatNodes.isEmpty {
+                    DetailsRowDivider()
+                    ScheduleCustomRepeatRows(nodes: eventCustomRepeatNodes, onEvent: onEvent)
+                }
+            }
+        }
+
         if let cal = calendarChoice, !cal.options.isEmpty {
             DetailsCard {
                 DetailsRow(icon: "calendar", title: L10n.tr("Calendar")) {
@@ -642,6 +783,66 @@ struct CalendarEntryDetailsSheet: View {
                 }
             }
 
+            if let reminder = eventReminderChoice {
+                Section {
+                    Picker(L10n.tr("Reminder"), selection: Binding(
+                        get: { reminder.selected ?? "" },
+                        set: {
+                            guard !$0.isEmpty else { return }
+                            onEvent(.changed(node: fieldID("event-reminder", in: popover), value: .choice($0)))
+                        }
+                    )) {
+                        if reminder.selected == nil {
+                            Text(L10n.tr("None")).tag("")
+                        }
+                        ForEach(reminder.options) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                    if let rep = eventRepeatChoice {
+                        Picker(L10n.tr("Repeat"), selection: Binding(
+                            get: { rep.selected ?? "" },
+                            set: {
+                                guard !$0.isEmpty else { return }
+                                onEvent(.changed(node: fieldID("event-repeat", in: popover), value: .choice($0)))
+                            }
+                        )) {
+                            if rep.selected == nil {
+                                Text(L10n.tr("Never")).tag("")
+                            }
+                            ForEach(rep.options) { option in
+                                Text(option.label).tag(option.id)
+                            }
+                        }
+                    }
+                }
+                if !eventCustomRepeatNodes.isEmpty {
+                    Section {
+                        ScheduleCustomRepeatRows(nodes: eventCustomRepeatNodes, onEvent: onEvent)
+                    }
+                }
+            } else if let rep = eventRepeatChoice {
+                Section {
+                    Picker(L10n.tr("Repeat"), selection: Binding(
+                        get: { rep.selected ?? "" },
+                        set: {
+                            guard !$0.isEmpty else { return }
+                            onEvent(.changed(node: fieldID("event-repeat", in: popover), value: .choice($0)))
+                        }
+                    )) {
+                        if rep.selected == nil {
+                            Text(L10n.tr("Never")).tag("")
+                        }
+                        ForEach(rep.options) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                    if !eventCustomRepeatNodes.isEmpty {
+                        ScheduleCustomRepeatRows(nodes: eventCustomRepeatNodes, onEvent: onEvent)
+                    }
+                }
+            }
+
             if let cal = calendarChoice, !cal.options.isEmpty {
                 Section {
                     Picker(L10n.tr("Calendar"), selection: Binding(
@@ -722,6 +923,34 @@ struct TaskDetailsSheet: View {
 
     private var dueDate: Date? {
         DetailsSheetMetrics.parseISODate(dateValue("selected-due", in: detailRoot))
+    }
+
+    private var timeChoice: (options: [PluginPickerOptionView], selected: String?)? {
+        choiceField("selected-time", in: detailRoot)
+    }
+
+    private var reminderChoice: (options: [PluginPickerOptionView], selected: String?)? {
+        choiceField("selected-reminder", in: detailRoot, fallbackFirst: false)
+    }
+
+    private var repeatChoice: (options: [PluginPickerOptionView], selected: String?)? {
+        choiceField("selected-repeat", in: detailRoot, fallbackFirst: false)
+    }
+
+    private var taskCustomRepeatNodes: [PluginViewNode] {
+        guard let extras = findNode("selected-schedule-extras", in: detailRoot) else {
+            return customRepeatNodes(in: detailRoot, prefix: "selected-")
+        }
+        return customRepeatNodes(in: extras, prefix: "selected-")
+    }
+
+    private var skipOccurrenceNodeID: String? {
+        findNode("selected-skip", in: detailRoot)?.id
+    }
+
+    private var repeatProblemText: String? {
+        textValue("selected-repeat-problem", in: detailRoot)
+            ?? textValue("selected-repeat-problem-popover", in: detailRoot)
     }
 
     private var selectedStatusLabel: String {
@@ -866,6 +1095,76 @@ struct TaskDetailsSheet: View {
                                         }
                                         .buttonStyle(.plain)
                                     }
+                                }
+                            }
+
+                            if dueDate != nil, let time = timeChoice {
+                                DetailsRowDivider()
+                                DetailsRow(icon: "clock", title: L10n.tr("Time")) {
+                                    Menu {
+                                        ForEach(time.options) { option in
+                                            Button {
+                                                onEvent(.changed(node: fieldID("selected-time", in: detailRoot), value: .choice(option.id)))
+                                            } label: {
+                                                if option.id == time.selected {
+                                                    Label(option.label, systemImage: "checkmark")
+                                                } else {
+                                                    Text(option.label)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        DetailsPickerValueLabel(text: selectedOptionLabel(time) ?? "")
+                                    }
+                                    .tint(.secondary)
+                                }
+                            }
+
+                            if dueDate != nil, let reminder = reminderChoice {
+                                DetailsRowDivider()
+                                DetailsRow(icon: "bell", title: L10n.tr("Reminder")) {
+                                    Menu {
+                                        ForEach(reminder.options) { option in
+                                            Button {
+                                                onEvent(.changed(node: fieldID("selected-reminder", in: detailRoot), value: .choice(option.id)))
+                                            } label: {
+                                                if option.id == reminder.selected {
+                                                    Label(option.label, systemImage: "checkmark")
+                                                } else {
+                                                    Text(option.label)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        DetailsPickerValueLabel(text: selectedOptionLabel(reminder) ?? L10n.tr("None"))
+                                    }
+                                    .tint(.secondary)
+                                }
+                            }
+
+                            if dueDate != nil, let rep = repeatChoice {
+                                DetailsRowDivider()
+                                DetailsRow(icon: "repeat", title: L10n.tr("Repeat")) {
+                                    Menu {
+                                        ForEach(rep.options) { option in
+                                            Button {
+                                                onEvent(.changed(node: fieldID("selected-repeat", in: detailRoot), value: .choice(option.id)))
+                                            } label: {
+                                                if option.id == rep.selected {
+                                                    Label(option.label, systemImage: "checkmark")
+                                                } else {
+                                                    Text(option.label)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        DetailsPickerValueLabel(text: selectedOptionLabel(rep) ?? L10n.tr("Never"))
+                                    }
+                                    .tint(.secondary)
+                                }
+                                if !taskCustomRepeatNodes.isEmpty {
+                                    DetailsRowDivider()
+                                    ScheduleCustomRepeatRows(nodes: taskCustomRepeatNodes, onEvent: onEvent)
                                 }
                             }
 
@@ -1036,6 +1335,32 @@ struct TaskDetailsSheet: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
+                        }
+                    }
+
+                    if let repeatProblemText, !repeatProblemText.isEmpty {
+                        DetailsCard {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .foregroundStyle(Theme.tint(named: "orange"))
+                                Text(repeatProblemText)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                        }
+                    }
+
+                    if let skipOccurrenceNodeID {
+                        DetailsActionCardButton(
+                            title: L10n.tr("Skip occurrence"),
+                            tint: Theme.brand,
+                            identifier: "task-skip-button"
+                        ) {
+                            onEvent(.chosen(node: skipOccurrenceNodeID))
+                            onClose()
                         }
                     }
 

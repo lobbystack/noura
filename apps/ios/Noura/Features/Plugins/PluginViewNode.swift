@@ -10,6 +10,16 @@ struct PluginViewNode: Identifiable, Hashable, Sendable {
     var children: [PluginViewNode]
     /// What a button is for, when its plugin said: `create`, `more` and so on.
     var icon: String? = nil
+    /// Subtle icon beside a list item's detail or due date (`repeat`).
+    var itemIcon: String? = nil
+    /// Leading icon, extra detail text, and trailing marks on a chip control.
+    var chip: PluginChipView? = nil
+    /// Panel node ID embedded inside this trigger's popover, if any.
+    var attachedPopover: String? = nil
+    /// Whether this panel is embedded inside a trigger's popover and skipped inline.
+    var isAttachedPanel: Bool = false
+    /// Whether this panel's checkbox inputs draw as a horizontal pill strip.
+    var isPillStrip: Bool = false
 }
 
 enum PluginViewKind: Hashable, Sendable {

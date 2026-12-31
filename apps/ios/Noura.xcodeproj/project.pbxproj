@@ -79,6 +79,7 @@
 		CF5FB3695B9211CBBE5A8687 /* NouraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F558290D41E15C46715E3254 /* NouraApp.swift */; };
 		D0518CD638ABD5BB27FE47EE /* MobileFFI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E4BB1FDBFE32769EA38CB71 /* MobileFFI.swift */; };
 		DDBDEBDCB004AB57CEBB825B /* PluginHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E7E6BF35B82D2318664418 /* PluginHostView.swift */; };
+		E1D7F6A03851F83532274E70 /* LocalNotificationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E177105DEC5C639EEC51869C /* LocalNotificationBridge.swift */; };
 		E3317261C086B018D0FBED91 /* ProblemAlertTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA20827CA09BD42F1769F81 /* ProblemAlertTests.swift */; };
 		E5563E6ED0A6729C816AF874 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D4B5A278F0D896338ED9D83 /* Components.swift */; };
 		E792A9D7E590E12A42ECCFE2 /* DateText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF8B576E34022B1B04437F0 /* DateText.swift */; };
@@ -203,6 +204,7 @@
 		D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalEditorHostTests.swift; sourceTree = "<group>"; };
 		D53EA50664F2FDEAE74840F1 /* PluginConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginConversationView.swift; sourceTree = "<group>"; };
 		D9683FA9B6A3C25B1B94F8BF /* Noura.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Noura.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E177105DEC5C639EEC51869C /* LocalNotificationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNotificationBridge.swift; sourceTree = "<group>"; };
 		E7F962FC7EC5B132FC3897C2 /* PluginViewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewHost.swift; sourceTree = "<group>"; };
 		E9A711F2DA359F4993721CDE /* EditorSaveStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSaveStateTests.swift; sourceTree = "<group>"; };
 		EB6B8E6D1923254C34EB4714 /* MembersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MembersView.swift; sourceTree = "<group>"; };
@@ -293,6 +295,7 @@
 				5163B9CC8438E8A7BE6D16D1 /* AppModel.swift */,
 				B05A350471934208BD3E45E4 /* Launcher.swift */,
 				0AB952BFCE3BDC8CEF372922 /* LeavingFront.swift */,
+				E177105DEC5C639EEC51869C /* LocalNotificationBridge.swift */,
 				F558290D41E15C46715E3254 /* NouraApp.swift */,
 				1E2F977A54AEC01E201F1486 /* ProblemAlert.swift */,
 				405697B9C865B8FB8BF86CD0 /* RootChrome.swift */,
@@ -728,6 +731,7 @@
 				C80E9B519FFE44A0BD6F8FE9 /* L10n.swift in Sources */,
 				9A882B2EFFF7FAC17329026C /* Launcher.swift in Sources */,
 				AB3AFBDEED6D8EE248660BEA /* LeavingFront.swift in Sources */,
+				E1D7F6A03851F83532274E70 /* LocalNotificationBridge.swift in Sources */,
 				BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */,
 				08A4C09B1FD8F5B241CC5EB6 /* MarkdownText.swift in Sources */,
 				C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */,
@@ -892,7 +896,7 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -906,7 +910,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.8.2;
+				MARKETING_VERSION = 0.9.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1000,7 +1004,7 @@
 				CODE_SIGNING_ALLOWED = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1020,7 +1024,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.8.2;
+				MARKETING_VERSION = 0.9.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

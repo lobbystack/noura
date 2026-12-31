@@ -47,12 +47,13 @@ The all-Rust desktop app replaced the legacy TypeScript and Tauri app. The owner
 - `crates/plugin-host` runs plugins in Wasmtime and enforces their capabilities. `crates/plugin-sdk` holds the WIT interfaces and the Rust author library.
 - `crates/collab-sandbox` runs the collaboration sandbox (`docs/workspace-format/sync-v2.md` §22) in Wasmtime: the verdict on each remote yrs record, each text-mode note's document on its own thread, writer allowances and load numbers. It hands `editor-core` the note's document and the sync client its side of the note.
 - `crates/collab-sandbox-guest` is the sandbox's guest module, with its patched copy of yrs. The workspace excludes it; `build.sh` builds the `.wasm` that `crates/collab-sandbox` embeds and `sync-v2-collaboration.json` pins by hash, so any change to it is a protocol change.
-- `crates/plugins/*` holds first-party plugins. They build to WebAssembly against `plugin-sdk`, exactly like third-party plugins. `crates/plugins/language-names` is a library two of them share, not a plugin.
+- `crates/plugins/*` holds first-party plugins. They build to WebAssembly against `plugin-sdk`, exactly like third-party plugins. `crates/plugins/language-names` and `crates/plugins/repeats`, which holds the repeat rules of Tasks and Calendar, are libraries they share, not plugins.
 - `crates/mcp-server` adapts MCP tools to shared services and duplicates no business logic.
 - `crates/sync-protocol` holds the wire types, signing, and verification shared by clients and the server. `crates/sync-key-envelope` owns the key envelope and device formats.
 - `crates/sync-server` is the sync service: HTTP, commands and logs. `crates/sync-store` holds the store's transaction traits, the protocol checks and commits every store shares, and the conformance suite. `crates/sync-store-sqlite` and `crates/sync-store-postgres` implement those traits and pass that suite. Local features never depend on the server.
 - `crates/account-web` is the WebAssembly module for passkey ceremonies and the encrypted share viewer.
 - `apps/desktop` is the desktop binary: windows, menus, drag and drop, and updates.
+- `crates/finished-app` clicks through the packaged app and compares pictures of its screens (`docs/finished-app-tests.md`). The workspace excludes it, and it uses none of the app's crates.
 - `sdk/typescript` holds the `@nouraapp` packages for TypeScript plugin authors: the types generated from the WIT, the project template, the CLI and the mock host. Its tests drive `crates/kit-host`, a test-only binary that serves `app-core`'s plugin service over stdio as the real host. Author docs live in `docs/plugins/`, and `scripts/plugin-reference.sh` regenerates the interface reference from the WIT.
 - `apps/website` contains the static marketing site and legal pages for noura.app. It uses no other workspace package.
 

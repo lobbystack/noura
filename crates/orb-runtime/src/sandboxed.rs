@@ -51,12 +51,12 @@ impl Launcher for MxcLauncher {
             .flatten()
             .collect();
         #[cfg(windows)]
-        let job = match memory_job(&process, plan.limits.memory) {
+        let job = match process_job(&process, plan.limits.memory) {
             Ok(job) => job,
             Err(error) => {
                 let _ = process.kill();
                 return Err(RuntimeError::Start {
-                    detail: format!("couldn't cap the command's memory: {error}"),
+                    detail: format!("couldn't put the command in a job object: {error}"),
                 });
             }
         };
@@ -185,22 +185,26 @@ fn command_line(program: &str, args: &[String], _memory: Option<u64>) -> String 
 }
 
 #[cfg(windows)]
-fn memory_job(
+fn process_job(
     process: &MxcProcess,
     memory: Option<u64>,
 ) -> io::Result<Option<crate::platform::windows::Job>> {
-    let Some(memory) = memory else {
-        return Ok(None);
-    };
-    let job = crate::platform::windows::Job::new(Some(memory))?;
-    job.assign_pid(process.id())?;
-    Ok(Some(job))
+    let job = crate::platform::windows::Job::new(memory)?;
+    match job.assign_pid(process.id()) {
+        Ok(()) => Ok(Some(job)),
+        Err(error) if memory.is_none() => {
+            tracing::debug!(%error, "couldn't attach a finished sandbox command to a job object");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 struct MxcChild {
     process: MxcProcess,
     closers: Vec<StreamCloser>,
-    /// A second job, nested in `mxc-sdk`'s own, that caps memory.
+    /// A second job, nested in `mxc-sdk`'s own, with KILL_ON_JOB_CLOSE and an
+    /// optional cap on committed memory.
     #[cfg(windows)]
     job: Option<crate::platform::windows::Job>,
 }
@@ -232,18 +236,27 @@ impl ChildProcess for MxcChild {
     }
 
     fn kill(&mut self) -> io::Result<()> {
+        let mut first_error = None;
         #[cfg(unix)]
-        crate::platform::unix::signal_group(self.process.id(), libc::SIGKILL)?;
+        if let Err(error) = crate::platform::unix::signal_group(self.process.id(), libc::SIGKILL) {
+            first_error = Some(error);
+        }
         #[cfg(windows)]
-        if let Some(job) = &self.job {
-            job.terminate()?;
+        if let Some(job) = &self.job
+            && let Err(error) = job.terminate()
+        {
+            first_error = Some(error);
         }
         // Ends the sandbox's own job or process tree as well.
-        match self.process.kill() {
+        let sandbox_result = match self.process.kill() {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(()),
             Err(error) => Err(error),
+        };
+        if let Some(error) = first_error {
+            return Err(error);
         }
+        sandbox_result
     }
 
     fn close_output(&mut self) {

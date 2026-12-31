@@ -258,6 +258,10 @@ pub(super) fn name(ui: &mut Ui, text: &str) {
 /// The view's own panel when its last child is a side panel: the side
 /// panel down the page's right edge, from its top to its bottom, and the
 /// other children in the room to its left.
+/// Minimum viewport width before the side panel shares the page beside the
+/// main content instead of filling the viewport.
+const SIDE_BY_SIDE_MIN: f32 = 480.0;
+
 pub(super) fn page_with_side_panel(
     ui: &mut Ui,
     rest: &[ViewNode],
@@ -270,41 +274,54 @@ pub(super) fn page_with_side_panel(
     // The page scrolls inside its viewport, which the clip rect is; the
     // panel runs past the page's margins to the viewport's edges.
     let viewport = ui.clip_rect();
-    let width = (width as f32).min(available.width() / 2.0);
+    let full_panel = viewport.width() < SIDE_BY_SIDE_MIN;
+    let width = if full_panel {
+        viewport.width()
+    } else {
+        (width as f32).min(available.width() / 2.0)
+    };
     let panel = Rect::from_min_max(
         pos2(viewport.right() - width, viewport.top()),
         viewport.right_bottom(),
     );
-    let main = Rect::from_min_max(
-        available.min,
-        pos2(
-            (panel.left() - 24.0).max(available.left()),
-            available.bottom(),
-        ),
-    );
-    let mut main_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(main)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    super::page_children(&mut main_ui, rest, kit);
-    // Only the room to the panel's left counts toward the page's size, so
-    // the page never scrolls sideways.
-    ui.allocate_rect(
-        Rect::from_min_size(
+    if !full_panel {
+        let main = Rect::from_min_max(
             available.min,
-            vec2(main.width(), main_ui.min_rect().height()),
-        ),
-        Sense::hover(),
-    );
+            pos2(
+                (panel.left() - 24.0).max(available.left()),
+                available.bottom(),
+            ),
+        );
+        let mut main_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(main)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        super::page_children(&mut main_ui, rest, kit);
+        // Only the room to the panel's left counts toward the page's size, so
+        // the page never scrolls sideways.
+        ui.allocate_rect(
+            Rect::from_min_size(
+                available.min,
+                vec2(main.width(), main_ui.min_rect().height()),
+            ),
+            Sense::hover(),
+        );
+    }
     ui.painter()
         .rect_filled(panel, egui::CornerRadius::ZERO, palette.background);
-    ui.painter().vline(
-        panel.left(),
-        panel.y_range(),
-        Stroke::new(HAIRLINE, palette.border),
-    );
-    let inside = Rect::from_min_max(pos2(panel.left() + 1.0, panel.top()), panel.max);
+    if !full_panel {
+        ui.painter().vline(
+            panel.left(),
+            panel.y_range(),
+            Stroke::new(HAIRLINE, palette.border),
+        );
+    }
+    let inside = if full_panel {
+        panel
+    } else {
+        Rect::from_min_max(pos2(panel.left() + 1.0, panel.top()), panel.max)
+    };
     let mut panel_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(inside)
@@ -568,10 +585,17 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                                 .accessibility_label(text);
                             ui.bounded_scope(builder, |ui| {
                                 ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(text)
-                                            .font(font(ui.ctx(), SUBHEADING_SIZE, Weight::Semibold))
-                                            .color(Palette::of(ui.ctx()).foreground),
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(text)
+                                                .font(font(
+                                                    ui.ctx(),
+                                                    SUBHEADING_SIZE,
+                                                    Weight::Semibold,
+                                                ))
+                                                .color(Palette::of(ui.ctx()).foreground),
+                                        )
+                                        .wrap(),
                                     );
                                 });
                             });

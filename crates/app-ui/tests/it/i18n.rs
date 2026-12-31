@@ -304,3 +304,330 @@ fn plugin_buttons_have_the_same_icons_in_each_language() {
         .count();
     assert!(more >= 1, "a task's details hold More: {seen:#?}");
 }
+
+#[test]
+fn visible_notice_updates_language_when_switching_in_settings() {
+    let app_data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let folder = workspace.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "hello").unwrap();
+    let system = FakeSystem::new(Platform::MacOs);
+    let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |_| {});
+    settle(&mut harness);
+
+    // Trigger a visible notice by trying to duplicate a non-existent folder/missing item.
+    harness.state_mut().app_mut().duplicate("Missing.md");
+    harness.run();
+    let en_notice = harness.state().app().notice().cloned().expect("a notice");
+    assert!(
+        en_notice.title.contains("Couldn't duplicate"),
+        "{en_notice:?}"
+    );
+
+    // Switch to French and verify the visible notice re-translates immediately.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Fr);
+    harness.run();
+    let fr_notice = harness.state().app().notice().cloned().expect("a notice");
+    assert!(
+        fr_notice.title.contains("Impossible de dupliquer"),
+        "{fr_notice:?}"
+    );
+    assert!(
+        harness
+            .query_all_by_label(&fr_notice.title)
+            .next()
+            .is_some(),
+        "visible toast should render in French: {fr_notice:?}"
+    );
+
+    // Switch to Spanish and verify it updates again cleanly.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Es);
+    harness.run();
+    let es_notice = harness.state().app().notice().cloned().expect("a notice");
+    assert!(
+        es_notice.title.contains("No se pudo duplicar"),
+        "{es_notice:?}"
+    );
+    assert!(
+        harness
+            .query_all_by_label(&es_notice.title)
+            .next()
+            .is_some(),
+        "visible toast should render in Spanish: {es_notice:?}"
+    );
+
+    // Switch back to English cleanly.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::En);
+    harness.run();
+    let back_en = harness.state().app().notice().cloned().expect("a notice");
+    assert!(back_en.title.contains("Couldn't duplicate"), "{back_en:?}");
+}
+
+#[test]
+fn spanish_settings_show_pequeno_and_unclipped_system_language_label() {
+    let app_data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let folder = workspace.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    let system = FakeSystem::new(Platform::MacOs);
+    let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |_| {});
+    settle(&mut harness);
+
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Es);
+    harness.state_mut().app_mut().run_command(
+        command_id::SETTINGS,
+        app_core::CommandSource::Menu,
+        std::time::Instant::now(),
+    );
+    harness.run();
+
+    // Open Language dropdown and verify the System option reads "Según el sistema".
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Idioma")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RadioButton, "Según el sistema")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label("Predeterminado del sistema")
+            .next()
+            .is_none()
+    );
+
+    // Open Editor section and verify Small reads "Pequeño", not "Pequeña".
+    harness
+        .state_mut()
+        .app_mut()
+        .select_settings_section(app_core::settings_section::EDITOR);
+    harness.run();
+    assert!(harness.query_by_label("Pequeño").is_some());
+    assert!(harness.query_by_label("Pequeña").is_none());
+}
+
+#[test]
+fn account_signing_in_prompt_matches_web_device_flow_in_each_language() {
+    use app_core::account::{AccountAction, AccountBackend, AccountPhase, AccountScreen};
+    use std::sync::{Arc, Mutex};
+
+    struct SigningInAccount;
+    impl AccountBackend for SigningInAccount {
+        fn screen(&self) -> AccountScreen {
+            AccountScreen {
+                phase: AccountPhase::SigningIn {
+                    user_code: "ABCD-EFGH".into(),
+                    verification_uri: "https://sync.noura.app/device".into(),
+                },
+                ..AccountScreen::default()
+            }
+        }
+        fn act(&self, _action: AccountAction) {}
+        fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+    }
+
+    let app_data = tempfile::tempdir().unwrap();
+    let app = app_core::App::launch(app_data.path());
+    app.set_account_backend(Arc::new(SigningInAccount));
+    let mut harness = support::settings_window(
+        app,
+        Some(app_core::settings_section::SYNC_ACCOUNT),
+        FakePicker::default(),
+    );
+    let _ = Mutex::new(());
+
+    for (choice, expected) in [
+        (
+            LanguageChoice::En,
+            "Sign in in your browser and enter this code:",
+        ),
+        (
+            LanguageChoice::Fr,
+            "Connectez-vous dans votre navigateur et saisissez ce code :",
+        ),
+        (
+            LanguageChoice::Es,
+            "Inicia sesión en tu navegador e ingresa este código:",
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(choice);
+        harness.run();
+        assert!(
+            harness.query_by_label(expected).is_some(),
+            "missing {expected:?} for {choice:?}"
+        );
+    }
+}
+
+#[test]
+fn members_screen_never_translates_user_named_folders_or_members() {
+    use app_core::members::{
+        FolderCandidate, FolderEntry, FolderGrant, Id, MemberEntry, MembersAction, MembersBackend,
+        MembersScreen, Role as MemberRole,
+    };
+    use std::sync::Arc;
+
+    struct CustomNamesMembers;
+    impl MembersBackend for CustomNamesMembers {
+        fn screen(&self) -> MembersScreen {
+            let domain = Id([0x44; 16]);
+            let account = Id([0x55; 16]);
+            MembersScreen {
+                you: Some(MemberRole::Owner),
+                members: vec![MemberEntry {
+                    account,
+                    label: "Editor (55555555), editor, 2 devices".into(),
+                    role: MemberRole::Editor,
+                    you: false,
+                    roles: Vec::new(),
+                    removable: false,
+                    transferable: false,
+                }],
+                folders: vec![FolderEntry {
+                    domain,
+                    label: "Editor".into(),
+                    grants: vec![FolderGrant {
+                        account,
+                        label: "Editor, can read".into(),
+                        removable: false,
+                        may_hand_off: false,
+                    }],
+                    candidates: vec![FolderCandidate {
+                        account,
+                        label: "General".into(),
+                        returning: None,
+                    }],
+                    deletable: false,
+                }],
+                ..MembersScreen::default()
+            }
+        }
+        fn act(&self, _action: MembersAction) {}
+        fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+    }
+
+    let app_data = tempfile::tempdir().unwrap();
+    let app = app_core::App::launch(app_data.path());
+    app.set_members_backend(Arc::new(CustomNamesMembers));
+    let mut harness = support::settings_window(
+        app,
+        Some(app_core::settings_section::SYNC),
+        FakePicker::default(),
+    );
+
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Fr);
+    harness.run();
+    // User folder "Editor" must stay "Editor" (NOT "Éditeur").
+    let folder_group = harness.get_by_role_and_label(Role::Group, "Editor");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Éditeur")
+            .is_none()
+    );
+    // User member "Editor (55555555)" keeps "Editor" while role/devices translate.
+    assert!(
+        harness
+            .query_all_by_label("Editor (55555555), éditeur, 2 appareils")
+            .next()
+            .is_some()
+    );
+    // Grant row splits grantee name and localized access level, keeping "Editor" verbatim.
+    assert!(folder_group.query_all_by_label("Lecture").next().is_some());
+    assert!(folder_group.query_all_by_label("Éditeur").next().is_none());
+    // Candidate named "General" in the Add member menu stays "General" (NOT "Général").
+    folder_group.get_by_label("Ajouter un membre").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "General")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "Général")
+            .is_none()
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+
+    // Switch to Spanish and verify the same user names stay untranslated.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Es);
+    harness.run();
+    let es_group = harness.get_by_role_and_label(Role::Group, "Editor");
+    assert!(
+        harness
+            .query_all_by_label("Editor (55555555), editor, 2 dispositivos")
+            .next()
+            .is_some()
+    );
+    assert!(es_group.query_all_by_label("Puede leer").next().is_some());
+    es_group.get_by_label("Agregar miembro").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "General")
+            .is_some()
+    );
+}
+
+#[test]
+fn french_plugins_settings_elides_de_before_orbs() {
+    let app_data = tempfile::tempdir().unwrap();
+    let app = app_core::App::launch(app_data.path());
+    let pins = app_core::DOWNLOADED_PLUGINS
+        .iter()
+        .map(|(id, _)| app_core::PinnedArchive::of(id, id.as_bytes()))
+        .collect();
+    let downloads = app_core::PluginDownloads::new("1.0.0", pins, None).unwrap();
+    let mut harness = support::settings_window(
+        app,
+        Some(app_core::settings_section::PLUGINS),
+        FakePicker::default(),
+    );
+    harness
+        .state_mut()
+        .app_mut()
+        .set_plugin_downloads(downloads);
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(LanguageChoice::Fr);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Réglages d'Orbs")
+            .is_some(),
+        "Orbs settings row should use French elision"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Réglages de Orbs")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Réglages de Projets")
+            .is_some()
+    );
+}

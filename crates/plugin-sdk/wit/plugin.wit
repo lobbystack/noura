@@ -1,7 +1,7 @@
 // Noura's plugin interface. Once a release ships a version, a change needs a
 // new one, and Noura keeps running plugins built against the earlier ones.
 // A 0.1.x version only adds, as docs/plugins/README.md describes.
-package noura:plugin@0.1.2;
+package noura:plugin@0.1.3;
 
 // What a capability interface returns when it refuses or fails a call.
 interface types {
@@ -299,6 +299,40 @@ interface buttons {
   // label, as it did before this interface: it knows words such as `New`
   // in English, French and Spanish.
   set-icon: func(node: string, icon: icon);
+}
+
+// Extra presentation hints for UI controls, called during `render`
+// alongside `buttons.set-icon`. Needs no capability.
+interface controls {
+  // A compact icon shown on a date-picker or picker chip, or trailing
+  // beside its value to show that an item repeats or reminds you.
+  enum chip-icon {
+    repeat,
+    reminder,
+    clock,
+  }
+
+  // A subtle icon drawn beside a list item's detail or due date.
+  enum item-icon {
+    repeat,
+  }
+
+  // Show a subtle icon beside the list item `node`'s due date or detail.
+  set-item-icon: func(node: string, icon: item-icon);
+
+  // Give a date-picker or picker chip `node` a leading `icon`, optional
+  // extra `detail` text (such as a time beside a date), and optional
+  // trailing `marks` (such as a repeat or reminder icon).
+  set-chip: func(node: string, icon: option<chip-icon>, detail: option<string>, marks: list<chip-icon>);
+
+  // Embed the panel `panel` inside the popover of the date-picker or
+  // picker `trigger`, instead of drawing `panel` inline in the pane.
+  attach-popover: func(trigger: string, panel: string);
+
+  // Draw the checkbox children of `panel` as a horizontal row of circular
+  // toggle pills (such as weekdays), keeping each checkbox's label as its
+  // accessible name.
+  set-pill-strip: func(panel: string);
 }
 
 // The links between the open workspace's files. Needs the
@@ -2961,6 +2995,42 @@ interface calendar-changes {
   changed: func(page: string, change: entry-change) -> result<_, error>;
 }
 
+// Scheduled reminders for tasks, events and other dated objects. Noura
+// calls this only when the plugin exports it and declares the `reminders`
+// capability.
+interface reminders {
+  record action {
+    // Unique among the reminder's actions. Comes back in `acted`.
+    id: string,
+    // One or two words, such as `Done` or `Snooze`.
+    label: string,
+  }
+
+  record reminder {
+    // Unique within the plugin for this occurrence's reminder.
+    id: string,
+    // When the reminder fires, in RFC 3339 with an explicit offset or Z.
+    at: string,
+    // Notification title, such as the task's or event's title.
+    title: string,
+    // One short line, or empty.
+    body: string,
+    // Stable ID of the workspace object clicking the notification opens.
+    object: string,
+    // Optional actions, such as Done and Snooze for tasks.
+    actions: list<action>,
+  }
+
+  // Every reminder falling in `[from, to)` (RFC 3339 instants). Noura
+  // calls this when workspace files or plugin settings change and as the
+  // scheduling window moves on.
+  upcoming: func(%from: string, to: string) -> list<reminder>;
+
+  // You clicked a reminder notification or one of its actions (`action`
+  // is none when you clicked the notification itself).
+  acted: func(id: string, object: string, action: option<string>);
+}
+
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
 // calls these only when the manifest declares the `tools` capability. The
 // capability's `read-only` list names the tools that only read the
@@ -3250,6 +3320,7 @@ world plugin {
   import errors;
   import locale;
   import buttons;
+  import controls;
   import navigation;
   import ai;
   import speech;
@@ -3271,4 +3342,5 @@ world plugin {
   export kernel-events;
   export config-events;
   export calendar-changes;
+  export reminders;
 }

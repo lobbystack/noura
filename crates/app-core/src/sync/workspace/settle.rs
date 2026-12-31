@@ -28,6 +28,17 @@ use super::{SyncError, WorkspaceSync, core, journal, same_state, stat};
 pub(crate) use sync_protocol::matching::fold;
 use sync_protocol::matching::{Placement, marker_folder, refuses_marker_path};
 
+/// Largest managed Markdown file whose base bytes are stashed in the local
+/// sync journal to enable offline three-way property merges (§16).
+const MAX_BASE_BYTES: u64 = 256 * 1024;
+
+/// Managed object types eligible for automatic property-by-property merge
+/// (§16). Security-sensitive and protocol-fenced objects (`orb`, `orb-run`,
+/// `chat`, `chat-message`, grants, approvals) keep their own settlement rules.
+pub(super) fn is_mergeable_object_id(object_id: &str) -> bool {
+    object_id.starts_with("task_") || object_id.starts_with("event_")
+}
+
 /// The bytes of a version sync holds while it applies a page: in memory, as
 /// an inline payload carries them, or in a file outside the workspace, such
 /// as a download in the journal's `downloads/` or a review store copy, which
@@ -264,6 +275,9 @@ impl WorkspaceSync {
         }
         if let Some((path_branch, content_branch)) = self.disjoint(&rid, &branches) {
             return self.merge(rid, path_branch, content_branch, edited, contents);
+        }
+        if self.settle_managed_merge(rid, &branches, edited, contents)? {
+            return Ok(());
         }
         let deletes: Vec<_> = branches.iter().filter(|b| b.path.is_none()).collect();
         let edit_against_delete = deletes.len() == 1 && branches.len() == 2;
@@ -534,6 +548,9 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &path, &body, revision) {
             Ok(()) => {
+                if !content.object_id.is_empty() && body.len() <= MAX_BASE_BYTES {
+                    self.keep_managed_base(&rid, &target, &body);
+                }
                 let author = self.author_account(&target.device);
                 let object = self.state.objects.get_mut(&rid).expect("present");
                 object.base = Some(target);
@@ -754,6 +771,167 @@ impl WorkspaceSync {
             content.kept = Some(relative);
         }
         Ok(())
+    }
+
+    /// Stashes a small `task` or `event` Markdown file's bytes in the local
+    /// journal so a future offline divergence from this base can run three-way
+    /// property merge (§16) without fetching the base blob. Kept outside
+    /// `content.kept` so the review store (`conflicts/`) and archive logic stay
+    /// untouched.
+    pub(super) fn keep_managed_base(&mut self, rid: &Id, key: &OpKey, body: &Body) {
+        let Some(state) = self.state.objects.get(rid).and_then(|o| o.states.get(key)) else {
+            return;
+        };
+        let Some(content) = state.content.as_ref() else {
+            return;
+        };
+        if content.delete || !is_mergeable_object_id(&content.object_id) {
+            return;
+        }
+        let relative = format!("bases/{}/{}", rid.to_hex(), state.digest.to_hex());
+        if self.journal.kept(&relative, &content.revision).is_ok() {
+            return;
+        }
+        let _ = match body {
+            Body::Bytes(bytes) => self.journal.keep(&relative, bytes),
+            Body::File(source) => self.journal.keep_file(&relative, source, &content.revision),
+        };
+    }
+
+    /// Reads the bytes of a state for managed-object merge, falling back to the
+    /// stashed `bases/` copy when the bytes are neither in `contents`, in the
+    /// review store, nor on disk.
+    fn managed_state_bytes(&self, rid: &Id, key: &OpKey, contents: &Bodies) -> Option<Vec<u8>> {
+        if let Ok(body) = self.content_body(rid, key, contents) {
+            return match body {
+                Body::Bytes(bytes) => Some(bytes),
+                Body::File(path) => std::fs::read(path).ok(),
+            };
+        }
+        let state = self.state.objects.get(rid)?.states.get(key)?;
+        let content = state.content.as_ref()?;
+        let relative = format!("bases/{}/{}", rid.to_hex(), state.digest.to_hex());
+        self.journal.kept(&relative, &content.revision).ok()
+    }
+
+    /// Three-way property merge for two live branches of a managed Markdown
+    /// object sharing a common base (§16), such as a repeating task completed
+    /// offline on two devices. Serializes over the common base bytes so every
+    /// device produces identical bytes. Returns whether it resolved the conflict.
+    fn settle_managed_merge(
+        &mut self,
+        rid: Id,
+        branches: &[super::Branch],
+        edited: bool,
+        contents: &Bodies,
+    ) -> Result<bool, SyncError> {
+        if edited {
+            return Ok(false);
+        }
+        let [a, b] = branches else {
+            return Ok(false);
+        };
+        let (Some(ca), Some(cb)) = (
+            self.state.objects[&rid]
+                .states
+                .get(&a.key)
+                .and_then(|s| s.content.clone()),
+            self.state.objects[&rid]
+                .states
+                .get(&b.key)
+                .and_then(|s| s.content.clone()),
+        ) else {
+            return Ok(false);
+        };
+        if ca.delete
+            || cb.delete
+            || ca.text.is_some()
+            || cb.text.is_some()
+            || !is_mergeable_object_id(&ca.object_id)
+            || !is_mergeable_object_id(&cb.object_id)
+        {
+            return Ok(false);
+        }
+        let Some(base_key) = self.base_of(&rid, &a.key) else {
+            return Ok(false);
+        };
+        if self.base_of(&rid, &b.key) != Some(base_key) {
+            return Ok(false);
+        }
+        let Some(cbase) = self.state.objects[&rid]
+            .states
+            .get(&base_key)
+            .and_then(|s| s.content.clone())
+        else {
+            return Ok(false);
+        };
+        if cbase.delete || cbase.object_id.is_empty() {
+            return Ok(false);
+        }
+        let (Some(base_bytes), Some(a_bytes), Some(b_bytes)) = (
+            self.managed_state_bytes(&rid, &base_key, contents),
+            self.managed_state_bytes(&rid, &a.key, contents),
+            self.managed_state_bytes(&rid, &b.key, contents),
+        ) else {
+            return Ok(false);
+        };
+        let (
+            workspace_format::ParsedMarkdown::Managed(base_obj),
+            workspace_format::ParsedMarkdown::Managed(a_obj),
+            workspace_format::ParsedMarkdown::Managed(b_obj),
+        ) = (
+            workspace_format::parse_markdown(&cbase.path, &base_bytes),
+            workspace_format::parse_markdown(&ca.path, &a_bytes),
+            workspace_format::parse_markdown(&cb.path, &b_bytes),
+        )
+        else {
+            return Ok(false);
+        };
+        if !matches!(base_obj.object_type.as_str(), "task" | "event") {
+            return Ok(false);
+        }
+        let Some(merged) = workspace_format::merge_object::merge_objects(&base_obj, &a_obj, &b_obj)
+        else {
+            return Ok(false);
+        };
+        let Ok(merged_bytes) =
+            workspace_format::ObjectTypeRegistry::new().serialize_over(&base_bytes, &merged)
+        else {
+            return Ok(false);
+        };
+        let revision = sync_protocol::crypto::hash(&merged_bytes);
+        let path = merged.relative_path.clone();
+        let body = Body::Bytes(merged_bytes);
+        match self.place(&rid, &path, &body, revision) {
+            Ok(()) => {}
+            Err(SyncError::FileChanged) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        let device = self.credentials.keys.device();
+        let writes = self.remote.as_ref().is_some_and(|r| {
+            r.policy
+                .head_snapshot()
+                .can_write(&device, &self.state.domain)
+        });
+        if writes && self.stopped.is_none() {
+            let view = BTreeSet::from([a.key, b.key]);
+            let covers = self.covers_of(&rid, &view);
+            let found = self.found_on_disk(&path)?;
+            if found.revision != revision {
+                return Ok(false);
+            }
+            let domain = self.object_domain(&rid);
+            if let Some(cleared) = self.clear(Some(rid), &found, domain)? {
+                self.sign_file(rid, cleared, covers)?;
+            }
+        } else {
+            let author = self.author_account(&a.key.device);
+            let object = self.state.objects.get_mut(&rid).expect("present");
+            object.base = Some(a.key);
+            object.author = author;
+            self.authors_dirty = true;
+        }
+        Ok(true)
     }
 
     /// Two branches that changed only the path and only the content,

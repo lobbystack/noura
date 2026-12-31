@@ -850,6 +850,7 @@ fn one_lost_request_shows_no_error() {
         (push && counted.fetch_add(1, Ordering::SeqCst) == 0).then(|| (502, Vec::new()))
     }));
     b.write("After a pause.md", b"on we go\n");
+    crate::sync_following::heard(&b, &["After a pause.md"]);
     crate::support::wait("the second try", screen, |screen| {
         assert_eq!(screen.last_error, None);
         pushes.load(Ordering::SeqCst) > 1 && screen.pending == 0
@@ -857,6 +858,7 @@ fn one_lost_request_shows_no_error() {
 
     sync_support::cut_off(&proxy);
     b.write("Offline.md", b"waits here\n");
+    crate::sync_following::heard(&b, &["Offline.md"]);
     crate::support::wait("the server that stays away", screen, |screen| {
         screen
             .last_error
@@ -867,4 +869,177 @@ fn one_lost_request_shows_no_error() {
     crate::support::wait("the server is back", screen, |screen| {
         screen.last_error.is_none() && screen.pending == 0
     });
+}
+
+/// Turning sync back on with pending files never flashes "Up to date"
+/// before catching up, emits real upload progress, and stays "Up to date"
+/// with no progress while idle on the realtime channel.
+#[test]
+fn turning_sync_back_on_shows_progress_and_stays_up_to_date_when_idle() {
+    use std::sync::{Arc, Mutex};
+
+    use app_core::folder_sync::{
+        FolderSyncAction, FolderSyncBackend, FolderSyncPhase, Standing, SyncProgressPhase,
+    };
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let Pair {
+        server,
+        proxy,
+        laptop: _laptop,
+        service,
+        a: _a,
+        sync_a,
+        desktop,
+        b,
+        sync_b,
+    } = runtime.block_on(pair());
+    drop((service, sync_a, sync_b));
+    let account = Arc::new(crate::sync_delete::start_app(
+        &desktop,
+        &b,
+        &proxy.base,
+        &server.base,
+    ));
+    let screen = || FolderSyncBackend::screen(account.as_ref());
+    crate::support::wait("initial up to date", screen, |s| {
+        s.phase == FolderSyncPhase::On && s.standing() == Standing::UpToDate
+    });
+
+    // Turn sync off, then add a multi-segment file and a note while off.
+    FolderSyncBackend::act(account.as_ref(), FolderSyncAction::TurnOff);
+    crate::support::wait("turned off", screen, |s| {
+        s.phase == FolderSyncPhase::Off && !s.busy
+    });
+    let big = vec![0x5a_u8; 2_500_000];
+    b.write("Assets/Archive.bin", &big);
+    b.write("AfterOff.md", b"# Added while sync was off\n");
+
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let record = observed.clone();
+    let reader = account.clone();
+    FolderSyncBackend::set_wake(
+        account.as_ref(),
+        Arc::new(move || {
+            record
+                .lock()
+                .unwrap()
+                .push(FolderSyncBackend::screen(reader.as_ref()));
+        }),
+    );
+
+    FolderSyncBackend::act(account.as_ref(), FolderSyncAction::TurnOn);
+    crate::support::wait("uploaded and up to date", screen, |s| {
+        s.phase == FolderSyncPhase::On
+            && !s.busy
+            && s.standing() == Standing::UpToDate
+            && s.progress.is_none()
+    });
+
+    let snapshots = observed.lock().unwrap().clone();
+    let on_snapshots: Vec<_> = snapshots
+        .iter()
+        .filter(|s| s.phase == FolderSyncPhase::On && !s.busy)
+        .collect();
+    assert!(
+        on_snapshots
+            .first()
+            .is_some_and(|s| s.standing() == Standing::Syncing),
+        "first On snapshot after TurnOn must be Syncing, got: {on_snapshots:?}"
+    );
+    let saw_upload = on_snapshots.iter().any(|s| {
+        s.standing() == Standing::Syncing
+            && s.progress.as_ref().is_some_and(|p| {
+                p.phase == SyncProgressPhase::Uploading
+                    && p.total_files >= 2
+                    && p.total_bytes >= 2_500_000
+            })
+    });
+    assert!(
+        saw_upload,
+        "expected live upload progress with file and byte totals, saw: {on_snapshots:?}"
+    );
+
+    // Pause, edit locally, resume: must report Syncing then settle UpToDate.
+    FolderSyncBackend::act(account.as_ref(), FolderSyncAction::Pause);
+    crate::support::wait("paused", screen, |s| {
+        s.phase == FolderSyncPhase::Paused && !s.busy
+    });
+    b.write("AfterPause.md", b"# Added while paused\n");
+    crate::sync_following::heard(&b, &["AfterPause.md"]);
+    observed.lock().unwrap().clear();
+    FolderSyncBackend::act(account.as_ref(), FolderSyncAction::Resume);
+    crate::support::wait("resumed and up to date", screen, |s| {
+        s.phase == FolderSyncPhase::On
+            && !s.busy
+            && s.standing() == Standing::UpToDate
+            && s.progress.is_none()
+    });
+    let resume_snapshots: Vec<_> = observed
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.phase == FolderSyncPhase::On && !s.busy)
+        .cloned()
+        .collect();
+    assert!(
+        resume_snapshots
+            .first()
+            .is_some_and(|s| s.standing() == Standing::Syncing),
+        "first On snapshot after Resume must be Syncing, got: {resume_snapshots:?}"
+    );
+
+    // While idle on the realtime channel, status stays calmly UpToDate.
+    std::thread::sleep(Duration::from_millis(400));
+    let idle = screen();
+    assert_eq!(idle.standing(), Standing::UpToDate);
+    assert_eq!(idle.progress, None);
+}
+
+/// When `pull_every` matches `walk_every`, the very first periodic pull must
+/// see `walked.elapsed() >= walk_every` and pick up an unheard disk edit
+/// rather than skipping the safety walk until the second pull.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn periodic_pull_always_runs_the_safety_walk() {
+    let mut pair = pair().await;
+    let interval = Duration::from_millis(80);
+    pair.sync_a.follow_changes();
+    pair.sync_a.set_walk_every(interval);
+    let mut live = Live::new(interval, Duration::from_secs(60));
+    let wake = tokio::sync::Notify::new();
+
+    // First step connects the realtime channel and completes the initial walk.
+    let first = live
+        .step(&mut pair.sync_a, &mut pair.service, &wake)
+        .await
+        .expect("initial step");
+    assert!(first.connected && first.pulled);
+    let walks_after_first = pair.sync_a.walks();
+
+    // Write directly to disk without notifying the watcher, then wait for
+    // the single next periodic pull (skipping any non-pull realtime frames).
+    pair.a.write("Unheard.md", b"# Missed by watcher\n");
+    let mut pulled = false;
+    for _ in 0..8 {
+        let step = live
+            .step(&mut pair.sync_a, &mut pair.service, &wake)
+            .await
+            .expect("periodic pull step");
+        if step.pulled {
+            pulled = true;
+            break;
+        }
+    }
+    assert!(pulled, "expected a periodic pull step");
+    assert_eq!(
+        pair.sync_a.walks(),
+        walks_after_first + 1,
+        "first periodic pull must trigger the safety walk"
+    );
+
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("b pulls");
+    assert_eq!(pair.b.files()["Unheard.md"], b"# Missed by watcher\n");
 }

@@ -316,6 +316,60 @@ impl Computer {
         std::thread::sleep(time);
         support::settle(&mut self.app);
     }
+
+    fn wait_status(&mut self, run: &str, expected: RunStatus) {
+        let what = format!("run {run} reaches {expected:?}");
+        ai::wait_until(&mut self.app, &what, |app| {
+            let Some(engine) = app.workspace_engine() else {
+                return false;
+            };
+            engine
+                .read_object(run)
+                .ok()
+                .and_then(|record| read_orb_run(&record).ok())
+                .is_some_and(|record| record.status == expected)
+        });
+    }
+
+    fn wait_turn(&mut self, server: &Server, chat: &str, count: usize, expected: LeaseState) {
+        let what = format!("turn {count} of {chat} reaches {expected:?}");
+        ai::wait_until(&mut self.app, &what, |_| {
+            server.turn(chat, count) == Some(expected)
+        });
+    }
+
+    fn wait_waits(&mut self, chat: &str, expected: usize) {
+        let chats = self.chats.clone();
+        let what = format!("{expected} messages wait in {chat}");
+        ai::wait_until(&mut self.app, &what, |_| {
+            chats.pending_messages(chat).ok().map(|list| list.len()) == Some(expected)
+        });
+    }
+
+    fn wait_cancelled(&mut self, index: usize) {
+        let model = self.model.clone();
+        let what = format!("request {index} is cancelled");
+        ai::wait_until(&mut self.app, &what, |_| model.cancelled(index));
+    }
+
+    fn wait_said(&mut self, chat: &str, expected: &[&str]) {
+        let what = format!("chat {chat} contains expected messages");
+        ai::wait_until(&mut self.app, &what, |app| {
+            let Some(engine) = app.workspace_engine() else {
+                return false;
+            };
+            let Ok(read) = engine.read_chat(chat) else {
+                return false;
+            };
+            let said: Vec<&str> = read
+                .messages
+                .iter()
+                .filter(|message| message.tool_name.is_none())
+                .map(|message| message.content.trim())
+                .collect();
+            expected.iter().all(|text| said.contains(text))
+        });
+    }
 }
 
 fn live(run: &AiRun) -> bool {
@@ -352,8 +406,11 @@ fn one_sent_while_the_other_computer_answers_waits_for_it() {
     assert_eq!(total(&a, &b), 1, "one answer at a time is paid for");
 
     a.answer("Two beds.");
-    a.rest(Duration::from_secs(3));
-    b.rest(Duration::from_secs(1));
+    let (a_model, b_model) = (a.model.clone(), b.model.clone());
+    ai::wait_until(&mut a.app, "the waiting message starts a run", |_| {
+        a_model.requests().len() + b_model.requests().len() >= 2
+    });
+    support::settle(&mut b.app);
     assert_eq!(total(&a, &b), 2);
     let asker = if a.model.requests().len() == 2 {
         &mut a
@@ -362,7 +419,15 @@ fn one_sent_while_the_other_computer_answers_waits_for_it() {
     };
     assert!(asker.last_asked().contains("Make it three."));
     asker.answer("Three beds.");
-    a.rest(Duration::from_secs(2));
+    a.wait_said(
+        &run.chat,
+        &[
+            "Plan the beds.",
+            "Two beds.",
+            "Make it three.",
+            "Three beds.",
+        ],
+    );
     assert_eq!(total(&a, &b), 2);
     assert_eq!(
         a.said(&run.chat),
@@ -378,11 +443,12 @@ fn one_sent_while_the_other_computer_answers_waits_for_it() {
 #[test]
 fn both_sending_at_once_start_one_run() {
     let fixture = fixture();
-    let (mut a, mut b, _server) = pair(&fixture);
+    let (mut a, mut b, server) = pair(&fixture);
     let first = a.start("Plan the beds.");
     a.answer("Two beds.");
-    a.rest(Duration::from_secs(1));
-    b.rest(Duration::from_secs(1));
+    a.wait_status(&first.id, RunStatus::Succeeded);
+    a.wait_turn(&server, &first.chat, 0, LeaseState::Closed);
+    support::settle(&mut b.app);
 
     std::thread::scope(|scope| {
         let from = |computer: &Computer| {
@@ -412,12 +478,29 @@ fn both_sending_at_once_start_one_run() {
     b.rest(Duration::from_secs(1));
     assert_eq!(total(&a, &b), 2, "one of the two runs, the other waits");
     // Whoever answers, both messages get their answer, and nothing twice.
-    for _ in 0..3 {
+    let deadline = std::time::Instant::now() + app_core::patience(Duration::from_secs(120));
+    loop {
         for computer in [&mut a, &mut b] {
             computer.answer("Yes.");
         }
-        a.rest(Duration::from_secs(2));
-        b.rest(Duration::from_secs(1));
+        support::settle(&mut a.app);
+        support::settle(&mut b.app);
+        let said = a.said(&first.chat);
+        let answered = ["From A.", "From B."]
+            .iter()
+            .all(|text| said.iter().any(|line| line == text))
+            && a.waits(&first.chat) == 0
+            && a.records()
+                .iter()
+                .all(|(_, text)| !text.contains("status: running"));
+        if answered {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "both messages never finished: {said:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
     let said = a.said(&first.chat);
     for text in ["From A.", "From B."] {
@@ -439,8 +522,12 @@ fn stop_on_the_other_computer_ends_the_run_and_the_message_gets_its_own() {
     let run = a.start("Plan the beds.");
     let sent = b.send(&run.chat, "Only one bed.");
     b.chats.stop(&sent.id).unwrap();
-    a.rest(Duration::from_secs(3));
-    b.rest(Duration::from_secs(1));
+    a.wait_cancelled(0);
+    let (a_model, b_model) = (a.model.clone(), b.model.clone());
+    ai::wait_until(&mut b.app, "a run answers what waited", |_| {
+        a_model.requests().len() + b_model.requests().len() >= 2
+    });
+    support::settle(&mut a.app);
     assert!(a.model.cancelled(0), "A stops paying");
     assert_eq!(total(&a, &b), 2, "one run answers what waited");
 }
@@ -465,10 +552,14 @@ fn a_computer_that_goes_away_holds_nobody_up_and_pays_nothing_more() {
     a.cut_off.store(false, Ordering::SeqCst);
     a.system
         .set_clock("2026-12-20T14:02:00Z", "America/Toronto");
-    a.rest(Duration::from_secs(2));
+    a.wait_cancelled(0);
+    a.wait_status(&run.id, RunStatus::Interrupted);
     b.answer("Three beds.");
-    b.rest(Duration::from_secs(2));
-    a.rest(Duration::from_secs(1));
+    b.ended(1);
+    b.wait_turn(&server, &run.chat, 0, LeaseState::Closed);
+    b.wait_waits(&run.chat, 0);
+    b.wait_said(&run.chat, &["Three beds."]);
+    support::settle(&mut a.app);
     assert!(a.model.cancelled(0), "A stops what it still asked");
     assert_eq!((a.model.requests().len(), b.model.requests().len()), (1, 1));
     assert_eq!(b.waits(&run.chat), 0);
@@ -491,7 +582,7 @@ fn an_older_noura_holds_nobody_up_and_keeps_its_run() {
     b.asked(1);
     assert_eq!(b.status(&run.id), RunStatus::Running, "it may still answer");
     b.answer("Three beds.");
-    b.rest(Duration::from_secs(1));
+    b.ended(1);
 
     // Once it wrote nothing for a while, the chat says that its run is over.
     b.minutes_pass(6);
@@ -560,7 +651,7 @@ fn one_sent_offline_gets_its_answer_and_cuts_no_other_off() {
     assert_eq!((b.model.requests().len(), b.waits(&run.chat)), (0, 1));
     b.asked(1);
     b.answer("Three beds.");
-    b.rest(Duration::from_secs(1));
+    b.ended(1);
     let sent = std::time::Instant::now();
     b.send(&run.chat, "And a path.");
     b.asked(2);
@@ -572,8 +663,8 @@ fn one_sent_offline_gets_its_answer_and_cuts_no_other_off() {
     assert_eq!(b.status(&run.id), RunStatus::Running);
     a.answer("Two beds.");
     b.answer("Gravel.");
-    a.rest(Duration::from_secs(2));
-    b.rest(Duration::from_secs(1));
+    a.wait_status(&run.id, RunStatus::Succeeded);
+    b.wait_said(&run.chat, &["Two beds.", "Three beds.", "Gravel."]);
     assert_eq!((a.model.requests().len(), b.model.requests().len()), (1, 2));
     let said = b.said(&run.chat);
     for text in ["Two beds.", "Three beds.", "Gravel."] {
@@ -589,7 +680,7 @@ fn a_chat_works_without_the_server() {
     a.cut_off.store(true, Ordering::SeqCst);
     let run = a.start("Plan the beds.");
     a.answer("Two beds.");
-    a.rest(Duration::from_secs(1));
+    a.wait_status(&run.id, RunStatus::Succeeded);
     a.send(&run.chat, "Make it three.");
     a.asked(2);
 }
@@ -664,19 +755,24 @@ fn run_now_on_both_computers_starts_the_orb_once() {
     a.app.send_to_orb(MEETINGS, "Hello.").unwrap();
     a.asked(1);
     a.answer("Hi.");
-    a.rest(Duration::from_secs(2));
-    b.rest(Duration::from_secs(1));
+    orbs::wait_for_runs(&mut a.app, MEETINGS, 1);
+    support::settle(&mut b.app);
     let (on_a, on_b) = (a.app.ai_chats("orbs"), b.app.ai_chats("orbs"));
     std::thread::scope(|scope| {
         scope.spawn(|| on_a.run_orb(MEETINGS));
         scope.spawn(|| on_b.run_orb(MEETINGS));
     });
-    a.rest(Duration::from_secs(3));
+    let (a_model, b_model) = (a.model.clone(), b.model.clone());
+    ai::wait_until(&mut a.app, "one computer runs the orb", |_| {
+        a_model.requests().len() + b_model.requests().len() >= 2
+    });
+    a.rest(Duration::from_secs(2));
     b.rest(Duration::from_secs(1));
     assert_eq!(total(&a, &b), 2);
     a.answer("Done.");
     b.answer("Done.");
-    a.rest(Duration::from_secs(3));
+    orbs::wait_for_runs(&mut a.app, MEETINGS, 2);
+    a.rest(Duration::from_secs(2));
     b.rest(Duration::from_secs(1));
     assert_eq!(total(&a, &b), 2, "and nothing follows");
 }
@@ -706,11 +802,10 @@ fn sync_that_connects_during_an_answer_does_not_cut_it_off() {
     a.answered = 1;
     a.asked(2);
     // From here on the other computers wait for it.
-    assert_eq!(server.turn(&run.chat, 0), Some(LeaseState::Held));
+    a.wait_turn(&server, &run.chat, 0, LeaseState::Held);
     a.answer("Two beds.");
-    a.rest(Duration::from_secs(1));
-    assert_eq!(a.status(&run.id), RunStatus::Succeeded);
-    assert_eq!(server.turn(&run.chat, 0), Some(LeaseState::Closed));
+    a.wait_status(&run.id, RunStatus::Succeeded);
+    a.wait_turn(&server, &run.chat, 0, LeaseState::Closed);
 }
 
 #[test]
@@ -743,7 +838,7 @@ fn a_message_that_waits_for_a_computer_that_left_the_account_gets_its_answer() {
         .set_lease_site(Some(site(&server, ANA, 8, &[8], &b.cut_off)));
     b.asked(1);
     b.answer("Three beds.");
-    b.rest(Duration::from_secs(1));
+    b.wait_waits(&run.chat, 0);
     assert_eq!(b.waits(&run.chat), 0);
 }
 
@@ -774,7 +869,7 @@ fn a_message_that_waits_when_sync_stops_gets_its_answer() {
         }
         b.asked(1);
         b.answer("Three beds.");
-        b.rest(Duration::from_secs(1));
+        b.wait_waits(&run.chat, 0);
         assert_eq!(b.waits(&run.chat), 0, "{how}");
         assert_eq!(b.status(&run.id), RunStatus::Running, "{how}");
         assert!(!a.model.cancelled(0), "{how}");
@@ -808,7 +903,7 @@ fn missing_records_delay_no_message() {
         b.asked(index + 1);
         assert!(sent.elapsed() < Duration::from_secs(9), "{text} waited");
         b.answer("ok");
-        b.rest(Duration::from_secs(1));
+        b.ended(index + 1);
     }
 }
 
@@ -824,19 +919,17 @@ fn stop_ends_a_run_that_waits_for_its_turn() {
     ai::wait_until(&mut a.app, "the question waits", |app| {
         !app.ai_waiting_questions().is_empty()
     });
-    a.rest(Duration::from_secs(1));
     let asked = a.app.ai_waiting_questions().remove(0).run;
     let chat = a.chats.read_run(&asked).map_or(run.chat, |run| run.chat);
     // The server keeps a released lease for good, and a closed one a day.
-    assert_eq!(server.turn(&chat, 0), Some(LeaseState::Closed));
+    a.wait_turn(&server, &chat, 0, LeaseState::Closed);
 
     server.give_turn(&chat, 1, 8);
     a.app.answer_ai_question(&asked, "May").unwrap();
     a.rest(Duration::from_secs(1));
     assert_eq!(a.model.requests().len(), 1, "it waits for its turn");
     a.app.ai_chats("orbs").stop(&asked).unwrap();
-    a.rest(Duration::from_secs(1));
-    assert_eq!(a.status(&asked), RunStatus::Cancelled);
+    a.wait_status(&asked, RunStatus::Cancelled);
     assert_eq!(a.model.requests().len(), 1);
 }
 
@@ -1010,12 +1103,11 @@ fn a_turn_taken_as_its_run_ends_is_given_back() {
             a.start_again(&run.chat, "Make it four.");
         }
         server.slow.store(false, Ordering::SeqCst);
-        a.rest(Duration::from_secs(2));
         if again {
-            assert_eq!(server.turn(&run.chat, 1), Some(LeaseState::Held));
+            a.wait_turn(&server, &run.chat, 1, LeaseState::Held);
             continue;
         }
-        assert_eq!(server.turn(&run.chat, 1), Some(LeaseState::Closed));
+        a.wait_turn(&server, &run.chat, 1, LeaseState::Closed);
         b.send(&run.chat, "And a path.");
         b.asked(1);
     }
@@ -1189,7 +1281,8 @@ fn a_run_left_without_a_message_asks_nothing() {
     let message = b.chats.pending_messages(&chat).unwrap().remove(0);
     server.write(&format!("{chat}/answer/{message}"), 7, LeaseState::Closed);
     server.write(&format!("{chat}/turn/1"), 7, LeaseState::Closed);
-    b.rest(Duration::from_secs(4));
+    b.wait_status(&sent.id, RunStatus::Cancelled);
+    b.rest(Duration::from_secs(1));
     let said = ["Book a trip.", "Booked.", "Make it May."];
     assert_eq!((b.waits(&chat), b.model.requests().len()), (1, 1));
     assert_eq!(b.said(&chat), said);
@@ -1207,7 +1300,8 @@ fn a_run_left_without_a_message_asks_nothing() {
     server.held.lock().unwrap().remove(&(ANA, lease));
     let mut b = Computer::open(&fixture, &server, ANA, 8, &[7, 8]);
     b.app.check_orbs();
-    b.rest(Duration::from_secs(4));
+    b.wait_status(&sent.id, RunStatus::Cancelled);
+    b.rest(Duration::from_secs(1));
     assert_eq!(b.status(&sent.id), RunStatus::Cancelled);
     assert_eq!((b.waits(&chat), b.model.requests().len()), (1, 0));
     assert_eq!(b.said(&chat), said);

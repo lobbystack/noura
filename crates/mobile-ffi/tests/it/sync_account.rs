@@ -183,6 +183,7 @@ impl TestApp {
             locale: Some("en-US".to_owned()),
             time_zone: Some("UTC".to_owned()),
             tablet: false,
+            device_name: None,
         };
         let platform = Arc::new(TestPlatform::default());
         let app = MobileApp::launch(config, platform.clone()).unwrap();
@@ -287,7 +288,7 @@ pub(crate) fn begin_sign_in(app: &TestApp, server: &TestServer, account: Id) -> 
     let screen = wait_account(&app.app, "the sign-in code", |screen| {
         matches!(screen.phase, AccountPhaseSnapshot::SigningIn { .. })
     });
-    let AccountPhaseSnapshot::SigningIn { user_code } = screen.phase else {
+    let AccountPhaseSnapshot::SigningIn { user_code, .. } = screen.phase else {
         unreachable!()
     };
     assert!(

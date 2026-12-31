@@ -54,6 +54,7 @@ static WORK_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub struct PluginHost {
     engine: Engine,
     limits: Limits,
+    start_deadline: std::time::Duration,
     epochs: Arc<EpochTicker>,
     library: PathBuf,
     /// Held while installed files are read or change places, never while
@@ -234,6 +235,7 @@ impl PluginHost {
         Ok(Self {
             engine,
             limits,
+            start_deadline: backend.start_deadline(limits),
             epochs: Arc::new(epochs),
             library,
             files: Mutex::new(()),
@@ -688,6 +690,7 @@ impl PluginHost {
             self.engine.clone(),
             self.epochs.clone(),
             self.limits,
+            self.start_deadline,
             approved,
             services,
         ))
@@ -707,6 +710,7 @@ impl PluginHost {
             self.engine.clone(),
             self.epochs.clone(),
             self.limits,
+            self.start_deadline,
             approved,
             services,
         )
@@ -746,6 +750,7 @@ impl PluginHost {
             self.engine.clone(),
             self.epochs.clone(),
             self.limits,
+            self.start_deadline,
             &[Capability::ObjectTypes],
             Services::default(),
         )

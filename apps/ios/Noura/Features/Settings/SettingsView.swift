@@ -310,6 +310,8 @@ struct SyncSettingsView: View {
     @State private var kitImport: RecoveryKitImport?
     @State private var kitImportError: String?
     @State private var sharingKitURL: URL?
+    @State private var showingRenameDevice = false
+    @State private var renameDeviceDraft = ""
     @State private var showingTurnOffSync = false
     @State private var startOverAction: StartOverAction?
     @State private var showingDeleteAccount = false
@@ -545,7 +547,7 @@ struct SyncSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-        case .signingIn(let userCode):
+        case .signingIn(let userCode, let verificationUri):
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.tr("Approve this code in your browser"))
                     .font(.subheadline.weight(.medium))
@@ -553,17 +555,35 @@ struct SyncSettingsView: View {
                     .font(.system(.title2, design: .monospaced).weight(.semibold))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("account-sign-in-code")
+                if !verificationUri.isEmpty {
+                    Text(verificationUri)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
                 HStack {
                     Button {
-                        Task { await app.openAuthPage() }
+                        if let url = URL(string: verificationUri), !verificationUri.isEmpty {
+                            UIApplication.shared.open(url)
+                        } else {
+                            Task { await app.openAuthPage() }
+                        }
                     } label: {
                         Label(L10n.tr("Open browser"), systemImage: "safari")
                     }
                     .accessibilityIdentifier("account-open-browser-button")
-                    Button {
-                        UIPasteboard.general.string = userCode
-                    } label: {
-                        Label(L10n.tr("Copy code"), systemImage: "doc.on.doc")
+                    if !verificationUri.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = verificationUri
+                        } label: {
+                            Label(L10n.tr("Copy link"), systemImage: "doc.on.doc")
+                        }
+                    } else {
+                        Button {
+                            UIPasteboard.general.string = userCode
+                        } label: {
+                            Label(L10n.tr("Copy code"), systemImage: "doc.on.doc")
+                        }
                     }
                 }
             }
@@ -977,14 +997,36 @@ struct SyncSettingsView: View {
             ForEach(view.devices) { device in
                 HStack(alignment: .center, spacing: 10) {
                     Text(device.title)
+                        .fontWeight(.medium)
+                    if let subtitle = device.subtitle {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer(minLength: 8)
-                    if !device.thisDevice && !device.removed {
+                    if device.thisDevice {
+                        Button(L10n.tr("Rename")) {
+                            renameDeviceDraft = device.title
+                            showingRenameDevice = true
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(app.account.busy)
+                        .accessibilityIdentifier("account-rename-device-button")
+                    } else if !device.removed {
                         Button(L10n.tr("Remove"), role: .destructive) {
                             Task { await app.performAccount(.remove(device.device)) }
                         }
                         .buttonStyle(.bordered)
                     }
                 }
+            }
+        }
+        .alert(L10n.tr("Rename"), isPresented: $showingRenameDevice) {
+            TextField(L10n.tr("Device name"), text: $renameDeviceDraft)
+            Button(L10n.tr("Cancel"), role: .cancel) {}
+            Button(L10n.tr("Save")) {
+                let name = renameDeviceDraft
+                Task { await app.performAccount(.renameDevice(name)) }
             }
         }
 
@@ -1758,6 +1800,12 @@ struct AboutView: View {
                 Link(L10n.tr("Privacy Policy"), destination: URL(string: "https://noura.app/privacy")!)
                 Link(L10n.tr("Terms of Service"), destination: URL(string: "https://noura.app/terms")!)
                 Link(L10n.tr("Website"), destination: URL(string: "https://noura.app")!)
+                if let logURL = app.diagnosticLogURL {
+                    ShareLink(item: logURL) {
+                        Text(L10n.tr("Share diagnostic log"))
+                    }
+                    .accessibilityIdentifier("about-share-diagnostic-log")
+                }
             }
 
         }

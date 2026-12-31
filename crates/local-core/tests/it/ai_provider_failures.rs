@@ -220,7 +220,7 @@ async fn a_provider_nobody_runs_on_this_computer_is_not_running() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1/", listener.local_addr().unwrap());
     drop(listener);
-    for kind in ["openai", "anthropic", "gemini", "ollama"] {
+    for kind in ["openai", "anthropic", "gemini", "ollama", "lm_studio"] {
         let settings = settings(kind, &endpoint);
         let events = events(stream(&settings.ai, vec![text("user", "Hello.")])).await;
         let Some(AiStreamEvent::Error { error }) = events.last() else {

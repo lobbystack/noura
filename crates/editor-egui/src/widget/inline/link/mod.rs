@@ -182,9 +182,9 @@ impl<'ast> MdEdit {
         ui: &egui::Ui,
         id: egui::Id,
         ops: &mut Vec<Operation>,
-    ) {
+    ) -> editor_core::buffer::Response {
         if !self.renderer.touch_mode || self.renderer.readonly {
-            return;
+            return editor_core::buffer::Response::default();
         }
         let parent_base = ui.scope_id();
         let editing = ui.memory(|memory| memory.has_focus(id));
@@ -211,7 +211,7 @@ impl<'ast> MdEdit {
                     new_tab: false,
                     from: None,
                 });
-                return;
+                return editor_core::buffer::Response::default();
             }
             if response.clicked() {
                 self.request_focus(ui.ctx(), id);
@@ -219,9 +219,9 @@ impl<'ast> MdEdit {
                     start: Location::Grapheme(node_range.start()),
                     end: Location::Grapheme(node_range.end()),
                 };
-                self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
-                return;
+                return self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
             }
         }
+        editor_core::buffer::Response::default()
     }
 }

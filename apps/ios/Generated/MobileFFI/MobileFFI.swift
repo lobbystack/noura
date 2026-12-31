@@ -541,6 +541,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
     typealias FfiType = Float
     typealias SwiftType = Float
@@ -1150,6 +1166,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func noteLinks(relativePath: String)  -> MobileNoteLinks?
     
     /**
+     * Forward a notification tap or action button (`Done`, `Snooze`) from
+     * Swift into the kernel reminder scheduler.
+     */
+    func notificationActed(key: String, action: String?) 
+    
+    /**
      * Open the folder the person chose: the workspace it holds, or a new one
      * around the files in it. Refuses one inside another workspace or around
      * one.
@@ -1404,6 +1426,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func setNoteSelection(tabId: UInt64, anchor: UInt32, head: UInt32, typing: Bool) throws 
     
     /**
+     * Attach the native local-notification bridge so plugin reminders can
+     * schedule through `UNUserNotificationCenter`.
+     */
+    func setNotificationBridge(bridge: NotificationBridge) 
+    
+    /**
      * Search Settings' sections.
      */
     func setSettingsQuery(query: String)  -> SettingsSnapshot
@@ -1508,6 +1536,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Remove a wakeup listener.
      */
     func unsubscribe(id: UInt64) 
+    
+    /**
+     * Update this device's operating-system name (for example, after
+     * returning to the foreground) and wake sync when it changes.
+     */
+    func updateDeviceName(name: String?) 
     
     /**
      * Update a managed note's title, body and properties against
@@ -2305,6 +2339,20 @@ open func noteLinks(relativePath: String) -> MobileNoteLinks?  {
 }
     
     /**
+     * Forward a notification tap or action button (`Done`, `Snooze`) from
+     * Swift into the kernel reminder scheduler.
+     */
+open func notificationActed(key: String, action: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_notification_acted(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterOptionString.lower(action),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Open the folder the person chose: the workspace it holds, or a new one
      * around the files in it. Refuses one inside another workspace or around
      * one.
@@ -2938,6 +2986,19 @@ open func setNoteSelection(tabId: UInt64, anchor: UInt32, head: UInt32, typing: 
 }
     
     /**
+     * Attach the native local-notification bridge so plugin reminders can
+     * schedule through `UNUserNotificationCenter`.
+     */
+open func setNotificationBridge(bridge: NotificationBridge)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_set_notification_bridge(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNotificationBridge_lower(bridge),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Search Settings' sections.
      */
 open func setSettingsQuery(query: String) -> SettingsSnapshot  {
@@ -3191,6 +3252,19 @@ open func unsubscribe(id: UInt64)  {try! rustCall() {
     uniffi_mobile_ffi_fn_method_mobileapp_unsubscribe(
             self.uniffiCloneHandle(),
         FfiConverterUInt64.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Update this device's operating-system name (for example, after
+     * returning to the foreground) and wake sync when it changes.
+     */
+open func updateDeviceName(name: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_update_device_name(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(name),uniffiCallStatus
     )
 }
 }
@@ -4522,6 +4596,350 @@ public func FfiConverterTypeMobileTypingSave_lift(_ handle: UInt64) throws -> Mo
 
 
 /**
+ * Native local-notification scheduler implemented in Swift via
+ * `UNUserNotificationCenter`. Permission is requested only when
+ * `request_permission` fires (on the first reminder, never at launch).
+ */
+public protocol NotificationBridge: AnyObject, Sendable {
+    
+    func requestPermission() 
+    
+    func show(key: String, title: String, body: String, actions: [NotificationActionSpec]) 
+    
+    func schedule(key: String, atUnixSecs: Int64, title: String, body: String, actions: [NotificationActionSpec]) 
+    
+    func withdraw(key: String) 
+    
+}
+/**
+ * Native local-notification scheduler implemented in Swift via
+ * `UNUserNotificationCenter`. Permission is requested only when
+ * `request_permission` fires (on the first reminder, never at launch).
+ */
+open class NotificationBridgeImpl: NotificationBridge, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_mobile_ffi_fn_clone_notificationbridge(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_mobile_ffi_fn_free_notificationbridge(handle, $0) }
+    }
+
+    
+
+    
+open func requestPermission()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_notificationbridge_request_permission(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func show(key: String, title: String, body: String, actions: [NotificationActionSpec])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_notificationbridge_show(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(body),
+        FfiConverterSequenceTypeNotificationActionSpec.lower(actions),uniffiCallStatus
+    )
+}
+}
+    
+open func schedule(key: String, atUnixSecs: Int64, title: String, body: String, actions: [NotificationActionSpec])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_notificationbridge_schedule(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterInt64.lower(atUnixSecs),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(body),
+        FfiConverterSequenceTypeNotificationActionSpec.lower(actions),uniffiCallStatus
+    )
+}
+}
+    
+open func withdraw(key: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_notificationbridge_withdraw(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceNotificationBridge {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceNotificationBridge = UniffiVTableCallbackInterfaceNotificationBridge(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeNotificationBridge.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface NotificationBridge: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeNotificationBridge.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface NotificationBridge: handle missing in uniffiClone")
+            }
+        },
+        requestPermission: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeNotificationBridge.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.requestPermission(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        show: { (
+            uniffiHandle: UInt64,
+            key: RustBuffer,
+            title: RustBuffer,
+            body: RustBuffer,
+            actions: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let key = key
+            nonisolated(unsafe) let title = title
+            nonisolated(unsafe) let body = body
+            nonisolated(unsafe) let actions = actions
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeNotificationBridge.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.show(
+                     key: try FfiConverterString.lift(key),
+                     title: try FfiConverterString.lift(title),
+                     body: try FfiConverterString.lift(body),
+                     actions: try FfiConverterSequenceTypeNotificationActionSpec.lift(actions)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        schedule: { (
+            uniffiHandle: UInt64,
+            key: RustBuffer,
+            atUnixSecs: Int64,
+            title: RustBuffer,
+            body: RustBuffer,
+            actions: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let key = key
+            nonisolated(unsafe) let title = title
+            nonisolated(unsafe) let body = body
+            nonisolated(unsafe) let actions = actions
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeNotificationBridge.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.schedule(
+                     key: try FfiConverterString.lift(key),
+                     atUnixSecs: try FfiConverterInt64.lift(atUnixSecs),
+                     title: try FfiConverterString.lift(title),
+                     body: try FfiConverterString.lift(body),
+                     actions: try FfiConverterSequenceTypeNotificationActionSpec.lift(actions)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        withdraw: { (
+            uniffiHandle: UInt64,
+            key: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let key = key
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeNotificationBridge.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.withdraw(
+                     key: try FfiConverterString.lift(key)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceNotificationBridge> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceNotificationBridge>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitNotificationBridge() {
+    uniffi_mobile_ffi_fn_init_callback_vtable_notificationbridge(UniffiCallbackInterfaceNotificationBridge.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNotificationBridge: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<NotificationBridge>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = NotificationBridge
+
+    public static func lift(_ handle: UInt64) throws -> NotificationBridge {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return NotificationBridgeImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: NotificationBridge) -> UInt64 {
+         if let rustImpl = value as? NotificationBridgeImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotificationBridge {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: NotificationBridge, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotificationBridge_lift(_ handle: UInt64) throws -> NotificationBridge {
+    return try FfiConverterTypeNotificationBridge.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNotificationBridge_lower(_ value: NotificationBridge) -> UInt64 {
+    return FfiConverterTypeNotificationBridge.lower(value)
+}
+
+
+
+
+
+
+/**
  * Side effects the app-core kernel asks the native shell to carry out.
  *
  * The callback fires on a Rust worker thread; Swift should dispatch the
@@ -5106,16 +5524,26 @@ public struct AccountDeviceSnapshot: Equatable, Hashable {
     public var device: String
     public var fingerprint: String
     public var title: String
+    /**
+     * Optional muted label beside `title` on this device (for example,
+     * `This device`) when a real name is shown.
+     */
+    public var subtitle: String?
     public var thisDevice: Bool
     public var recovery: Bool
     public var removed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(device: String, fingerprint: String, title: String, thisDevice: Bool, recovery: Bool, removed: Bool) {
+    public init(device: String, fingerprint: String, title: String, 
+        /**
+         * Optional muted label beside `title` on this device (for example,
+         * `This device`) when a real name is shown.
+         */subtitle: String?, thisDevice: Bool, recovery: Bool, removed: Bool) {
         self.device = device
         self.fingerprint = fingerprint
         self.title = title
+        self.subtitle = subtitle
         self.thisDevice = thisDevice
         self.recovery = recovery
         self.removed = removed
@@ -5140,6 +5568,7 @@ public struct FfiConverterTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
                 device: FfiConverterString.read(from: &buf), 
                 fingerprint: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
+                subtitle: FfiConverterOptionString.read(from: &buf), 
                 thisDevice: FfiConverterBool.read(from: &buf), 
                 recovery: FfiConverterBool.read(from: &buf), 
                 removed: FfiConverterBool.read(from: &buf)
@@ -5150,6 +5579,7 @@ public struct FfiConverterTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
         FfiConverterString.write(value.device, into: &buf)
         FfiConverterString.write(value.fingerprint, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.subtitle, into: &buf)
         FfiConverterBool.write(value.thisDevice, into: &buf)
         FfiConverterBool.write(value.recovery, into: &buf)
         FfiConverterBool.write(value.removed, into: &buf)
@@ -8566,6 +8996,10 @@ public struct MobileConfig: Equatable, Hashable {
      * Whether the device is an iPad, which some texts name.
      */
     public var tablet: Bool
+    /**
+     * This device's user-visible name (for example, `UIDevice.current.name`).
+     */
+    public var deviceName: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8589,13 +9023,17 @@ public struct MobileConfig: Equatable, Hashable {
          */timeZone: String?, 
         /**
          * Whether the device is an iPad, which some texts name.
-         */tablet: Bool = false) {
+         */tablet: Bool = false, 
+        /**
+         * This device's user-visible name (for example, `UIDevice.current.name`).
+         */deviceName: String? = nil) {
         self.appDataPath = appDataPath
         self.documentsPath = documentsPath
         self.platform = platform
         self.locale = locale
         self.timeZone = timeZone
         self.tablet = tablet
+        self.deviceName = deviceName
     }
 
     
@@ -8619,7 +9057,8 @@ public struct FfiConverterTypeMobileConfig: FfiConverterRustBuffer {
                 platform: FfiConverterTypePlatformKind.read(from: &buf), 
                 locale: FfiConverterOptionString.read(from: &buf), 
                 timeZone: FfiConverterOptionString.read(from: &buf), 
-                tablet: FfiConverterBool.read(from: &buf)
+                tablet: FfiConverterBool.read(from: &buf), 
+                deviceName: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -8630,6 +9069,7 @@ public struct FfiConverterTypeMobileConfig: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.locale, into: &buf)
         FfiConverterOptionString.write(value.timeZone, into: &buf)
         FfiConverterBool.write(value.tablet, into: &buf)
+        FfiConverterOptionString.write(value.deviceName, into: &buf)
     }
 }
 
@@ -9237,6 +9677,63 @@ public func FfiConverterTypeNoticeSnapshot_lift(_ buf: RustBuffer) throws -> Not
 #endif
 @Sendable public func FfiConverterTypeNoticeSnapshot_lower(_ value: NoticeSnapshot) -> RustBuffer {
     return FfiConverterTypeNoticeSnapshot.lower(value)
+}
+
+
+/**
+ * One action button on a local reminder notification.
+ */
+public struct NotificationActionSpec: Equatable, Hashable {
+    public var id: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NotificationActionSpec: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNotificationActionSpec: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotificationActionSpec {
+        return
+            try NotificationActionSpec(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NotificationActionSpec, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotificationActionSpec_lift(_ buf: RustBuffer) throws -> NotificationActionSpec {
+    return try FfiConverterTypeNotificationActionSpec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNotificationActionSpec_lower(_ value: NotificationActionSpec) -> RustBuffer {
+    return FfiConverterTypeNotificationActionSpec.lower(value)
 }
 
 
@@ -10598,6 +11095,67 @@ public func FfiConverterTypePluginAvatarSnapshot_lift(_ buf: RustBuffer) throws 
 
 
 /**
+ * Presentation hints for a date-picker or picker chip (`noura:plugin/controls@0.1.3`).
+ */
+public struct PluginChipSnapshot: Equatable, Hashable {
+    public var icon: String?
+    public var detail: String?
+    public var marks: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(icon: String?, detail: String?, marks: [String]) {
+        self.icon = icon
+        self.detail = detail
+        self.marks = marks
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginChipSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginChipSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginChipSnapshot {
+        return
+            try PluginChipSnapshot(
+                icon: FfiConverterOptionString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf), 
+                marks: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginChipSnapshot, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+        FfiConverterSequenceString.write(value.marks, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginChipSnapshot_lift(_ buf: RustBuffer) throws -> PluginChipSnapshot {
+    return try FfiConverterTypePluginChipSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginChipSnapshot_lower(_ value: PluginChipSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginChipSnapshot.lower(value)
+}
+
+
+/**
  * One option of a choice input.
  */
 public struct PluginChoiceSnapshot: Equatable, Hashable {
@@ -10976,6 +11534,27 @@ public struct PluginNodeSnapshot: Equatable, Hashable {
      * nothing about it.
      */
     public var icon: String?
+    /**
+     * Subtle icon beside a list item's due date or detail (`repeat`).
+     */
+    public var itemIcon: String?
+    /**
+     * Leading icon, detail text, and trailing marks on a chip control.
+     */
+    public var chip: PluginChipSnapshot?
+    /**
+     * Panel node ID embedded inside this trigger's popover, if any.
+     */
+    public var attachedPopover: String?
+    /**
+     * Whether this panel is embedded inside another control's popover and
+     * should be skipped during inline rendering.
+     */
+    public var isAttachedPanel: Bool
+    /**
+     * Whether this panel's checkbox children draw as a horizontal pill strip.
+     */
+    public var isPillStrip: Bool
     public var children: [PluginNodeSnapshot]
 
     // Default memberwise initializers are never public by default, so we
@@ -10985,10 +11564,31 @@ public struct PluginNodeSnapshot: Equatable, Hashable {
          * What a button is for, which picks its icon: `create`, `previous`,
          * `next`, `more`, `repeat` or `plain`. None when the plugin said
          * nothing about it.
-         */icon: String?, children: [PluginNodeSnapshot]) {
+         */icon: String?, 
+        /**
+         * Subtle icon beside a list item's due date or detail (`repeat`).
+         */itemIcon: String?, 
+        /**
+         * Leading icon, detail text, and trailing marks on a chip control.
+         */chip: PluginChipSnapshot?, 
+        /**
+         * Panel node ID embedded inside this trigger's popover, if any.
+         */attachedPopover: String?, 
+        /**
+         * Whether this panel is embedded inside another control's popover and
+         * should be skipped during inline rendering.
+         */isAttachedPanel: Bool, 
+        /**
+         * Whether this panel's checkbox children draw as a horizontal pill strip.
+         */isPillStrip: Bool, children: [PluginNodeSnapshot]) {
         self.id = id
         self.kind = kind
         self.icon = icon
+        self.itemIcon = itemIcon
+        self.chip = chip
+        self.attachedPopover = attachedPopover
+        self.isAttachedPanel = isAttachedPanel
+        self.isPillStrip = isPillStrip
         self.children = children
     }
 
@@ -11011,6 +11611,11 @@ public struct FfiConverterTypePluginNodeSnapshot: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 kind: FfiConverterTypePluginNodeKindSnapshot.read(from: &buf), 
                 icon: FfiConverterOptionString.read(from: &buf), 
+                itemIcon: FfiConverterOptionString.read(from: &buf), 
+                chip: FfiConverterOptionTypePluginChipSnapshot.read(from: &buf), 
+                attachedPopover: FfiConverterOptionString.read(from: &buf), 
+                isAttachedPanel: FfiConverterBool.read(from: &buf), 
+                isPillStrip: FfiConverterBool.read(from: &buf), 
                 children: FfiConverterSequenceTypePluginNodeSnapshot.read(from: &buf)
         )
     }
@@ -11019,6 +11624,11 @@ public struct FfiConverterTypePluginNodeSnapshot: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterTypePluginNodeKindSnapshot.write(value.kind, into: &buf)
         FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.itemIcon, into: &buf)
+        FfiConverterOptionTypePluginChipSnapshot.write(value.chip, into: &buf)
+        FfiConverterOptionString.write(value.attachedPopover, into: &buf)
+        FfiConverterBool.write(value.isAttachedPanel, into: &buf)
+        FfiConverterBool.write(value.isPillStrip, into: &buf)
         FfiConverterSequenceTypePluginNodeSnapshot.write(value.children, into: &buf)
     }
 }
@@ -11379,6 +11989,8 @@ public struct PluginSnapshot: Equatable, Hashable {
     public var enabled: Bool
     public var running: Bool
     public var failed: Bool
+    public var needsNewerNoura: Bool
+    public var canRetry: Bool
     public var problem: String?
     public var approved: [CapabilityLineSnapshot]
     public var revoked: [CapabilityLineSnapshot]
@@ -11392,7 +12004,7 @@ public struct PluginSnapshot: Equatable, Hashable {
     public init(id: String, name: String, version: String?, folder: String?, platforms: [PluginPlatformSnapshot], installed: Bool, shipped: Bool, 
         /**
          * Whether Noura's AI built and installed it on this device.
-         */builtByAi: Bool, enabled: Bool, running: Bool, failed: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
+         */builtByAi: Bool, enabled: Bool, running: Bool, failed: Bool, needsNewerNoura: Bool, canRetry: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
         self.id = id
         self.name = name
         self.version = version
@@ -11404,6 +12016,8 @@ public struct PluginSnapshot: Equatable, Hashable {
         self.enabled = enabled
         self.running = running
         self.failed = failed
+        self.needsNewerNoura = needsNewerNoura
+        self.canRetry = canRetry
         self.problem = problem
         self.approved = approved
         self.revoked = revoked
@@ -11440,6 +12054,8 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
                 enabled: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 failed: FfiConverterBool.read(from: &buf), 
+                needsNewerNoura: FfiConverterBool.read(from: &buf), 
+                canRetry: FfiConverterBool.read(from: &buf), 
                 problem: FfiConverterOptionString.read(from: &buf), 
                 approved: FfiConverterSequenceTypeCapabilityLineSnapshot.read(from: &buf), 
                 revoked: FfiConverterSequenceTypeCapabilityLineSnapshot.read(from: &buf), 
@@ -11462,6 +12078,8 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
         FfiConverterBool.write(value.enabled, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterBool.write(value.failed, into: &buf)
+        FfiConverterBool.write(value.needsNewerNoura, into: &buf)
+        FfiConverterBool.write(value.canRetry, into: &buf)
         FfiConverterOptionString.write(value.problem, into: &buf)
         FfiConverterSequenceTypeCapabilityLineSnapshot.write(value.approved, into: &buf)
         FfiConverterSequenceTypeCapabilityLineSnapshot.write(value.revoked, into: &buf)
@@ -14511,6 +15129,8 @@ public enum AccountAction: Equatable, Hashable {
     case cancelRemove
     case endSessions(device: String
     )
+    case renameDevice(name: String
+    )
     case dismissKit
     case exportKit(path: String
     )
@@ -14603,73 +15223,76 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
         case 13: return .endSessions(device: try FfiConverterString.read(from: &buf)
         )
         
-        case 14: return .dismissKit
-        
-        case 15: return .exportKit(path: try FfiConverterString.read(from: &buf)
+        case 14: return .renameDevice(name: try FfiConverterString.read(from: &buf)
         )
         
-        case 16: return .confirmExportKit
+        case 15: return .dismissKit
         
-        case 17: return .cancelExportKit
-        
-        case 18: return .recover(path: try FfiConverterString.read(from: &buf), secret: try FfiConverterString.read(from: &buf)
+        case 16: return .exportKit(path: try FfiConverterString.read(from: &buf)
         )
         
-        case 19: return .confirmRecovery
+        case 17: return .confirmExportKit
         
-        case 20: return .openInvitation(link: try FfiConverterString.read(from: &buf)
+        case 18: return .cancelExportKit
+        
+        case 19: return .recover(path: try FfiConverterString.read(from: &buf), secret: try FfiConverterString.read(from: &buf)
         )
         
-        case 21: return .acceptInvitation
+        case 20: return .confirmRecovery
         
-        case 22: return .confirmInvitationCode
-        
-        case 23: return .cancelInvitation
-        
-        case 24: return .download(workspace: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf)
+        case 21: return .openInvitation(link: try FfiConverterString.read(from: &buf)
         )
         
-        case 25: return .downloadInvited(folder: try FfiConverterString.read(from: &buf)
+        case 22: return .acceptInvitation
+        
+        case 23: return .confirmInvitationCode
+        
+        case 24: return .cancelInvitation
+        
+        case 25: return .download(workspace: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf)
         )
         
-        case 26: return .cancelDownload
-        
-        case 27: return .folderNotEmpty
-        
-        case 28: return .checkChainAgain(account: try FfiConverterString.read(from: &buf)
+        case 26: return .downloadInvited(folder: try FfiConverterString.read(from: &buf)
         )
         
-        case 29: return .startReset
+        case 27: return .cancelDownload
         
-        case 30: return .confirmReset(code: try FfiConverterString.read(from: &buf)
+        case 28: return .folderNotEmpty
+        
+        case 29: return .checkChainAgain(account: try FfiConverterString.read(from: &buf)
         )
         
-        case 31: return .confirmResetWait(index: try FfiConverterUInt32.read(from: &buf)
+        case 30: return .startReset
+        
+        case 31: return .confirmReset(code: try FfiConverterString.read(from: &buf)
         )
         
-        case 32: return .setUpAfterReset(index: try FfiConverterUInt32.read(from: &buf)
+        case 32: return .confirmResetWait(index: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 33: return .acceptReset(index: try FfiConverterUInt32.read(from: &buf)
+        case 33: return .setUpAfterReset(index: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 34: return .confirmAcceptReset
+        case 34: return .acceptReset(index: try FfiConverterUInt32.read(from: &buf)
+        )
         
-        case 35: return .cancelAcceptReset
+        case 35: return .confirmAcceptReset
         
-        case 36: return .signOut
+        case 36: return .cancelAcceptReset
         
-        case 37: return .confirmSignOut
+        case 37: return .signOut
         
-        case 38: return .cancelSignOut
+        case 38: return .confirmSignOut
         
-        case 39: return .upgrade
+        case 39: return .cancelSignOut
         
-        case 40: return .manageBilling
+        case 40: return .upgrade
         
-        case 41: return .deleteAccount
+        case 41: return .manageBilling
         
-        case 42: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
+        case 42: return .deleteAccount
+        
+        case 43: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -14737,132 +15360,137 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
             FfiConverterString.write(device, into: &buf)
             
         
-        case .dismissKit:
+        case let .renameDevice(name):
             writeInt(&buf, Int32(14))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case .dismissKit:
+            writeInt(&buf, Int32(15))
         
         
         case let .exportKit(path):
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(16))
             FfiConverterString.write(path, into: &buf)
             
         
         case .confirmExportKit:
-            writeInt(&buf, Int32(16))
-        
-        
-        case .cancelExportKit:
             writeInt(&buf, Int32(17))
         
         
-        case let .recover(path,secret):
+        case .cancelExportKit:
             writeInt(&buf, Int32(18))
+        
+        
+        case let .recover(path,secret):
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(path, into: &buf)
             FfiConverterString.write(secret, into: &buf)
             
         
         case .confirmRecovery:
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(20))
         
         
         case let .openInvitation(link):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(link, into: &buf)
             
         
         case .acceptInvitation:
-            writeInt(&buf, Int32(21))
-        
-        
-        case .confirmInvitationCode:
             writeInt(&buf, Int32(22))
         
         
-        case .cancelInvitation:
+        case .confirmInvitationCode:
             writeInt(&buf, Int32(23))
         
         
-        case let .download(workspace,folder):
+        case .cancelInvitation:
             writeInt(&buf, Int32(24))
+        
+        
+        case let .download(workspace,folder):
+            writeInt(&buf, Int32(25))
             FfiConverterString.write(workspace, into: &buf)
             FfiConverterString.write(folder, into: &buf)
             
         
         case let .downloadInvited(folder):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(26))
             FfiConverterString.write(folder, into: &buf)
             
         
         case .cancelDownload:
-            writeInt(&buf, Int32(26))
-        
-        
-        case .folderNotEmpty:
             writeInt(&buf, Int32(27))
         
         
-        case let .checkChainAgain(account):
+        case .folderNotEmpty:
             writeInt(&buf, Int32(28))
+        
+        
+        case let .checkChainAgain(account):
+            writeInt(&buf, Int32(29))
             FfiConverterString.write(account, into: &buf)
             
         
         case .startReset:
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(30))
         
         
         case let .confirmReset(code):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(code, into: &buf)
             
         
         case let .confirmResetWait(index):
-            writeInt(&buf, Int32(31))
-            FfiConverterUInt32.write(index, into: &buf)
-            
-        
-        case let .setUpAfterReset(index):
             writeInt(&buf, Int32(32))
             FfiConverterUInt32.write(index, into: &buf)
             
         
-        case let .acceptReset(index):
+        case let .setUpAfterReset(index):
             writeInt(&buf, Int32(33))
             FfiConverterUInt32.write(index, into: &buf)
             
         
-        case .confirmAcceptReset:
+        case let .acceptReset(index):
             writeInt(&buf, Int32(34))
+            FfiConverterUInt32.write(index, into: &buf)
+            
         
-        
-        case .cancelAcceptReset:
+        case .confirmAcceptReset:
             writeInt(&buf, Int32(35))
         
         
-        case .signOut:
+        case .cancelAcceptReset:
             writeInt(&buf, Int32(36))
         
         
-        case .confirmSignOut:
+        case .signOut:
             writeInt(&buf, Int32(37))
         
         
-        case .cancelSignOut:
+        case .confirmSignOut:
             writeInt(&buf, Int32(38))
         
         
-        case .upgrade:
+        case .cancelSignOut:
             writeInt(&buf, Int32(39))
         
         
-        case .manageBilling:
+        case .upgrade:
             writeInt(&buf, Int32(40))
         
         
-        case .deleteAccount:
+        case .manageBilling:
             writeInt(&buf, Int32(41))
         
         
-        case let .keepSynced(workspace):
+        case .deleteAccount:
             writeInt(&buf, Int32(42))
+        
+        
+        case let .keepSynced(workspace):
+            writeInt(&buf, Int32(43))
             FfiConverterString.write(workspace, into: &buf)
             
         }
@@ -15015,7 +15643,7 @@ public func FfiConverterTypeAccountPhaseKind_lift(_ buf: RustBuffer) throws -> A
 public enum AccountPhaseSnapshot: Equatable, Hashable {
     
     case signedOut
-    case signingIn(userCode: String
+    case signingIn(userCode: String, verificationUri: String
     )
     case waitingForApproval(fingerprint: String, code: String?, confirmed: Bool
     )
@@ -15053,7 +15681,7 @@ public struct FfiConverterTypeAccountPhaseSnapshot: FfiConverterRustBuffer {
         
         case 1: return .signedOut
         
-        case 2: return .signingIn(userCode: try FfiConverterString.read(from: &buf)
+        case 2: return .signingIn(userCode: try FfiConverterString.read(from: &buf), verificationUri: try FfiConverterString.read(from: &buf)
         )
         
         case 3: return .waitingForApproval(fingerprint: try FfiConverterString.read(from: &buf), code: try FfiConverterOptionString.read(from: &buf), confirmed: try FfiConverterBool.read(from: &buf)
@@ -15089,9 +15717,10 @@ public struct FfiConverterTypeAccountPhaseSnapshot: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case let .signingIn(userCode):
+        case let .signingIn(userCode,verificationUri):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(userCode, into: &buf)
+            FfiConverterString.write(verificationUri, into: &buf)
             
         
         case let .waitingForApproval(fingerprint,code,confirmed):
@@ -19311,6 +19940,30 @@ fileprivate struct FfiConverterOptionTypePluginAvatarSnapshot: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePluginChipSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginChipSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePluginChipSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePluginChipSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePluginNodeSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = PluginNodeSnapshot?
 
@@ -20319,6 +20972,31 @@ fileprivate struct FfiConverterSequenceTypeNoteCursorSnapshot: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeNoteCursorSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeNotificationActionSpec: FfiConverterRustBuffer {
+    typealias SwiftType = [NotificationActionSpec]
+
+    public static func write(_ value: [NotificationActionSpec], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNotificationActionSpec.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NotificationActionSpec] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NotificationActionSpec]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNotificationActionSpec.read(from: &buf))
         }
         return seq
     }
@@ -21906,6 +22584,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_note_links() != 10413) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_notification_acted() != 27738) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_open_chosen_folder() != 11864) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -22047,6 +22728,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_note_selection() != 31617) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_set_notification_bridge() != 9762) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_settings_query() != 40520) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -22105,6 +22789,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_unsubscribe() != 23979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_update_device_name() != 15614) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_update_note_details() != 64501) {
@@ -22275,6 +22962,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_applistener_on_change() != 29927) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_notificationbridge_request_permission() != 257) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_notificationbridge_show() != 58974) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_notificationbridge_schedule() != 42132) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_notificationbridge_withdraw() != 7894) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_platformbridge_open_url() != 54310) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -22298,6 +22997,7 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitAppListener()
+    uniffiCallbackInitNotificationBridge()
     uniffiCallbackInitPlatformBridge()
     return InitializationResult.ok
 }()

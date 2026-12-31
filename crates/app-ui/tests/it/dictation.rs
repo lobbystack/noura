@@ -6,32 +6,41 @@
 
 use crate::support;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use app_core::{DictationSound, LanguageChoice, Platform, SoundVoice};
 use egui::{Key, Modifiers, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{By, NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, plugins, press, press_with, settle};
+use speech::signals::{Position, Sound};
+use support::{
+    FakePicker, FakeSystem, create_workspace, harness_with, plugins, press, press_with, settle,
+};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
 struct Opened {
     harness: Ui,
+    system: Arc<FakeSystem>,
     workspace: PathBuf,
     /// This device's settings for Dictation.
     settings: PathBuf,
+    /// This device's speech state file.
+    speech_state: PathBuf,
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
 /// A workspace with Dictation installed and on, with Settings open at its
 /// page. `None` when the plugin isn't built.
 fn opened() -> Option<Opened> {
-    opened_with(None)
+    opened_with(None, false)
 }
 
-/// [`opened`] on a device whose settings for Dictation are `stored`.
-fn opened_with(stored: Option<&str>) -> Option<Opened> {
+/// [`opened`] on a device whose settings for Dictation are `stored`, with
+/// `indicator_available` controlling whether the desktop shows the pill.
+fn opened_with(stored: Option<&str>, indicator_available: bool) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     if let Some(stored) = stored {
         std::fs::create_dir_all(app_data.path().join("plugin-settings")).unwrap();
@@ -49,13 +58,17 @@ fn opened_with(stored: Option<&str>) -> Option<Opened> {
     std::fs::create_dir_all(&models).unwrap();
     std::fs::write(models.join("whisper-small-Q8_0.gguf"), b"GGUF").unwrap();
     plugins::install_shipped(app_data.path(), parent.path(), &[plugins::DICTATION], true)?;
-    let mut harness = harness(app_data.path(), FakePicker::default());
+    let system = FakeSystem::new(Platform::current());
+    system.signals.set_indicator_available(indicator_available);
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
     open_page(&mut harness);
     Some(Opened {
         harness,
+        system,
         workspace,
         settings: app_data.path().join("plugin-settings/dictation.yaml"),
+        speech_state: app_data.path().join("speech/state.json"),
         _folders: (app_data, parent),
     })
 }
@@ -139,22 +152,56 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
         "the page writes nothing until you change something"
     );
 
+    let sound = page(harness).get_by_role_and_label(Role::RadioGroup, "Sound");
+    let voices: Vec<String> = sound
+        .query_all(By::new().role(Role::RadioButton))
+        .filter_map(|button| button.accesskit_node().label())
+        .collect();
+    assert_eq!(voices, ["Glass", "Felt", "Hum", "Off"]);
+    assert!(
+        page(harness)
+            .query_by_role_and_label(Role::CheckBox, "Sounds")
+            .is_none(),
+        "no duplicate boolean Sounds checkbox"
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
     page(harness)
         .get_by_role_and_label(Role::RadioButton, "Toggle")
         .click();
     settle(harness);
     page(harness)
-        .get_by_role_and_label(Role::CheckBox, "Sounds")
+        .get_by_role_and_label(Role::RadioGroup, "Sound")
+        .get_by_role_and_label(Role::RadioButton, "Felt")
         .click();
     settle(harness);
+    assert_eq!(
+        opened.system.signals.played(),
+        [(SoundVoice::Felt, Sound::Start)],
+        "picking Felt previews its start sound"
+    );
+    page(harness)
+        .get_by_role_and_label(Role::RadioGroup, "Sound")
+        .get_by_role_and_label(Role::RadioButton, "Off")
+        .click();
+    settle(harness);
+    assert_eq!(
+        opened.system.signals.played(),
+        [(SoundVoice::Felt, Sound::Start)],
+        "picking Off plays nothing"
+    );
     add_word(harness, "Noura");
     add_word(harness, "ChargeBee");
 
     let text = file(&opened);
     assert!(text.contains("activation: toggle"), "{text}");
-    assert!(text.contains("sounds: false"), "{text}");
     assert!(text.contains("- Noura"), "{text}");
     assert!(text.contains("- ChargeBee"), "{text}");
+    let speech_state = std::fs::read_to_string(&opened.speech_state).unwrap();
+    assert!(
+        speech_state.contains("\"sound\": \"off\""),
+        "{speech_state}"
+    );
     assert!(!opened.workspace.join("Settings").exists());
     assert!(!opened.workspace.join(".noura/settings").exists());
 
@@ -181,7 +228,7 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
 #[test]
 fn an_old_paste_choice_stays_in_the_file_unused() {
     let old = "activation: toggle\npaste: typing\nsounds: true\n";
-    let Some(mut opened) = opened_with(Some(old)) else {
+    let Some(mut opened) = opened_with(Some(old), false) else {
         return;
     };
     let harness = &mut opened.harness;
@@ -344,4 +391,114 @@ fn while_it_is_off_its_page_offers_no_model_and_no_shortcut() {
     };
     assert_eq!(turn(false), [false, false]);
     assert_eq!(turn(true), [true, true]);
+}
+
+#[test]
+fn indicator_position_and_sound_voices_preview_persist_and_localize() {
+    let Some(mut opened) = opened_with(None, true) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Indicator radio group switches between Top, Bottom, and Off, persisting
+    // to this device's dictation.yaml and previewing the pill at that edge.
+    let indicator = page(harness).get_by_role_and_label(Role::RadioGroup, "Indicator");
+    let positions: Vec<String> = indicator
+        .query_all(By::new().role(Role::RadioButton))
+        .filter_map(|button| button.accesskit_node().label())
+        .collect();
+    assert_eq!(positions, ["Top", "Bottom", "Off"]);
+
+    indicator
+        .get_by_role_and_label(Role::RadioButton, "Bottom")
+        .click();
+    settle(harness);
+    assert!(
+        std::fs::read_to_string(&opened.settings)
+            .unwrap_or_default()
+            .contains("indicator: bottom")
+    );
+    assert_eq!(
+        opened
+            .system
+            .signals
+            .shown()
+            .last()
+            .map(|s| (s.position, s.preview)),
+        Some((Position::Bottom, true))
+    );
+
+    page(harness)
+        .get_by_role_and_label(Role::RadioGroup, "Indicator")
+        .get_by_role_and_label(Role::RadioButton, "Top")
+        .click();
+    settle(harness);
+    assert!(
+        std::fs::read_to_string(&opened.settings)
+            .unwrap_or_default()
+            .contains("indicator: top")
+    );
+    assert_eq!(
+        opened
+            .system
+            .signals
+            .shown()
+            .last()
+            .map(|s| (s.position, s.preview)),
+        Some((Position::Top, true))
+    );
+
+    // Sound voices preview on selection and when re-clicking the active voice.
+    let click_sound = |harness: &mut Ui, label: &str| {
+        page(harness)
+            .get_by_role_and_label(Role::RadioGroup, "Sound")
+            .get_by_role_and_label(Role::RadioButton, label)
+            .click();
+        settle(harness);
+    };
+    click_sound(harness, "Hum");
+    click_sound(harness, "Hum");
+    click_sound(harness, "Glass");
+    click_sound(harness, "Off");
+    click_sound(harness, "Off");
+    assert_eq!(
+        opened.system.signals.played(),
+        [
+            (SoundVoice::Hum, Sound::Start),
+            (SoundVoice::Hum, Sound::Start),
+            (SoundVoice::Glass, Sound::Start),
+        ]
+    );
+    assert_eq!(harness.state().app().dictation_sound(), DictationSound::Off);
+
+    // French and Spanish labels render cleanly with zero unnamed widgets.
+    for (choice, dialog_label, indicator_label, sound_label, voices) in [
+        (
+            LanguageChoice::Fr,
+            "Réglages",
+            "Indicateur",
+            "Son",
+            ["Verre", "Feutre", "Murmure", "Désactivé"],
+        ),
+        (
+            LanguageChoice::Es,
+            "Ajustes",
+            "Indicador",
+            "Sonido",
+            ["Cristal", "Fieltro", "Murmullo", "Desactivado"],
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(choice);
+        settle(harness);
+        let dialog = harness.get_by_role_and_label(Role::Dialog, dialog_label);
+        dialog.get_by_role_and_label(Role::RadioGroup, indicator_label);
+        let group = dialog.get_by_role_and_label(Role::RadioGroup, sound_label);
+        let shown: Vec<String> = group
+            .query_all(By::new().role(Role::RadioButton))
+            .filter_map(|button| button.accesskit_node().label())
+            .collect();
+        assert_eq!(shown, voices, "{choice:?}");
+        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    }
 }

@@ -1064,3 +1064,233 @@ async fn a_model_whose_name_ends_like_a_level_keeps_its_name() {
         assert_eq!(body.get("output_config"), None, "{body}");
     }
 }
+
+#[test]
+fn lm_studio_normalizes_endpoints_and_rejects_non_local_http() {
+    use local_core::{
+        LM_STUDIO_DEFAULT_ENDPOINT, LM_STUDIO_KIND, normalize_lm_studio_endpoint,
+        validate_lm_studio_endpoint,
+    };
+
+    for (raw, expected) in [
+        (None, LM_STUDIO_DEFAULT_ENDPOINT),
+        (Some(""), LM_STUDIO_DEFAULT_ENDPOINT),
+        (Some("   "), LM_STUDIO_DEFAULT_ENDPOINT),
+        (Some("http://localhost:1234"), "http://localhost:1234/v1/"),
+        (Some("http://localhost:1234/"), "http://localhost:1234/v1/"),
+        (
+            Some("http://localhost:1234/v1"),
+            "http://localhost:1234/v1/",
+        ),
+        (
+            Some("http://localhost:1234/v1/"),
+            "http://localhost:1234/v1/",
+        ),
+        (Some("http://127.0.0.1:1234"), "http://127.0.0.1:1234/v1/"),
+        (Some("http://[::1]:1234/v1"), "http://[::1]:1234/v1/"),
+        (
+            Some("https://lm.example.com/proxy"),
+            "https://lm.example.com/proxy/v1/",
+        ),
+        (
+            Some("https://lm.example.com/proxy/v1"),
+            "https://lm.example.com/proxy/v1/",
+        ),
+    ] {
+        assert_eq!(
+            normalize_lm_studio_endpoint(raw, "test").unwrap(),
+            expected,
+            "{raw:?}"
+        );
+        assert_eq!(
+            validate_lm_studio_endpoint(raw, "test").unwrap(),
+            expected,
+            "{raw:?}"
+        );
+    }
+
+    for insecure in ["http://192.168.1.20:1234", "http://api.example.com/v1"] {
+        let error = validate_lm_studio_endpoint(Some(insecure), "test").unwrap_err();
+        assert_eq!(error.code, "endpoint_insecure", "{insecure}");
+    }
+    for invalid in ["not-a-url", "ftp://localhost:1234"] {
+        let error = validate_lm_studio_endpoint(Some(invalid), "test").unwrap_err();
+        assert_eq!(error.code, "endpoint_invalid", "{invalid}");
+    }
+
+    // Saving an LM Studio provider normalizes its endpoint and persists cleanly.
+    let folder = tempfile::tempdir().unwrap();
+    let config = folder.path().join("providers.json");
+    let ai = AiFoundation::open_with(&config, Arc::new(MemoryCredentials::new())).unwrap();
+    ai.save_provider(AiProviderConfig {
+        id: "lm".into(),
+        kind: LM_STUDIO_KIND.into(),
+        display_name: "LM Studio".into(),
+        model: "qwen2.5-7b-instruct".into(),
+        endpoint: Some("http://localhost:1234".into()),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    })
+    .unwrap();
+    drop(ai);
+    let reopened = AiFoundation::open_with(&config, Arc::new(MemoryCredentials::new())).unwrap();
+    let saved = reopened.list_providers().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].kind, LM_STUDIO_KIND);
+    assert_eq!(
+        saved[0].endpoint.as_deref(),
+        Some(LM_STUDIO_DEFAULT_ENDPOINT)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lm_studio_lists_models_without_and_with_an_optional_key() {
+    use local_core::LM_STUDIO_KIND;
+
+    let body = r#"{"object":"list","data":[
+        {"id":"qwen2.5-7b-instruct","object":"model"},
+        {"id":"llama-3.2-3b-instruct","object":"model"},
+        {"id":"qwen2.5-7b-instruct","object":"model"},
+        {"id":"   ","object":"model"},
+        {"id":"bad\nmodel","object":"model"}
+    ]}"#;
+
+    // Without an API key, with an endpoint lacking `/v1`.
+    let server = LocalProvider::start(Answer::Status("200 OK", body)).await;
+    let bare_endpoint = server.endpoint.strip_suffix("/v1/").unwrap().to_owned();
+    let provider = AiProviderConfig {
+        id: "lm".into(),
+        kind: LM_STUDIO_KIND.into(),
+        display_name: "LM Studio".into(),
+        model: "qwen2.5-7b-instruct".into(),
+        endpoint: Some(bare_endpoint),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    };
+    let listed = GenAiStreamer.list_models(&provider, None).await.unwrap();
+    assert_eq!(listed, ["qwen2.5-7b-instruct", "llama-3.2-3b-instruct"]);
+    let (heard, _) = server.heard().await;
+    assert_eq!(heard.request_line, "GET /v1/models HTTP/1.1");
+    assert_eq!(heard.header("authorization"), None);
+
+    // With an optional API key.
+    let server = LocalProvider::start(Answer::Status("200 OK", body)).await;
+    let authed_provider = AiProviderConfig {
+        endpoint: Some(server.endpoint.clone()),
+        ..provider.clone()
+    };
+    let listed = GenAiStreamer
+        .list_models(&authed_provider, Some("lm-secret"))
+        .await
+        .unwrap();
+    assert_eq!(listed, ["qwen2.5-7b-instruct", "llama-3.2-3b-instruct"]);
+    let (heard, _) = server.heard().await;
+    assert_eq!(heard.request_line, "GET /v1/models HTTP/1.1");
+    assert_eq!(heard.header("authorization"), Some("Bearer lm-secret"));
+
+    // An unauthorized server surfaces provider_auth_failed.
+    let server = LocalProvider::start(Answer::Status(
+        "401 Unauthorized",
+        r#"{"error":{"message":"invalid token"}}"#,
+    ))
+    .await;
+    let err = GenAiStreamer
+        .list_models(
+            &AiProviderConfig {
+                endpoint: Some(server.endpoint.clone()),
+                ..provider.clone()
+            },
+            Some("wrong"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "provider_auth_failed");
+    server.heard().await;
+
+    // A stopped local server surfaces provider_not_running.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let err = GenAiStreamer
+        .list_models(
+            &AiProviderConfig {
+                endpoint: Some(dead),
+                ..provider
+            },
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "provider_not_running");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lm_studio_streams_without_a_key_and_with_an_optional_key() {
+    use local_core::LM_STUDIO_KIND;
+
+    // Without a key, with a bare address missing `/v1`.
+    let provider = LocalProvider::start(Answer::Events(openai_answer())).await;
+    let bare = provider.endpoint.strip_suffix("/v1/").unwrap().to_owned();
+    let folder = tempfile::tempdir().unwrap();
+    let ai = AiFoundation::open_with(
+        folder.path().join("providers.json"),
+        Arc::new(MemoryCredentials::new()),
+    )
+    .unwrap();
+    ai.save_provider(AiProviderConfig {
+        id: "local".into(),
+        kind: LM_STUDIO_KIND.into(),
+        display_name: "LM Studio".into(),
+        model: "test-model".into(),
+        endpoint: Some(bare),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    })
+    .unwrap();
+
+    let received = events(stream(&ai, vec![text("user", "Add a task to plant.")])).await;
+    assert_eq!(answer_text(&received), "Adding it.");
+    assert_eq!(tool_calls(&received).len(), 1);
+    let (heard, _) = provider.heard().await;
+    assert_eq!(heard.request_line, "POST /v1/chat/completions HTTP/1.1");
+    assert_eq!(heard.header("authorization"), None);
+
+    // With an optional key set, Bearer authorization is sent.
+    let provider = LocalProvider::start(Answer::Events(openai_answer())).await;
+    ai.save_provider(AiProviderConfig {
+        id: "local".into(),
+        kind: LM_STUDIO_KIND.into(),
+        display_name: "LM Studio".into(),
+        model: "test-model".into(),
+        endpoint: Some(provider.endpoint.clone()),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    })
+    .unwrap();
+    ai.set_credential("local", KEY).unwrap();
+
+    let received = events(stream(&ai, vec![text("user", "Add a task to plant.")])).await;
+    assert_eq!(answer_text(&received), "Adding it.");
+    let (heard, _) = provider.heard().await;
+    assert_eq!(heard.request_line, "POST /v1/chat/completions HTTP/1.1");
+    assert_eq!(
+        heard.header("authorization"),
+        Some(format!("Bearer {KEY}").as_str())
+    );
+}

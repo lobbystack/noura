@@ -80,8 +80,22 @@ impl<'ast> MdDoc {
         let mut response = buffer::Response::default();
         match event {
             Event::Select { region } => {
+                // Flush pending operations first so word/line/caret motions
+                // see any earlier edit in the same batch, then flush the new
+                // selection so a following Replace/Delete/ToggleStyle in the
+                // same batch reads the updated selection instead of the stale
+                // one. Selection-only frames join the surrounding undo unit,
+                // so undo grouping stays intact.
+                let flushed = self.flush_operations(operations);
+                if flushed.text_updated {
+                    self.bump_text_seq();
+                    self.calc_source_lines();
+                    self.calc_words();
+                }
+                response |= flushed;
                 let range = self.region_to_range(region, layout);
                 operations.push(Operation::Select(range));
+                response |= self.flush_operations(operations);
             }
             Event::Replace {
                 region,
@@ -110,122 +124,48 @@ impl<'ast> MdDoc {
                 if self.readonly || self.plaintext {
                     return response;
                 }
-                response |= self.flush_operations(operations);
-                response |= self.run_format(format);
+                let mut step = self.flush_operations(operations);
+                step |= self.run_format(format);
+                if step.text_updated {
+                    self.bump_text_seq();
+                }
+                response |= step;
             }
             Event::ToggleTaskLine => {
                 if self.readonly || self.plaintext {
                     return response;
                 }
-                response |= self.flush_operations(operations);
-                response |= self.run_toggle_task_line();
+                let mut step = self.flush_operations(operations);
+                step |= self.run_toggle_task_line();
+                if step.text_updated {
+                    self.bump_text_seq();
+                }
+                response |= step;
             }
             Event::Newline { shift } => {
-                // A link's address holds no line break, so Return there
-                // goes on after the link.
-                if !shift
-                    && !self.plaintext
-                    && let Some(after) = self.end_of_link_with_address_at_caret(root)
-                {
-                    operations.push(Operation::Select(after.to_range()));
-                    return response;
+                // Flush pending operations so link exit/unwrap and container
+                // block continuation see earlier edits in the same batch.
+                let flushed = self.flush_operations(operations);
+                if flushed.text_updated {
+                    self.bump_text_seq();
                 }
+                response |= flushed;
+                let current_selection = self.buffer.current.selection;
 
-                // insert/extend/terminate container blocks
-                let mut handled = || {
-                    // A plain-text file has no Markdown blocks: Return only
-                    // breaks the line.
-                    if self.plaintext {
-                        return false;
-                    }
-
-                    // selection must be empty
-                    let Some(offset) = self.selection_offset() else {
-                        return false;
-                    };
-
-                    let container = self.deepest_container_block_at_offset(root, offset);
-                    let line = self.line_at_offset(offset);
-                    let line_content = self.line_content(container, line);
-                    let own_prefix = self.line_own_prefix(container, line);
-
-                    let in_code_block = matches!(
-                        self.leaf_block_at_offset(root, offset).data.borrow().value,
-                        NodeValue::CodeBlock(_)
-                    );
-
-                    if shift || in_code_block {
-                        // shift -> extend
-                        operations.push(Operation::Replace(Replace {
-                            range: current_selection,
-                            text: "\n".into(),
-                        }));
-                        if let Some(extension_prefix) = self.extension_prefix(container) {
-                            operations.push(Operation::Replace(Replace {
-                                range: current_selection,
-                                text: extension_prefix,
-                            }));
-                        };
-                    } else if line_content.is_empty() {
-                        // empty container block -> terminate
-
-                        // operation must do something
-                        if own_prefix.is_empty() {
-                            return false;
-                        }
-
-                        operations.push(Operation::Replace(Replace {
-                            range: own_prefix,
-                            text: "".into(),
-                        }));
-                    } else {
-                        // nonempty container block -> insert
-                        operations.push(Operation::Replace(Replace {
-                            range: current_selection,
-                            text: "\n".into(),
-                        }));
-                        if let Some(insertion_prefix) = self.insertion_prefix(container) {
-                            operations.push(Operation::Replace(Replace {
-                                range: current_selection,
-                                text: insertion_prefix,
-                            }));
-                        };
-                    }
-
-                    // code block auto-indentation
-                    if in_code_block {
-                        let line_content_start = self.offset_to_byte(line_content.start());
-                        let indentation_len = Bytes(
-                            self.buffer[line_content].len()
-                                - self.buffer[line_content].trim_start().len(),
-                        );
-                        let indentation =
-                            (line_content_start, line_content_start + indentation_len);
-                        let indentation = self.range_to_char(indentation);
-
-                        operations.push(Operation::Replace(Replace {
-                            range: current_selection,
-                            text: self.buffer[indentation].to_string(),
-                        }));
-                    }
-
-                    true
-                };
-                if !handled() {
-                    // default -> insert newline
-                    operations.push(Operation::Replace(Replace {
-                        range: current_selection,
-                        text: "\n".into(),
-                    }));
+                if self.bounds.text_seq != self.text_seq {
+                    let arena = comrak::Arena::new();
+                    let fresh_root = self.reparse(&arena);
+                    response |=
+                        self.newline_with_root(fresh_root, shift, current_selection, operations);
+                } else {
+                    response |= self.newline_with_root(root, shift, current_selection, operations);
                 }
-
-                // advance cursor
-                operations.push(Operation::Select(current_selection.start().to_range()));
             }
             Event::Delete { region } => {
                 // Deleting against a collapsed image selects it (a second
                 // press deletes) rather than erasing a char of its source.
                 if self.delete_at_image(region, operations) {
+                    response |= self.flush_operations(operations);
                     return response;
                 }
 
@@ -294,8 +234,12 @@ impl<'ast> MdDoc {
                 if self.readonly || self.plaintext {
                     return response;
                 }
-                response |= self.flush_operations(operations);
-                response |= self.run_indent(deindent);
+                let mut step = self.flush_operations(operations);
+                step |= self.run_indent(deindent);
+                if step.text_updated {
+                    self.bump_text_seq();
+                }
+                response |= step;
             }
             // In text mode undo belongs to the note's document, after the
             // edits made before it.
@@ -364,8 +308,8 @@ impl<'ast> MdDoc {
                 }
             }
             Event::EnterAtom => {
-                if !self.enter_at_image(root, operations) {
-                    self.enter_at_link(root, operations);
+                if self.enter_at_image(root, operations) || self.enter_at_link(root, operations) {
+                    response |= self.flush_operations(operations);
                 }
             }
             Event::Paste { text } => {
@@ -413,6 +357,133 @@ impl<'ast> MdDoc {
         }
 
         response
+    }
+
+    fn newline_with_root<'a>(
+        &mut self,
+        root: &'a AstNode<'a>,
+        shift: bool,
+        current_selection: (Grapheme, Grapheme),
+        operations: &mut Vec<Operation>,
+    ) -> buffer::Response {
+        // A link's address holds no line break: Return after an
+        // address goes on after the link, and Return with no address
+        // unwraps the empty link instead of leaving `[text]()`.
+        if !shift
+            && !self.plaintext
+            && let Some(action) = self.newline_in_link_at_caret(root)
+        {
+            match action {
+                crate::links::LinkNewline::Exit(after) => {
+                    operations.push(Operation::Select(after.to_range()));
+                }
+                crate::links::LinkNewline::Unwrap {
+                    range,
+                    label,
+                    caret,
+                } => {
+                    operations.push(Operation::Replace(Replace { range, text: label }));
+                    operations.push(Operation::Select(caret.to_range()));
+                }
+            }
+            // Flush immediately so any following Replace/Delete in the same
+            // frame uses the caret past `)` (or after the unwrapped label).
+            let flushed = self.flush_operations(operations);
+            if flushed.text_updated {
+                self.bump_text_seq();
+            }
+            return flushed;
+        }
+
+        // insert/extend/terminate container blocks
+        let mut handled = || {
+            // A plain-text file has no Markdown blocks: Return only
+            // breaks the line.
+            if self.plaintext {
+                return false;
+            }
+
+            // selection must be empty
+            let Some(offset) = self.selection_offset() else {
+                return false;
+            };
+
+            let container = self.deepest_container_block_at_offset(root, offset);
+            let line = self.line_at_offset(offset);
+            let line_content = self.line_content(container, line);
+            let own_prefix = self.line_own_prefix(container, line);
+
+            let in_code_block = matches!(
+                self.leaf_block_at_offset(root, offset).data.borrow().value,
+                NodeValue::CodeBlock(_)
+            );
+
+            if shift || in_code_block {
+                // shift -> extend
+                operations.push(Operation::Replace(Replace {
+                    range: current_selection,
+                    text: "\n".into(),
+                }));
+                if let Some(extension_prefix) = self.extension_prefix(container) {
+                    operations.push(Operation::Replace(Replace {
+                        range: current_selection,
+                        text: extension_prefix,
+                    }));
+                };
+            } else if line_content.is_empty() {
+                // empty container block -> terminate
+
+                // operation must do something
+                if own_prefix.is_empty() {
+                    return false;
+                }
+
+                operations.push(Operation::Replace(Replace {
+                    range: own_prefix,
+                    text: "".into(),
+                }));
+            } else {
+                // nonempty container block -> insert
+                operations.push(Operation::Replace(Replace {
+                    range: current_selection,
+                    text: "\n".into(),
+                }));
+                if let Some(insertion_prefix) = self.insertion_prefix(container) {
+                    operations.push(Operation::Replace(Replace {
+                        range: current_selection,
+                        text: insertion_prefix,
+                    }));
+                };
+            }
+
+            // code block auto-indentation
+            if in_code_block {
+                let line_content_start = self.offset_to_byte(line_content.start());
+                let indentation_len = Bytes(
+                    self.buffer[line_content].len() - self.buffer[line_content].trim_start().len(),
+                );
+                let indentation = (line_content_start, line_content_start + indentation_len);
+                let indentation = self.range_to_char(indentation);
+
+                operations.push(Operation::Replace(Replace {
+                    range: current_selection,
+                    text: self.buffer[indentation].to_string(),
+                }));
+            }
+
+            true
+        };
+        if !handled() {
+            // default -> insert newline
+            operations.push(Operation::Replace(Replace {
+                range: current_selection,
+                text: "\n".into(),
+            }));
+        }
+
+        // advance cursor
+        operations.push(Operation::Select(current_selection.start().to_range()));
+        buffer::Response::default()
     }
 
     fn toggle_style(

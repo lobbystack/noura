@@ -33,6 +33,7 @@ members = [
     "crates/plugins/language-names",
     "crates/plugins/orbs",
     "crates/plugins/projects",
+    "crates/plugins/repeats",
     "crates/plugins/tasks",
     "crates/plugins/transcription",
     "crates/speech",
@@ -46,12 +47,13 @@ members = [
     "crates/workspace-format",
 ]
 exclude = [
+    "crates/finished-app",
     "crates/collab-sandbox/fuzz",
     "crates/collab-sandbox-guest",
 ]
 
 [workspace.package]
-version = "0.8.2"
+version = "0.8.3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"

@@ -148,6 +148,8 @@ fn the_manifest_declares_the_task_type_with_todays_v1_fields() {
             Capability::ObjectTypes,
             Capability::Views,
             Capability::InboxSections,
+            Capability::Settings,
+            Capability::Reminders,
             Capability::Commands {
                 targets: Vec::new()
             },
@@ -268,11 +270,16 @@ fn a_plugin_that_names_tasks_as_a_target_creates_updates_completes_and_reopens_t
         workspace.objects.calls(),
         [
             "create task Water the plants".to_owned(),
+            // A new status completes or reopens a repeating task, so only
+            // that one reads the task first.
+            format!("get {TASK_ID}"),
             format!(
                 r#"update {TASK_ID} rev-1 {{"due":"2026-10-24","kanban_order":"a0","priority":"urgent","project":"[[Garden]]","source":"[[Garden]]","status":"in-progress"}}"#
             ),
             format!("update {TASK_ID} rev-1 {{}}"),
+            format!("get {TASK_ID}"),
             format!(r#"update {TASK_ID} rev-1 {{"status":"done"}}"#),
+            format!("get {TASK_ID}"),
             format!(r#"update {TASK_ID} rev-1 {{"status":"todo"}}"#),
         ]
     );
@@ -382,5 +389,73 @@ fn create_and_update_take_a_source_link_or_a_stable_id() {
             format!(r#"update {TASK_ID} rev-1 {{"source":"[[Garden]]"}}"#),
             format!("update {TASK_ID} rev-1 {{}}"),
         ]
+    );
+}
+
+#[test]
+fn tasks_exports_upcoming_reminders_and_completes_on_done_action() {
+    let Some(tasks_wasm) = plugins::built("tasks_plugin") else {
+        return;
+    };
+    let objects = Arc::new(FakeObjects::default());
+    objects
+        .objects
+        .lock()
+        .unwrap()
+        .push(plugin_host::ObjectRecord {
+            id: TASK_ID.to_owned(),
+            object_type: "task".to_owned(),
+            title: "Pay rent".to_owned(),
+            path: WorkspacePath::new("tasks/Pay rent.md").unwrap(),
+            body: String::new(),
+            properties: serde_json::json!({
+                "status": "todo",
+                "priority": "medium",
+                "due": "2026-12-21T15:00:00Z",
+                "reminder": "-PT15M",
+            })
+            .to_string(),
+            revision: "rev-1".to_owned(),
+            created: None,
+            updated: None,
+            problem: None,
+        });
+    let folder = tempfile::tempdir().unwrap();
+    let library = tempfile::tempdir().unwrap();
+    plugins::write_folder(folder.path(), MANIFEST, "tasks_plugin.wasm", &tasks_wasm);
+    let host = plugins::host(library.path());
+    host.install(&host.inspect(folder.path()).unwrap()).unwrap();
+    let loaded = host.load("tasks").unwrap();
+    let service: Arc<dyn WorkspaceObjects> = objects.clone();
+    let plugin = host.start(
+        &loaded,
+        &loaded.manifest().capabilities,
+        Services {
+            objects: Some(service),
+            workspace: Some(Arc::new(garden())),
+            types: ObjectTypes::new(),
+            ..Services::default()
+        },
+    );
+    plugin.register_object_types().unwrap();
+
+    let reminders = plugin
+        .upcoming_reminders("2026-12-21T14:00:00Z", "2026-12-21T16:00:00Z")
+        .unwrap();
+    assert_eq!(reminders.len(), 1, "{reminders:?}");
+    assert_eq!(reminders[0].object, TASK_ID);
+    assert_eq!(reminders[0].at, "2026-12-21T14:45:00Z");
+    assert_eq!(reminders[0].actions.len(), 2);
+
+    plugin
+        .reminder_acted(&reminders[0].id, TASK_ID, Some("done"))
+        .unwrap();
+    assert!(
+        objects
+            .calls()
+            .iter()
+            .any(|call| call.contains("update") && call.contains("\"status\":\"done\"")),
+        "{:?}",
+        objects.calls()
     );
 }

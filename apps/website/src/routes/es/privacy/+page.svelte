@@ -16,17 +16,18 @@
 	path="es/privacy/"
 >
 	<p class="note">
-		Noura funciona en tu equipo, y tus notas, tareas y proyectos permanecen en
-		archivos dentro de tu dispositivo. Si activas la sincronización, guardamos
-		una copia cifrada que no podemos leer. La aplicación no nos envía analítica y
-		no vendemos ni alquilamos información personal.
+		Noura funciona en tu equipo, iPhone o iPad, y tus notas, tareas y proyectos
+		permanecen en archivos dentro de tu dispositivo. Si activas la
+		sincronización, guardamos una copia cifrada que no podemos leer. La
+		aplicación no nos envía analítica y no vendemos ni alquilamos información
+		personal.
 	</p>
 
 	<h2 id="who-we-are">Quiénes somos</h2>
 	<p>
-		{legal.entity} («Noura», «nosotros») publica el sitio web y la aplicación
-		de escritorio Noura, y opera el servicio de sincronización de Noura. Nuestra
-		empresa tiene sede en Québec, Canadá.
+		{legal.entity} («Noura», «nosotros») publica el sitio web de Noura y las
+		aplicaciones de Noura para ordenador, iPhone e iPad, y opera el servicio de
+		sincronización de Noura. Nuestra empresa tiene sede en Québec, Canadá.
 	</p>
 	<p>
 		{legal.privacyOfficerEs} es responsable de la protección de los datos
@@ -38,7 +39,7 @@
 	<h2 id="scope">Qué cubre esta política</h2>
 	<ul>
 		<li>El sitio noura.app</li>
-		<li>La aplicación de escritorio Noura para macOS, Windows y Linux</li>
+		<li>Las aplicaciones Noura para macOS, Windows, Linux, iPhone e iPad</li>
 		<li>La sincronización de Noura, el servicio alojado en sync.noura.app</li>
 	</ul>
 	<p>
@@ -122,13 +123,23 @@
 		eres, qué proveedores o modelos usas ni nada sobre tu espacio de trabajo.
 		models.dev recibe tu dirección IP y los datos básicos de la solicitud.
 	</p>
+	<p>
+		En iPhone e iPad, Apple distribuye la aplicación y sus actualizaciones, y
+		todos los plugins de Noura vienen incluidos. La aplicación descarga la lista
+		pública de modelos de IA de models.dev aproximadamente una vez al día
+		mientras haya un proveedor conectado.
+	</p>
 
-	<h3>Cuando usas la aplicación de escritorio</h3>
+	<h3>Cuando usas la aplicación</h3>
 	<p>
 		Tu espacio de trabajo es una carpeta en tu dispositivo. Salvo que actives la
 		sincronización, nunca recibimos su contenido. Noura también guarda sus
 		ajustes locales y otros datos de aplicación en tu dispositivo. La aplicación
-		no nos envía datos de uso ni informes de fallos.
+		no nos envía datos de uso ni informes de fallos. Si pruebas Noura mediante
+		TestFlight, Apple recopila informes de fallos, datos de uso y los
+		comentarios que envías, y los comparte con nosotros. El dictado, la
+		transcripción, el navegador de los Orbs, el inicio de sesión con ChatGPT y
+		los servidores MCP solo están disponibles en ordenadores.
 	</p>
 	<ul>
 		<li>
@@ -147,6 +158,17 @@
 			del proveedor. Nosotros no recibimos nada de esto.
 		</li>
 		<li>
+			<strong>Chat y Orbs en iPhone e iPad.</strong> Chat envía tus mensajes y
+			las notas que lee al proveedor de IA que conectas, con tu propia clave. La
+			pantalla donde lo conectas nombra a esa empresa, y no se envía nada antes
+			de que pulses Connect. Disconnect elimina la clave del dispositivo y
+			detiene cualquier respuesta en curso. Los Orbs no se ejecutan en iPhone ni
+			en iPad. Un mensaje que envías a un Orb desde allí pasa por la
+			sincronización cifrada a un ordenador que lo ejecuta, y ese ordenador lo
+			envía a su propio proveedor de IA. En un espacio de trabajo compartido,
+			puede ser el ordenador y el proveedor de otro miembro.
+		</li>
+		<li>
 			<strong>Aprobaciones, modos y ejecuciones.</strong> Los nuevos Orbs y los
 			chats normales arrancan en modo Auto: las lecturas y los cambios
 			reversibles se ejecutan, y Noura pregunta antes de cualquier acción
@@ -159,7 +181,7 @@
 			trabajo, y no los cubre Undo run. En un equipo donde Noura no pueda aislar
 			comandos, cada comando pide aprobación en todos los modos salvo Full
 			access. Las ejecuciones que esperan aprobación, respuesta, inicio de
-			sesión o pago aparecen en Waiting for you. Los Orbs también pueden
+			sesión o pago se pausan dentro de su conversación. Los Orbs también pueden
 			arrancar por horario o evento mientras Noura está abierto; tras 7 días sin
 			respuesta tuya, Noura pausa sus disparadores hasta que respondas. Cada
 			ejecución tiene límites de respuestas, tiempo, tokens y rechazos, y se
@@ -172,7 +194,7 @@
 		</li>
 		<li>
 			<strong>Navegador y páginas web.</strong> Un Orb con el navegador activado
-			y un chat normal que use herramientas de navegador obtienen su propio
+			o un chat normal con el navegador activado obtienen su propio
 			perfil de Chrome for Testing en tu dispositivo, con sus propias cookies y
 			datos de sitios. Los sitios que visitas reciben tu dirección IP y las
 			solicitudes desde tu dispositivo, como desde cualquier navegador. Noura
@@ -182,16 +204,19 @@
 			Nosotros no recibimos nada de esto.
 		</li>
 		<li>
-			<strong>Búsqueda web.</strong> La búsqueda web sigue activa hasta que la
-			desactivas en los ajustes de IA. Cuando una conversación o un Orb busca en
-			la web, Noura envía la consulta desde tu dispositivo al proveedor de IA de
-			esa conversación si este incluye búsqueda propia: OpenAI (incluido tu
-			plan de ChatGPT), Anthropic, DeepSeek, xAI u OpenRouter. Con cualquier
-			otro proveedor, o si esa búsqueda falla, Noura envía la consulta a
+			<strong>Búsqueda web.</strong> En un ordenador, la búsqueda web sigue
+			activa hasta que la desactivas en los ajustes de IA. En iPhone e iPad,
+			Chat puede buscar en la web mientras haya un proveedor conectado. Cuando
+			una conversación o un Orb busca en la web, Noura envía la consulta desde
+			tu dispositivo al proveedor de IA de esa conversación si este incluye
+			búsqueda propia: OpenAI (incluido tu plan de ChatGPT), Anthropic, DeepSeek,
+			xAI u OpenRouter. Con cualquier otro proveedor, Noura envía la consulta a
 			<a href="https://exa.ai/privacy-policy">Exa</a>,
 			<a href="https://parallel.ai/privacy-policy">Parallel</a> o
 			<a href="https://www.tavily.com/privacy">Tavily</a>, que no requieren
-			cuenta. Cada servicio recibe la consulta y tu dirección IP y las trata
+			cuenta. En un ordenador también lo hace cuando falla la búsqueda propia
+			del proveedor. En iPhone e iPad no lo hace, y la búsqueda falla en su
+			lugar. Cada servicio recibe la consulta y tu dirección IP y las trata
 			según su propia política de privacidad (en inglés). Cuando la IA lee una
 			página web, ese sitio recibe tu dirección IP como desde un navegador, y el
 			texto de la página se envía al proveedor de IA cuando la IA lo lee.
@@ -224,6 +249,12 @@
 			de credenciales de tu sistema operativo y se comunica directamente desde tu
 			dispositivo con los servidores que configuras; nosotros nunca recibimos ese
 			tráfico.
+		</li>
+		<li>
+			<strong>Widgets y compartir en iPhone e iPad.</strong> Los widgets leen un
+			breve resumen de las tareas de hoy y el título de tu última nota. Lo que
+			compartes con Noura desde otra aplicación espera en el dispositivo hasta
+			que abres Noura.
 		</li>
 	</ul>
 
@@ -339,9 +370,10 @@
 		recuperación ante desastres.
 	</p>
 	<p>
-		Desde Settings &gt; Account puedes eliminar toda tu cuenta de
-		sincronización con <strong>Delete account</strong>, o escribirnos si no
-		puedes abrir la aplicación. Si tienes una suscripción de pago activa, la
+		Desde Settings &gt; Account, o Settings &gt; Sync &amp; account en iPhone e
+		iPad, puedes eliminar toda tu cuenta de sincronización con
+		<strong>Delete account</strong>, o escribirnos si no puedes abrir la
+		aplicación. Si tienes una suscripción de pago activa, la
 		cancelamos en {processor} antes de borrar nada; si la cancelación falla, la
 		cuenta permanece abierta para que no sigas pagando por una cuenta borrada.
 		Al eliminar tu cuenta borramos de nuestros servidores tu correo electrónico,

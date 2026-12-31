@@ -339,8 +339,9 @@ fn projects_changes_tasks_only_through_the_tasks_commands() {
     assert!(answer[0].starts_with("answer "), "{answer:?}");
     assert_eq!(
         objects.calls(),
-        [format!(
-            r#"update {TASK_ID} rev-1 {{"kanban_order":"a0","status":"done"}}"#
-        )]
+        [
+            format!("get {TASK_ID}"),
+            format!(r#"update {TASK_ID} rev-1 {{"kanban_order":"a0","status":"done"}}"#),
+        ]
     );
 }

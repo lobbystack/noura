@@ -24,6 +24,7 @@ final class TypingSave {
 @MainActor
 protocol NouraStore: AnyObject {
     var activeWorkspaceRootPath: String? { get }
+    var diagnosticLogURL: URL? { get }
 
     /// Called on the main actor when the store changes outside the app's own
     /// calls, such as a kernel wakeup or an external file edit.
@@ -83,6 +84,8 @@ protocol NouraStore: AnyObject {
     func syncState() async -> SyncState
     func performSync(_ command: SyncCommand) async throws
     func backgroundRefresh() async
+    func updateDeviceName(_ name: String?) async
+    func notificationActed(key: String, action: String?) async
     func flushForBackground() async throws
     /// Ask sync to save what you typed in synced notes now, without waiting.
     func saveTyping() -> TypingSave
@@ -267,4 +270,10 @@ extension NouraStore {
     func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode {
         throw NouraStoreError.notSupported("Attachments are not available in this store.")
     }
+}
+
+extension NouraStore {
+    var diagnosticLogURL: URL? { nil }
+    func updateDeviceName(_ name: String?) async {}
+    func notificationActed(key: String, action: String?) async {}
 }

@@ -56,6 +56,9 @@ pub struct MobileConfig {
     /// Whether the device is an iPad, which some texts name.
     #[uniffi(default = false)]
     pub tablet: bool,
+    /// This device's user-visible name (for example, `UIDevice.current.name`).
+    #[uniffi(default = None)]
+    pub device_name: Option<String>,
 }
 
 /// Platform info as the app shell reported it, plus the kernel's version.
@@ -89,6 +92,31 @@ pub trait PlatformBridge: Send + Sync {
     fn open_file(&self, path: String);
     /// Present the system share sheet for an absolute file path.
     fn share_file(&self, path: String);
+}
+
+/// One action button on a local reminder notification.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NotificationActionSpec {
+    pub id: String,
+    pub label: String,
+}
+
+/// Native local-notification scheduler implemented in Swift via
+/// `UNUserNotificationCenter`. Permission is requested only when
+/// `request_permission` fires (on the first reminder, never at launch).
+#[uniffi::export(foreign)]
+pub trait NotificationBridge: Send + Sync {
+    fn request_permission(&self);
+    fn show(&self, key: String, title: String, body: String, actions: Vec<NotificationActionSpec>);
+    fn schedule(
+        &self,
+        key: String,
+        at_unix_secs: i64,
+        title: String,
+        body: String,
+        actions: Vec<NotificationActionSpec>,
+    );
+    fn withdraw(&self, key: String);
 }
 
 /// Wakeups from the kernel's change stream.
@@ -497,6 +525,8 @@ pub struct PluginSnapshot {
     pub enabled: bool,
     pub running: bool,
     pub failed: bool,
+    pub needs_newer_noura: bool,
+    pub can_retry: bool,
     pub problem: Option<String>,
     pub approved: Vec<CapabilityLineSnapshot>,
     pub revoked: Vec<CapabilityLineSnapshot>,
@@ -714,6 +744,9 @@ pub struct AccountDeviceSnapshot {
     pub device: String,
     pub fingerprint: String,
     pub title: String,
+    /// Optional muted label beside `title` on this device (for example,
+    /// `This device`) when a real name is shown.
+    pub subtitle: Option<String>,
     pub this_device: bool,
     pub recovery: bool,
     pub removed: bool,
@@ -865,6 +898,7 @@ pub enum AccountPhaseSnapshot {
     SignedOut,
     SigningIn {
         user_code: String,
+        verification_uri: String,
     },
     WaitingForApproval {
         fingerprint: String,
@@ -928,6 +962,7 @@ pub enum AccountAction {
     ConfirmRemove,
     CancelRemove,
     EndSessions { device: String },
+    RenameDevice { name: String },
     DismissKit,
     ExportKit { path: String },
     ConfirmExportKit,
@@ -1203,6 +1238,14 @@ pub struct AppSnapshot {
 
 // MARK: - Plugin views
 
+/// Presentation hints for a date-picker or picker chip (`noura:plugin/controls@0.1.3`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginChipSnapshot {
+    pub icon: Option<String>,
+    pub detail: Option<String>,
+    pub marks: Vec<String>,
+}
+
 /// A node of a checked plugin view, with its children.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PluginNodeSnapshot {
@@ -1212,6 +1255,17 @@ pub struct PluginNodeSnapshot {
     /// `next`, `more`, `repeat` or `plain`. None when the plugin said
     /// nothing about it.
     pub icon: Option<String>,
+    /// Subtle icon beside a list item's due date or detail (`repeat`).
+    pub item_icon: Option<String>,
+    /// Leading icon, detail text, and trailing marks on a chip control.
+    pub chip: Option<PluginChipSnapshot>,
+    /// Panel node ID embedded inside this trigger's popover, if any.
+    pub attached_popover: Option<String>,
+    /// Whether this panel is embedded inside another control's popover and
+    /// should be skipped during inline rendering.
+    pub is_attached_panel: bool,
+    /// Whether this panel's checkbox children draw as a horizontal pill strip.
+    pub is_pill_strip: bool,
     pub children: Vec<PluginNodeSnapshot>,
 }
 

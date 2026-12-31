@@ -351,6 +351,7 @@ pub(crate) fn provider_name<'a>(
         .find(|provider| provider.id == id)
         .map(|provider| match provider.kind.as_str() {
             "ollama" if code == Some(NOT_RUNNING) => "Ollama",
+            "lm_studio" if code == Some(NOT_RUNNING) => "LM Studio",
             _ => provider.name.as_str(),
         })
 }

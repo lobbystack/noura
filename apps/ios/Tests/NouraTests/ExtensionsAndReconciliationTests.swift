@@ -664,12 +664,80 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         failed.problem = problem
         XCTAssertEqual(
             PluginHostView.resolveState(route: .tasks, enabled: true, plugin: failed, pages: []),
-            .failed(problem)
+            .failed(problem, canRetry: true)
         )
         // Even if a stale page entry remained, failed still wins over rendering a stopped page.
         XCTAssertEqual(
             PluginHostView.resolveState(route: .tasks, enabled: true, plugin: failed, pages: [tasksPage]),
-            .failed(problem)
+            .failed(problem, canRetry: true)
+        )
+
+        // 2b. Single failing Job::Refresh / load failure: failed == false + non-empty problem + no page => retryable failed (never infinite spinner).
+        var refreshFailed = healthy
+        refreshFailed.running = true
+        refreshFailed.failed = false
+        refreshFailed.canRetry = true
+        refreshFailed.problem = "The plugin failed while running it."
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .calendar, enabled: true, plugin: refreshFailed, pages: []),
+            .failed("The plugin failed while running it.", canRetry: true)
+        )
+
+        // 2c. NeedsNewerNoura: failed == false, canRetry == false, non-empty problem => non-retryable failed state.
+        var tooOld = healthy
+        tooOld.running = false
+        tooOld.failed = false
+        tooOld.canRetry = false
+        tooOld.problem = "This plugin needs a newer version of Noura."
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .calendar, enabled: true, plugin: tooOld, pages: []),
+            .failed("This plugin needs a newer version of Noura.", canRetry: false)
+        )
+
+        // 2d. Healthy plugin whose page IS registered with a non-fatal warning still renders its page.
+        var warned = healthy
+        warned.problem = "Noura didn't add the type foo: unsupported"
+        XCTAssertEqual(
+            PluginHostView.resolveState(route: .tasks, enabled: true, plugin: warned, pages: [tasksPage]),
+            .page("tasks:main")
+        )
+
+        // 2e. PluginThreadScreen missing-page fallback never renders an empty plugin name and exposes retry when failed.
+        XCTAssertEqual(
+            PluginThreadScreen.fallbackDisplayName(pluginID: "orbs", title: ""),
+            PluginRoute.orbs.title
+        )
+        XCTAssertEqual(
+            PluginThreadScreen.fallbackDisplayName(pluginID: "custom-plugin", title: ""),
+            "custom-plugin"
+        )
+        var orbsFailed = healthy
+        orbsFailed.id = "orbs"
+        orbsFailed.name = "Orbs"
+        orbsFailed.running = false
+        orbsFailed.failed = true
+        orbsFailed.canRetry = true
+        orbsFailed.problem = nil
+        XCTAssertEqual(
+            PluginThreadScreen.resolveMissingPageState(
+                pluginID: "orbs",
+                title: "",
+                enabled: true,
+                plugin: orbsFailed
+            ),
+            .failed(L10n.format("%@ isn't running.", PluginRoute.orbs.title), canRetry: true)
+        )
+        var orbsStarting = orbsFailed
+        orbsStarting.failed = false
+        orbsStarting.problem = nil
+        XCTAssertEqual(
+            PluginThreadScreen.resolveMissingPageState(
+                pluginID: "orbs",
+                title: "",
+                enabled: true,
+                plugin: orbsStarting
+            ),
+            .loading
         )
 
         // 3. Enabled + not failed + no page yet => loading spinner (never .off).

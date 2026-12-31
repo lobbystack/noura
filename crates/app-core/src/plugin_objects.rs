@@ -4,16 +4,17 @@
 //! revision the plugin read, and returns once the file is durably on disk.
 //! Reads come from the files, whatever the index says.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use local_core::{CoreError, CreateObjectInput, ObjectPatch, WorkspaceObject};
 use plugin_host::{
-    NewObject, ObjectChanges, ObjectRecord, ObjectTypes, PropertyProblem, ServiceError,
-    WorkspaceObjects, WorkspacePath,
+    DeviceLocale, NewObject, ObjectChanges, ObjectRecord, ObjectTypes, PropertyProblem,
+    ServiceError, WorkspaceObjects, WorkspacePath,
 };
 
 use crate::{
     Workspace,
+    i18n::Lang,
     plugins::{Ticks, Written},
 };
 
@@ -27,7 +28,10 @@ pub(crate) struct ObjectStore {
     plugin: String,
     workspace: Arc<Workspace>,
     types: ObjectTypes,
-    /// Hears what the plugin writes while it answers a box you checked.
+    /// The display locale, used to pick localized default folder names for
+    /// new built-in objects when the workspace doesn't already have one.
+    locale: Option<Arc<dyn DeviceLocale>>,
+    /// Hears what's written while a plugin answers something you did.
     ticks: Arc<Ticks>,
 }
 
@@ -37,11 +41,25 @@ impl ObjectStore {
             plugin: plugin.to_owned(),
             workspace,
             types,
+            locale: None,
             ticks: Arc::default(),
         }
     }
 
-    /// The same store, whose updates `ticks` hears of.
+    /// Use `locale` when choosing default folder names for new built-in
+    /// objects.
+    pub(crate) fn with_locale(mut self, locale: Option<Arc<dyn DeviceLocale>>) -> Self {
+        self.locale = locale;
+        self
+    }
+
+    fn lang(&self) -> Lang {
+        self.locale
+            .as_ref()
+            .map_or(Lang::En, |locale| Lang::from_tag(&locale.current()))
+    }
+
+    /// The same store, whose writes `ticks` hears of.
     pub(crate) fn noting(self, ticks: Arc<Ticks>) -> Self {
         Self { ticks, ..self }
     }
@@ -123,33 +141,61 @@ impl ObjectStore {
 impl WorkspaceObjects for ObjectStore {
     fn create(&self, object: NewObject) -> Result<ObjectRecord, ServiceError> {
         let path = object.path.as_ref().map(checked_path).transpose()?;
-        match &path {
-            Some(path) => self.refuse_trusted([path.as_str()], path)?,
+        let relative_path = match path {
+            Some(path) => {
+                self.refuse_trusted([path.as_str()], &path)?;
+                Some(path)
+            }
+            None if object.title.trim().is_empty() => None,
             None => {
-                // Without a path, the title and the type choose the file,
-                // which passes over an instruction file's name by itself.
-                let chosen = workspace_format::default_managed_object_path(
+                // Without a path, pick the workspace's folder for this type:
+                // reuse an existing localized or English folder if present,
+                // otherwise use the active language's default folder name.
+                let lang = self.lang();
+                let folder = localized_type_folder(
+                    self.workspace.engine().root(),
                     &object.object_type,
-                    &workspace_format::normalize_file_name(&object.title),
+                    lang,
                 );
+                let untitled = lang.pick("Untitled", "Sans titre", "Sin título");
+                let chosen =
+                    self.workspace
+                        .engine()
+                        .free_object_path_in(&folder, &object.title, untitled);
                 if !workspace_format::is_instruction_path(&chosen) {
                     self.refuse_trusted([chosen.as_str()], &chosen)?;
                 }
+                Some(chosen)
             }
-        }
-        let shown = path.clone().unwrap_or_else(|| object.title.clone());
+        };
+        let shown = relative_path
+            .clone()
+            .unwrap_or_else(|| object.title.clone());
         let input = CreateObjectInput {
             object_type: object.object_type,
             title: object.title,
             body: object.body,
-            relative_path: path,
+            relative_path,
             properties: object.properties.into_iter().collect(),
         };
+        // The folder the file makes, which undoing it takes away.
+        let folder = input
+            .relative_path
+            .as_deref()
+            .filter(|_| self.ticks.listening())
+            .and_then(|path| path.rsplit_once('/'))
+            .map(|(folder, _)| folder.to_owned())
+            .filter(|folder| !self.workspace.engine().root().join(folder).exists());
         let created = self
             .workspace
             .engine()
             .create_object_checked(input, &self.types.schemas())
             .map_err(|error| service_error(&error, &shown))?;
+        self.ticks.note(Written {
+            before: None,
+            after: created.value.clone(),
+            folder,
+        });
         self.record(created.value)
     }
 
@@ -221,8 +267,9 @@ impl WorkspaceObjects for ObjectStore {
             .map_err(|error| service_error(&error, id))?;
         if let Some(before) = before {
             self.ticks.note(Written {
-                before,
+                before: Some(before),
                 after: updated.value.clone(),
+                folder: None,
             });
         }
         self.record(updated.value)
@@ -411,6 +458,51 @@ fn check_owned_folder_entries(
 }
 
 /// `path` as a workspace-relative string, refused when it names a folder
+/// The known folder names for built-in object types in English, French, and
+/// Spanish. Unknown/third-party types keep `workspace_format::type_folder`.
+fn localized_type_folder(root: &Path, object_type: &str, lang: Lang) -> String {
+    let known: Option<[&str; 3]> = match object_type {
+        "note" => Some(["Notes", "Notes", "Notas"]),
+        "task" => Some(["Tasks", "Tâches", "Tareas"]),
+        "project" => Some(["Projects", "Projets", "Proyectos"]),
+        "calendar" => Some(["Calendars", "Calendriers", "Calendarios"]),
+        "event" => Some(["Events", "Événements", "Eventos"]),
+        "transcription" => Some(["Meetings", "Réunions", "Reuniones"]),
+        _ => None,
+    };
+    let Some([en, fr, es]) = known else {
+        return workspace_format::type_folder(object_type);
+    };
+    let preferred = lang.pick(en, fr, es);
+    let existing: Vec<String> = std::fs::read_dir(root)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let find = |wanted: &str| {
+        let lower = wanted.to_lowercase();
+        let mut matches: Vec<&str> = existing
+            .iter()
+            .map(String::as_str)
+            .filter(|name| name.to_lowercase() == lower)
+            .collect();
+        matches.sort();
+        matches.first().copied()
+    };
+    if let Some(found) = find(preferred) {
+        return found.to_owned();
+    }
+    for candidate in [en, fr, es] {
+        if let Some(found) = find(candidate) {
+            return found.to_owned();
+        }
+    }
+    preferred.to_owned()
+}
+
 /// Noura keeps to itself in any letter case.
 fn checked_path(path: &WorkspacePath) -> Result<String, ServiceError> {
     let first = path.as_str().split('/').next().unwrap_or_default();
@@ -526,5 +618,119 @@ mod tests {
             store.delete_folder(&parent, &tasks_only),
             Err(ServiceError::Failed(_))
         ));
+    }
+
+    struct FixedLocale(&'static str);
+
+    impl DeviceLocale for FixedLocale {
+        fn current(&self) -> String {
+            self.0.to_owned()
+        }
+    }
+
+    #[test]
+    fn default_object_folders_localize_for_new_workspaces_and_reuse_existing() {
+        for (tag, expected_task, expected_cal, expected_event, expected_project, expected_note) in [
+            (
+                "en-US",
+                "Tasks/Plan.md",
+                "Calendars/Home.md",
+                "Events/Meet.md",
+                "Projects/Site.md",
+                "Notes/Idea.md",
+            ),
+            (
+                "fr-CA",
+                "Tâches/Plan.md",
+                "Calendriers/Home.md",
+                "Événements/Meet.md",
+                "Projets/Site.md",
+                "Notes/Idea.md",
+            ),
+            (
+                "es-MX",
+                "Tareas/Plan.md",
+                "Calendarios/Home.md",
+                "Eventos/Meet.md",
+                "Proyectos/Site.md",
+                "Notas/Idea.md",
+            ),
+        ] {
+            let ([_dir, _app_data], objects) = store();
+            let objects = objects.with_locale(Some(Arc::new(FixedLocale(tag))));
+            let make = |object_type: &str, title: &str| {
+                objects
+                    .create(NewObject {
+                        object_type: object_type.into(),
+                        title: title.into(),
+                        path: None,
+                        body: String::new(),
+                        properties: serde_json::Map::new(),
+                    })
+                    .unwrap()
+                    .path
+                    .as_str()
+                    .to_owned()
+            };
+            assert_eq!(make("task", "Plan"), expected_task, "{tag}");
+            assert_eq!(make("calendar", "Home"), expected_cal, "{tag}");
+            assert_eq!(make("event", "Meet"), expected_event, "{tag}");
+            assert_eq!(make("project", "Site"), expected_project, "{tag}");
+            assert_eq!(make("note", "Idea"), expected_note, "{tag}");
+        }
+
+        // Switching to French in a workspace that already has English `Tasks/`
+        // reuses `Tasks/` instead of creating a duplicate `Tâches/` folder.
+        let ([dir, _app_data], objects) = store();
+        std::fs::create_dir(dir.path().join("Tasks")).unwrap();
+        let fr_store = objects.with_locale(Some(Arc::new(FixedLocale("fr"))));
+        let created = fr_store
+            .create(NewObject {
+                object_type: "task".into(),
+                title: "Lait".into(),
+                path: None,
+                body: String::new(),
+                properties: serde_json::Map::new(),
+            })
+            .unwrap();
+        assert_eq!(created.path.as_str(), "Tasks/Lait.md");
+        assert!(!dir.path().join("Tâches").exists());
+
+        // Switching to English in a workspace that already has French `Tâches/`
+        // reuses `Tâches/` instead of creating a duplicate `Tasks/` folder.
+        let ([dir2, _app_data2], objects2) = store();
+        std::fs::create_dir(dir2.path().join("Tâches")).unwrap();
+        let en_store = objects2.with_locale(Some(Arc::new(FixedLocale("en"))));
+        let created2 = en_store
+            .create(NewObject {
+                object_type: "task".into(),
+                title: "Milk".into(),
+                path: None,
+                body: String::new(),
+                properties: serde_json::Map::new(),
+            })
+            .unwrap();
+        assert_eq!(created2.path.as_str(), "Tâches/Milk.md");
+        assert!(!dir2.path().join("Tasks").exists());
+    }
+
+    #[test]
+    fn create_without_path_still_requires_a_non_empty_title() {
+        let ([dir, _app_data], objects) = store();
+        let fr_store = objects.with_locale(Some(Arc::new(FixedLocale("fr-CA"))));
+        for blank in ["", "   "] {
+            let error = fr_store
+                .create(NewObject {
+                    object_type: "task".into(),
+                    title: blank.into(),
+                    path: None,
+                    body: String::new(),
+                    properties: serde_json::Map::new(),
+                })
+                .unwrap_err();
+            assert_eq!(error, ServiceError::Failed("A title is required.".into()));
+        }
+        assert!(!dir.path().join("Tâches").exists());
+        assert!(!dir.path().join("Tasks").exists());
     }
 }
