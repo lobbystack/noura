@@ -60,6 +60,23 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.9.0" date="2026-12-31">
+      <description>
+        <p>
+          Tasks and Calendar now support repeating items with native reminders,
+          .ics import, and two-way CalDAV sync. The Markdown editor renders
+          inline and display LaTeX math and supports right-to-left (RTL/BiDi)
+          editing. Chat and Orbs can use browser tools, and synced devices have
+          encrypted names you can rename inline. Dictation defaults to the
+          Option key on macOS and adds four shortcut modes. Transcription now
+          records system audio by default, the menu bar menu is reordered with
+          Paste Last, and app updates move to a compact button in the sidebar
+          rail. Settings screens share a unified layout built on an internal UI
+          component kit. Also fixes Dictation compatibility on x86 Linux and
+          Windows, and recovers from aborted plugin refreshes.
+        </p>
+      </description>
+    </release>
     <release version="0.8.3" date="2026-12-31">
       <description>
         <p>
