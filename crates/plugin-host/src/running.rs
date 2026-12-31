@@ -431,6 +431,25 @@ impl RunningPlugin {
         self.call(|instance| instance.change_entry(page, change))
     }
 
+    /// Every reminder this plugin schedules in `[from, to)`.
+    pub fn upcoming_reminders(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::Reminder>, PluginError> {
+        self.call(|instance| instance.upcoming_reminders(from, to))
+    }
+
+    /// Tell the plugin you clicked a reminder notification or one of its actions.
+    pub fn reminder_acted(
+        &self,
+        id: &str,
+        object: &str,
+        action: Option<&str>,
+    ) -> Result<(), PluginError> {
+        self.call(|instance| instance.reminder_acted(id, object, action))
+    }
+
     /// What the plugin's last failure was, for whoever wrote it.
     pub fn last_failure(&self) -> Option<String> {
         self.failures.lock().last.clone()

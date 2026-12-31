@@ -19,7 +19,7 @@ pub const MANIFEST_FILE: &str = "plugin.toml";
 /// The `noura:plugin` interface versions this host runs, oldest first. The
 /// last is the one plugin-sdk's WIT declares; the linker answers a plugin
 /// built against an earlier 0.1.x from it.
-pub const INTERFACE_VERSIONS: [&str; 3] = ["0.1.0", "0.1.1", "0.1.2"];
+pub const INTERFACE_VERSIONS: [&str; 4] = ["0.1.0", "0.1.1", "0.1.2", "0.1.3"];
 
 /// The largest manifest the host reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 << 10;
@@ -249,6 +249,8 @@ pub enum Capability {
     MenuBarItems,
     /// Show notifications in the system's notification center.
     Notifications,
+    /// Schedule reminders for dated objects.
+    Reminders,
     /// Tell Noura when these events happen, so the Orbs whose triggers
     /// name them start.
     Events {
@@ -356,6 +358,7 @@ impl Capability {
             Self::Paste => "paste",
             Self::MenuBarItems => "menu-bar-items",
             Self::Notifications => "notifications",
+            Self::Reminders => "reminders",
             Self::Events { .. } => "events",
         }
     }
@@ -438,6 +441,7 @@ impl Capability {
             Self::Paste => whole("Paste text into the app you're typing in."),
             Self::MenuBarItems => whole("Add items to Noura's menu bar menu."),
             Self::Notifications => whole("Show notifications."),
+            Self::Reminders => whole("Schedule reminders."),
             Self::Events { events } => {
                 let titles: Vec<&str> = events.iter().map(|event| event.title.as_str()).collect();
                 whole(&format!(
@@ -1501,6 +1505,7 @@ impl RawCapability {
             "paste" => Ok(Capability::Paste),
             "menu-bar-items" => Ok(Capability::MenuBarItems),
             "notifications" => Ok(Capability::Notifications),
+            "reminders" => Ok(Capability::Reminders),
             "global-shortcuts" => Ok(Capability::GlobalShortcuts {
                 shortcuts: self.shortcuts(text)?,
             }),

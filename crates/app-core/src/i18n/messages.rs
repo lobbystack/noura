@@ -1086,6 +1086,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Paste text into the app you're typing in.", "Coller du texte dans l'application où vous écrivez.", "Pegar texto en la aplicación en la que escribes."],
     ["Add items to Noura's menu bar menu.", "Ajouter des éléments au menu de Noura dans la barre des menus.", "Agregar elementos al menú de Noura en la barra de menús."],
     ["Show notifications.", "Afficher des notifications.", "Mostrar notificaciones."],
+    ["Schedule reminders.", "Programmer des rappels.", "Programar recordatorios."],
     ["Tell Noura when these happen, so your Orbs can act on them: {titles}.", "Signaler ces événements à Noura pour que vos Orbs puissent agir : {titles}.", "Avisar a Noura cuando ocurran estos eventos, para que tus Orbs puedan actuar: {titles}."],
     // plugins.rs
     ["The download stopped before it finished. Try again.", "Le téléchargement s'est arrêté avant la fin. Réessayez.", "La descarga se detuvo antes de terminar. Inténtalo de nuevo."],

@@ -47,14 +47,14 @@ pub use instance::{
     AiPlanItem, AiPlanState, AiProvider, AiRequest, AiRetention, AiRun, AiRunAuthor, AiRunMessage,
     AiRunRow, AiRunStatus, AiRunStep, AiRunView, AiScheduleRow, AiSource, AiStepIcon, AiStepState,
     AiSuggestion, AiThreadItem, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult,
-    Avatar, ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column,
-    ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState, EntryChange,
-    Event, Field, Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon,
-    InboxSection, Input, Item, ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor,
-    Move, NameField, Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection,
-    Pill, Placement, PluginError, Popover, Registration, Section, Services, SettingsSection,
-    SidePanel, SortOrder, Submission, Table, Target, Tool, ToolEffect, ToolIdempotency, Value,
-    VirtualList, VirtualRow,
+    Avatar, ButtonIcon, Calendar, CalendarEntry, CalendarMode, Check, ChipIcon, Choice, Color,
+    Column, ColumnPress, Command, Composer, DatePicker, Editable, EditableStyle, EmptyState,
+    EntryChange, Event, Field, Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel,
+    HostKind, Icon, InboxSection, Input, Item, ItemIcon, ItemList, ItemStatus, LinkRow, MenuItem,
+    Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, ObjectType, Page, Picker,
+    PickerOption, PickerSection, Pill, Placement, PluginError, Popover, Registration, Reminder,
+    ReminderAction, Section, Services, SettingsSection, SidePanel, SortOrder, Submission, Table,
+    Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, Dot, DotKind, KernelEvent,
@@ -90,6 +90,6 @@ pub use slow_work::NoSlowWork;
 #[cfg(feature = "test-hooks")]
 pub use slow_work::slow_work_on_this_thread;
 pub use view::{
-    Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,
-    check_rows,
+    ChipStyle, Drawn, MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewControls,
+    ViewError, ViewKind, ViewNode, check_rows,
 };

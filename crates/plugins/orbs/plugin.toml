@@ -1,7 +1,7 @@
 id = "orbs"
 name = "Orbs"
 version = "0.1.0"
-interface-version = "0.1.2"
+interface-version = "0.1.3"
 entry = "orbs_plugin.wasm"
 platforms = ["desktop", "mobile"]
 

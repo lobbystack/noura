@@ -1,7 +1,7 @@
 //! The WIT interfaces plugins implement and the Rust library for plugin
 //! authors.
 //!
-//! `wit/plugin.wit` defines `noura:plugin@0.1.2`. A Rust plugin is a
+//! `wit/plugin.wit` defines `noura:plugin@0.1.3`. A Rust plugin is a
 //! `cdylib` crate built for `wasm32-wasip2` that implements [`Plugin`] and
 //! names its type once with [`export!`]. Each method of [`Plugin`] has a
 //! default, so a plugin writes only the ones for the capabilities its
@@ -54,7 +54,8 @@ pub mod __private {
         calendar_changes::Guest as CalendarChanges, commands::Guest as Commands,
         config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
         kernel_events::Guest as KernelEvents, object_types::Guest as ObjectTypes,
-        settings::Guest as Settings, tools::Guest as Tools, view::Guest as View,
+        reminders::Guest as Reminders, settings::Guest as Settings, tools::Guest as Tools,
+        view::Guest as View,
     };
     pub use wit_bindgen::rt;
 }
@@ -66,6 +67,7 @@ pub use exports::noura::plugin::kernel_events::{
     KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use exports::noura::plugin::object_types::ObjectType;
+pub use exports::noura::plugin::reminders::{Action as ReminderAction, Reminder};
 pub use exports::noura::plugin::tools::{
     Effect as ToolEffect, Idempotency as ToolIdempotency, Tool,
 };
@@ -462,6 +464,49 @@ pub mod buttons {
         crate::noura::plugin::buttons::set_icon(node, icon);
         #[cfg(not(target_family = "wasm"))]
         let _ = (node, icon);
+    }
+}
+
+/// Extra presentation hints for UI controls. Needs no capability.
+pub mod controls {
+    pub use crate::noura::plugin::controls::{ChipIcon, ItemIcon};
+
+    /// Show a subtle icon beside the list item `node`'s due date or detail.
+    pub fn set_item_icon(node: &str, icon: ItemIcon) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::controls::set_item_icon(node, icon);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (node, icon);
+    }
+
+    /// Give a date-picker or picker chip a leading icon, extra detail text,
+    /// and trailing indicator marks.
+    pub fn set_chip(
+        node: &str,
+        icon: Option<ChipIcon>,
+        detail: Option<&str>,
+        marks: &[ChipIcon],
+    ) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::controls::set_chip(node, icon, detail, marks);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (node, icon, detail, marks);
+    }
+
+    /// Embed `panel` inside `trigger`'s popover instead of drawing it inline.
+    pub fn attach_popover(trigger: &str, panel: &str) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::controls::attach_popover(trigger, panel);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (trigger, panel);
+    }
+
+    /// Draw `panel`'s checkbox children as a horizontal row of circular toggle pills.
+    pub fn set_pill_strip(panel: &str) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::controls::set_pill_strip(panel);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = panel;
     }
 }
 
@@ -873,6 +918,16 @@ pub trait Plugin {
     fn entry_changed(_page: String, _change: EntryChange) -> Result<(), Error> {
         Ok(())
     }
+
+    /// Every reminder falling in `[from, to)` (RFC 3339 instants). Needs
+    /// `reminders`.
+    fn upcoming_reminders(_from: String, _to: String) -> Vec<Reminder> {
+        Vec::new()
+    }
+
+    /// You clicked a reminder notification or one of its actions. Needs
+    /// `reminders`.
+    fn reminder_acted(_id: String, _object: String, _action: Option<String>) {}
 }
 
 /// Exports a type that implements [`Plugin`] as the plugin's component.
@@ -994,6 +1049,22 @@ macro_rules! export {
                     change: $crate::EntryChange,
                 ) -> ::std::result::Result<(), $crate::Error> {
                     <$ty as $crate::Plugin>::entry_changed(page, change)
+                }
+            }
+
+            impl $crate::__private::Reminders for __NouraExports {
+                fn upcoming(
+                    from: ::std::string::String,
+                    to: ::std::string::String,
+                ) -> ::std::vec::Vec<$crate::Reminder> {
+                    <$ty as $crate::Plugin>::upcoming_reminders(from, to)
+                }
+                fn acted(
+                    id: ::std::string::String,
+                    object: ::std::string::String,
+                    action: ::std::option::Option<::std::string::String>,
+                ) {
+                    <$ty as $crate::Plugin>::reminder_acted(id, object, action)
                 }
             }
 

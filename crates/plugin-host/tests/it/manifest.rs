@@ -121,7 +121,7 @@ fn an_unknown_interface_version_is_refused() {
 
     let error = read_manifest(&fixture("unknown-interface")).unwrap_err();
     let detail = error.detail.expect("the author reads which versions");
-    for version in ["9.0.0", "0.1.0", "0.1.1", "0.1.2"] {
+    for version in ["9.0.0", "0.1.0", "0.1.1", "0.1.2", "0.1.3"] {
         assert!(detail.contains(version), "{detail}");
     }
 

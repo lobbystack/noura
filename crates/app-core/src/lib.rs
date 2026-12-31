@@ -68,6 +68,7 @@ mod problems;
 mod quick_open;
 mod rail;
 mod recents;
+mod reminders;
 mod remote_images;
 mod search;
 mod session;
@@ -296,11 +297,12 @@ pub use plugin_host::fake_github;
 pub use plugin_host::{
     ActivityState, AiChatRun, AiEffort, AiEffortLevel, AiModel, AiModelLevels, AiOrb, AiOrbChanges,
     AiOrbRun, AiOrbRunStatus, AiOrbStart, AiOrbState, Avatar as PluginAvatar, ButtonIcon,
-    CalendarMode, Check as PluginCheck, Choice, Color as PluginColor, Column, ColumnPress,
-    EditableStyle, Event as PluginEvent, Field, Grant, GroupedPickerOption, HeadingLevel, HostKind,
-    Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove, Naming as PluginNaming,
-    PageIcon, PickerOption, PickerSection, SortOrder, Submission, Target, Value as InputValue,
-    View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    CalendarMode, Check as PluginCheck, ChipIcon, ChipStyle, Choice, Color as PluginColor, Column,
+    ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant, GroupedPickerOption,
+    HeadingLevel, HostKind, Icon as PluginIcon, ItemIcon, ItemStatus, MessageAuthor,
+    Move as PluginMove, Naming as PluginNaming, PageIcon, PickerOption, PickerSection, Reminder,
+    ReminderAction, SortOrder, Submission, Target, Value as InputValue, View, ViewControls,
+    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{
