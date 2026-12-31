@@ -168,6 +168,19 @@ impl Candidate {
         self.card().fingerprint()
     }
 
+    /// Publishes this candidate's encrypted device name for every active card
+    /// on the account's current chain plus itself (§7). Older servers that
+    /// return `404` are ignored without failing sign-in.
+    pub async fn publish_device_name(&mut self, raw_name: &str) {
+        super::device_names::publish_pending_device_name(
+            &mut self.client,
+            &self.keys,
+            self.account,
+            raw_name,
+        )
+        .await;
+    }
+
     /// Looks for offers that name this attempt's commitment. The first one
     /// that names this card, commitment and head gets the nonce, and both
     /// devices show the code; a second offer before you confirm ends the
@@ -477,6 +490,8 @@ impl SyncService {
         let digest = link.digest();
         let chain = self.append_links(vec![link]).await?;
         self.heads.witness(digest, &*self.secrets)?;
+        self.backfill_device_names_for(&chain, Some(std::slice::from_ref(&offer.card)))
+            .await;
         for remote in workspaces.iter_mut() {
             self.record_heads(remote, &[]).await?;
         }

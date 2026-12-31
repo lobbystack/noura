@@ -378,6 +378,16 @@ pub(crate) fn journal_key(
 }
 
 impl KeptHeads {
+    /// The folder holding this device's sync state files.
+    pub(crate) fn state_dir(&self) -> Option<&Path> {
+        self.path.parent()
+    }
+
+    /// The device's journal key for authenticating local sync state files.
+    pub(crate) fn mac_key(&self) -> &SecretKey {
+        &self.key
+    }
+
     /// Drops everything `device` keeps in `dir`, its own-account head and
     /// refusals included, once a reset retired that device: a device drops
     /// its kept head of any chain its own reset retired (§7, §14), and the

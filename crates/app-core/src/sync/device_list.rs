@@ -40,6 +40,8 @@ pub struct DeviceRow {
     pub card: Card,
     /// Its full fingerprint.
     pub fingerprint: Digest,
+    /// Chain seqno where this card was added.
+    pub added_at: u64,
     /// Whether it's a recovery identity.
     pub recovery: bool,
     /// How it joined, and by which device.
@@ -128,6 +130,7 @@ fn row(
     DeviceRow {
         card: state.card.clone(),
         fingerprint: state.card.fingerprint(),
+        added_at: state.added_at,
         recovery: state.recovery,
         added,
         removed: None,

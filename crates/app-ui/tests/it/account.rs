@@ -137,6 +137,8 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([1; 16]),
             fingerprint: LAPTOP.into(),
+            display_name: None,
+            duplicate_index: None,
             this_device: true,
             recovery: false,
             removed: false,
@@ -144,6 +146,8 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
+            display_name: None,
+            duplicate_index: None,
             this_device: false,
             recovery: false,
             removed: false,
@@ -516,6 +520,8 @@ fn each_device_row_shows_its_name() {
     let device = |id: u8, recovery: bool, removed: bool| DeviceEntry {
         device: Id([id; 16]),
         fingerprint: PHONE.into(),
+        display_name: None,
+        duplicate_index: None,
         this_device: id == 1,
         recovery,
         removed,
@@ -703,11 +709,14 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
         requests: vec![RequestEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
+            display_name: Some("Travel iPad".into()),
+            duplicate_index: None,
         }],
         ..SignedInView::default()
     }));
     let mut harness = harness(app_data.path(), account.clone());
-    harness.get_by_label("Device 02020202");
+    harness.get_by_label("Travel iPad");
+    assert!(harness.query_by_label("Device 02020202").is_none());
     assert_no_fingerprint(&harness, PHONE);
     let mut reached = false;
     for _ in 0..40 {
@@ -732,12 +741,14 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
         approval: Some(ApprovalView {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
+            display_name: Some("Travel iPad".into()),
+            duplicate_index: None,
             code: Some("0123 4567".into()),
         }),
         ..SignedInView::default()
     }));
     harness.run();
-    harness.get_by_label("Approving Device 02020202.");
+    harness.get_by_label("Approving Travel iPad.");
     harness.get_by_label("0123 4567");
     assert_no_fingerprint(&harness, PHONE);
     let mut reached = false;
@@ -1055,11 +1066,30 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     let account = Arc::new(FakeAccount::default());
     let added = "Account 77777777 joined workspace 33333333 after you exported the kit.";
     account.show(signed_in(SignedInView {
-        devices: devices(),
+        devices: vec![
+            DeviceEntry {
+                device: Id([1; 16]),
+                fingerprint: LAPTOP.into(),
+                display_name: Some("Raph's MacBook Pro".into()),
+                duplicate_index: None,
+                this_device: true,
+                recovery: false,
+                removed: false,
+            },
+            DeviceEntry {
+                device: Id([2; 16]),
+                fingerprint: PHONE.into(),
+                display_name: Some("Studio Mac".into()),
+                duplicate_index: None,
+                this_device: false,
+                recovery: false,
+                removed: false,
+            },
+        ],
         added_members: vec![added.into()],
         kit_replacement: Some(KitReplacementView {
             path: app_data.path().join("Noura recovery kit.noura-kit"),
-            devices: vec![(Id([2; 16]), "Device 02020202".into())],
+            devices: vec![(Id([2; 16]), "Studio Mac".into())],
             keep: BTreeSet::new(),
         }),
         ..SignedInView::default()
@@ -1070,7 +1100,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     harness.get_by_role_and_label(Role::Group, "Replace your recovery kit");
     assert_no_fingerprint(&harness, PHONE);
     harness
-        .get_by_role_and_label(Role::CheckBox, "Keep Device 02020202")
+        .get_by_role_and_label(Role::CheckBox, "Keep Studio Mac")
         .click_accesskit();
     harness.run();
     harness
@@ -1322,6 +1352,8 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
         reset_requests: vec![RequestEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
+            display_name: None,
+            duplicate_index: None,
         }],
         alerts: vec![AlertEntry {
             text: "The devices of account 11111111 changed.".into(),
@@ -1596,4 +1628,104 @@ fn signing_in_shows_link_with_open_browser_and_copy_link() {
         .click();
     harness.run();
     assert_eq!(account.taken(), vec![AccountAction::CancelSignIn]);
+}
+
+/// Real encrypted computer names show in Devices, New devices, Approval, and
+/// Removal, with a muted "This device" subtitle and inline Rename on the
+/// current device, no raw hex IDs, and user-supplied names untouched in FR/ES.
+#[test]
+fn real_device_names_inline_rename_and_localization() {
+    use app_core::account::RemovalView;
+
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: vec![
+            DeviceEntry {
+                device: Id([1; 16]),
+                fingerprint: LAPTOP.into(),
+                display_name: Some("Home".into()),
+                duplicate_index: None,
+                this_device: true,
+                recovery: false,
+                removed: false,
+            },
+            DeviceEntry {
+                device: Id([2; 16]),
+                fingerprint: PHONE.into(),
+                display_name: Some("Device".into()),
+                duplicate_index: None,
+                this_device: false,
+                recovery: false,
+                removed: false,
+            },
+        ],
+        removal: Some(RemovalView {
+            target: Id([2; 16]),
+            label: "Device".into(),
+            with_it: vec![],
+            keep: BTreeSet::new(),
+        }),
+        ..SignedInView::default()
+    }));
+    let mut harness = harness(app_data.path(), account.clone());
+    let devices_group = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices_group.get_by_label("Home");
+    devices_group.get_by_label("This device");
+    devices_group.get_by_label("Device");
+    assert!(harness.query_by_label("01010101").is_none());
+    assert!(harness.query_by_label("02020202").is_none());
+    assert!(harness.unnamed_widgets().is_empty());
+
+    // Switch to French: user-supplied names "Home" and "Device" stay untranslated,
+    // while "This device" and "Rename" localize.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::Fr);
+    harness.run();
+    let devices_fr = harness.get_by_role_and_label(Role::Group, "Appareils");
+    devices_fr.get_by_label("Home");
+    devices_fr.get_by_label("Cet appareil");
+    devices_fr.get_by_label("Device");
+    devices_fr.get_by_role_and_label(Role::Button, "Renommer");
+    let remove_fr = harness.get_by_role_and_label(Role::Group, "Retirer un appareil");
+    remove_fr.get_by_label("Device");
+
+    // Back to English: click Rename, cancel first, then rename and save.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_language(app_core::LanguageChoice::En);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Rename")
+        .click_accesskit();
+    harness.run();
+    harness.get_by_role_and_label(Role::TextInput, "Device name");
+    assert!(harness.unnamed_widgets().is_empty());
+    let devices_editing = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices_editing
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click_accesskit();
+    harness.run();
+    assert!(account.taken().is_empty(), "Cancel sends no action");
+
+    harness
+        .get_by_role_and_label(Role::Button, "Rename")
+        .click_accesskit();
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Device name");
+    field.focus();
+    field.type_text(" Studio");
+    harness.run();
+    let devices_editing = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices_editing
+        .get_by_role_and_label(Role::Button, "Save")
+        .click_accesskit();
+    harness.run();
+    assert_eq!(
+        account.taken(),
+        vec![AccountAction::RenameDevice("Home Studio".into())]
+    );
 }

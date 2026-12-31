@@ -54,6 +54,7 @@ mod compaction;
 mod credentials;
 mod dependency_rules;
 mod device_list;
+mod device_names;
 mod devices;
 mod diagnostics;
 mod dictation;

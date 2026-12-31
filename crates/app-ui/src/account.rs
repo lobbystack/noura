@@ -40,6 +40,10 @@ pub(crate) struct AccountView {
     invitation_link: String,
     /// When the sign-in link was copied, for brief button feedback.
     sign_in_link_copied_at: Option<f64>,
+    /// Draft text while the inline rename editor on `this_device` is open.
+    renaming_device: Option<String>,
+    /// Focus the inline rename field on its first frame.
+    focus_rename: bool,
 }
 
 impl AccountView {
@@ -131,6 +135,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
     let screen = app.account();
     if !matches!(screen.phase, AccountPhase::SigningIn { .. }) {
         view.sign_in_link_copied_at = None;
+    }
+    if !matches!(screen.phase, AccountPhase::SignedIn(_)) {
+        view.renaming_device = None;
+        view.focus_rename = false;
     }
     let mut actions = Vec::new();
     let mut open_url: Option<String> = None;
@@ -457,7 +465,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
         AccountPhase::Recovering(review) => recovering(ui, review, &mut actions, lang),
         AccountPhase::SignedIn(signed_in) => {
             workspaces_group(ui, &screen, signed_in, &mut actions, dialogs, lang);
-            signed_in_section(ui, &screen, signed_in, &mut actions, dialogs, lang);
+            signed_in_section(ui, &screen, signed_in, view, &mut actions, dialogs, lang);
         }
         AccountPhase::Retired { .. } => {
             group(
@@ -1131,7 +1139,6 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
             ));
             for (device, label) in &review.devices {
                 let mut keep = review.keep.contains(device);
-                let label = lang.message(label);
                 let text = match lang {
                     Lang::En => format!("Keep {label}"),
                     Lang::Fr => format!("Garder {label}"),
@@ -1452,6 +1459,7 @@ fn signed_in_section(
     ui: &mut Ui,
     screen: &AccountScreen,
     view: &SignedInView,
+    account_view: &mut AccountView,
     actions: &mut Vec<AccountAction>,
     dialogs: &mut Dialogs,
     lang: Lang,
@@ -1584,35 +1592,125 @@ fn signed_in_section(
                 if index > 0 {
                     ui.separator();
                 }
+                if device.this_device {
+                    let mut close_rename = false;
+                    if let Some(draft) = account_view.renaming_device.as_mut() {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                            let save_btn = Btn::new(lang.pick("Save", "Enregistrer", "Guardar"))
+                                .variant(Variant::Default)
+                                .size(Size::Sm)
+                                .enabled(!screen.busy);
+                            let cancel_btn = Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm);
+                            let buttons_room =
+                                save_btn.measure(ui) + cancel_btn.measure(ui) + SPACE_8 * 2.0;
+                            let field_width = (ui.available_width() - buttons_room).max(120.0);
+                            let hint = lang.pick(
+                                "Device name",
+                                "Nom de l'appareil",
+                                "Nombre del dispositivo",
+                            );
+                            let response = ui
+                                .add(
+                                    TextEdit::singleline(draft)
+                                        .hint_text(hint)
+                                        .desired_width(field_width),
+                                )
+                                .accessible_name(hint);
+                            if account_view.focus_rename {
+                                response.request_focus();
+                                account_view.focus_rename = false;
+                            }
+                            crate::escape::keep(ui.ctx(), ui.layer_id());
+                            if response.lost_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                actions.push(AccountAction::RenameDevice(draft.clone()));
+                                close_rename = true;
+                            } else if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                                close_rename = true;
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                                    if cancel_btn.show(ui).clicked() {
+                                        close_rename = true;
+                                    }
+                                    if save_btn.show(ui).clicked() {
+                                        actions.push(AccountAction::RenameDevice(draft.clone()));
+                                        close_rename = true;
+                                    }
+                                },
+                            );
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                            let button = Btn::new(lang.pick("Rename", "Renommer", "Renombrar"))
+                                .variant(Variant::Outline)
+                                .size(Size::Sm)
+                                .enabled(!screen.busy);
+                            let action_room = button.measure(ui) + SPACE_8;
+                            let text_width = (ui.available_width() - action_room).max(0.0);
+                            crate::common::row_text(ui, text_width, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                                    ui.label(RichText::new(device.name_in(lang)).strong());
+                                    if let Some(subtitle) = device.subtitle_in(lang) {
+                                        description(ui, subtitle);
+                                    }
+                                });
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if button.show(ui).clicked() {
+                                        account_view.renaming_device =
+                                            Some(device.display_name.clone().unwrap_or_default());
+                                        account_view.focus_rename = true;
+                                    }
+                                },
+                            );
+                        });
+                    }
+                    if close_rename {
+                        account_view.renaming_device = None;
+                        account_view.focus_rename = false;
+                    }
+                    continue;
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    let has_action = !device.this_device;
                     let label = if device.recovery {
                         lang.pick("Revoke", "Révoquer", "Revocar")
                     } else {
                         lang.pick("Remove", "Retirer", "Quitar")
                     };
                     let button = Btn::new(label).variant(Variant::Destructive).size(Size::Sm);
-                    let action_room = if has_action {
-                        button.measure(ui) + SPACE_8
-                    } else {
-                        0.0
-                    };
+                    let action_room = button.measure(ui) + SPACE_8;
                     let text_width = (ui.available_width() - action_room).max(0.0);
                     crate::common::row_text(ui, text_width, |ui| {
                         ui.label(RichText::new(device.name_in(lang)).strong());
                     });
-                    if has_action {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if button.show(ui).clicked() {
-                                actions.push(AccountAction::Remove(device.device));
-                            }
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button.show(ui).clicked() {
+                            actions.push(AccountAction::Remove(device.device));
+                        }
+                    });
                 });
             }
         },
     );
+    let device_label_for = |id: app_core::account::Id, fallback: &str| {
+        view.devices
+            .iter()
+            .find(|device| device.device == id)
+            .map(|device| device.name_in(lang))
+            .unwrap_or_else(|| fallback.to_owned())
+    };
     if let Some(removal) = &view.removal {
         group(
             ui,
@@ -1622,7 +1720,7 @@ fn signed_in_section(
                 "Quitar un dispositivo",
             ),
             |ui| {
-                ui.label(RichText::new(lang.message(&removal.label)).strong());
+                ui.label(RichText::new(device_label_for(removal.target, &removal.label)).strong());
                 if !removal.with_it.is_empty() {
                     ui.label(lang.pick(
                         "Devices it approved go too. Keep any you recognize:",
@@ -1631,11 +1729,11 @@ fn signed_in_section(
                     ));
                     for (device, label, keepable) in &removal.with_it {
                         let mut keep = removal.keep.contains(device);
-                        let label = lang.message(label);
+                        let shown = device_label_for(*device, label);
                         let text = match lang {
-                            Lang::En => format!("Keep {label}"),
-                            Lang::Fr => format!("Garder {label}"),
-                            Lang::Es => format!("Conservar {label}"),
+                            Lang::En => format!("Keep {shown}"),
+                            Lang::Fr => format!("Garder {shown}"),
+                            Lang::Es => format!("Conservar {shown}"),
                         };
                         if ui
                             .add_enabled(*keepable, egui::Checkbox::new(&mut keep, text))
@@ -1723,11 +1821,11 @@ fn signed_in_section(
                 ));
                 for (device, label) in &replacement.devices {
                     let mut keep = replacement.keep.contains(device);
-                    let label = lang.message(label);
+                    let shown = device_label_for(*device, label);
                     let text = match lang {
-                        Lang::En => format!("Keep {label}"),
-                        Lang::Fr => format!("Garder {label}"),
-                        Lang::Es => format!("Conservar {label}"),
+                        Lang::En => format!("Keep {shown}"),
+                        Lang::Fr => format!("Garder {shown}"),
+                        Lang::Es => format!("Conservar {shown}"),
                     };
                     if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
                         actions.push(AccountAction::ToggleKeep(*device));

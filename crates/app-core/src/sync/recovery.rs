@@ -13,7 +13,7 @@
 //! until you revoke the kit, so the app asks you to keep them apart.
 //! Nothing from the kit enters workspace files, logs or the index.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -229,6 +229,9 @@ impl SyncService {
             },
         ));
         let chain = self.append_links(links).await.map_err(Sealed::Before)?;
+        let recovery_card = identity.card(account);
+        self.backfill_device_names_for(&chain, Some(std::slice::from_ref(&recovery_card)))
+            .await;
         let after = Sealed::After;
         let mut anchors = Vec::with_capacity(workspaces.len());
         for remote in workspaces.iter_mut() {
@@ -322,6 +325,8 @@ pub struct RecoveryReview {
     /// The other active devices of your account, which the recovery
     /// removes unless you keep one you still hold.
     pub devices: Vec<Card>,
+    /// Decrypted device names read through the recovery identity's envelopes (§7).
+    pub device_names: BTreeMap<Id, String>,
     /// The workspaces of your account it couldn't verify, with the error.
     pub unverified: Vec<(Id, &'static str)>,
 }
@@ -336,6 +341,9 @@ pub struct Recovery {
     workspaces: Vec<RemoteWorkspace>,
     review: RecoveryReview,
     stored: StoredDevice,
+    /// Unwrapped `name_key`s from recovery review so `finish` can wrap them for
+    /// this newly recovered card for any devices the user chose to keep (§7).
+    device_name_keys: BTreeMap<Id, (u64, Zeroizing<sync_protocol::types::SecretKey>)>,
 }
 
 /// What a recovery reports for the kit's account head (§12, §14): `None`
@@ -489,6 +497,47 @@ impl Recovery {
             .client
             .whole_chain(signed_in.account, Some(chain.genesis()))
             .await?;
+        // Decrypt active devices' names through envelopes wrapped for the
+        // recovery identity so recovery review shows real names (§7, §12).
+        let (device_names, device_name_keys) = match service
+            .client
+            .device_names(Some(identity.device()))
+            .await
+        {
+            Ok(response) => {
+                let pending = BTreeMap::new();
+                let verified = super::device_names::verify_device_names_response(
+                    &response,
+                    signed_in.account,
+                    &chain,
+                    &pending,
+                    &identity,
+                    &kit.card.0,
+                    None,
+                );
+                let names: BTreeMap<Id, String> = verified
+                    .names
+                    .iter()
+                    .map(|(id, info)| (*id, info.name.clone()))
+                    .collect();
+                let name_keys: BTreeMap<Id, (u64, Zeroizing<sync_protocol::types::SecretKey>)> =
+                    verified
+                        .keys
+                        .into_iter()
+                        .filter_map(|(id, key)| {
+                            verified
+                                .names
+                                .get(&id)
+                                .map(|info| (id, (info.revision, key)))
+                        })
+                        .collect();
+                (names, name_keys)
+            }
+            Err(error) => {
+                tracing::debug!(?error, "recovery device names read skipped");
+                (BTreeMap::new(), BTreeMap::new())
+            }
+        };
         let mut review = RecoveryReview {
             links: links
                 .iter()
@@ -507,6 +556,7 @@ impl Recovery {
                 .filter(|s| !s.recovery && s.card.device != keys.device())
                 .map(|s| s.card.clone())
                 .collect(),
+            device_names,
             unverified: Vec::new(),
         };
         let mut workspaces = Vec::new();
@@ -602,6 +652,7 @@ impl Recovery {
             workspaces,
             review,
             stored,
+            device_name_keys,
         })
     }
 
@@ -669,6 +720,39 @@ impl Recovery {
         }
         service.recovery = None;
         service.recovery_removing = false;
+        // Wrap the name_keys of any kept devices for this newly recovered card
+        // so it can display their names immediately without waiting for them (§7).
+        if !self.device_name_keys.is_empty() && !keep.is_empty() {
+            let own_card = service.credentials.card();
+            let mut envelopes = Vec::new();
+            for (device, (revision, name_key)) in &self.device_name_keys {
+                if !keep.contains(device) {
+                    continue;
+                }
+                let header = sync_key_envelope::v2::DeviceNameEnvelopeHeader {
+                    account: self.kit.account,
+                    device: *device,
+                    revision: *revision,
+                    wrapping_device: own,
+                };
+                if let Ok(env) = sync_key_envelope::v2::wrap_device_name(
+                    &header,
+                    name_key,
+                    &own_card,
+                    &service.credentials.keys,
+                ) {
+                    envelopes.push(Nested(env));
+                }
+            }
+            if !envelopes.is_empty() {
+                let req = sync_protocol::messages::DeviceNameEnvelopesRequest {
+                    envelopes: sync_protocol::codec::List(envelopes),
+                };
+                if let Err(error) = service.client.post_device_name_envelopes(&req).await {
+                    tracing::debug!(?error, "recovery kept device name backfill skipped");
+                }
+            }
+        }
         for remote in self.workspaces.iter_mut() {
             service.record_heads(remote, &[]).await?;
             service.refresh_keys(remote).await?;
