@@ -20,6 +20,10 @@ use std::sync::Arc;
 /// it starts, which takes a slow computer a while.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// How long to wait for Noura's first window on launch. Cold starts under
+/// software rendering on CI VMs can take longer than an in-app wait.
+const STARTUP_PATIENCE: Duration = Duration::from_secs(60);
+
 /// Where a window's edge, or a dialog's, may cover a control.
 const EDGE: i32 = 36;
 
@@ -75,7 +79,7 @@ impl Noura {
 
     /// Start Noura and wait for its first window.
     pub fn open(&mut self) -> Result {
-        let mut running = match &self.start {
+        let running = match &self.start {
             #[cfg(target_os = "macos")]
             Start::Copy(folder) => {
                 let program = format!("^{}/[^/]*[.]app/Contents/MacOS/noura", folder.display());
@@ -101,13 +105,23 @@ impl Noura {
                     return Err("start.sh failed".to_owned());
                 }
                 let pid = until("the copy to start", || pid_of(&program))?;
-                let quiet = Arc::new(Quiet::new(&pipe).map_err(said)?);
-                Running {
-                    app: App::by_pid(pid, PATIENCE).map_err(said)?,
-                    pid,
-                    input: InputSim::new(quiet.clone()),
-                    child: None,
-                    quiet: Some(quiet),
+                let ready = (|| -> Result<Running> {
+                    let quiet = Arc::new(Quiet::new(&pipe).map_err(said)?);
+                    let app = wait_for_window(pid, &mut None)?;
+                    Ok(Running {
+                        app,
+                        pid,
+                        input: InputSim::new(quiet.clone()),
+                        child: None,
+                        quiet: Some(quiet),
+                    })
+                })();
+                match ready {
+                    Ok(running) => running,
+                    Err(error) => {
+                        signal(pid, "-TERM");
+                        return Err(error);
+                    }
                 }
             }
             Start::Installed(program) => {
@@ -135,24 +149,38 @@ impl Noura {
                         .env("FAKETIME_DONT_FAKE_MONOTONIC", "1")
                         .env("NO_FAKE_STAT", "1");
                 }
-                let child = command.spawn().map_err(|error| error.to_string())?;
-                let pid = child.id();
-                Running {
-                    app: App::by_pid(pid, PATIENCE).map_err(said)?,
-                    pid,
-                    input: xa11y::input_sim().map_err(said)?,
-                    child: Some(child),
-                    #[cfg(target_os = "macos")]
-                    quiet: None,
+                let mut child = Some(command.spawn().map_err(|error| error.to_string())?);
+                let pid = child.as_ref().expect("just spawned").id();
+                let ready = (|| -> Result<Running> {
+                    let app = wait_for_window(pid, &mut child)?;
+                    let input = xa11y::input_sim().map_err(said)?;
+                    Ok(Running {
+                        app,
+                        pid,
+                        input,
+                        child: child.take(),
+                        #[cfg(target_os = "macos")]
+                        quiet: None,
+                    })
+                })();
+                match ready {
+                    Ok(running) => running,
+                    Err(error) => {
+                        if let Some(mut process) = child {
+                            let _ = process.kill();
+                            let _ = process.wait();
+                        }
+                        return Err(error);
+                    }
                 }
             }
         };
-        until("the first window", || {
-            running.app = App::by_pid(running.pid, Duration::ZERO).ok()?;
-            running.app.windows().ok()?.first().map(|_| ())
-        })?;
         self.running = Some(running);
         Ok(())
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.running.is_some()
     }
 
     /// Quit as a person does, so Noura saves what it must.
@@ -425,6 +453,44 @@ fn find<'a>(node: &'a TreeNode, role: &str, name: &str) -> Option<&'a TreeNode> 
     node.children
         .iter()
         .find_map(|child| find(child, role, name))
+}
+
+/// Wait until `pid` registers an accessibility app with at least one window.
+/// Retries transient startup timeouts (such as AT-SPI `ATSPI_METHOD_TIMEOUT`
+/// or Windows `IsHungAppWindow` while the first frame initializes) instead of
+/// aborting on the first slow probe.
+fn wait_for_window(pid: u32, child: &mut Option<Child>) -> Result<App> {
+    let start = Instant::now();
+    loop {
+        if let Some(process) = child.as_mut() {
+            match process.try_wait() {
+                Ok(Some(status)) => {
+                    return Err(format!("Noura exited before opening a window ({status})."));
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    return Err(format!("Could not check Noura process: {error}"));
+                }
+            }
+        } else if !signal(pid, "-0") {
+            return Err("Noura exited before opening a window.".to_owned());
+        }
+        let last_error = match App::by_pid(pid, Duration::ZERO) {
+            Ok(app) => match app.windows() {
+                Ok(windows) if !windows.is_empty() => return Ok(app),
+                Ok(_) => "the app registered with no windows yet".to_owned(),
+                Err(error) => error.to_string(),
+            },
+            Err(error) => error.to_string(),
+        };
+        if start.elapsed() > STARTUP_PATIENCE {
+            return Err(format!(
+                "Waited {} s for the first window. Last error: {last_error}",
+                STARTUP_PATIENCE.as_secs()
+            ));
+        }
+        sleep(Duration::from_millis(100));
+    }
 }
 
 /// Ask `ask` until it answers.

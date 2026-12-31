@@ -275,6 +275,95 @@ fn same_frame_type_then_select_word_then_replace_uses_fresh_text() {
 }
 
 #[test]
+fn same_frame_enter_in_link_and_text_lands_after_closing_paren() {
+    let mut doc = MdDoc::new("See the [catalog](https://example.com/seeds)");
+    // Caret right before the closing `)`.
+    caret_at(&mut doc, 43);
+
+    doc.apply(
+        [
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
+}
+
+#[test]
+fn same_frame_url_enter_and_text_exits_the_link() {
+    let mut doc = MdDoc::new("See the [catalog]()");
+    // Caret inside the empty `()`.
+    caret_at(&mut doc, 18);
+
+    doc.apply(
+        [
+            Event::Replace {
+                region: Region::Selection,
+                text: "https://example.com/seeds".into(),
+                advance_cursor: true,
+            },
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
+}
+
+#[test]
+fn same_frame_select_link_url_enter_and_text_works_in_one_batch() {
+    let mut doc = MdDoc::new("See the catalog");
+    caret_at(&mut doc, 15);
+
+    doc.apply(
+        [
+            Event::Select {
+                region: Region::ToAdvance {
+                    advance: Advance::Next(editor_core::input::Bound::Word),
+                    backwards: true,
+                    extend_selection: true,
+                },
+            },
+            Event::Format(editor_core::commands::Format::Link),
+            Event::Replace {
+                region: Region::Selection,
+                text: "https://example.com/seeds".into(),
+                advance_cursor: true,
+            },
+            Event::Newline { shift: false },
+            Event::Replace {
+                region: Region::Selection,
+                text: " first.".into(),
+                advance_cursor: true,
+            },
+        ],
+        &NoLayout,
+    );
+
+    assert_eq!(
+        doc.text(),
+        "See the [catalog](https://example.com/seeds) first."
+    );
+}
+
+#[test]
 fn bold_wraps_the_selection_in_strong_markers() {
     let mut doc = MdDoc::new("make this bold");
     doc.apply(

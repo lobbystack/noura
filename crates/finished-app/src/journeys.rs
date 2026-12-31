@@ -162,6 +162,7 @@ fn search_and_links(noura: &mut Noura) -> Result {
     noura.shortcut('k')?;
     noura.see("text_area[name='Note text'][value*='[catalog]()']")?;
     noura.type_text("https://example.com/seeds")?;
+    noura.see("text_area[name='Note text'][value*='[catalog](https://example.com/seeds)']")?;
     noura.press(Key::Enter)?;
     noura.type_text(" first.")?;
     noura.file_holds(

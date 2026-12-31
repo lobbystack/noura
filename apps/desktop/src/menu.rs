@@ -783,6 +783,7 @@ pub(crate) mod native {
     static K_LINKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// Update `slot` and run `apply` only when the state actually changes.
+    #[cfg(any(target_os = "macos", test))]
     pub(super) fn transition_k_links(
         slot: &std::sync::atomic::AtomicBool,
         links: bool,

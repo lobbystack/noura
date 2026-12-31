@@ -247,9 +247,11 @@ fn run(
         let started = Instant::now();
         let found = journey(noura).err().inspect(|_| {
             // What was on screen when it went wrong.
-            let shown = noura.read().unwrap_or_default();
-            let _ = std::fs::write(out.join(format!("{name}.txt")), shown);
-            let _ = pictures::save(noura, &out.join(format!("{name}.png")));
+            if noura.is_open() {
+                let shown = noura.read().unwrap_or_default();
+                let _ = std::fs::write(out.join(format!("{name}.txt")), shown);
+                let _ = pictures::save(noura, &out.join(format!("{name}.png")));
+            }
             let _ = std::fs::copy(noura.home.log(), out.join(format!("{name}.log")));
         });
         report(name, noura, started, found.into_iter().collect());
