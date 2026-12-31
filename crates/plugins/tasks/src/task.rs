@@ -27,7 +27,7 @@ pub(crate) const SCHEMA: &str = r#"{"properties":[
 ]}"#;
 
 /// The properties a task has, which the update command accepts.
-pub(crate) const FIELDS: [&str; 10] = [
+pub(crate) const FIELDS: [&str; 11] = [
     "status",
     "priority",
     "assignee",
@@ -37,6 +37,7 @@ pub(crate) const FIELDS: [&str; 10] = [
     "repeat",
     "repeat_from",
     "time_zone",
+    "reminder",
     "kanban_order",
 ];
 

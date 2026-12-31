@@ -14,7 +14,10 @@
 //! and open a popup: a month with Today, Tomorrow and Next week, or a menu
 //! of the options with a check by the chosen one. A pick sends `changed`.
 
-use app_core::{EditableStyle, Field, InputValue, PickerOption, PluginEvent, PluginIcon, ViewNode};
+use app_core::{
+    ChipIcon, EditableStyle, Field, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind,
+    ViewNode,
+};
 use egui::{
     Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
     PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
@@ -609,9 +612,33 @@ pub(super) const TEXT_INSET: f32 = SPACE_6;
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
 
+/// Map a plugin `ChipIcon` to its Heroicon.
+fn chip_icon(icon: ChipIcon) -> icons::Icon {
+    match icon {
+        ChipIcon::Repeat => icons::ARROWS_CLOCKWISE,
+        ChipIcon::Reminder => icons::BELL,
+        ChipIcon::Clock => icons::CLOCK,
+    }
+}
+
+/// Trailing compact indicator mark size inside a chip.
+const CHIP_MARK: f32 = 13.0;
+const CHIP_MARK_GAP: f32 = 5.0;
+
 /// A small button that shows `text`, muted while it stands for no value,
-/// after `mark`, with a caret when it opens a menu.
+/// after `mark`, with optional trailing icons and a caret when it opens a menu.
 fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) -> Response {
+    chip_with_marks(ui, mark, text, &[], muted, caret)
+}
+
+fn chip_with_marks(
+    ui: &mut Ui,
+    mark: Option<&Mark>,
+    text: &str,
+    marks: &[icons::Icon],
+    muted: bool,
+    caret: bool,
+) -> Response {
     let palette = Palette::of(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),
@@ -619,8 +646,13 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         Color32::PLACEHOLDER,
     );
     let lead = if mark.is_some() { CHIP_LEAD } else { 0.0 };
+    let extra = if marks.is_empty() {
+        0.0
+    } else {
+        6.0 + marks.len() as f32 * CHIP_MARK + (marks.len().saturating_sub(1)) as f32 * CHIP_MARK_GAP
+    };
     let trail = if caret { 16.0 } else { 0.0 };
-    let size = vec2(8.0 + lead + galley.size().x + trail + 8.0, CHIP_HEIGHT);
+    let size = vec2(8.0 + lead + galley.size().x + extra + trail + 8.0, CHIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -654,7 +686,19 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
             x += lead;
         }
         let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size());
+        let text_right = at.right();
         painter.galley(at.min, galley, color);
+        if !marks.is_empty() {
+            let mut mx = text_right + 6.0;
+            for icon in marks {
+                let square = Rect::from_center_size(
+                    pos2(mx + CHIP_MARK / 2.0, rect.center().y),
+                    Vec2::splat(CHIP_MARK),
+                );
+                icons::paint(painter, *icon, square, palette.muted_foreground, false);
+                mx += CHIP_MARK + CHIP_MARK_GAP;
+            }
+        }
         if caret {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 8.0 - 6.0, rect.center().y),
@@ -733,7 +777,9 @@ fn month_of(day: Date) -> Date {
     day.first_of_month()
 }
 
-/// A button that shows a date and opens a date picker.
+/// A button that shows a date and opens a date picker, or a unified
+/// TickTick-style schedule popover when the plugin attaches extra controls
+/// (Time, Reminder, Repeat) to it via `controls::attach_popover`.
 pub(super) fn date_picker(
     ui: &mut Ui,
     node: &ViewNode,
@@ -743,8 +789,22 @@ pub(super) fn date_picker(
 ) {
     let id = kit.id(&node.id);
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
-    if let Some(day) = date_control(ui, kit, id, label, label, value)
-        && day != chosen
+    let chip_style = kit.view.and_then(|view| view.chip(&node.id)).cloned();
+    let attached = kit
+        .view
+        .and_then(|view| view.attached_popover(&node.id))
+        .and_then(|panel_id| kit.view.and_then(|view| view.find(panel_id)))
+        .cloned();
+    if let Some(day) = date_control_with(
+        ui,
+        kit,
+        id,
+        label,
+        label,
+        value,
+        chip_style.as_ref(),
+        attached.as_ref(),
+    ) && day != chosen
     {
         kit.events.push(PluginEvent::Changed(Field {
             node: node.id.clone(),
@@ -765,18 +825,42 @@ pub(super) fn date_control(
     placeholder: &str,
     value: Option<&str>,
 ) -> Option<Option<Date>> {
+    date_control_with(ui, kit, id, label, placeholder, value, None, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn date_control_with(
+    ui: &mut Ui,
+    kit: &mut Kit,
+    id: Id,
+    label: &str,
+    placeholder: &str,
+    value: Option<&str>,
+    style: Option<&app_core::ChipStyle>,
+    attached: Option<&ViewNode>,
+) -> Option<Option<Date>> {
     let today = kit.app.today();
     let lang = kit.app.lang();
     let names = DateNames::of(kit.app.locale().as_deref());
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
-    let words = chosen.map(|day| date_words(day, today, &names, lang));
+    let words = chosen.map(|day| {
+        let base = date_words(day, today, &names, lang);
+        match style.and_then(|s| s.detail.as_deref()).filter(|d| !d.is_empty()) {
+            Some(detail) => format!("{base}, {detail}"),
+            None => base,
+        }
+    });
+    let marks: Vec<icons::Icon> = style
+        .map(|s| s.marks.iter().copied().map(chip_icon).collect())
+        .unwrap_or_default();
     // The month the open picker shows, or none while it's closed.
     let mut shown: Option<Date> = ui.data(|data| data.get_temp(id));
     kit.popup_open |= shown.is_some();
-    let response = chip(
+    let response = chip_with_marks(
         ui,
         Some(&Mark::Icon(icons::CALENDAR_BLANK)),
         words.as_deref().unwrap_or(placeholder),
+        &marks,
         chosen.is_none(),
         false,
     );
@@ -797,16 +881,29 @@ pub(super) fn date_control(
         ui.data_mut(|data| data.remove::<Date>(id));
         return None;
     };
+    let has_attached = attached.is_some();
     let mut open = true;
     let mut picked: Option<Option<Date>> = None;
-    Popup::from_response(&response)
+    let mut inner_popup = false;
+    let mut popup_rect = Rect::NOTHING;
+    let close_behavior = if has_attached {
+        PopupCloseBehavior::IgnoreClicks
+    } else {
+        PopupCloseBehavior::CloseOnClickOutside
+    };
+    let popup_width = if has_attached {
+        (7.0 * CELL.x).max(268.0)
+    } else {
+        7.0 * CELL.x
+    };
+    let shown_popup = Popup::from_response(&response)
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .close_behavior(close_behavior)
         .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .show(|ui| {
-            ui.set_width(7.0 * CELL.x);
+            ui.set_width(popup_width);
             ui.spacing_mut().item_spacing = vec2(SPACE_4, SPACE_4);
             ui.horizontal(|ui| {
                 for (words, day) in [
@@ -858,7 +955,48 @@ pub(super) fn date_control(
             if let Some(day) = month_grid(ui, month, (chosen, today), &names) {
                 picked = Some(Some(day));
             }
-            if chosen.is_some() {
+            if let Some(panel) = attached {
+                let prev_popup = std::mem::replace(&mut kit.popup_open, false);
+                let prev_popover = std::mem::replace(&mut kit.in_popover, true);
+                let prev_depth = std::mem::replace(&mut kit.depth, 2);
+                if !panel.children.is_empty() {
+                    ui.add_space(SPACE_4);
+                    let palette = Palette::of(ui.ctx());
+                    let (line, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.center().y,
+                        Stroke::new(HAIRLINE, palette.border),
+                    );
+                    ui.add_space(SPACE_4);
+                    attached_popover_body(ui, panel, kit);
+                }
+                inner_popup = kit.popup_open;
+                kit.popup_open = prev_popup || true;
+                kit.in_popover = prev_popover;
+                kit.depth = prev_depth;
+                ui.add_space(SPACE_4);
+                ui.horizontal(|ui| {
+                    if chosen.is_some() {
+                        let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm);
+                        if clear.show(ui).clicked() {
+                            picked = Some(None);
+                            open = false;
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let done = Btn::new(lang.pick("Done", "Terminé", "Listo"))
+                            .variant(Variant::Secondary)
+                            .size(Size::Sm);
+                        if done.show(ui).clicked() {
+                            open = false;
+                        }
+                    });
+                });
+            } else if chosen.is_some() {
                 let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
                     .variant(Variant::Ghost)
                     .size(Size::Sm);
@@ -867,7 +1005,24 @@ pub(super) fn date_control(
                 }
             }
         });
-    if picked.is_some() {
+    if let Some(inner) = shown_popup {
+        popup_rect = inner.response.rect;
+    }
+    if has_attached {
+        let escaped = !inner_popup && ui.input(|input| input.key_pressed(Key::Escape));
+        let outside = !inner_popup
+            && ui.input(|input| {
+                input
+                    .pointer
+                    .any_pressed()
+                    .then(|| input.pointer.press_origin())
+                    .flatten()
+                    .is_some_and(|at| !popup_rect.contains(at) && !response.rect.contains(at))
+            });
+        if escaped || outside {
+            open = false;
+        }
+    } else if picked.is_some() {
         open = false;
     }
     if open {
@@ -877,6 +1032,196 @@ pub(super) fn date_control(
         response.request_focus();
     }
     picked
+}
+
+/// Draw the children of an attached popover panel cleanly: pickers as
+/// TickTick-style `icon + label ... value ▾` property rows, nested borderless
+/// custom-repeat panels with inline interval/unit, circular weekday pills,
+/// and segmented choices.
+fn attached_popover_body(ui: &mut Ui, panel: &ViewNode, kit: &mut Kit) {
+    let palette = Palette::of(ui.ctx());
+    let mut index = 0;
+    while index < panel.children.len() {
+        let child = &panel.children[index];
+        if kit.view.is_some_and(|view| view.is_pill_strip(&child.id)) {
+            pill_strip(ui, child, kit);
+            index += 1;
+            continue;
+        }
+        match &child.kind {
+            ViewKind::Picker {
+                label,
+                options,
+                chosen,
+            } => {
+                // If two compact pickers sit side by side inside a nested
+                // custom-repeat panel (e.g. Interval + Unit), draw them on
+                // one crisp horizontal line.
+                let next_picker = panel
+                    .children
+                    .get(index + 1)
+                    .is_some_and(|next| matches!(next.kind, ViewKind::Picker { .. }));
+                let style = kit.view.and_then(|view| view.chip(&child.id)).cloned();
+                if style.is_none() && next_picker {
+                    let second = &panel.children[index + 1];
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_4;
+                        draw_picker_inner(ui, child, label, (options, chosen.as_deref()), false, false, kit);
+                        if let ViewKind::Picker {
+                            label: l2,
+                            options: o2,
+                            chosen: c2,
+                        } = &second.kind
+                        {
+                            draw_picker_inner(ui, second, l2, (o2, c2.as_deref()), false, false, kit);
+                        }
+                    });
+                    index += 2;
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    ui.set_min_height(CHIP_HEIGHT);
+                    if let Some(icon) = style.as_ref().and_then(|s| s.icon) {
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(vec2(ICON_SMALL, CHIP_HEIGHT), Sense::hover());
+                        let square = Rect::from_center_size(
+                            icon_rect.center(),
+                            Vec2::splat(ICON_SMALL),
+                        );
+                        icons::paint(
+                            ui.painter(),
+                            chip_icon(icon),
+                            square,
+                            palette.muted_foreground,
+                            false,
+                        );
+                    }
+                    ui.label(
+                        egui::RichText::new(label)
+                            .size(BODY_SIZE)
+                            .color(palette.muted_foreground),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        draw_picker_inner(
+                            ui,
+                            child,
+                            label,
+                            (options, chosen.as_deref()),
+                            false,
+                            true,
+                            kit,
+                        );
+                    });
+                });
+            }
+            ViewKind::Panel { .. } => {
+                if !child.children.is_empty() {
+                    ui.add_space(SPACE_4);
+                    let (line, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.center().y,
+                        Stroke::new(HAIRLINE, palette.border),
+                    );
+                    ui.add_space(SPACE_4);
+                    attached_popover_body(ui, child, kit);
+                }
+            }
+            ViewKind::Text(text) => {
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(SUPPORTING_SIZE)
+                        .color(palette.destructive),
+                );
+            }
+            _ => {
+                super::node(ui, child, kit);
+            }
+        }
+        index += 1;
+    }
+}
+
+/// Draw a horizontal row of circular 26px toggle pills for a `set_pill_strip`
+/// panel's checkbox children (e.g. `M T W T F S S`), keeping each checkbox's
+/// full weekday label as its AccessKit name.
+pub(super) fn pill_strip(ui: &mut Ui, panel: &ViewNode, kit: &mut Kit) {
+    let palette = Palette::of(ui.ctx());
+    let count = panel.children.len().max(1);
+    let slot = (ui.available_width() / count as f32).min(36.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for child in &panel.children {
+            let ViewKind::Input {
+                label,
+                value: InputValue::Checkbox(checked),
+                ..
+            } = &child.kind
+            else {
+                continue;
+            };
+            let checked = *checked;
+            let (rect, response) = ui.allocate_exact_size(vec2(slot, 30.0), Sense::click());
+            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, label));
+            if response.clicked() {
+                kit.events.push(PluginEvent::Changed(Field {
+                    node: child.id.clone(),
+                    value: InputValue::Checkbox(!checked),
+                }));
+            }
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let painter = ui.painter();
+            let circle = Rect::from_center_size(rect.center(), Vec2::splat(26.0));
+            let text_color = if checked {
+                painter.rect_filled(circle, pill(), palette.primary);
+                palette.primary_foreground
+            } else {
+                let fill = if response.is_pointer_button_down_on() {
+                    mix(palette.accent, palette.foreground, 0.05)
+                } else if response.hovered() {
+                    palette.accent
+                } else {
+                    Color32::TRANSPARENT
+                };
+                if fill != Color32::TRANSPARENT {
+                    painter.rect_filled(circle, pill(), fill);
+                }
+                painter.rect_stroke(
+                    circle,
+                    pill(),
+                    Stroke::new(HAIRLINE, palette.border),
+                    StrokeKind::Inside,
+                );
+                palette.foreground
+            };
+            if response.has_focus() && common::focus_visible(ui.ctx()) {
+                common::focus_ring(painter, circle, pill(), &palette);
+            }
+            let letter: String = label
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default();
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                font(
+                    ui.ctx(),
+                    SUPPORTING_SIZE,
+                    if checked {
+                        Weight::Semibold
+                    } else {
+                        Weight::Medium
+                    },
+                ),
+                text_color,
+            );
+        }
+    });
 }
 
 /// How far apart the times a time picker offers are.
@@ -1115,19 +1460,47 @@ fn draw_picker(
     flag: bool,
     kit: &mut Kit,
 ) {
+    draw_picker_inner(ui, node, label, (options, chosen), flag, false, kit);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_picker_inner(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    (options, chosen): (&[PickerOption], Option<&str>),
+    flag: bool,
+    suppress_lead_icon: bool,
+    kit: &mut Kit,
+) {
     let id = kit.id(&node.id);
     let current = options
         .iter()
         .find(|option| Some(option.id.as_str()) == chosen);
+    let chip_style = kit.view.and_then(|view| view.chip(&node.id)).cloned();
+    let attached = kit
+        .view
+        .and_then(|view| view.attached_popover(&node.id))
+        .and_then(|panel_id| kit.view.and_then(|view| view.find(panel_id)))
+        .cloned();
     let mark = current
         .and_then(|option| option.color)
-        .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)));
+        .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)))
+        .or_else(|| {
+            (!suppress_lead_icon)
+                .then(|| chip_style.as_ref().and_then(|s| s.icon).map(|i| Mark::Icon(chip_icon(i))))
+                .flatten()
+        });
+    let marks: Vec<icons::Icon> = chip_style
+        .as_ref()
+        .map(|s| s.marks.iter().copied().map(chip_icon).collect())
+        .unwrap_or_default();
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
-    let flag = flag && mark.is_some();
+    let flag = flag && matches!(mark, Some(Mark::Flag(_)));
     let shown = if flag { "" } else { text };
-    let mut response = chip(ui, mark.as_ref(), shown, current.is_none(), true);
+    let mut response = chip_with_marks(ui, mark.as_ref(), shown, &marks, current.is_none(), true);
     if flag {
         response = response.on_hover_text(text);
     }
@@ -1147,10 +1520,27 @@ fn draw_picker(
         return;
     }
     let mut picked = None;
-    let width = menu_width(ui, options);
-    Popup::from_response(&response)
+    let has_attached = attached.is_some();
+    let width = if has_attached {
+        menu_width(ui, options).max(264.0)
+    } else {
+        menu_width(ui, options)
+    };
+    let mut inner_popup = false;
+    let mut popup_rect = Rect::NOTHING;
+    let close_behavior = if has_attached {
+        PopupCloseBehavior::IgnoreClicks
+    } else {
+        PopupCloseBehavior::CloseOnClickOutside
+    };
+    let shown_popup = Popup::from_response(&response)
         .id(id.with("menu"))
-        .kind(PopupKind::Menu)
+        .kind(if has_attached {
+            PopupKind::Popup
+        } else {
+            PopupKind::Menu
+        })
+        .close_behavior(close_behavior)
         .style(crate::theme::menu_style)
         .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
@@ -1161,7 +1551,7 @@ fn draw_picker(
             // A long menu, such as the times of a day, scrolls, and opens
             // on the chosen option.
             egui::ScrollArea::vertical()
-                .max_height(MENU_HEIGHT)
+                .max_height(if has_attached { 200.0 } else { MENU_HEIGHT })
                 .show(ui, |ui| {
                     for option in options {
                         let on = Some(option.id.as_str()) == chosen;
@@ -1174,14 +1564,68 @@ fn draw_picker(
                         }
                     }
                 });
+            if let Some(panel) = &attached {
+                let prev_popup = std::mem::replace(&mut kit.popup_open, false);
+                let prev_popover = std::mem::replace(&mut kit.in_popover, true);
+                let prev_depth = std::mem::replace(&mut kit.depth, 2);
+                if !panel.children.is_empty() {
+                    ui.add_space(SPACE_4);
+                    let palette = Palette::of(ui.ctx());
+                    let (line, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.center().y,
+                        Stroke::new(HAIRLINE, palette.border),
+                    );
+                    ui.add_space(SPACE_4);
+                    attached_popover_body(ui, panel, kit);
+                }
+                inner_popup = kit.popup_open;
+                kit.popup_open = prev_popup || true;
+                kit.in_popover = prev_popover;
+                kit.depth = prev_depth;
+                ui.add_space(SPACE_4);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let lang = kit.app.lang();
+                    let done = Btn::new(lang.pick("Done", "Terminé", "Listo"))
+                        .variant(Variant::Secondary)
+                        .size(Size::Sm);
+                    if done.show(ui).clicked() {
+                        open = false;
+                    }
+                });
+            }
         });
+    if let Some(inner) = shown_popup {
+        popup_rect = inner.response.rect;
+    }
     if let Some(option) = picked {
-        open = false;
+        // Keep the popover open when picking "custom" so the user sees the
+        // custom controls immediately without reopening.
+        if option != "custom" {
+            open = false;
+        }
         if Some(option.as_str()) != chosen {
             kit.events.push(PluginEvent::Changed(Field {
                 node: node.id.clone(),
                 value: InputValue::Choice(Some(option)),
             }));
+        }
+    }
+    if has_attached {
+        let escaped = !inner_popup && ui.input(|input| input.key_pressed(Key::Escape));
+        let outside = !inner_popup
+            && ui.input(|input| {
+                input
+                    .pointer
+                    .any_pressed()
+                    .then(|| input.pointer.press_origin())
+                    .flatten()
+                    .is_some_and(|at| !popup_rect.contains(at) && !response.rect.contains(at))
+            });
+        if escaped || outside {
+            open = false;
         }
     }
     if open {

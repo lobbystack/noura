@@ -9,6 +9,7 @@ use jiff::{
 };
 use plugin_sdk::{
     Color, NodeKind, Value, View,
+    controls::{self as ui_controls, ChipIcon},
     locale::{self, Lang},
 };
 
@@ -146,6 +147,7 @@ impl Controls {
             .collect();
         let label = lang.pick("Repeat", "Répéter", "Repetir");
         view.picker(pane, id, label, &options, chosen);
+        ui_controls::set_chip(id, Some(ChipIcon::Repeat), None, &[]);
     }
 
     /// The picker's options, each with its label, and the chosen one.
@@ -191,8 +193,10 @@ impl Controls {
         Some(Repeat::By(plain.rule(End::Never)?, false))
     }
 
-    /// The rows that make a rule: how often, on which days, and when it
-    /// ends.
+    /// The controls that make a custom rule: how often, on which days
+    /// (as a circular pill strip), monthly/completion mode, and when it ends.
+    /// Emitted inside a borderless panel so the caller can embed it inside a
+    /// popover (never as an inline card box in the pane).
     /// `name` gives each control its node ID.
     pub fn rows(&self, view: &mut View, pane: u32, name: &dyn Fn(&str) -> String) {
         let Held::Every(rule) = &self.held else {
@@ -201,13 +205,7 @@ impl Controls {
         let lang = locale::lang();
         let plain = self.plain(rule);
         let from_done = self.from_done == Some(true);
-        // Apart from the other controls.
-        let label = lang.pick("Repeat", "Répéter", "Repetir");
-        let pane = view.add(
-            pane,
-            &name("repeat-rows"),
-            NodeKind::Panel(Some(label.to_owned())),
-        );
+        let pane = view.add(pane, &name("repeat-rows"), NodeKind::Panel(None));
         let mut row = Row { view, pane, name };
 
         let mut intervals: Vec<u16> = (1..=30).collect();
@@ -266,30 +264,18 @@ impl Controls {
             );
         }
         if self.from_done.is_some() {
-            row.picker(
-                "repeat-from",
-                lang.pick("Counts from", "À compter de", "Contar desde"),
-                vec![
+            row.view.choice_input(
+                pane,
+                &(row.name)("repeat-from"),
+                lang.pick("From", "Depuis", "Desde"),
+                &[
+                    ("due", lang.pick("Due date", "Échéance", "Fecha")),
                     (
-                        "due".to_owned(),
-                        lang.pick(
-                            "after due date",
-                            "après l'échéance",
-                            "después de la fecha límite",
-                        )
-                        .to_owned(),
-                    ),
-                    (
-                        "completion".to_owned(),
-                        lang.pick(
-                            "after completion",
-                            "après l'avoir terminée",
-                            "después de completarla",
-                        )
-                        .to_owned(),
+                        "completion",
+                        lang.pick("Completion", "Achèvement", "Completar"),
                     ),
                 ],
-                if from_done { "completion" } else { "due" },
+                Some(if from_done { "completion" } else { "due" }),
             );
         }
         if let Some(Plain {
@@ -298,10 +284,13 @@ impl Controls {
         }) = &plain
             && !from_done
         {
+            let strip_id = (row.name)("repeat-weekdays");
+            let strip = row.view.add(pane, &strip_id, NodeKind::Panel(None));
+            ui_controls::set_pill_strip(&strip_id);
             for (weekday, code) in WEEKDAYS {
                 let day = usize::try_from(weekday.to_monday_zero_offset()).unwrap_or(0);
                 row.view.input(
-                    pane,
+                    strip,
                     &(row.name)(&format!("{DAY}{code}")),
                     &lang.weekday_heading(day),
                     Value::Checkbox(days.contains(&weekday)),
@@ -318,26 +307,16 @@ impl Controls {
             End::Count(_) => "times",
             End::Day(_) | End::At(_) => "date",
         };
-        row.picker(
-            "repeat-ends",
+        row.view.choice_input(
+            row.pane,
+            &(row.name)("repeat-ends"),
             lang.pick("Ends", "Fin", "Fin"),
-            vec![
-                (
-                    NEVER.to_owned(),
-                    lang.pick("Never ends", "Sans fin", "Sin fin").to_owned(),
-                ),
-                (
-                    "date".to_owned(),
-                    lang.pick("Ends on", "Se termine le", "Termina el")
-                        .to_owned(),
-                ),
-                (
-                    "times".to_owned(),
-                    lang.pick("Ends after", "Se termine après", "Termina después de")
-                        .to_owned(),
-                ),
+            &[
+                (NEVER, lang.pick("Never", "Jamais", "Nunca")),
+                ("date", lang.pick("On date", "Le", "En fecha")),
+                ("times", lang.pick("After", "Après", "Tras")),
             ],
-            ends,
+            Some(ends),
         );
         if let Some(last) = last {
             row.view.date_picker(
@@ -354,7 +333,7 @@ impl Controls {
             }
             row.picker(
                 "repeat-times",
-                lang.pick("Times", "Nombre de fois", "Veces"),
+                lang.pick("Times", "Fois", "Veces"),
                 counts
                     .into_iter()
                     .map(|count| (count.to_string(), words::times(count, lang)))

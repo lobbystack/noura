@@ -13,7 +13,6 @@ use serde_json::{Value as Json, json};
 use crate::{
     details::{field, node},
     repeat::{self, Repeat},
-    task::STATUSES,
     views::{self, Now},
 };
 
@@ -71,6 +70,13 @@ impl Repeating {
         controls.is_some_and(|controls| matches!(controls.held, Held::Unreadable))
     }
 
+    /// Whether the task repeats by a rule Noura can follow.
+    pub(crate) fn is_repeating(&self) -> bool {
+        self.controls
+            .as_ref()
+            .is_some_and(|controls| matches!(controls.held, Held::Every(_)))
+    }
+
     /// Its rows say what they can about a rule without words.
     pub(crate) fn wordless(&self) -> bool {
         self.controls.as_ref().is_some_and(Controls::wordless)
@@ -124,8 +130,8 @@ impl Repeating {
         (set, remove)
     }
 
-    /// The dates it left behind, the last one first, in a section that
-    /// opens.
+    /// The dates it left behind, the last one first, in a collapsible
+    /// History section.
     pub(crate) fn past(&self, view: &mut View, pane: u32, open: bool) {
         if self.past.is_empty() {
             return;
@@ -134,7 +140,7 @@ impl Repeating {
         let section = view.section(
             pane,
             &node(PAST),
-            crate::task::label(&STATUSES, "done").as_str(),
+            lang.pick("History", "Historique", "Historial"),
             u32::try_from(self.past.len()).ok(),
             Some(open),
         );

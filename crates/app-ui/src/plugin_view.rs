@@ -289,6 +289,8 @@ struct Kit<'a> {
     /// The window's salt for IDs.
     window: Id,
     place: Place<'a>,
+    /// The view being drawn, for sideband control hints (`controls` interface).
+    view: Option<&'a View>,
     /// The type and ID of the object whose properties panel this is.
     object: Option<(String, String)>,
     app: &'a mut App,
@@ -851,6 +853,7 @@ fn draw(
     let mut kit = Kit {
         window,
         place,
+        view: Some(view),
         object: app.plugin_object(&place.plugin_place()),
         acts: Acts::count(ui, window),
         redraws: Redraws::count(ui, app, window, place, view),
@@ -1032,6 +1035,10 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             && nodes[index + 1..]
                 .iter()
                 .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
+        if kit.view.is_some_and(|view| view.is_attached_panel(&nodes[index].id)) {
+            index += 1;
+            continue;
+        }
         let run = if settings {
             0
         } else if panel {
@@ -1242,6 +1249,13 @@ fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     ui.push_id(&node.id, |ui| match &node.kind {
         ViewKind::Panel { label } => {
+            if kit.view.is_some_and(|view| view.is_attached_panel(&node.id)) {
+                return;
+            }
+            if kit.view.is_some_and(|view| view.is_pill_strip(&node.id)) {
+                edit::pill_strip(ui, node, kit);
+                return;
+            }
             kit.depth += 1;
             if kit.depth == 1 {
                 // The view's own panel is the page, so it draws no box.
@@ -1269,6 +1283,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         }
                     }
                 });
+            } else if label.is_none() && kit.in_popover {
+                // A borderless grouping panel inside a popover draws no card box.
+                ui.vertical(|ui| children(ui, &node.children, kit));
             } else {
                 boxed(ui, Role::Group, label.as_deref(), |ui| {
                     children(ui, &node.children, kit);

@@ -13,6 +13,7 @@ use jiff::{
 };
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
+    controls as ui_controls,
     locale::{self, Lang},
     navigation,
     objects::{self, Changes, NewObject, Object},
@@ -20,6 +21,7 @@ use plugin_sdk::{
 use repeats::{
     Rule,
     controls::{self, Controls, Held},
+    reminder::{self, Kind as ReminderKind, Reminder},
     when::When,
 };
 use serde_json::{Map, Value as Json, json};
@@ -41,6 +43,7 @@ pub(crate) const LAST: &str = "event-last";
 pub(crate) const START: &str = "event-start";
 pub(crate) const END: &str = "event-end";
 pub(crate) const ALL_DAY: &str = "event-all-day";
+pub(crate) const REMINDER: &str = "event-reminder";
 pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
 
@@ -154,6 +157,7 @@ impl Draft {
         let mut calendar = self.calendar.clone();
         let mut span = self.span(now);
         let mut repeat = None;
+        let mut reminder = None;
         match edit {
             Edit::Title(typed) => {
                 let typed = names::file_name(&typed);
@@ -166,6 +170,7 @@ impl Draft {
             Edit::Notes(notes) => body = notes,
             Edit::Repeat(None) => return Ok(None),
             Edit::Repeat(Some(rule)) => repeat = Some(rule),
+            Edit::Reminder(chosen) => reminder = Some(chosen),
             edit => span = edit.moves(span, now).unwrap_or(span),
         }
         let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
@@ -178,6 +183,11 @@ impl Draft {
         let mut properties = json!({ "calendar": calendar, "start": start });
         if let Some(end) = end {
             properties["end"] = json!(end);
+        }
+        if let (Some(chosen), Some(when)) = (reminder, When::parse(&start, None, &now.zone))
+            && let Some(value) = chosen.property_value(ReminderKind::Event, &when)
+        {
+            properties["reminder"] = json!(value);
         }
         if let (Some(rule), Json::Object(properties)) = (repeat, &mut properties) {
             let repeats = repeating_by(now, properties, &rule);
@@ -571,13 +581,20 @@ fn event_details(
         Value::Checkbox(all_day),
     );
     if let Some(repeating) = repeating(now, entry) {
+        let raw_reminder = entry.properties.get("reminder").and_then(Json::as_str);
+        let active_reminder =
+            Reminder::resolve(raw_reminder, ReminderKind::Event, &repeating.date);
+        reminder::picker(view, popover, REMINDER, active_reminder, &repeating.date);
+
         let name = |name: &str| format!("{REPEAT}{name}");
-        repeating.picker(view, popover, &name(controls::PICKER));
+        let picker_id = name(controls::PICKER);
+        repeating.picker(view, popover, &picker_id);
         if matches!(repeating.held, Held::Unreadable) {
             view.text(popover, "event-repeat-problem", controls::unreadable(lang));
         }
         if rows || repeating.wordless() {
             repeating.rows(view, popover, &name);
+            ui_controls::attach_popover(&picker_id, &name("repeat-rows"));
         }
     }
     if !own.is_empty() {
@@ -755,6 +772,8 @@ pub(crate) enum Edit {
     Notes(String),
     /// It repeats by this rule, or no more.
     Repeat(Option<Rule>),
+    /// Its reminder trigger, or none.
+    Reminder(Reminder),
 }
 
 impl Edit {
@@ -767,6 +786,9 @@ impl Edit {
             (START, Value::Choice(Some(time))) => time.parse().ok().map(Self::Start),
             (END, Value::Choice(Some(minutes))) => minutes.parse().ok().map(Self::Length),
             (ALL_DAY, Value::Checkbox(all_day)) => Some(Self::AllDay(all_day)),
+            (REMINDER, Value::Choice(Some(choice))) => {
+                reminder::choose(&choice).map(Self::Reminder)
+            }
             (CALENDAR, Value::Choice(Some(calendar))) => Some(Self::Calendar(calendar)),
             (NOTES, Value::Multiline(notes) | Value::Text(notes)) => Some(Self::Notes(notes)),
             _ => None,
@@ -782,7 +804,11 @@ impl Edit {
             Self::Start(time) => Some(span.starting_at(now, *time)),
             Self::Length(minutes) => Some(span.lasting(*minutes)),
             Self::AllDay(all_day) => Some(span.all_day(now, *all_day)),
-            Self::Title(_) | Self::Calendar(_) | Self::Notes(_) | Self::Repeat(_) => None,
+            Self::Title(_)
+            | Self::Calendar(_)
+            | Self::Notes(_)
+            | Self::Repeat(_)
+            | Self::Reminder(_) => None,
         }
     }
 }
@@ -846,6 +872,25 @@ pub(crate) fn apply(
                 .map(str::to_owned)
                 .to_vec(),
         },
+        Edit::Reminder(chosen) => {
+            let start = properties.get("start").and_then(Json::as_str);
+            let zone = properties.get("time_zone").and_then(Json::as_str);
+            let Some(when) = start.and_then(|s| When::parse(s, zone, &now.zone)) else {
+                return Ok(latest.into());
+            };
+            match chosen.property_value(ReminderKind::Event, &when) {
+                Some(value) => Changes {
+                    body: None,
+                    properties: json!({ "reminder": value }).to_string(),
+                    remove: Vec::new(),
+                },
+                None => Changes {
+                    body: None,
+                    properties: "{}".to_owned(),
+                    remove: vec!["reminder".to_owned()],
+                },
+            }
+        }
         _ => {
             let Some(span) = moved else {
                 return Ok(latest.into());

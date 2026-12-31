@@ -38,17 +38,22 @@ use std::{
     sync::Mutex,
 };
 
-use jiff::{ToSpan, civil::Date};
+use jiff::{Timestamp, ToSpan, civil::Date};
 use plugin_sdk::{
     CalendarMode, Color, Command, EntryChange, Error, Event, Icon, InboxSection, Node, ObjectType,
-    Page, Plugin, Target, Value, View,
+    Page, Plugin, Reminder as HostReminder, Target, Value, View,
     buttons::Icon as ButtonIcon,
-    config::ConfigError,
+    config::{self, ConfigError, Scope as ConfigScope},
     locale::{self, Lang},
     navigation::{self, Placement},
     objects,
 };
-use repeats::controls;
+use repeats::{
+    controls,
+    reminder::{Kind as ReminderKind, Reminder as Trigger},
+    when::When,
+};
+use serde_json::{Value as Json, json};
 
 use calendars::{Key, Own, Settings, built_in, key_of};
 use dates::{Now, add_days};
@@ -612,6 +617,133 @@ impl Plugin for Calendar {
             }),
         }
     }
+
+    fn settings_page() -> Option<String> {
+        Some(
+            locale::lang()
+                .pick("Calendar", "Calendrier", "Calendario")
+                .to_owned(),
+        )
+    }
+
+    fn render_settings() -> Vec<Node> {
+        let lang = locale::lang();
+        let mut view = View::panel(
+            "calendar-settings",
+            Some(lang.pick("Calendar", "Calendrier", "Calendario")),
+        );
+        view.input(
+            View::ROOT,
+            "reminders-enabled",
+            lang.pick("Reminders", "Rappels", "Recordatorios"),
+            Value::Checkbox(reminders_enabled()),
+        );
+        view.into_nodes()
+    }
+
+    fn handle_settings_event(event: Event) {
+        if let Event::Changed(field) = event
+            && field.node == "reminders-enabled"
+            && let Value::Checkbox(on) = field.value
+        {
+            set_reminders_enabled(on);
+        }
+    }
+
+    fn upcoming_reminders(from: String, to: String) -> Vec<HostReminder> {
+        upcoming_event_reminders(&from, &to)
+    }
+
+    fn reminder_acted(id: String, object: String, action: Option<String>) {
+        if action.is_none() {
+            let mut state = state();
+            if let Some((_, start)) = id.split_once('@')
+                && let Ok(day) = start.get(..10).unwrap_or("").parse::<Date>()
+            {
+                state.focus = Some(day);
+            }
+            state.selected = Some(object);
+            drop(state);
+            let _ = navigation::open_page(PAGE);
+        }
+    }
+}
+
+/// Device-scoped Calendar reminders switch (defaults to on).
+fn reminders_enabled() -> bool {
+    let Ok(Some(raw)) = config::load(ConfigScope::Device) else {
+        return true;
+    };
+    let Ok(value) = serde_json::from_str::<Json>(&raw) else {
+        return true;
+    };
+    value
+        .get("reminders")
+        .and_then(Json::as_bool)
+        .unwrap_or(true)
+}
+
+fn set_reminders_enabled(on: bool) {
+    let mut map = config::load(ConfigScope::Device)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Json>>(&raw).ok())
+        .unwrap_or_default();
+    map.insert("reminders".to_owned(), json!(on));
+    let _ = config::save(ConfigScope::Device, &Json::Object(map).to_string());
+}
+
+fn upcoming_event_reminders(from: &str, to: &str) -> Vec<HostReminder> {
+    if !reminders_enabled() {
+        return Vec::new();
+    }
+    let (Ok(from), Ok(to)) = (from.parse::<Timestamp>(), to.parse::<Timestamp>()) else {
+        return Vec::new();
+    };
+    let now = Now::read();
+    let mut st = state();
+    let Ok(all) = all_entries(&mut st) else {
+        return Vec::new();
+    };
+    let first = add_days(from.to_zoned(now.zone.clone()).date(), -1);
+    let last = add_days(to.to_zoned(now.zone.clone()).date(), 2);
+    let days = (last - first).get_days().max(1);
+    let events_only: Vec<(Entry, Color)> = all
+        .into_iter()
+        .filter(|entry| entry.source_type == EVENT)
+        .map(|entry| (entry, Color::Blue))
+        .collect();
+    let expanded = period(events_only, &now, first, days, MOST_SHOWN);
+    let mut out = Vec::new();
+    for (entry, _) in expanded.entries {
+        let text = |key: &str| entry.properties.get(key).and_then(Json::as_str);
+        let Some(when) = When::parse(&entry.start, text("time_zone"), &now.zone) else {
+            continue;
+        };
+        let trigger = Trigger::resolve(text("reminder"), ReminderKind::Event, &when);
+        let Some(fire_at) = trigger.fire_at(&when, &now.zone) else {
+            continue;
+        };
+        if fire_at < from || fire_at >= to {
+            continue;
+        }
+        let body = match &when {
+            When::At(at) => {
+                let local = at.with_time_zone(now.zone.clone());
+                locale::time(local.hour(), local.minute())
+            }
+            When::Day(_) => String::new(),
+        };
+        out.push(HostReminder {
+            id: format!("{}@{}", entry.source_id, entry.start),
+            at: fire_at.to_string(),
+            title: entry.title,
+            body,
+            object: entry.source_id,
+            actions: Vec::new(),
+        });
+    }
+    out
 }
 
 /// Every dated entry in the workspace, or why it couldn't be read.

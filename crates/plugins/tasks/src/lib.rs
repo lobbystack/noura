@@ -35,17 +35,23 @@ use std::{
     sync::Mutex,
 };
 
-use jiff::civil::Date;
+use jiff::{Timestamp, civil::Date};
 use plugin_sdk::{
     Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
-    Page, Plugin, Tool, Value, View,
+    Page, Plugin, Reminder as HostReminder, ReminderAction, Tool, Value, View,
     buttons::Icon as ButtonIcon,
+    config::{self, Scope as ConfigScope},
+    controls::{self as ui_controls, ItemIcon},
     locale::{self, Lang},
     navigation,
     objects::{self, NewObject},
     workspace::Entry,
 };
-use serde_json::json;
+use repeats::{
+    reminder::{Kind as ReminderKind, Reminder as Trigger},
+    when::When,
+};
+use serde_json::{Value as Json, json};
 
 use repeat::Ask;
 use settings::{
@@ -279,6 +285,141 @@ impl Plugin for Tasks {
 
     fn call_tool(name: String, arguments: String, _key: Option<String>) -> Result<String, String> {
         tools::call(&name, &arguments)
+    }
+
+    fn settings_page() -> Option<String> {
+        Some(locale::lang().pick("Tasks", "Tâches", "Tareas").to_owned())
+    }
+
+    fn render_settings() -> Vec<Node> {
+        let lang = locale::lang();
+        let mut view = View::panel(
+            "tasks-settings",
+            Some(lang.pick("Tasks", "Tâches", "Tareas")),
+        );
+        view.input(
+            View::ROOT,
+            "reminders-enabled",
+            lang.pick("Reminders", "Rappels", "Recordatorios"),
+            Value::Checkbox(reminders_enabled()),
+        );
+        view.into_nodes()
+    }
+
+    fn handle_settings_event(event: Event) {
+        if let Event::Changed(field) = event
+            && field.node == "reminders-enabled"
+            && let Value::Checkbox(on) = field.value
+        {
+            set_reminders_enabled(on);
+        }
+    }
+
+    fn upcoming_reminders(from: String, to: String) -> Vec<HostReminder> {
+        upcoming_task_reminders(&from, &to)
+    }
+
+    fn reminder_acted(id: String, object: String, action: Option<String>) {
+        handle_reminder_action(&id, &object, action.as_deref());
+    }
+}
+
+/// Device-scoped Tasks reminders switch (defaults to on).
+fn reminders_enabled() -> bool {
+    let Ok(Some(raw)) = config::load(ConfigScope::Device) else {
+        return true;
+    };
+    let Ok(value) = serde_json::from_str::<Json>(&raw) else {
+        return true;
+    };
+    value
+        .get("reminders")
+        .and_then(Json::as_bool)
+        .unwrap_or(true)
+}
+
+fn set_reminders_enabled(on: bool) {
+    let mut map = config::load(ConfigScope::Device)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Json>>(&raw).ok())
+        .unwrap_or_default();
+    map.insert("reminders".to_owned(), json!(on));
+    let _ = config::save(ConfigScope::Device, &Json::Object(map).to_string());
+}
+
+fn upcoming_task_reminders(from: &str, to: &str) -> Vec<HostReminder> {
+    if !reminders_enabled() {
+        return Vec::new();
+    }
+    let (Ok(from), Ok(to)) = (from.parse::<Timestamp>(), to.parse::<Timestamp>()) else {
+        return Vec::new();
+    };
+    let Ok(objects) = objects::list(TASK) else {
+        return Vec::new();
+    };
+    let now = Now::read();
+    let lang = locale::lang();
+    let mut out = Vec::new();
+    for object in objects {
+        let props = repeat::properties(&object);
+        let text = |key: &str| props.get(key).and_then(Json::as_str);
+        if matches!(text("status"), Some("done" | "cancelled")) {
+            continue;
+        }
+        let Some(raw_due) = text("due") else {
+            continue;
+        };
+        let Some(when) = When::parse(raw_due, text("time_zone"), &now.zone) else {
+            continue;
+        };
+        let trigger = Trigger::resolve(text("reminder"), ReminderKind::Task, &when);
+        let Some(fire_at) = trigger.fire_at(&when, &now.zone) else {
+            continue;
+        };
+        if fire_at < from || fire_at >= to {
+            continue;
+        }
+        let body = task::Due::parse(raw_due)
+            .map(|due| views::due_label(due, &now))
+            .unwrap_or_default();
+        out.push(HostReminder {
+            id: format!("{}@{raw_due}", object.id),
+            at: fire_at.to_string(),
+            title: object.title,
+            body,
+            object: object.id,
+            actions: vec![
+                ReminderAction {
+                    id: "done".to_owned(),
+                    label: lang.pick("Done", "Terminé", "Hecho").to_owned(),
+                },
+                ReminderAction {
+                    id: "snooze".to_owned(),
+                    label: lang.pick("Snooze", "Rappeler", "Posponer").to_owned(),
+                },
+            ],
+        });
+    }
+    out
+}
+
+fn handle_reminder_action(id: &str, object: &str, action: Option<&str>) {
+    match action {
+        Some("done") => {
+            if let Ok(found) = objects::get(object) {
+                let _ = repeat::act(id, &found.revision, Ask::Status("done"));
+            }
+        }
+        None => {
+            let mut state = state();
+            state.choice = Choice::All;
+            state.filters = Filters::NONE;
+            state.selected = Some(object.to_owned());
+            drop(state);
+            let _ = navigation::open_page(PAGE);
+        }
+        _ => {}
     }
 }
 
@@ -520,13 +661,17 @@ fn page() -> Vec<Node> {
         );
         for task in tasks {
             let (detail, overdue) = detail(task, &now, projects, in_project);
+            let row_id = task.row();
             let item = view.checkbox_item(
                 list,
-                &task.row(),
+                &row_id,
                 &task.title,
                 detail.as_deref(),
                 task.done(),
             );
+            if task.stands.is_some() {
+                ui_controls::set_item_icon(&row_id, ItemIcon::Repeat);
+            }
             if let Some(overdue) = overdue {
                 view.warn(item, &overdue);
             }

@@ -148,6 +148,7 @@ pub(in super::super) fn harness(
                     redraws: 0,
                     window,
                     place: Place::Page("chat"),
+                    view: None,
                     app: &mut shown.app,
                     events: Vec::new(),
                     overs: Vec::new(),

@@ -10,6 +10,7 @@
 pub mod controls;
 pub mod log;
 pub mod plain;
+pub mod reminder;
 pub mod when;
 pub mod words;
 
