@@ -1527,6 +1527,7 @@ impl Plugins {
             workspace: self.workspace.clone(),
             settings,
             dev: record.is_dev(),
+            reminders: self.speech.as_ref().map(|kernel| kernel.reminders()),
             texts: Default::default(),
         };
         if let Err(error) = std::thread::Builder::new()
@@ -2155,6 +2156,35 @@ impl Plugins {
             .as_ref()
             .map(|kernel| kernel.take())
             .unwrap_or_default();
+        if let Some(scheduler) = self.speech.as_ref().map(|kernel| kernel.reminders()) {
+            for acted in scheduler.take_actions() {
+                if let Some(running) = self.running.get_mut(&acted.plugin) {
+                    let job = Job::ReminderActed {
+                        id: acted.id,
+                        object: acted.object,
+                        action: acted.action,
+                    };
+                    if running.jobs.send(job).is_ok() {
+                        running.outstanding += 1;
+                    }
+                }
+            }
+            if scheduler.needs_window_refresh(std::time::SystemTime::now()) {
+                let ids: Vec<String> = self
+                    .running
+                    .keys()
+                    .filter(|id| self.holds(id, "reminders"))
+                    .cloned()
+                    .collect();
+                for id in ids {
+                    if let Some(running) = self.running.get_mut(&id)
+                        && running.jobs.send(Job::RefreshReminders).is_ok()
+                    {
+                        running.outstanding += 1;
+                    }
+                }
+            }
+        }
         for (plugin, event) in queued {
             match event {
                 Some(event) => {

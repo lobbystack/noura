@@ -148,6 +148,14 @@ pub(super) enum Job {
     /// The plugin's settings in this scope may have changed from outside
     /// it: tell the plugin when they did, then draw its views again.
     ConfigChanged(plugin_host::ConfigScope),
+    /// Re-query upcoming reminders from the plugin (e.g. hourly window advance).
+    RefreshReminders,
+    /// You clicked a reminder notification or one of its actions.
+    ReminderActed {
+        id: String,
+        object: String,
+        action: Option<String>,
+    },
     /// Fetch `count` rows from `start` of the virtual list `node` on the
     /// page `page`, for the views drawn `drawn` times.
     Rows {
@@ -175,6 +183,8 @@ impl Job {
             Self::PanelEvent(..) => "panel-event",
             Self::Rows { .. } => "rows",
             Self::ConfigChanged(_) => "config-changed",
+            Self::RefreshReminders => "refresh-reminders",
+            Self::ReminderActed { .. } => "reminder-acted",
         }
     }
 }
@@ -371,6 +381,8 @@ pub(super) struct Worker {
     /// You install its builds from a folder, as its author does, so its
     /// page in Settings says why a properties panel fails.
     pub(super) dev: bool,
+    /// Scheduled reminders coordinator when the host provides one.
+    pub(super) reminders: Option<Arc<crate::reminders::ReminderScheduler>>,
     pub(super) texts: RefCell<Texts>,
 }
 
@@ -683,6 +695,34 @@ impl Worker {
                         }
                     }
                 }
+                Job::RefreshReminders => {
+                    acted = false;
+                    draws = false;
+                    self.refresh_reminders();
+                }
+                Job::ReminderActed { id, object, action } => {
+                    self.navigator.set_kernel(true);
+                    let handled = self
+                        .plugin
+                        .reminder_acted(&id, &object, action.as_deref());
+                    self.navigator.set_kernel(false);
+                    if let Err(error) = handled {
+                        tracing::warn!(%error, "a plugin failed to handle a reminder action");
+                        failed = Some((None, failure_message(&error, Doing::Handling)));
+                    }
+                }
+            }
+            if matches!(
+                name,
+                "refresh"
+                    | "files-changed"
+                    | "config-changed"
+                    | "event"
+                    | "entry-moved"
+                    | "command"
+                    | "reminder-acted"
+            ) {
+                self.refresh_reminders();
             }
             let drawing = Instant::now();
             let views = draws.then(|| {
@@ -778,6 +818,25 @@ impl Worker {
             };
             if !self.send(outcome) {
                 return;
+            }
+        }
+    }
+
+    /// Query this plugin for upcoming reminders and hand them to the kernel
+    /// scheduler whenever the plugin holds the `reminders` capability.
+    fn refresh_reminders(&self) {
+        let Some(scheduler) = &self.reminders else {
+            return;
+        };
+        if !plugin_host::Capability::holds(&self.plugin.granted(), "reminders") {
+            return;
+        }
+        let now = std::time::SystemTime::now();
+        let (from, to) = crate::reminders::ReminderScheduler::query_window(now);
+        match self.plugin.upcoming_reminders(&from, &to) {
+            Ok(list) => scheduler.sync_plugin(&self.id, list, now),
+            Err(error) => {
+                tracing::warn!(plugin = %self.id, %error, "a plugin failed to list reminders");
             }
         }
     }

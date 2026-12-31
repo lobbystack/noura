@@ -87,6 +87,20 @@ pub trait Notifier: Send + Sync {
     /// asks for one, as when you start your first run. The system asks
     /// you once; later calls change nothing.
     fn request_permission(&self) {}
+    /// Schedule `notification` for OS-level delivery at `at` (even if Noura is
+    /// closed before `at`).
+    fn schedule(
+        &self,
+        _notification: SystemNotification,
+        _at: SystemTime,
+        _chosen: NotificationChosen,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether this platform supports OS-level scheduled delivery while closed.
+    fn supports_scheduled(&self) -> bool {
+        false
+    }
 }
 
 /// A notification center that shows nothing.
@@ -182,6 +196,9 @@ pub(crate) struct SpeechKernel {
     notified: Mutex<BTreeMap<String, Vec<String>>>,
     /// The notification of each plugin that waits for its time.
     waiting: Mutex<BTreeMap<String, Waiting>>,
+    /// Scheduled reminders coordinator for plugins with the `reminders`
+    /// capability.
+    reminders: Arc<crate::reminders::ReminderScheduler>,
     /// Notifications that couldn't be delivered by the OS notifier and should
     /// be surfaced as in-app notices.
     fallback_notices: Mutex<Vec<FallbackNotice>>,
@@ -223,20 +240,34 @@ impl SpeechKernel {
             let _ = speech.set_sound(DictationSound::Off);
         }
         let notifier = devices.notifier;
-        let kernel = Arc::new_cyclic(|this| Self {
-            this: this.clone(),
-            speech,
-            menus: Mutex::new(BTreeMap::new()),
-            registered: Mutex::new(BTreeMap::new()),
-            recording: Mutex::new(None),
-            pending: Mutex::new(Vec::new()),
-            version: AtomicU64::new(0),
-            notifier,
-            notified: Mutex::new(BTreeMap::new()),
-            waiting: Mutex::new(BTreeMap::new()),
-            fallback_notices: Mutex::new(Vec::new()),
-            epoch: std::time::Instant::now(),
-            wake: Mutex::new(None),
+        let reminders_dir = app_data.join("reminders");
+        let kernel = Arc::new_cyclic(|this| {
+            let wake_this = this.clone();
+            let reminders = crate::reminders::ReminderScheduler::new(
+                reminders_dir,
+                notifier.clone(),
+                Arc::new(move || {
+                    if let Some(kernel) = wake_this.upgrade() {
+                        kernel.wake();
+                    }
+                }),
+            );
+            Self {
+                this: this.clone(),
+                speech,
+                menus: Mutex::new(BTreeMap::new()),
+                registered: Mutex::new(BTreeMap::new()),
+                recording: Mutex::new(None),
+                pending: Mutex::new(Vec::new()),
+                version: AtomicU64::new(0),
+                notifier,
+                notified: Mutex::new(BTreeMap::new()),
+                waiting: Mutex::new(BTreeMap::new()),
+                reminders,
+                fallback_notices: Mutex::new(Vec::new()),
+                epoch: std::time::Instant::now(),
+                wake: Mutex::new(None),
+            }
         });
         let weak = Arc::downgrade(&kernel);
         kernel.speech.subscribe(move |event| {
@@ -255,7 +286,9 @@ impl SpeechKernel {
                     let Some(kernel) = weak.upgrade() else {
                         return;
                     };
-                    kernel.show_due(SystemTime::now());
+                    let now = SystemTime::now();
+                    kernel.show_due(now);
+                    kernel.reminders.tick(now, crate::i18n::Lang::En);
                     let recording = kernel.speech.recording_plugins();
                     if recording.is_empty() {
                         continue;
@@ -339,6 +372,7 @@ impl SpeechKernel {
     /// notifications go.
     pub(crate) fn forget_plugin(&self, plugin: &str) {
         self.speech.forget_plugin(plugin);
+        self.reminders.forget_plugin(plugin);
         self.waiting.lock().remove(plugin);
         for key in self.notified.lock().remove(plugin).unwrap_or_default() {
             self.notifier.withdraw(&key);
@@ -349,6 +383,11 @@ impl SpeechKernel {
         self.registered
             .lock()
             .retain(|(owner, _), _| owner != plugin);
+    }
+
+    /// The scheduled reminders coordinator shared by running plugins.
+    pub(crate) fn reminders(&self) -> Arc<crate::reminders::ReminderScheduler> {
+        self.reminders.clone()
     }
 
     pub(crate) fn menus(&self) -> Vec<MenuBarItems> {
