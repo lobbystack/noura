@@ -164,6 +164,22 @@ const TAG_TABLE: &[(&str, &str)] = &[
         "noura.run.orb.key",
         "116e6f7572612e72756e2e6f72622e6b65790002",
     ),
+    (
+        "noura.sync.device.name",
+        "166e6f7572612e73796e632e6465766963652e6e616d650002",
+    ),
+    (
+        "noura.sync.device.name.payload",
+        "1e6e6f7572612e73796e632e6465766963652e6e616d652e7061796c6f61640002",
+    ),
+    (
+        "noura.sync.device.name.check",
+        "1c6e6f7572612e73796e632e6465766963652e6e616d652e636865636b0002",
+    ),
+    (
+        "noura.sync.device.name.envelope",
+        "1f6e6f7572612e73796e632e6465766963652e6e616d652e656e76656c6f70650002",
+    ),
 ];
 
 #[test]

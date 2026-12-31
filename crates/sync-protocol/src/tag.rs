@@ -115,6 +115,18 @@ tags! {
     /// The input of an Orb's browser-state key (§35).
     #[cfg(feature = "leases")]
     RunOrbKey => "noura.run.orb.key",
+    /// An encrypted device name record (§7).
+    #[cfg(feature = "device-names")]
+    DeviceName => "noura.sync.device.name",
+    /// An encrypted device name's padded payload (§7).
+    #[cfg(feature = "device-names")]
+    DeviceNamePayload => "noura.sync.device.name.payload",
+    /// The input of a device name record's `key_check` (§7).
+    #[cfg(feature = "device-names")]
+    DeviceNameCheck => "noura.sync.device.name.check",
+    /// A device name key envelope (§7).
+    #[cfg(feature = "device-names")]
+    DeviceNameEnvelope => "noura.sync.device.name.envelope",
 }
 
 impl Tag {

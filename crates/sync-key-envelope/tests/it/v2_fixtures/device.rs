@@ -126,5 +126,86 @@ pub fn fixture() -> Fixture {
         CHALLENGE,
         "bad_request",
     ));
+
+    // Encrypted device name record, payload and HPKE envelope (§7).
+    let phone = Actor::new("ida", "ida phone");
+    f.actor(&phone);
+    let name_key = super::common::secret("ida laptop device name key");
+    let payload = sync_protocol::records::DeviceNamePayload {
+        name: sync_protocol::codec::Text::new("Ida's Laptop").unwrap(),
+    };
+    f.accept(
+        "device_name_payload",
+        "device_name_payload",
+        &payload,
+        None,
+        Shape::Tagged,
+    );
+    let mut name_record = sync_protocol::records::DeviceName {
+        account: laptop.account,
+        device: laptop.device(),
+        revision: 1,
+        key_check: sync_protocol::types::Digest::ZERO,
+        nonce: sync_protocol::types::Nonce::ZERO,
+        ciphertext: sync_protocol::codec::Bytes::default(),
+    };
+    name_record.seal_payload(&payload, &name_key, sync_protocol::types::Nonce([0x31; 24]));
+    let signed_name = sync_protocol::records::Signed::sign(name_record, laptop.keys.signing());
+    f.accept_signed("device_name", "device_name", &signed_name, &laptop);
+    f.case(json!({
+        "kind": "device_name_open",
+        "name": "device_name_opens_with_key",
+        "record": to_hex(&signed_name.to_bytes()),
+        "name_key": to_hex(name_key.expose()),
+        "expect": to_hex(&payload.to_bytes()),
+    }));
+    f.case(json!({
+        "kind": "device_name_open",
+        "name": "device_name_wrong_key_refused",
+        "record": to_hex(&signed_name.to_bytes()),
+        "name_key": to_hex(super::common::secret("wrong device name key").expose()),
+        "expect": "invalid",
+    }));
+
+    let mut rng = super::world::SeededRng::new("device name envelope");
+    let env_header = sync_key_envelope::v2::DeviceNameEnvelopeHeader {
+        account: laptop.account,
+        device: laptop.device(),
+        revision: 1,
+        wrapping_device: laptop.device(),
+    };
+    let envelope = sync_key_envelope::v2::wrap_device_name_with_rng(
+        &env_header,
+        &name_key,
+        &phone.card(),
+        &laptop.keys,
+        &mut rng,
+    )
+    .expect("wraps");
+    f.accept_signed("device_name_envelope", "device_name_envelope", &envelope, &laptop);
+    f.case(json!({
+        "kind": "device_name_envelope_unwrap",
+        "name": "device_name_envelope_opens_for_recipient",
+        "envelope": to_hex(&envelope.to_bytes()),
+        "recipient": "ida phone",
+        "expect": to_hex(name_key.expose()),
+    }));
+    f.case(json!({
+        "kind": "device_name_envelope_unwrap",
+        "name": "device_name_envelope_refuses_other_recipient",
+        "envelope": to_hex(&envelope.to_bytes()),
+        "recipient": "ida laptop",
+        "expect": "recipient",
+    }));
+    let mut wrong_rev = envelope.body.clone();
+    wrong_rev.revision = 2;
+    let wrong_rev = sync_protocol::records::Signed::sign(wrong_rev, laptop.keys.signing());
+    f.case(json!({
+        "kind": "device_name_envelope_unwrap",
+        "name": "device_name_envelope_refuses_changed_revision",
+        "envelope": to_hex(&wrong_rev.to_bytes()),
+        "recipient": "ida phone",
+        "expect": "open",
+    }));
     f
 }

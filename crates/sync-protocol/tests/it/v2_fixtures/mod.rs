@@ -214,6 +214,11 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
             "share_payload" => SharePayload,
             "presence_payload" => PresencePayload,
             "profile_payload" => ProfilePayload,
+            "device_name_payload" => DeviceNamePayload,
+            "put_device_name_request" => PutDeviceNameRequest,
+            "device_names_response" => DeviceNamesResponse,
+            "device_name_envelopes_request" => DeviceNameEnvelopesRequest,
+            "device_name_conflict_detail" => DeviceNameConflictDetail,
             "record_ref" => RecordRef,
             "entry" => Entry,
             "policy_entry" => PolicyEntry,
@@ -293,6 +298,8 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
             "presence" => Presence,
             "profile" => Profile,
             "share" => Share,
+            "device_name" => DeviceName,
+            "device_name_envelope" => DeviceNameEnvelope,
         ];
     )
 }

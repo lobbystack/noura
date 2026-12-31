@@ -7,12 +7,13 @@ use std::path::PathBuf;
 use serde_json::Value;
 use sync_key_envelope::v2::{
     DeviceKeys, EnrollmentContext, EnvelopeError, RecoveryContext, unwrap, unwrap_blob,
-    verify_enrollment, verify_recovery_proof,
+    unwrap_device_name, verify_enrollment, verify_recovery_proof,
 };
 use sync_protocol::account::AccountChain;
 use sync_protocol::codec::Decode;
 use sync_protocol::records::{
-    AccountLink, BlobEnvelope, Card, Envelope, KitPayload, RecoveryProof, Signed,
+    AccountLink, BlobEnvelope, Card, DeviceNameEnvelope, Envelope, KitPayload, RecoveryProof,
+    Signed,
 };
 use sync_protocol::types::{Id, Key, SecretKey, from_hex, to_hex};
 
@@ -134,6 +135,31 @@ fn envelopes_unwrap_for_their_recipient_alone() {
 }
 
 #[test]
+fn device_name_envelopes_wrap_and_open_for_their_recipient() {
+    let doc = load("sync-v2-device.json");
+    let mut checked = 0;
+    for case in cases(&doc, "device_name_envelope_unwrap") {
+        let envelope = Signed::<DeviceNameEnvelope>::from_bytes(&hex(&case["envelope"])).unwrap();
+        let keys = keys(&doc, case["recipient"].as_str().unwrap());
+        let account = Id(
+            hex(&doc["keys"][case["recipient"].as_str().unwrap()]["account"])
+                .try_into()
+                .unwrap(),
+        );
+        let card = keys.card(account);
+        let ours = match unwrap_device_name(&envelope.body, &keys, &card) {
+            Ok(key) => to_hex(key.expose()),
+            Err(EnvelopeError::Recipient) => "recipient".to_owned(),
+            Err(EnvelopeError::Open) => "open".to_owned(),
+            Err(other) => format!("{other:?}"),
+        };
+        assert_eq!(ours, case["expect"].as_str().unwrap(), "{}", case["name"]);
+        checked += 1;
+    }
+    assert!(checked >= 3);
+}
+
+#[test]
 fn a_recovery_kits_card_matches_both_its_seeds() {
     let doc = load("sync-v2-recovery.json");
     for case in cases(&doc, "kit_card_matches_seeds") {
@@ -169,4 +195,29 @@ fn blob_envelopes_wrap_and_open_for_their_recipient() {
         checked += 1;
     }
     assert!(checked >= 2);
+}
+
+#[test]
+fn device_name_envelopes_wrap_and_open_for_their_recipient() {
+    let doc = load("sync-v2-device.json");
+    let mut checked = 0;
+    for case in cases(&doc, "device_name_envelope_unwrap") {
+        let envelope = Signed::<DeviceNameEnvelope>::from_bytes(&hex(&case["envelope"])).unwrap();
+        let keys = keys(&doc, case["recipient"].as_str().unwrap());
+        let account = Id(
+            hex(&doc["keys"][case["recipient"].as_str().unwrap()]["account"])
+                .try_into()
+                .unwrap(),
+        );
+        let card = keys.card(account);
+        let ours = match unwrap_device_name(&envelope.body, &keys, &card) {
+            Ok(key) => to_hex(key.expose()),
+            Err(EnvelopeError::Recipient) => "recipient".to_owned(),
+            Err(EnvelopeError::Open) => "open".to_owned(),
+            Err(other) => format!("{other:?}"),
+        };
+        assert_eq!(ours, case["expect"].as_str().unwrap(), "{}", case["name"]);
+        checked += 1;
+    }
+    assert!(checked >= 3);
 }
