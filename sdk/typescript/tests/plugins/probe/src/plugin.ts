@@ -8,7 +8,7 @@ import type {
 	SettingsExports,
 	ToolsExports,
 	ViewExports,
-} from '@nouraapp/plugin-types/0.1.2';
+} from '@nouraapp/plugin-types/0.1.3';
 import {
 	chats,
 	createChat,
@@ -25,17 +25,17 @@ import {
 	webReady,
 	webSearch,
 	workspaceTools,
-} from 'noura:plugin/ai@0.1.2';
-import { call as callCommand } from 'noura:plugin/command-calls@0.1.2';
-import { now, redrawAfter, today } from 'noura:plugin/clock@0.1.2';
-import { load, save } from 'noura:plugin/config@0.1.2';
-import { draw } from 'noura:plugin/graph@0.1.2';
-import { every } from 'noura:plugin/links@0.1.2';
-import { openPage } from 'noura:plugin/navigation@0.1.2';
-import { fetch } from 'noura:plugin/network@0.1.2';
-import { create, list, update } from 'noura:plugin/objects@0.1.2';
-import { preview } from 'noura:plugin/recording-signals@0.1.2';
-import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.2';
+} from 'noura:plugin/ai@0.1.3';
+import { call as callCommand } from 'noura:plugin/command-calls@0.1.3';
+import { now, redrawAfter, today } from 'noura:plugin/clock@0.1.3';
+import { load, save } from 'noura:plugin/config@0.1.3';
+import { draw } from 'noura:plugin/graph@0.1.3';
+import { every } from 'noura:plugin/links@0.1.3';
+import { openPage } from 'noura:plugin/navigation@0.1.3';
+import { fetch } from 'noura:plugin/network@0.1.3';
+import { create, list, update } from 'noura:plugin/objects@0.1.3';
+import { preview } from 'noura:plugin/recording-signals@0.1.3';
+import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.3';
 import {
 	type Object as WorkspaceObject,
 	listEntries,
@@ -44,7 +44,7 @@ import {
 	readObjectAt,
 	restrictedFolder,
 	revision,
-} from 'noura:plugin/workspace@0.1.2';
+} from 'noura:plugin/workspace@0.1.3';
 
 /** The note that `Shared/Kept.md` holds, and no other file. */
 const KEPT = 'note_01j9qv6m0000000000000000aa';

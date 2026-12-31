@@ -1741,7 +1741,7 @@ fn past_dates_line_up_with_the_tasks_title_and_description() {
     std::fs::write(folder.join(path), text).unwrap();
     harness.set_size(egui::vec2(1200.0, 900.0));
     click_view(&harness, "Views", "All");
-    let label = "Water the beds, Jan 6, 2020";
+    let label = "Water the beds, Jan 6, 2020, Repeats";
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::ListBoxOption, label)
