@@ -3436,6 +3436,14 @@ impl WorkspaceSync {
                 let kept = KeptBlob::wrap(&blob, &self.blob_wrap);
                 (Content::Blob(blob), kept, upload)
             };
+        let base_bytes = if !found.object_id.is_empty() && size <= 256 * 1024 {
+            match &content {
+                Content::Inline { bytes } => Some(bytes.0.clone()),
+                _ => found.bytes.clone(),
+            }
+        } else {
+            None
+        };
         let payload = Payload {
             rid,
             kind: PayloadKind::File {
@@ -3460,6 +3468,9 @@ impl WorkspaceSync {
         };
         let payload = Sealable::file(payload, &cleared);
         let key = self.sign(rid, false, covers, &payload, carried)?;
+        if let Some(bytes) = base_bytes {
+            self.keep_managed_base(&rid, &key, &settle::Body::Bytes(bytes));
+        }
         if let Some(outgoing) = self.state.outbox.last_mut() {
             outgoing.upload = upload;
         }
