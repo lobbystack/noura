@@ -9,15 +9,16 @@ use app_core::folder_sync::{
     BranchEntry, FolderSyncAction, FolderSyncPhase, HeldChoice, Standing, SyncProgress,
 };
 use app_core::i18n::Lang;
-use egui::{Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, vec2};
+use egui::Ui;
 
-use crate::common::{
-    Btn, NodeBounds, Size, Variant, description, paint_spinner_every, primary_button, section_card,
+use crate::kit::{
+    self, Button, Card, Dialog, DialogFooter, DialogSize, ListCard, ListRow, ProgressBar, Size,
+    Spinner, Variant, alert, description, dialog_title, primary_button,
 };
-use crate::theme::{ICON_SMALL, Palette, SPACE_4, SPACE_8, SPACE_16, SPACE_24, margin};
+use crate::theme::{Palette, SPACE_4, SPACE_8, SPACE_16, SPACE_24};
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
-    Btn::new(label)
+    Button::new(label)
         .variant(variant)
         .size(Size::Sm)
         .enabled(enabled)
@@ -33,15 +34,11 @@ pub(crate) fn sign_in_button(ui: &mut Ui, variant: Variant, lang: Lang) -> bool 
 }
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::settings::card_group(ui, title, add);
+    Card::group(ui, title, add);
 }
 
 fn list_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::settings::card_list_group(ui, title, add);
-}
-
-fn alert(ui: &mut Ui, text: &str) {
-    crate::settings::alert_box(ui, text);
+    ListCard::group(ui, title, add);
 }
 
 /// One version of a conflicted file: whose it is over what only it says,
@@ -55,11 +52,11 @@ fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
     } else {
         lang.pick("Keep", "Garder", "Conservar")
     };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = SPACE_8;
-        let button = Btn::new(text).named(&label).size(Size::Sm);
-        let width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-        crate::common::row_text(ui, width, |ui| {
+    let button = Button::new(text).named(&label).size(Size::Sm);
+    ListRow::text_and_control(
+        ui,
+        button.measure(ui),
+        |ui| {
             ui.add(egui::Label::new(name.as_ref()).truncate());
             let deleted = lang.pick("Deleted", "Supprimé", "Eliminado");
             let deleted = branch.deletes.then_some(deleted);
@@ -69,13 +66,9 @@ fn version_row(ui: &mut Ui, branch: &BranchEntry, lang: Lang) -> bool {
             {
                 ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
             }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            button.show(ui).clicked()
-        })
-        .inner
-    })
-    .inner
+        },
+        |ui| button.show(ui).clicked(),
+    )
 }
 
 /// How many people, in words.
@@ -111,13 +104,12 @@ pub(crate) fn start_over_dialog(
     busy: bool,
 ) -> bool {
     let mut confirmed = false;
-    let modal = crate::common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"));
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(380.0);
-            crate::common::dialog_title(
+    let modal = Dialog::new(id)
+        .label(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+        .size(DialogSize::Sm)
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
+            dialog_title(
                 ui,
                 lang.pick("Start over?", "Repartir de zéro ?", "¿Empezar de nuevo?"),
             );
@@ -131,11 +123,11 @@ pub(crate) fn start_over_dialog(
                     "Cerrar el espacio de trabajo anterior en el servidor no se puede deshacer.",
                 ),
             );
-            let pressed = crate::common::dialog_footer(
+            let pressed = DialogFooter::show(
                 ui,
                 vec![
-                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                    Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
                         .variant(Variant::Destructive)
                         .enabled(!busy),
                 ],
@@ -151,9 +143,6 @@ pub(crate) fn start_over_dialog(
                 *open = false;
             }
         });
-    });
-    // Escape closes this question, not the Settings under it.
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if modal.should_close() {
         *open = false;
     }
@@ -163,13 +152,7 @@ pub(crate) fn start_over_dialog(
 /// A card that holds one button, whose label says what a heading would.
 /// Whether it was clicked.
 fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let clicked = section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            primary_button(ui, label, enabled).clicked()
-        })
-        .inner;
+    let clicked = Card::new().show(ui, |ui| primary_button(ui, label, enabled).clicked());
     ui.add_space(SPACE_24);
     clicked
 }
@@ -177,29 +160,17 @@ fn lone_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 /// Compact spinner throttled to ~20 FPS so indeterminate sync states don't
 /// re-render the window behind Settings at full display refresh rate.
 fn throttled_spinner(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
-    let color = Palette::of(ui.ctx()).muted_foreground;
-    paint_spinner_every(ui, rect, color, std::time::Duration::from_millis(50));
+    Spinner::new()
+        .interval(std::time::Duration::from_millis(50))
+        .show(ui);
 }
 
 /// A thin full-width bar filled as far as the current sync burst came.
 fn sync_progress_bar(ui: &mut Ui, fraction: f32, label: &str) {
-    let palette = Palette::of(ui.ctx());
-    let share = fraction.clamp(0.0, 1.0);
-    let (bar, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), SPACE_4), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, label));
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_numeric_value(f64::from(share * 100.0).round());
-        node.set_min_numeric_value(0.0);
-        node.set_max_numeric_value(100.0);
-    });
-    let radius = SPACE_4 / 2.0;
-    ui.painter().rect_filled(bar, radius, palette.border);
-    let filled = egui::Rect::from_min_size(bar.min, vec2(bar.width() * share, bar.height()));
-    if filled.width() > 0.0 {
-        ui.painter().rect_filled(filled, radius, palette.primary);
-    }
+    ProgressBar::new(fraction)
+        .height(SPACE_4)
+        .label(label)
+        .show(ui);
 }
 
 /// Draws the Sync section.
@@ -226,6 +197,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         alert(ui, error);
     }
     if screen.busy {
+        // kit-ok: inline spinner and status message
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             throttled_spinner(ui);
@@ -275,6 +247,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 },
             );
         }
+        // kit-ok: restore notice action button bar
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             if notice.reset_devices
@@ -292,7 +265,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 actions.push(FolderSyncAction::ResetDevices);
             }
             if notice.set_up_again
-                && Btn::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
+                && Button::new(lang.pick("Start over", "Repartir de zéro", "Empezar de nuevo"))
                     .variant(Variant::Destructive)
                     .enabled(!screen.busy)
                     .show(ui)
@@ -315,31 +288,24 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     match screen.phase {
         FolderSyncPhase::Unavailable => {
-            section_card(ui.ctx())
-                .inner_margin(margin(SPACE_16))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(lang.pick(
-                        "Sign in to turn on sync.",
-                        "Connectez-vous pour activer la synchronisation.",
-                        "Inicia sesión para activar la sincronización.",
-                    ));
-                    ui.add_space(SPACE_8);
-                    sign_in = sign_in_button(ui, Variant::Default, lang);
-                });
+            Card::new().item_spacing_y(SPACE_8).show(ui, |ui| {
+                ui.label(lang.pick(
+                    "Sign in to turn on sync.",
+                    "Connectez-vous pour activer la synchronisation.",
+                    "Inicia sesión para activar la sincronización.",
+                ));
+                sign_in = sign_in_button(ui, Variant::Default, lang);
+            });
             ui.add_space(SPACE_24);
         }
         FolderSyncPhase::Unreachable => {
-            section_card(ui.ctx())
-                .inner_margin(margin(SPACE_16))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(lang.pick(
-                        "Can\u{2019}t reach the sync server. Noura keeps trying.",
-                        "Impossible de joindre le serveur de synchronisation. Noura réessaie.",
-                        "No se puede conectar con el servidor de sincronización. Noura sigue intentando.",
-                    ));
-                });
+            Card::new().show(ui, |ui| {
+                ui.label(lang.pick(
+                    "Can\u{2019}t reach the sync server. Noura keeps trying.",
+                    "Impossible de joindre le serveur de synchronisation. Noura réessaie.",
+                    "No se puede conectar con el servidor de sincronización. Noura sigue intentando.",
+                ));
+            });
             ui.add_space(SPACE_24);
         }
         FolderSyncPhase::Off => {
@@ -433,7 +399,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 list_group(ui, &title, |ui| {
                     for (index, conflict) in screen.conflicts.iter().enumerate() {
                         if index > 0 {
-                            crate::common::settings_divider(ui);
+                            kit::separator::hline(ui);
                         }
                         let line = match lang {
                             Lang::En => format!("{} has two versions.", conflict.path),
@@ -442,12 +408,12 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 format!("{} tiene dos versiones.", conflict.path)
                             }
                         };
-                        crate::common::settings_row(ui, |ui| {
+                        ListRow::show(ui, |ui| {
                             ui.label(line);
                         });
                         for branch in &conflict.branches {
-                            crate::common::settings_divider(ui);
-                            crate::common::settings_row(ui, |ui| {
+                            kit::separator::hline(ui);
+                            ListRow::show(ui, |ui| {
                                 if version_row(ui, branch, lang) {
                                     actions.push(FolderSyncAction::Choose {
                                         rid: conflict.rid,
@@ -470,7 +436,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for (index, note) in screen.stopped_notes.iter().enumerate() {
                             if index > 0 {
-                                ui.separator();
+                                kit::separator::divider(ui);
                             }
                             ui.label(if note.outside {
                                 match lang {
@@ -530,7 +496,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for (index, held) in screen.held.iter().enumerate() {
                             if index > 0 {
-                                ui.separator();
+                                kit::separator::divider(ui);
                             }
                             let line = match lang {
                                 Lang::En if held.copy => format!(
@@ -556,6 +522,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 }
                             };
                             ui.label(line);
+                            // kit-ok: wrapped action button bar
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 let copy = [
@@ -624,7 +591,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for (index, root) in screen.held_roots.iter().enumerate() {
                             if index > 0 {
-                                ui.separator();
+                                kit::separator::divider(ui);
                             }
                             let folder = if root.folder.is_empty() {
                                 lang.pick(
@@ -686,9 +653,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for (index, archived) in screen.archived.iter().enumerate() {
                             if index > 0 {
-                                ui.separator();
+                                kit::separator::divider(ui);
                             }
                             ui.label(&archived.path);
+                            // kit-ok: archived version action button bar
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 if btn(
@@ -727,9 +695,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     |ui| {
                         for (index, path) in screen.deleted_away.iter().enumerate() {
                             if index > 0 {
-                                ui.separator();
+                                kit::separator::divider(ui);
                             }
                             ui.label(path);
+                            // kit-ok: deleted-away action button bar
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 if btn(
@@ -771,6 +740,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             ui.label(&line);
                             sync_progress_bar(ui, fraction, &line);
                         } else {
+                            // kit-ok: inline spinner and sync status text
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 throttled_spinner(ui);
@@ -793,6 +763,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if let Some(usage) = usage {
                     ui.label(usage.line_in(lang));
                 }
+                // kit-ok: sync status action button bar
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if paused {
@@ -852,7 +823,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             "Estos chats pueden citar una carpeta restringida. Si sincronizas uno, podrán leerlo personas sin acceso a esa carpeta.",
                         ));
                         for (folder, title) in &screen.chats_here {
-                            ui.separator();
+                            kit::separator::divider(ui);
                             ui.push_id(folder, |ui| {
                                 ui.label(title);
                                 if btn(
@@ -929,100 +900,99 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         actions.push(FolderSyncAction::SetUpAgain);
     }
     if turn_off {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-turn-off"))
+        let modal = Dialog::new(egui::Id::unique("sync-turn-off"))
+            .label(lang.pick(
+                "Turn off sync",
+                "Désactiver la synchronisation",
+                "Desactivar la sincronización",
+            ))
+            .size(DialogSize::Custom(if screen.can_delete_remote && !screen.deleted {
+                520.0
+            } else {
+                380.0
+            }))
+            .keep_escape()
             .show(ui.ctx(), |ui| {
-                let builder = UiBuilder::new()
-                    .accessibility_role(Role::Dialog)
-                    .accessibility_label(lang.pick(
-                        "Turn off sync",
-                        "Désactiver la synchronisation",
-                        "Desactivar la sincronización",
-                    ));
-                ui.bounded_scope(builder, |ui| {
-                    let delete = screen.can_delete_remote && !screen.deleted;
-                    ui.set_width(if delete { 520.0 } else { 380.0 });
-                    crate::common::dialog_title(
-                        ui,
-                        lang.pick(
-                            "Turn off sync?",
-                            "Désactiver la synchronisation ?",
-                            "¿Desactivar la sincronización?",
-                        ),
-                    );
-                    ui.add_space(SPACE_16);
-                    let this_computer = lang.pick(
-                        "This computer only",
-                        "Cet ordinateur uniquement",
-                        "Solo este equipo",
-                    );
-                    let this_computer_help = lang.pick(
-                        "Stops syncing here. The server copy stays.",
-                        "Arrête la synchronisation ici. La copie sur le serveur reste.",
-                        "Detiene la sincronización aquí. La copia del servidor se queda.",
-                    );
-                    let delete_label = lang.pick(
-                        "Delete synced copy",
-                        "Supprimer la copie synchronisée",
-                        "Eliminar copia sincronizada",
-                    );
-                    let delete_help = lang.pick(
-                        "Stops syncing on every device. Your files stay. This can't be undone.",
-                        "Arrête la synchronisation sur tous les appareils. Vos fichiers restent. Cette action est irréversible.",
-                        "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan. No se puede deshacer.",
-                    );
-                    let option = |ui: &mut Ui, label: &str, help: &str, variant: Variant| -> bool {
-                        let width = ui.available_width();
-                        let clicked = Btn::new(label)
-                            .variant(variant)
-                            .width(width)
-                            .centered()
-                            .enabled(!screen.busy)
-                            .show(ui)
-                            .clicked();
-                        description(ui, help);
-                        clicked
-                    };
-                    let mut chosen = None;
-                    if delete {
-                        ui.columns(2, |columns| {
-                            if option(
-                                &mut columns[0],
-                                this_computer,
-                                this_computer_help,
-                                Variant::Outline,
-                            ) {
-                                chosen = Some(FolderSyncAction::TurnOff);
-                            }
-                            if option(
-                                &mut columns[1],
-                                delete_label,
-                                delete_help,
-                                Variant::Destructive,
-                            ) {
-                                chosen = Some(FolderSyncAction::DeleteSyncedCopy);
-                            }
-                        });
-                    } else if option(ui, this_computer, this_computer_help, Variant::Outline) {
-                        chosen = Some(FolderSyncAction::TurnOff);
-                    }
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))],
-                    );
-                    if !was_turn_off {
-                        pressed[0].request_focus();
-                    }
-                    if pressed[0].clicked() {
-                        turn_off = false;
-                    }
-                    if let Some(action) = chosen {
-                        actions.push(action);
-                        turn_off = false;
-                    }
-                });
+                let delete = screen.can_delete_remote && !screen.deleted;
+                dialog_title(
+                    ui,
+                    lang.pick(
+                        "Turn off sync?",
+                        "Désactiver la synchronisation ?",
+                        "¿Desactivar la sincronización?",
+                    ),
+                );
+                ui.add_space(SPACE_16);
+                let this_computer = lang.pick(
+                    "This computer only",
+                    "Cet ordinateur uniquement",
+                    "Solo este equipo",
+                );
+                let this_computer_help = lang.pick(
+                    "Stops syncing here. The server copy stays.",
+                    "Arrête la synchronisation ici. La copie sur le serveur reste.",
+                    "Detiene la sincronización aquí. La copia del servidor se queda.",
+                );
+                let delete_label = lang.pick(
+                    "Delete synced copy",
+                    "Supprimer la copie synchronisée",
+                    "Eliminar copia sincronizada",
+                );
+                let delete_help = lang.pick(
+                    "Stops syncing on every device. Your files stay. This can't be undone.",
+                    "Arrête la synchronisation sur tous les appareils. Vos fichiers restent. Cette action est irréversible.",
+                    "Detiene la sincronización en todos los dispositivos. Tus archivos se conservan. No se puede deshacer.",
+                );
+                let option = |ui: &mut Ui, label: &str, help: &str, variant: Variant| -> bool {
+                    let width = ui.available_width();
+                    let clicked = Button::new(label)
+                        .variant(variant)
+                        .width(width)
+                        .centered()
+                        .enabled(!screen.busy)
+                        .show(ui)
+                        .clicked();
+                    description(ui, help);
+                    clicked
+                };
+                let mut chosen = None;
+                if delete {
+                    ui.columns(2, |columns| {
+                        if option(
+                            &mut columns[0],
+                            this_computer,
+                            this_computer_help,
+                            Variant::Outline,
+                        ) {
+                            chosen = Some(FolderSyncAction::TurnOff);
+                        }
+                        if option(
+                            &mut columns[1],
+                            delete_label,
+                            delete_help,
+                            Variant::Destructive,
+                        ) {
+                            chosen = Some(FolderSyncAction::DeleteSyncedCopy);
+                        }
+                    });
+                } else if option(ui, this_computer, this_computer_help, Variant::Outline) {
+                    chosen = Some(FolderSyncAction::TurnOff);
+                }
+                let pressed = DialogFooter::show(
+                    ui,
+                    vec![Button::new(lang.pick("Cancel", "Annuler", "Cancelar"))],
+                );
+                if !was_turn_off {
+                    pressed[0].request_focus();
+                }
+                if pressed[0].clicked() {
+                    turn_off = false;
+                }
+                if let Some(action) = chosen {
+                    actions.push(action);
+                    turn_off = false;
+                }
             });
-        // Escape closes this question, not the Settings under it.
-        crate::escape::keep(ui.ctx(), modal.response.layer_id);
         if modal.should_close() {
             turn_off = false;
         }

@@ -12,7 +12,11 @@ use egui::{
 };
 
 use crate::{
-    common::{self, Btn, NodeBounds, Variant, mix},
+    common::{self, NodeBounds, mix},
+    kit::{
+        Button, Dialog, DialogFooter, DialogSize, Variant, chevron_row, clicked_outside,
+        dialog_title,
+    },
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_8, SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight,
         card_radius, control_sm_radius, font, prefers_reduced_motion, spacing,
@@ -22,8 +26,6 @@ use crate::{
 const MODAL_ID: &str = "dictation-shortcut-mode-modal";
 const OPEN_FLAG: &str = "dictation-shortcut-mode-open";
 const WAS_OPEN_FLAG: &str = "dictation-shortcut-mode-was-open";
-const MAX_MODAL_WIDTH: f32 = 480.0;
-const MIN_MODAL_WIDTH: f32 = 300.0;
 const VIZ_SIZE: Vec2 = vec2(124.0, 36.0);
 const CYCLE_SECONDS: f32 = 3.6;
 const WAVE_BARS: usize = 7;
@@ -94,7 +96,7 @@ pub(crate) fn row(
 
     let open_id = Id::unique(OPEN_FLAG);
     let was_open_id = Id::unique(WAS_OPEN_FLAG);
-    let trigger = common::setting_chevron_row(ui, label, shown);
+    let trigger = chevron_row(ui, label, shown);
     if trigger.clicked() {
         ui.data_mut(|data| data.insert_temp(open_id, true));
     }
@@ -111,16 +113,12 @@ pub(crate) fn row(
     let mut picked: Option<String> = None;
     let mut done = false;
 
-    let modal = common::dialog(ui.ctx(), Id::unique(MODAL_ID)).show(ui.ctx(), |ui| {
-        let width = MAX_MODAL_WIDTH
-            .min(ui.ctx().content_rect().width() - 48.0)
-            .max(MIN_MODAL_WIDTH);
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(label);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(width);
-            common::dialog_title(ui, label);
+    let modal = Dialog::new(Id::unique(MODAL_ID))
+        .label(label)
+        .size(DialogSize::Lg)
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
+            dialog_title(ui, label);
             ui.add_space(SPACE_16);
 
             let group = UiBuilder::new()
@@ -141,17 +139,14 @@ pub(crate) fn row(
                 }
             });
 
-            let buttons = common::dialog_footer(
+            let buttons = DialogFooter::show(
                 ui,
-                vec![Btn::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)],
+                vec![Button::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)],
             );
             done = buttons[0].clicked();
         });
-    });
 
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
-
-    if done || modal.should_close() || common::clicked_outside(&modal) {
+    if done || modal.should_close() || clicked_outside(&modal) {
         ui.data_mut(|data| {
             data.remove::<bool>(open_id);
             data.remove::<bool>(was_open_id);
@@ -386,6 +381,7 @@ fn viz_state(mode: ModeKind, t: f32, reduced: bool) -> VizState {
 }
 
 /// Paint Noura's keycap + 7-capsule brand waveform cluster inside `rect`.
+// kit-ok: custom shortcut mode animation painter
 fn paint_mode_viz(
     ui: &Ui,
     rect: Rect,

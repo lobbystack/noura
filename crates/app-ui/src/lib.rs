@@ -23,6 +23,7 @@ mod image_decoders;
 mod image_view;
 mod inbox;
 mod keys;
+pub(crate) mod kit;
 mod location;
 mod markdown;
 mod math;

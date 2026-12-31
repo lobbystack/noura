@@ -16,7 +16,7 @@ use app_core::{
     approvals::ApprovalScope,
 };
 use egui::{
-    Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
+    Id, Margin, Rect, RichText, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -25,16 +25,23 @@ use egui::{
 use zeroize::Zeroizing;
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_radius,
-    control_sm_radius, margin_xy,
+    SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_radius, control_sm_radius,
+    margin_xy,
 };
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, badge, section_card},
+    common::NodeBounds,
     icons,
-    plugins::status_badge,
+    kit::{
+        self, Button, Card, Dialog, DialogFooter, DialogSize, Input, ListCard, ListRow, Popover,
+        SearchInput, Size, Variant, badge, clicked_outside, description, dialog_title,
+        dropdown_outlined, menu_item, muted, row_label, segmented, status_badge, switch,
+    },
     presses::Presses,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
+
+pub(crate) use crate::kit::alert;
+pub(crate) use crate::kit::section_title;
 
 /// The height of a provider's row.
 const ROW_HEIGHT: f32 = 48.0;
@@ -185,31 +192,12 @@ enum ModelChange {
     Refresh(String),
 }
 
-/// A part's title, such as Providers, with the space under it.
-pub(crate) fn section_title(ui: &mut Ui, title: &str) {
-    crate::common::settings_heading(ui, title);
-    ui.add_space((SPACE_12 - ui.spacing().item_spacing.y).max(SPACE_0));
-}
-
 /// The space between two parts, such as Providers and Models.
 pub(crate) const SECTION_GAP: f32 = SPACE_24;
 
-/// A divider between two rows of a section's list.
-fn row_line(ui: &mut Ui) {
-    let palette = Palette::of(ui.ctx());
-    let y = ui.cursor().top();
-    ui.painter()
-        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette.border));
-}
-
 /// A search field the width of the section.
 fn search_field(ui: &mut Ui, text: &mut String, label: &str) {
-    ui.add(
-        TextEdit::singleline(text)
-            .hint_text(label)
-            .desired_width(f32::INFINITY),
-    )
-    .accessible_name(label);
+    SearchInput::new(text, label).show(ui);
 }
 
 /// A row you open and close: its name, a badge at its end and a caret.
@@ -308,7 +296,7 @@ fn row(
     }
     let more = more.then(|| {
         let mut more_ui = ui.new_child(UiBuilder::new().max_rect(more_rect));
-        Btn::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
+        Button::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(&mut more_ui)
@@ -331,15 +319,17 @@ fn key_field(
 ) -> bool {
     let mut save = false;
     let api_key_label = lang.pick("API key", "Clé API", "Clave de API");
-    Frame::new()
-        .inner_margin(Margin {
+    ListRow::inset(
+        ui,
+        Margin {
             left: 8,
             right: 8,
             top: 0,
             bottom: 16,
-        })
-        .show(ui, |ui| {
+        },
+        |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_8;
+            // kit-ok: key icon inline with API key label
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let palette = Palette::of(ui.ctx());
@@ -352,8 +342,9 @@ fn key_field(
                     palette.muted_foreground,
                     false,
                 );
-                crate::common::field_label(ui, api_key_label);
+                row_label(ui, api_key_label);
             });
+            // kit-ok: API key input paired with Save key button
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let label = if checking {
@@ -361,18 +352,16 @@ fn key_field(
                 } else {
                     lang.pick("Save key", "Enregistrer la clé", "Guardar clave")
                 };
-                let button = Btn::new(label)
+                let button = Button::new(label)
                     .variant(Variant::Default)
                     .enabled(!checking && !key.trim().is_empty());
-                let field = ui
-                    .add_enabled(
-                        !checking,
-                        TextEdit::singleline(&mut **key)
-                            .password(true)
-                            .hint_text(hint)
-                            .desired_width(button.room_before(ui)),
-                    )
-                    .accessible_name(api_key_label);
+                let field = Input::new(key)
+                    .password(true)
+                    .hint(hint)
+                    .width(button.room_before(ui))
+                    .enabled(!checking)
+                    .accessible_name(api_key_label)
+                    .show(ui);
                 save |= field.lost_focus()
                     && ui.input(|input| input.key_pressed(egui::Key::Enter))
                     && !key.trim().is_empty();
@@ -383,7 +372,7 @@ fn key_field(
             }
             if let Some((remove, again)) = saved {
                 if again.is_some() {
-                    crate::common::muted(
+                    muted(
                         ui,
                         lang.pick(
                             "Noura saved the key but couldn't check it.",
@@ -392,9 +381,10 @@ fn key_field(
                         ),
                     );
                 }
+                // kit-ok: saved key action button bar
                 ui.horizontal(|ui| {
                     if let Some(again) = again {
-                        *again = Btn::new(lang.pick(
+                        *again = Button::new(lang.pick(
                             "Check again",
                             "Vérifier de nouveau",
                             "Comprobar de nuevo",
@@ -404,14 +394,16 @@ fn key_field(
                         .show(ui)
                         .clicked();
                     }
-                    *remove = Btn::new(lang.pick("Remove key", "Supprimer la clé", "Quitar clave"))
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .show(ui)
-                        .clicked();
+                    *remove =
+                        Button::new(lang.pick("Remove key", "Supprimer la clé", "Quitar clave"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked();
                 });
             }
-        });
+        },
+    );
     save
 }
 
@@ -518,22 +510,18 @@ fn providers(
             .iter()
             .any(|row| row.name.to_lowercase().contains(&query));
     let only_custom = shown.is_empty() && custom_found;
-    section_card(ui.ctx()).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = SPACE_0;
+    ListCard::show(ui, |ui| {
         if shown.is_empty() && !custom_found {
-            Frame::new()
-                .inner_margin(margin_xy(SPACE_8, SPACE_16))
-                .show(ui, |ui| {
-                    crate::common::muted(
-                        ui,
-                        lang.pick("No providers", "Aucun fournisseur", "Sin proveedores"),
-                    )
-                });
+            ListRow::inset(ui, margin_xy(SPACE_8, SPACE_16), |ui| {
+                muted(
+                    ui,
+                    lang.pick("No providers", "Aucun fournisseur", "Sin proveedores"),
+                )
+            });
         }
         for (index, choice) in shown.into_iter().enumerate() {
             if index > 0 {
-                row_line(ui);
+                kit::separator::hline(ui);
             }
             let row = OpenRow::Provider(choice.id.to_owned());
             let open = view.open.as_ref() == Some(&row);
@@ -610,7 +598,7 @@ fn providers(
         }
         // Local or custom, last: providers that need an address.
         if !only_custom {
-            row_line(ui);
+            kit::separator::hline(ui);
         }
         let open = view.open == Some(OpenRow::Custom);
         let builder = UiBuilder::new()
@@ -628,10 +616,11 @@ fn providers(
             }
             if open {
                 for row in &custom_rows {
+                    // kit-ok: custom provider summary paired with inline badge and Remove button
                     ui.horizontal(|ui| {
                         ui.add_space(SPACE_8);
                         ui.label(RichText::new(&row.name).size(BODY_SIZE));
-                        crate::common::muted(ui, &row.model);
+                        muted(ui, &row.model);
                         if row.key_state == Some(AiKeyState::Refused) {
                             status_badge(ui, key_refused(lang), false);
                         }
@@ -642,7 +631,7 @@ fn providers(
                                 Lang::Fr => format!("Supprimer {name}"),
                                 Lang::Es => format!("Quitar {name}"),
                             };
-                            let response = Btn::new(lang.pick("Remove", "Supprimer", "Quitar"))
+                            let response = Button::new(lang.pick("Remove", "Supprimer", "Quitar"))
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 .show(ui);
@@ -726,21 +715,23 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
         .accessibility_role(Role::Group)
         .accessibility_label(lang.pick("ChatGPT plan", "Forfait ChatGPT", "Plan de ChatGPT"));
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .inner_margin(Margin {
+        ListRow::inset(
+            ui,
+            Margin {
                 left: 8,
                 right: 8,
                 top: 0,
                 bottom: 16,
-            })
-            .show(ui, |ui| {
+            },
+            |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_8;
                 if let Some(problem) = &status.problem {
                     alert(ui, problem);
                 }
                 if status.signed_in {
+                    // kit-ok: inline ChatGPT status and email
                     ui.horizontal(|ui| {
-                        crate::common::field_label(
+                        row_label(
                             ui,
                             lang.pick(
                                 "Using ChatGPT plan",
@@ -749,11 +740,12 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                             ),
                         );
                         if let Some(email) = &status.email {
-                            crate::common::muted(ui, email);
+                            muted(ui, email);
                         }
                     });
+                    // kit-ok: ChatGPT plan action button bar
                     ui.horizontal(|ui| {
-                        if Btn::new(lang.pick(
+                        if Button::new(lang.pick(
                             "Manage usage",
                             "Gérer l'utilisation",
                             "Administrar uso",
@@ -765,7 +757,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         {
                             app.open_chatgpt_usage();
                         }
-                        if Btn::new(lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"))
+                        if Button::new(lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"))
                             .variant(Variant::Ghost)
                             .size(Size::Sm)
                             .show(ui)
@@ -775,8 +767,9 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         }
                     });
                 } else if status.waiting {
+                    // kit-ok: ChatGPT sign-in waiting status with Cancel button
                     ui.horizontal(|ui| {
-                        crate::common::muted(
+                        muted(
                             ui,
                             lang.pick(
                                 "Finish in your browser.",
@@ -784,7 +777,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                                 "Termina en tu navegador.",
                             ),
                         );
-                        if Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                        if Button::new(lang.pick("Cancel", "Annuler", "Cancelar"))
                             .variant(Variant::Ghost)
                             .size(Size::Sm)
                             .show(ui)
@@ -794,7 +787,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         }
                     });
                 } else {
-                    if Btn::new(lang.pick(
+                    if Button::new(lang.pick(
                         "Sign in with ChatGPT",
                         "Se connecter avec ChatGPT",
                         "Iniciar sesión con ChatGPT",
@@ -807,7 +800,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                     }
                     // OpenAI shares only Plus and Pro plans, so say so
                     // before its consent page turns a free account away.
-                    crate::common::muted(
+                    muted(
                         ui,
                         lang.pick(
                             app_core::CHATGPT_PLANS_NEEDED,
@@ -816,7 +809,8 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         ),
                     );
                 }
-            });
+            },
+        );
     });
 }
 
@@ -831,41 +825,36 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
     );
     let mut manage = false;
     let mut done = false;
-    let modal =
-        crate::common::dialog(ui.ctx(), Id::unique("chatgpt-plan-notice")).show(ui.ctx(), |ui| {
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label(title);
-            ui.bounded_scope(builder, |ui| {
-                ui.set_width(400.0);
-                crate::common::dialog_title(ui, title);
-                ui.add_space(SPACE_4);
-                ui.label(lang.pick(
-                    "Requests to ChatGPT in Noura count toward your plan.",
-                    "Les requêtes vers ChatGPT dans Noura sont décomptées de votre forfait.",
-                    "Las solicitudes a ChatGPT en Noura cuentan para tu plan.",
-                ));
-                let pressed = crate::common::dialog_footer(
-                    ui,
-                    vec![
-                        Btn::new(lang.pick(
-                            "Manage usage",
-                            "Gérer l'utilisation",
-                            "Administrar uso",
-                        )),
-                        Btn::new(lang.pick("Got it", "Compris", "Entendido"))
-                            .variant(Variant::Default),
-                    ],
-                );
-                manage = pressed[0].clicked();
-                done = pressed[1].clicked();
-            });
+    let modal = Dialog::new(Id::unique("chatgpt-plan-notice"))
+        .label(title)
+        .size(DialogSize::Custom(400.0))
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
+            dialog_title(ui, title);
+            ui.add_space(SPACE_4);
+            ui.label(lang.pick(
+                "Requests to ChatGPT in Noura count toward your plan.",
+                "Les requêtes vers ChatGPT dans Noura sont décomptées de votre forfait.",
+                "Las solicitudes a ChatGPT en Noura cuentan para tu plan.",
+            ));
+            let pressed = DialogFooter::show(
+                ui,
+                vec![
+                    Button::new(lang.pick(
+                        "Manage usage",
+                        "Gérer l'utilisation",
+                        "Administrar uso",
+                    )),
+                    Button::new(lang.pick("Got it", "Compris", "Entendido"))
+                        .variant(Variant::Default),
+                ],
+            );
+            manage = pressed[0].clicked();
+            done = pressed[1].clicked();
         });
     if manage {
         app.open_chatgpt_usage();
     }
-    // Escape closes this notice, not the Settings under it.
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if done || manage || modal.should_close() {
         app.dismiss_chatgpt_notice();
     }
@@ -923,9 +912,7 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
     let mut change = None;
     let mut toggled = None;
     let mut shown_any = false;
-    section_card(ui.ctx()).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = SPACE_0;
+    ListCard::show(ui, |ui| {
         for row in rows {
             let listed = listed(&mut view.models, app, row);
             let matching: Vec<&AiProviderModel> = listed
@@ -939,7 +926,7 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
                 continue;
             }
             if shown_any {
-                row_line(ui);
+                kit::separator::hline(ui);
             }
             shown_any = true;
             let open = searching || view.models_open.contains(&row.id);
@@ -977,11 +964,9 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
             });
         }
         if !shown_any {
-            Frame::new()
-                .inner_margin(margin_xy(SPACE_8, SPACE_16))
-                .show(ui, |ui| {
-                    crate::common::muted(ui, lang.pick("No models", "Aucun modèle", "Sin modelos"))
-                });
+            ListRow::inset(ui, margin_xy(SPACE_8, SPACE_16), |ui| {
+                muted(ui, lang.pick("No models", "Aucun modèle", "Sin modelos"))
+            });
         }
     });
     if let Some(id) = toggled
@@ -1018,22 +1003,19 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
 /// The menu More opens on a provider's row in Models: Turn all on, Turn all
 /// off, and for local servers with a live model list, Refresh models.
 fn more_menu(
-    ui: &mut Ui,
+    _ui: &mut Ui,
     more: &egui::Response,
     change: &mut Option<ModelChange>,
     provider: String,
     can_refresh: bool,
     lang: Lang,
 ) {
-    egui::Popup::menu(more)
-        .frame(crate::common::menu_frame(ui.ctx()))
+    Popover::menu(more)
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(SPACE_4)
+        .width(168.0)
         .show(|ui| {
-            ui.set_width(160.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
             if can_refresh
-                && crate::common::menu_item(
+                && menu_item(
                     ui,
                     None,
                     lang.pick(
@@ -1060,7 +1042,7 @@ fn more_menu(
                     false,
                 ),
             ] {
-                if crate::common::menu_item(ui, None, text, None, false, true).clicked() {
+                if menu_item(ui, None, text, None, false, true).clicked() {
                     *change = Some(ModelChange::All {
                         provider: provider.clone(),
                         on,
@@ -1134,7 +1116,7 @@ fn model_rows(ui: &mut Ui, models: &[&AiProviderModel], lang: Lang) -> Option<(S
         );
         let mut switch_ui = row_ui.new_child(UiBuilder::new().max_rect(switch_rect));
         let mut on = model.enabled;
-        let response = crate::common::switch(&mut switch_ui, &mut on, &model.name, !model.default);
+        let response = switch(&mut switch_ui, &mut on, &model.name, !model.default);
         if response.changed() {
             switched = Some((model.id.clone(), on));
         }
@@ -1161,21 +1143,22 @@ fn custom_form(
             "Agregar un proveedor local o personalizado",
         ));
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .inner_margin(Margin {
+        ListRow::inset(
+            ui,
+            Margin {
                 left: 8,
                 right: 8,
                 top: 8,
                 bottom: 16,
-            })
-            .show(ui, |ui| {
+            },
+            |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_8;
                 let mut server = form.server;
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
                     .accessibility_label(lang.pick("Server", "Serveur", "Servidor"));
                 ui.bounded_scope(builder, |ui| {
-                    crate::common::segmented(
+                    segmented(
                         ui,
                         &[
                             (CustomServer::Ollama, "Ollama"),
@@ -1213,21 +1196,19 @@ fn custom_form(
                 }
 
                 let address_label = lang.pick("Address", "Adresse", "Dirección");
-                crate::common::field_label(ui, address_label);
+                row_label(ui, address_label);
                 let hint = match form.server {
                     CustomServer::Ollama => "",
                     CustomServer::LmStudio => LM_STUDIO_DISPLAY_DEFAULT,
                     CustomServer::OpenAiCompatible => "https://",
                 };
-                let address_response = ui
-                    .add(
-                        TextEdit::singleline(&mut form.address)
-                            .hint_text(hint)
-                            .desired_width(f32::INFINITY),
-                    )
-                    .accessible_name(address_label);
+                let address_response = Input::new(&mut form.address)
+                    .hint(hint)
+                    .fill_width()
+                    .accessible_name(address_label)
+                    .show(ui);
                 if form.server == CustomServer::Ollama {
-                    crate::common::description(
+                    description(
                         ui,
                         lang.pick(
                             "Uses http://localhost:11434/v1/ when empty.",
@@ -1255,10 +1236,11 @@ fn custom_form(
                         lm_state.as_ref().map(|state| &state.status),
                         Some(LmStudioModelsStatus::Loading)
                     );
+                    // kit-ok: Model label paired with Refresh button
                     ui.horizontal(|ui| {
-                        crate::common::field_label(ui, model_label);
+                        row_label(ui, model_label);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if Btn::new(lang.pick("Refresh", "Actualiser", "Actualizar"))
+                            if Button::new(lang.pick("Refresh", "Actualiser", "Actualizar"))
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 .enabled(!loading)
@@ -1276,22 +1258,17 @@ fn custom_form(
                             {
                                 form.model = models[0].clone();
                             }
-                            let trigger =
-                                crate::common::dropdown_outlined(ui, &form.model, model_label);
+                            let trigger = dropdown_outlined(ui, &form.model, model_label);
                             let menu_width = trigger.rect.width().max(220.0);
-                            egui::Popup::menu(&trigger)
-                                .frame(crate::common::menu_frame(ui.ctx()))
+                            Popover::menu(&trigger)
                                 .align(egui::RectAlign::BOTTOM_START)
-                                .gap(SPACE_4)
                                 .width(menu_width)
                                 .show(|ui| {
-                                    ui.set_width((menu_width - SPACE_8).max(160.0));
-                                    ui.spacing_mut().item_spacing.y = SPACE_0;
                                     egui::ScrollArea::vertical()
                                         .max_height(240.0)
                                         .show(ui, |ui| {
                                             for model in models {
-                                                if crate::common::menu_item(
+                                                if menu_item(
                                                     ui,
                                                     None,
                                                     model,
@@ -1309,13 +1286,13 @@ fn custom_form(
                                 });
                         }
                         status => {
-                            ui.add(
-                                TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY),
-                            )
-                            .accessible_name(model_label);
+                            Input::new(&mut form.model)
+                                .fill_width()
+                                .accessible_name(model_label)
+                                .show(ui);
                             match status {
                                 Some(LmStudioModelsStatus::Loading) => {
-                                    crate::common::muted(
+                                    muted(
                                         ui,
                                         lang.pick(
                                             "Loading models\u{2026}",
@@ -1325,7 +1302,7 @@ fn custom_form(
                                     );
                                 }
                                 Some(LmStudioModelsStatus::Loaded(_)) => {
-                                    crate::common::muted(
+                                    muted(
                                         ui,
                                         lang.pick(
                                             "No models loaded in LM Studio.",
@@ -1335,16 +1312,18 @@ fn custom_form(
                                     );
                                 }
                                 Some(LmStudioModelsStatus::Failed(reason)) => {
-                                    crate::common::muted(ui, &lang.message(reason));
+                                    muted(ui, &lang.message(reason));
                                 }
                                 None => {}
                             }
                         }
                     }
                 } else {
-                    crate::common::field_label(ui, model_label);
-                    ui.add(TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY))
-                        .accessible_name(model_label);
+                    row_label(ui, model_label);
+                    Input::new(&mut form.model)
+                        .fill_width()
+                        .accessible_name(model_label)
+                        .show(ui);
                 }
 
                 if matches!(
@@ -1352,20 +1331,18 @@ fn custom_form(
                     CustomServer::LmStudio | CustomServer::OpenAiCompatible
                 ) {
                     let api_key_label = lang.pick("API key", "Clé API", "Clave de API");
-                    crate::common::field_label(ui, api_key_label);
+                    row_label(ui, api_key_label);
                     let key_hint = if form.server == CustomServer::LmStudio {
                         lang.pick("Optional", "Facultatif", "Opcional")
                     } else {
                         "sk-..."
                     };
-                    let key_response = ui
-                        .add(
-                            TextEdit::singleline(&mut *form.key)
-                                .password(true)
-                                .hint_text(key_hint)
-                                .desired_width(f32::INFINITY),
-                        )
-                        .accessible_name(api_key_label);
+                    let key_response = Input::new(&mut form.key)
+                        .password(true)
+                        .hint(key_hint)
+                        .fill_width()
+                        .accessible_name(api_key_label)
+                        .show(ui);
                     if form.server == CustomServer::LmStudio && key_response.lost_focus() {
                         let current_pair = (form.address.clone(), (*form.key).clone());
                         if form.probed.as_ref() != Some(&current_pair) {
@@ -1387,7 +1364,7 @@ fn custom_form(
                 let ready = !form.model.trim().is_empty()
                     && (form.server != CustomServer::OpenAiCompatible
                         || !form.address.trim().is_empty());
-                if Btn::new(lang.pick(
+                if Button::new(lang.pick(
                     "Save provider",
                     "Enregistrer le fournisseur",
                     "Guardar proveedor",
@@ -1438,13 +1415,10 @@ fn custom_form(
                         Err(error) => *problem = Some(error.message),
                     }
                 }
-            });
+            },
+        );
     });
     saved
-}
-
-pub(crate) fn alert(ui: &mut Ui, message: &str) {
-    crate::settings::alert_box(ui, message);
 }
 
 /// What the approval sheet remembers between frames.
@@ -1500,11 +1474,11 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
     view.asking = Some(asking);
     let title = lang.action(&prompt.heading).into_owned();
     let mut answer = None;
-    let modal = crate::common::dialog(ui.ctx(), Id::unique("ai-tool")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::AlertDialog)
-            .accessibility_label(&title);
-        ui.bounded_scope(builder, |ui| {
+    let modal = Dialog::new(Id::unique("ai-tool"))
+        .role(Role::AlertDialog)
+        .label(&title)
+        .size(DialogSize::Default)
+        .show(ui.ctx(), |ui| {
             let inset = crate::theme::spacing(ui.ctx()).inset_page;
             ui.set_width(SHEET_WIDTH - inset * 2.0);
             // Each question has its own buttons and its own menu.
@@ -1512,8 +1486,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
                 answer = sheet(ui, &prompt, opened, lang);
             });
         });
-    });
-    if answer.is_none() && crate::common::clicked_outside(&modal) {
+    if answer.is_none() && clicked_outside(&modal) {
         answer = Some(None);
     }
     // The sheet covers the window, so only its question can change.
@@ -1546,22 +1519,21 @@ fn sheet(
             .id_salt("ai-tool-input")
             .max_height(TOOL_INPUT_HEIGHT)
             .show(ui, |ui| {
-                Frame::new()
-                    .inner_margin(margin_xy(SPACE_4, SPACE_4))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = roles.gap_stack;
-                        for detail in &prompt.details {
-                            sheet_detail(ui, detail, lang);
-                        }
-                    });
+                ListRow::inset(ui, margin_xy(SPACE_4, SPACE_4), |ui| {
+                    ui.spacing_mut().item_spacing.y = roles.gap_stack;
+                    for detail in &prompt.details {
+                        sheet_detail(ui, detail, lang);
+                    }
+                });
             });
     }
     ui.add_space((SPACE_24 - ui.spacing().item_spacing.y).max(SPACE_0));
     let choices = allow_choices(prompt, lang);
     let mut answer = None;
+    // kit-ok: approval sheet Deny + split Allow footer bar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = roles.gap_inline;
-        let deny = Btn::new(lang.pick("Deny", "Refuser", "Denegar"));
+        let deny = Button::new(lang.pick("Deny", "Refuser", "Denegar"));
         let widths = deny.measure(ui) + split_width(ui, !choices.is_empty(), lang);
         ui.add_space((ui.available_width() - widths - roles.gap_inline * 2.0).max(SPACE_0));
         let denied = deny.show(ui);
@@ -1742,19 +1714,16 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             let shown = Id::unique(("ai-tool-command", line));
             let folded = folded_command(line)
                 .filter(|_| !ui.data(|data| data.get_temp(shown).unwrap_or(false)));
-            Frame::new()
-                .fill(palette.muted)
-                .stroke(Stroke::new(HAIRLINE, palette.border))
-                .corner_radius(control_radius())
-                .inner_margin(crate::theme::margin(SPACE_8))
+            Card::new()
+                .variant(kit::CardVariant::Muted)
+                .padding(kit::CardPadding::Compact)
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     let text = folded.as_deref().unwrap_or(line);
                     ui.add(egui::Label::new(RichText::new(text).monospace()).wrap())
                         .accessible_name(text);
                 });
             if folded.is_some()
-                && Btn::new(lang.pick(
+                && Button::new(lang.pick(
                     "Show the whole command",
                     "Afficher toute la commande",
                     "Mostrar todo el comando",
@@ -1767,13 +1736,10 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             }
         }
         app_core::AiToolDetail::MarkedCommand { line, marks } => {
-            Frame::new()
-                .fill(palette.muted)
-                .stroke(Stroke::new(HAIRLINE, palette.border))
-                .corner_radius(control_radius())
-                .inner_margin(crate::theme::margin(SPACE_8))
+            Card::new()
+                .variant(kit::CardVariant::Muted)
+                .padding(kit::CardPadding::Compact)
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
                     let monospace = egui::FontId::monospace(font.size);
                     ui.add(
@@ -1978,7 +1944,7 @@ fn allow_choices(prompt: &app_core::AiToolPrompt, lang: Lang) -> Vec<(ApprovalSc
 /// How wide Allow draws: its text, and the part that opens its menu when
 /// `menu` says it has one.
 fn split_width(ui: &Ui, menu: bool, lang: Lang) -> f32 {
-    Btn::new(lang.pick("Allow", "Autoriser", "Permitir")).measure(ui)
+    Button::new(lang.pick("Allow", "Autoriser", "Permitir")).measure(ui)
         + if menu {
             crate::theme::CONTROL_HEIGHT
         } else {
@@ -1994,7 +1960,7 @@ fn allow_button(
     lang: Lang,
 ) -> Option<ApprovalScope> {
     let allow_label = lang.pick("Allow", "Autoriser", "Permitir");
-    let main = Btn::new(allow_label).variant(Variant::Default);
+    let main = Button::new(allow_label).variant(Variant::Default);
     if choices.is_empty() {
         return main.show(ui).clicked().then_some(ApprovalScope::Once);
     }
@@ -2018,7 +1984,7 @@ fn allow_button(
             ),
         )
     });
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
+    let open = Popover::is_trigger_open(&more);
     ui.ctx().accesskit_node_builder(more.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
         node.set_expanded(open);
@@ -2097,16 +2063,12 @@ fn allow_button(
                 .x
         })
         .fold(SPACE_0, f32::max);
-    egui::Popup::menu(&more)
-        .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .frame(crate::common::menu_frame(ui.ctx()))
+    Popover::menu(&more)
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(SPACE_4)
+        .width(widest + roles.inset_row * 2.0 + SPACE_24)
         .show(|ui| {
-            ui.set_width(widest + roles.inset_row * 2.0 + SPACE_24);
-            ui.spacing_mut().item_spacing.y = SPACE_0;
             for (scope, words) in choices {
-                if crate::common::menu_item(ui, None, words, None, false, true).clicked() {
+                if menu_item(ui, None, words, None, false, true).clicked() {
                     allowed = Some(*scope);
                     ui.close();
                 }

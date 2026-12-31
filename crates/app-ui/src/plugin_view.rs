@@ -31,7 +31,6 @@ mod popover;
 mod rows;
 mod text_links;
 
-pub(crate) use form::checkbox;
 pub(crate) use grouped_picker::line;
 pub(crate) use panel::area as panel_area;
 pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};

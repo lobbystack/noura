@@ -4,10 +4,9 @@
 use app_core::App;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::SPACE_4;
 use crate::{
-    ai::alert,
-    common::{self, NodeBounds, field_label, switch},
+    common::NodeBounds,
+    kit::{ListCard, ListRow, alert, switch_row},
 };
 
 /// What the Web search section remembers between frames.
@@ -31,20 +30,9 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
         .accessibility_role(Role::Group)
         .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
-        common::settings_list_card(ui, |ui| {
-            common::settings_row(ui, |ui| {
-                let width =
-                    (ui.available_width() - common::SWITCH.x - crate::theme::SPACE_16).max(0.0);
-                common::row_text(ui, width, |ui| {
-                    ui.spacing_mut().item_spacing.y = SPACE_4;
-                    field_label(ui, label);
-                    if let Some(problem) = &view.problem {
-                        alert(ui, problem);
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    flipped = switch(ui, &mut on, label, true).changed();
-                });
+        ListCard::show(ui, |ui| {
+            ListRow::show(ui, |ui| {
+                flipped = switch_row(ui, label, None, &mut on, true, view.problem.as_deref());
             });
         });
     });

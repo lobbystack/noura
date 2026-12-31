@@ -8,25 +8,28 @@ use app_core::{
     section_title_in, settings_section,
 };
 use egui::{
-    CornerRadius, Frame, Id, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    UiBuilder, accesskit::Role, pos2, vec2,
+    CornerRadius, Id, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder,
+    accesskit::Role, pos2, vec2,
 };
 
 use crate::theme::{
-    HAIRLINE, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin,
-    margin_xy, modal_frame, modal_radius,
+    HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy,
+    modal_radius,
 };
 use crate::{
-    common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
+    common::{self, NodeBounds},
     dialogs::Dialogs,
     icons::{self, Icon},
+    kit::{
+        self, Alert, AlertTone, Button, Dialog, DialogSize, EmptyState, ListCard, ListRow, Popover,
+        SearchInput, Size, Variant, clicked_outside, dropdown_open, dropdown_width, link_item,
+        menu_item, menu_separator, row_label, section_heading, setting_select, switch_icon_row,
+        switch_row,
+    },
     plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
-/// The sheet's largest size; it keeps 24 px from each window edge.
-const MAX_WIDTH: f32 = 1040.0;
-const MAX_HEIGHT: f32 = 740.0;
 /// The width of the section list, and in a sheet narrower than [`ROOMY`],
 /// where the section needs the room more.
 const NAV_WIDTH: f32 = 240.0;
@@ -141,19 +144,13 @@ pub(crate) fn show(
     }
     let palette = Palette::of(ui.ctx());
     let mut close = false;
-    let width = MAX_WIDTH
-        .min(ui.ctx().content_rect().width() - 48.0)
-        .max(320.0);
-    let height = crate::toasts::height_for_dialog(ui.ctx(), width);
-    let size = vec2(width, MAX_HEIGHT.min(height - 48.0).max(240.0));
+    let size = DialogSize::sheet_size(ui.ctx());
     let lang = app.lang();
-    let frame = modal_frame(ui.ctx());
     let id = Id::unique("settings");
-    let modal = BoundedModal::new(id, frame, common::BACKDROP).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(lang.pick("Settings", "Réglages", "Ajustes"));
-        ui.bounded_scope(builder, |ui| {
+    let modal = Dialog::new(id)
+        .label(lang.pick("Settings", "Réglages", "Ajustes"))
+        .size(DialogSize::Sheet)
+        .show(ui.ctx(), |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let nav_width = if rect.width() < ROOMY {
                 NAV_NARROW
@@ -204,17 +201,19 @@ pub(crate) fn show(
                     let side = ((ui.available_width() - width) / 2.0).clamp(edge, i8::MAX as f32);
                     // The section's title shares the baseline of the
                     // sheet's own title across the sidebar.
-                    Frame::new()
-                        .inner_margin(Margin {
+                    ListRow::inset(
+                        ui,
+                        Margin {
                             left: side as i8,
                             right: side as i8,
                             top: 24,
                             bottom: 40,
-                        })
-                        .show(ui, |ui| {
+                        },
+                        |ui| {
                             ui.set_width(width);
                             content(ui, app, pass, &settings, view, dialogs, spelling);
-                        });
+                        },
+                    );
                 });
             let hidden = scrolled.content_size.y - scrolled.inner_rect.height();
             let above = scrolled.state.clamped_offset().y;
@@ -225,14 +224,13 @@ pub(crate) fn show(
                 vec2(28.0, 28.0),
             );
             let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
-            close = Btn::icon_only(icons::CLOSE, lang.pick("Close", "Fermer", "Cerrar"))
+            close = Button::icon_only(icons::CLOSE, lang.pick("Close", "Fermer", "Cerrar"))
                 .variant(Variant::Ghost)
                 .size(Size::Sm)
                 .show(&mut close_ui)
                 .clicked();
         });
-    });
-    if close || crate::common::clicked_outside(&modal) {
+    if close || clicked_outside(&modal) {
         crate::shortcut_mode_modal::clear_state(ui.ctx());
         app.close_settings();
     }
@@ -246,6 +244,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     let width = ui.available_width();
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add_space(SPACE_4);
+    // kit-ok: sidebar title inset
     ui.horizontal(|ui| {
         ui.set_height(24.0);
         ui.add_space(SPACE_8);
@@ -269,13 +268,10 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
         "Rechercher\u{2026}",
         "Buscar ajustes\u{2026}",
     );
-    let search = ui
-        .add(
-            TextEdit::singleline(&mut query)
-                .hint_text(search_hint)
-                .desired_width(width),
-        )
-        .accessible_name(search_label);
+    let search = SearchInput::new(&mut query, search_hint)
+        .accessible_name(search_label)
+        .width(width)
+        .show(ui);
     if search.changed() {
         app.set_settings_query(&query);
     }
@@ -293,7 +289,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
         .auto_shrink(false)
         .show(ui, |ui| {
             // Inset keeps 3 px focus halos inside the scroll clip rect.
-            Frame::new().inner_margin(margin(SPACE_4)).show(ui, |ui| {
+            ListRow::inset(ui, margin(SPACE_4), |ui| {
                 let width = ui.available_width();
                 ui.bounded_scope(builder, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -301,6 +297,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                     if groups.is_empty() {
                         let builder = UiBuilder::new().accessibility_role(Role::Status);
                         ui.bounded_scope(builder, |ui| {
+                            // kit-ok: sidebar empty search label inset
                             ui.horizontal(|ui| {
                                 ui.add_space(SPACE_8);
                                 ui.label(
@@ -324,6 +321,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                             .accessibility_role(Role::Group)
                             .accessibility_label(group_title);
                         ui.bounded_scope(builder, |ui| {
+                            // kit-ok: sidebar group heading inset
                             ui.horizontal(|ui| {
                                 ui.set_height(16.0);
                                 ui.add_space(SPACE_8);
@@ -341,7 +339,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                                 let selected = section.id == settings.section;
                                 let section_title =
                                     section_title_in(&section.id, lang).unwrap_or(&section.title);
-                                let mut btn = Btn::new(section_title)
+                                let mut btn = Button::new(section_title)
                                     .icon(section_icon(&section.id))
                                     .variant(Variant::Ghost)
                                     .size(Size::Sm)
@@ -370,55 +368,16 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     }
 }
 
-/// A titled group of Settings controls inside a `10px` elevated `section_card`
-/// with `16px` inner padding, preserving `Role::Group` and the section title.
-pub(crate) fn card_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label(title);
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_12;
-        common::settings_heading(ui, title);
-        common::section_card(ui.ctx())
-            .inner_margin(margin(SPACE_16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_12;
-                add(ui);
-            });
-    });
-    ui.add_space(SPACE_24);
-}
-
-/// A titled group of stacked Settings rows inside a flush `section_card`,
+/// A titled group of stacked Settings rows inside a flush card,
 /// preserving `Role::Group` and the section title.
 pub(crate) fn card_list_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label(title);
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_12;
-        common::settings_heading(ui, title);
-        common::settings_list_card(ui, add);
-    });
-    ui.add_space(SPACE_24);
+    ListCard::group(ui, title, add);
 }
 
 /// An inline error banner with destructive tint and `control_sm_radius()`,
 /// announcing `text` as an alert.
 pub(crate) fn alert_box(ui: &mut Ui, text: &str) {
-    let text = common::message(ui.ctx(), text);
-    let text = text.as_ref();
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        common::status_callout(ui.ctx(), true).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());
-        });
-    });
+    kit::alert(ui, text);
 }
 
 /// The chosen section's title, its description, its notice and its
@@ -450,12 +409,7 @@ fn content(
             .is_some_and(|id| app.plugins().iter().any(|row| row.id == id));
     ui.spacing_mut().item_spacing.y = SPACE_8;
     if !plugin_details_shown {
-        ui.label(crate::theme::text(
-            ui.ctx(),
-            title,
-            crate::theme::LARGE_TITLE_SIZE,
-            Weight::Semibold,
-        ));
+        kit::ScreenTitle(&title).show(ui);
         ui.add_space(SPACE_24);
     }
     notice(ui, settings);
@@ -491,7 +445,7 @@ fn content(
         settings_section::ABOUT => about(ui, app),
         settings_section::AI_TOOLS => ai_tools(ui, app),
         id if app.is_plugin_settings(id) => {
-            common::settings_list_card(ui, |ui| {
+            ListCard::show(ui, |ui| {
                 crate::plugin_view::show_settings(ui, app, pass, id);
             });
         }
@@ -505,27 +459,15 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     let Some(notice) = &settings.notice else {
         return;
     };
-    let palette = Palette::of(ui.ctx());
-    let (role, color) = match notice.kind {
-        NoticeKind::Problem => (Role::Alert, palette.destructive),
-        NoticeKind::Done | NoticeKind::Waiting => (Role::Status, palette.foreground),
+    let tone = match notice.kind {
+        NoticeKind::Problem => AlertTone::Destructive,
+        NoticeKind::Done | NoticeKind::Waiting => AlertTone::Info,
     };
-    let builder = UiBuilder::new().accessibility_role(role);
-    let frame = common::status_callout(ui.ctx(), matches!(notice.kind, NoticeKind::Problem))
-        .inner_margin(margin_xy(SPACE_16, SPACE_12));
-    ui.bounded_scope(builder, |ui| {
-        frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(&notice.title)
-                    .font(font(ui.ctx(), BODY_SIZE, Weight::Medium))
-                    .color(color),
-            );
-            if !notice.message.is_empty() {
-                description(ui, &notice.message);
-            }
-        });
-    });
+    Alert::new(&notice.message)
+        .tone(tone)
+        .title(&notice.title)
+        .margin(margin_xy(SPACE_16, SPACE_12))
+        .show(ui);
     ui.add_space(SPACE_16);
 }
 
@@ -539,31 +481,7 @@ fn switch_field(
     enabled: bool,
     problem: Option<&str>,
 ) -> bool {
-    let mut changed = false;
-    common::centered_row(ui, ROW_HEIGHT, |ui| {
-        let width = (ui.available_width() - common::SWITCH.x - SPACE_16).max(0.0);
-        common::row_text(ui, width, |ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_4;
-            field_label(ui, title);
-            if let Some(detail) = detail {
-                description(ui, detail);
-            }
-            if let Some(problem) = problem {
-                let palette = Palette::of(ui.ctx());
-                let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                ui.bounded_scope(builder, |ui| {
-                    ui.label(
-                        RichText::new(common::message(ui.ctx(), problem))
-                            .color(palette.destructive),
-                    );
-                });
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            changed = common::switch(ui, on, title, enabled).changed();
-        });
-    });
-    changed
+    switch_row(ui, title, detail, on, enabled, problem)
 }
 
 fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
@@ -586,8 +504,8 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     let mut chosen_language = None;
     let version = app.updates().current_version();
 
-    common::settings_list_card(ui, |ui| {
-        common::settings_row(ui, |ui| {
+    ListCard::show(ui, |ui| {
+        ListRow::show(ui, |ui| {
             let options: Vec<_> = Appearance::ALL
                 .into_iter()
                 .map(|choice| {
@@ -600,24 +518,23 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 })
                 .collect();
             chosen_appearance =
-                common::setting_dropdown(ui, appearance_title, &options, &preferences.appearance);
+                setting_select(ui, appearance_title, &options, &preferences.appearance);
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
             let options: Vec<_> = LanguageChoice::ALL
                 .into_iter()
                 .map(|choice| (choice, choice.title_in(lang), None))
                 .collect();
-            chosen_language =
-                common::setting_dropdown(ui, language_title, &options, &current_language);
+            chosen_language = setting_select(ui, language_title, &options, &current_language);
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Group)
                 .accessibility_label(login_title);
             ui.bounded_scope(builder, |ui| {
-                login_changed = switch_field(
+                login_changed = switch_row(
                     ui,
                     login_title,
                     None,
@@ -627,16 +544,13 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                 );
             });
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
-            field_label(ui, version_title);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new(&version)
-                        .size(BODY_SIZE)
-                        .color(palette.muted_foreground),
-                );
-            });
+        kit::separator::hline(ui);
+        ListRow::labeled(ui, version_title, |ui| {
+            ui.label(
+                RichText::new(&version)
+                    .size(BODY_SIZE)
+                    .color(palette.muted_foreground),
+            );
         });
     });
     ui.add_space(SPACE_24);
@@ -656,27 +570,6 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     }
 }
 
-fn switch_icon_row(ui: &mut Ui, icon: Icon, label: &str, on: &mut bool, enabled: bool) -> bool {
-    let palette = Palette::of(ui.ctx());
-    let mut changed = false;
-    common::centered_row(ui, ROW_HEIGHT, |ui| {
-        let icon_rect = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover()).0;
-        icons::paint(
-            ui.painter(),
-            icon,
-            icon_rect,
-            palette.muted_foreground,
-            false,
-        );
-        ui.add_space(SPACE_4);
-        field_label(ui, label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            changed = common::switch(ui, on, label, enabled).changed();
-        });
-    });
-    changed
-}
-
 fn interface(ui: &mut Ui, app: &mut App) {
     let lang = app.lang();
     let preferences = *app.preferences();
@@ -688,7 +581,7 @@ fn interface(ui: &mut Ui, app: &mut App) {
         ui,
         lang.pick("Sidebar", "Barre latérale", "Barra lateral"),
         |ui| {
-            common::settings_row(ui, |ui| {
+            ListRow::show(ui, |ui| {
                 files_changed = switch_field(
                     ui,
                     lang.pick(
@@ -702,8 +595,8 @@ fn interface(ui: &mut Ui, app: &mut App) {
                     None,
                 );
             });
-            common::settings_divider(ui);
-            common::settings_row(ui, |ui| {
+            kit::separator::hline(ui);
+            ListRow::show(ui, |ui| {
                 extensions_changed = switch_field(
                     ui,
                     lang.pick(
@@ -746,11 +639,12 @@ fn interface(ui: &mut Ui, app: &mut App) {
             .accessibility_label(rail_title);
         ui.bounded_scope(builder, |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_12;
+            // kit-ok: section heading with trailing Reset order button
             ui.horizontal(|ui| {
-                common::settings_heading(ui, rail_title);
+                section_heading(ui, rail_title);
                 if has_custom_order {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        reset_order = Btn::new(lang.pick(
+                        reset_order = Button::new(lang.pick(
                             "Reset order",
                             "Réinitialiser l'ordre",
                             "Restablecer orden",
@@ -762,13 +656,13 @@ fn interface(ui: &mut Ui, app: &mut App) {
                     });
                 }
             });
-            common::settings_list_card(ui, |ui| {
+            ListCard::show(ui, |ui| {
                 for (index, (id, title)) in plugin_pages.iter().enumerate() {
                     if index > 0 {
-                        common::settings_divider(ui);
+                        kit::separator::hline(ui);
                     }
                     let mut visible = app.is_rail_page_visible(id);
-                    common::settings_row(ui, |ui| {
+                    ListRow::show(ui, |ui| {
                         if switch_icon_row(
                             ui,
                             crate::side_panel::page_icon(app, id),
@@ -804,11 +698,11 @@ fn interface(ui: &mut Ui, app: &mut App) {
             |ui| {
                 for (index, action) in actions.iter().enumerate() {
                     if index > 0 {
-                        common::settings_divider(ui);
+                        kit::separator::hline(ui);
                     }
                     let mut visible = app.is_create_action_visible(&action.command_id);
                     let enabled = !(visible && visible_count <= 1);
-                    common::settings_row(ui, |ui| {
+                    ListRow::show(ui, |ui| {
                         if switch_icon_row(
                             ui,
                             crate::workspace::create_action_icon(action.icon),
@@ -842,39 +736,39 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     let mut chosen_font = None;
     let mut chosen_size = None;
     let mut chosen_width = None;
-    common::settings_list_card(ui, |ui| {
-        common::settings_row(ui, |ui| {
+    ListCard::show(ui, |ui| {
+        ListRow::show(ui, |ui| {
             let font_options: Vec<_> = EditorFont::ALL
                 .into_iter()
                 .map(|choice| (choice, choice.title_in(lang), None))
                 .collect();
-            chosen_font = common::setting_dropdown(
+            chosen_font = setting_select(
                 ui,
                 lang.pick("Font", "Police", "Fuente"),
                 &font_options,
                 &current.editor_font,
             );
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
             let size_options: Vec<_> = TextSize::ALL
                 .into_iter()
                 .map(|choice| (choice, choice.title_in(lang), None))
                 .collect();
-            chosen_size = common::setting_dropdown(
+            chosen_size = setting_select(
                 ui,
                 lang.pick("Text size", "Taille du texte", "Tamaño del texto"),
                 &size_options,
                 &current.text_size,
             );
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
             let width_options: Vec<_> = LineWidth::ALL
                 .into_iter()
                 .map(|choice| (choice, choice.title_in(lang), None))
                 .collect();
-            chosen_width = common::setting_dropdown(
+            chosen_width = setting_select(
                 ui,
                 lang.pick("Line width", "Largeur des lignes", "Ancho de línea"),
                 &width_options,
@@ -882,8 +776,8 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
             );
         });
         if spelling {
-            common::settings_divider(ui);
-            common::settings_row(ui, |ui| {
+            kit::separator::hline(ui);
+            ListRow::show(ui, |ui| {
                 spelling_changed = switch_field(
                     ui,
                     lang.pick(
@@ -927,20 +821,17 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
 
 /// The empty state for a section that needs an open workspace.
 fn no_workspace(ui: &mut Ui, lang: app_core::i18n::Lang) {
-    common::empty_state(
-        ui,
-        None,
-        lang.pick(
-            "No workspace open",
-            "Aucun espace de travail ouvert",
-            "Ningún espacio de trabajo abierto",
-        ),
-        Some(lang.pick(
-            "Open a folder to manage workspace settings.",
-            "Ouvrez un dossier pour gérer les réglages de l'espace.",
-            "Abre una carpeta para configurar el espacio de trabajo.",
-        )),
-    );
+    EmptyState::new(lang.pick(
+        "No workspace open",
+        "Aucun espace de travail ouvert",
+        "Ningún espacio de trabajo abierto",
+    ))
+    .description(lang.pick(
+        "Open a folder to manage workspace settings.",
+        "Ouvrez un dossier pour gérer les réglages de l'espace.",
+        "Abre una carpeta para configurar el espacio de trabajo.",
+    ))
+    .show(ui);
 }
 
 /// The Workspace section: the folder location and the platform's reveal
@@ -967,15 +858,15 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
         NewNoteLocation::Folder(path) => path.clone(),
     };
     let mut chosen_location = None;
-    common::settings_list_card(ui, |ui| {
-        common::settings_row(ui, |ui| {
-            let reveal_btn = Btn::new(reveal_label)
+    ListCard::show(ui, |ui| {
+        ListRow::show(ui, |ui| {
+            let reveal_btn = Button::new(reveal_label)
                 .icon(icons::FOLDER_OPEN)
                 .size(Size::Sm);
             let text_width = (ui.available_width() - reveal_btn.measure(ui) - SPACE_16).max(0.0);
             common::row_text(ui, text_width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
-                field_label(ui, lang.pick("Folder", "Dossier", "Carpeta"));
+                row_label(ui, lang.pick("Folder", "Dossier", "Carpeta"));
                 ui.add(
                     egui::Label::new(
                         RichText::new(&root)
@@ -990,27 +881,23 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
                 reveal = reveal_btn.show(ui).clicked();
             });
         });
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
-            let dropdown_w = common::dropdown_width(ui, &location_label);
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
+            let dropdown_w = dropdown_width(ui, &location_label);
             let text_width = (ui.available_width() - dropdown_w - SPACE_16).max(0.0);
             common::row_text(ui, text_width, |ui| {
-                field_label(ui, save_new_notes_label);
+                row_label(ui, save_new_notes_label);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let popup_id = ui.make_persistent_id("workspace-save-in-popup");
-                let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-                let trigger = common::dropdown_open(ui, &location_label, save_in_label, open);
-                egui::Popup::menu(&trigger)
+                let open = Popover::is_open(ui.ctx(), popup_id);
+                let trigger = dropdown_open(ui, &location_label, save_in_label, open);
+                Popover::menu(&trigger)
                     .id(popup_id)
                     .width(240.0)
-                    .frame(common::menu_frame(ui.ctx()))
                     .align(egui::RectAlign::BOTTOM_END)
-                    .gap(SPACE_4)
                     .show(|ui| {
-                        ui.set_width(232.0);
-                        ui.spacing_mut().item_spacing.y = SPACE_0;
-                        if common::menu_item(
+                        if menu_item(
                             ui,
                             None,
                             current_folder_label,
@@ -1023,7 +910,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
                             chosen_location = Some(NewNoteLocation::CurrentFolder);
                             ui.close();
                         }
-                        if common::menu_item(
+                        if menu_item(
                             ui,
                             None,
                             root_label,
@@ -1037,7 +924,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
                             ui.close();
                         }
                         if !folders.is_empty() {
-                            common::menu_separator(ui);
+                            menu_separator(ui);
                             egui::ScrollArea::vertical()
                                 .max_height(300.0)
                                 .show(ui, |ui| {
@@ -1046,7 +933,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
                                             &current_location,
                                             NewNoteLocation::Folder(path) if path == folder
                                         );
-                                        if common::menu_item(
+                                        if menu_item(
                                             ui,
                                             Some(icons::FOLDER),
                                             folder,
@@ -1117,13 +1004,13 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
         .accessibility_role(Role::Group)
         .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
-        common::settings_list_card(ui, |ui| {
-            let copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
+        ListCard::show(ui, |ui| {
+            let copy = Button::new(lang.pick("Copy", "Copier", "Copiar"))
                 .icon(icons::COPY)
                 .size(Size::Sm)
                 .enabled(configured);
             let test =
-                Btn::new(lang.pick("Test connection", "Tester la connexion", "Probar conexión"))
+                Button::new(lang.pick("Test connection", "Tester la connexion", "Probar conexión"))
                     .size(Size::Sm)
                     .enabled(configured && setup.test != McpTest::Testing);
             let buttons = copy.measure(ui) + SPACE_8 + test.measure(ui);
@@ -1133,36 +1020,28 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 .x;
             let has_result = setup.configuration.is_err() || setup.test != McpTest::NotRun;
             if words + SPACE_16 + buttons <= ui.available_width() - SPACE_16 * 2.0 {
-                common::settings_row(ui, |ui| {
-                    field_label(ui, title);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_8;
-                        tested = test.show(ui).clicked();
-                        copied = copy.show(ui).clicked();
-                    });
+                ListRow::labeled(ui, title, |ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    tested = test.show(ui).clicked();
+                    copied = copy.show(ui).clicked();
                 });
             } else {
                 // The buttons go under the title in a narrow sheet.
-                Frame::new()
-                    .inner_margin(margin_xy(SPACE_16, SPACE_12))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = SPACE_12;
-                        field_label(ui, title);
-                        ui.horizontal_wrapped(|ui| {
-                            copied = copy.show(ui).clicked();
-                            tested = test.show(ui).clicked();
-                        });
+                ListRow::padded(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_12;
+                    row_label(ui, title);
+                    // kit-ok: narrow-sheet wrapped action button bar
+                    ui.horizontal_wrapped(|ui| {
+                        copied = copy.show(ui).clicked();
+                        tested = test.show(ui).clicked();
                     });
+                });
             }
             if has_result {
-                common::settings_divider(ui);
-                Frame::new()
-                    .inner_margin(margin_xy(SPACE_16, SPACE_12))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        mcp_result(ui, &setup, lang);
-                    });
+                kit::separator::hline(ui);
+                ListRow::padded(ui, |ui| {
+                    mcp_result(ui, &setup, lang);
+                });
             }
         });
     });
@@ -1226,10 +1105,10 @@ fn about_row(ui: &mut Ui, label: &str, value: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
-    common::settings_row(ui, |ui| {
+    ListRow::show(ui, |ui| {
         ui.bounded_scope(builder, |ui| {
             common::centered_row(ui, ROW_HEIGHT, |ui| {
-                field_label(ui, label);
+                row_label(ui, label);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), value);
             });
         });
@@ -1250,25 +1129,25 @@ fn about(ui: &mut Ui, app: &mut App) {
             );
         }
     };
-    common::settings_list_card(ui, |ui| {
+    ListCard::show(ui, |ui| {
         let lang = app.lang();
         about_row(
             ui,
             lang.pick("Version", "Version", "Versión"),
             value(version),
         );
-        common::settings_divider(ui);
+        kit::separator::hline(ui);
         about_row(
             ui,
             lang.pick("License", "Licence", "Licencia"),
             value(LICENSE.to_owned()),
         );
-        common::settings_divider(ui);
+        kit::separator::hline(ui);
         about_row(
             ui,
             lang.pick("Diagnostics", "Diagnostic", "Diagnóstico"),
             |ui| {
-                copy = Btn::new(lang.pick(
+                copy = Button::new(lang.pick(
                     "Copy diagnostics",
                     "Copier le diagnostic",
                     "Copiar diagnóstico",
@@ -1285,14 +1164,14 @@ fn about(ui: &mut Ui, app: &mut App) {
         .accessibility_role(Role::List)
         .accessibility_label(lang.pick("Links", "Liens", "Enlaces"));
     ui.bounded_scope(builder, |ui| {
-        common::settings_list_card(ui, |ui| {
+        ListCard::show(ui, |ui| {
             for (index, link) in ABOUT_LINKS.iter().enumerate() {
                 if index > 0 {
-                    common::settings_divider(ui);
+                    kit::separator::hline(ui);
                 }
-                Frame::new().inner_margin(margin(SPACE_4)).show(ui, |ui| {
+                ListRow::inset(ui, margin(SPACE_4), |ui| {
                     let title = about_link_title_in(link.title, lang);
-                    if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
+                    if link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
                         opened = Some(link);
                     }
                 });

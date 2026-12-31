@@ -721,13 +721,7 @@ fn name_field_layout(
 /// How wide a checkbox's box is.
 const CHECKBOX: f32 = 16.0;
 
-/// A Noura checkbox with its 16 px rounded box and label.
-pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
-    let gap = spacing(ui.ctx()).gap_icon;
-    checkbox_spaced(ui, checked, label, gap)
-}
-
-/// [`checkbox`] with its label `gap` after its box.
+/// A Noura checkbox with its label `gap` after its box.
 fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();

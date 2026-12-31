@@ -14,14 +14,16 @@ use app_core::account::{
 };
 use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
-use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{RichText, Ui};
 
-use crate::common::{self, Btn, NodeBounds, Size, Variant, description, primary_button};
+use crate::common;
 use crate::dialogs::{Dialogs, Purpose};
 use crate::icons;
-use crate::theme::{
-    BODY_SIZE, LARGE_TITLE_SIZE, Palette, ROW_HEIGHT, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin,
+use crate::kit::{
+    self, Button, Card, Checkbox, Dialog, DialogFooter, DialogSize, Input, ListCard, ListRow, Size,
+    Spinner, Variant, alert, description, dialog_title, primary_button, row_label,
 };
+use crate::theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, ROW_HEIGHT, SPACE_8, SPACE_24};
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -54,7 +56,7 @@ impl AccountView {
 }
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
-    Btn::new(label)
+    Button::new(label)
         .variant(variant)
         .size(Size::Sm)
         .enabled(enabled)
@@ -63,15 +65,11 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 }
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::settings::card_group(ui, title, add);
+    Card::group(ui, title, add);
 }
 
 fn list_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::settings::card_list_group(ui, title, add);
-}
-
-fn alert(ui: &mut Ui, text: &str) {
-    crate::settings::alert_box(ui, text);
+    ListCard::group(ui, title, add);
 }
 
 /// A code both screens show, large enough to compare at a glance.
@@ -123,8 +121,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
         alert(ui, problem);
     }
     if screen.busy {
+        // kit-ok: inline spinner and status message
         ui.horizontal(|ui| {
-            ui.spinner();
+            Spinner::new().show(ui);
             description(ui, lang.pick("Working…", "Traitement…", "Procesando…"));
         });
     }
@@ -159,6 +158,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                             .wrap(),
                         );
                     }
+                    // kit-ok: sign-in browser and copy action button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if !verification_uri.is_empty() {
@@ -270,6 +270,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                             }
                         }
                     }
+                    // kit-ok: approval cancel action button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if btn(
@@ -281,7 +282,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                             actions.push(AccountAction::CancelSignIn);
                         }
                     });
-                    ui.separator();
+                    kit::separator::divider(ui);
                     description(
                         ui,
                         lang.pick(
@@ -327,9 +328,12 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                         "Code de réinitialisation",
                         "Código de restablecimiento",
                     );
-                    ui.add(TextEdit::singleline(&mut typed).hint_text(hint))
-                        .accessible_name(hint);
+                    Input::new(&mut typed)
+                        .hint(hint)
+                        .accessible_name(hint)
+                        .show(ui);
                     ui.data_mut(|data| data.insert_temp(id, typed.clone()));
+                    // kit-ok: reset code action button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         let ready = !typed.trim().is_empty();
@@ -371,6 +375,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                         "La sauvegarde du serveur n'inclut pas les appareils de votre trousse. Réinitialisez vos appareils pour continuer.",
                         "La copia del servidor no incluye los dispositivos de tu kit. Restablece tus dispositivos para continuar.",
                     ));
+                    // kit-ok: kit lost action button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if btn(
@@ -411,6 +416,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut AccountView, dialog
                         "La liste d'appareils du serveur ne correspond pas à cet ordinateur. Réinitialisez vos appareils pour continuer.",
                         "La lista de dispositivos del servidor no coincide con este equipo. Restablece tus dispositivos para continuar.",
                     ));
+                    // kit-ok: chain stopped action button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if btn(
@@ -555,12 +561,12 @@ fn workspaces_group(
         |ui| {
             for (index, row) in view.workspaces.iter().enumerate() {
                 if index > 0 {
-                    common::settings_divider(ui);
+                    kit::separator::hline(ui);
                 }
-                common::settings_row(ui, |ui| {
+                ListRow::show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let name = row.name_in(lang);
-                    common::field_label(ui, name.as_ref());
+                    row_label(ui, name.as_ref());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if view.downloading == Some(row.workspace) {
@@ -631,23 +637,23 @@ fn paste_invitation(
             "Unirse a un espacio",
         ),
         |ui| {
+            // kit-ok: inline invitation link input and Open link button
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let filled = !view.invitation_link.trim().is_empty();
-                let button = Btn::new(lang.pick("Open link", "Ouvrir le lien", "Abrir enlace"))
+                let button = Button::new(lang.pick("Open link", "Ouvrir le lien", "Abrir enlace"))
                     .variant(Variant::Outline)
                     .size(Size::Sm)
                     .enabled(!screen.busy && filled);
-                ui.add(
-                    TextEdit::singleline(&mut view.invitation_link)
-                        .hint_text("https://sync.noura.app/invite/...")
-                        .desired_width(button.room_before(ui)),
-                )
-                .accessible_name(lang.pick(
-                    "Invitation link",
-                    "Lien d'invitation",
-                    "Enlace de invitación",
-                ));
+                Input::new(&mut view.invitation_link)
+                    .hint("https://sync.noura.app/invite/...")
+                    .width(button.room_before(ui))
+                    .accessible_name(lang.pick(
+                        "Invitation link",
+                        "Lien d'invitation",
+                        "Enlace de invitación",
+                    ))
+                    .show(ui);
                 if button.show(ui).clicked() {
                     actions.push(AccountAction::OpenInvitation(std::mem::take(
                         &mut view.invitation_link,
@@ -713,6 +719,7 @@ fn invitation_group(
                             "Iniciar sesión y aceptar",
                         )
                     };
+                    // kit-ok: invitation accept/dismiss button bar
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         if btn(ui, accept, Variant::Default, !screen.busy) {
@@ -862,7 +869,7 @@ fn disclosure(ui: &mut Ui, label: &str, open: &mut bool) {
     } else {
         icons::CARET_RIGHT
     };
-    let response = Btn::new(label)
+    let response = Button::new(label)
         .icon(caret)
         .variant(Variant::Ghost)
         .size(Size::Sm)
@@ -920,17 +927,15 @@ fn signed_out(
         );
         if *open {
             let server = view.server.get_or_insert_with(|| screen.server.clone());
-            let response = ui
-                .add(
-                    TextEdit::singleline(server)
-                        .hint_text(DEFAULT_SERVER)
-                        .desired_width(320.0),
-                )
+            let response = Input::new(server)
+                .hint(DEFAULT_SERVER)
+                .width(320.0)
                 .accessible_name(lang.pick(
                     "Server address",
                     "Adresse du serveur",
                     "Dirección del servidor",
-                ));
+                ))
+                .show(ui);
             if response.changed() {
                 actions.push(AccountAction::SetServer(server.clone()));
             }
@@ -995,50 +1000,42 @@ fn recover_with_kit(
     if !view.recovery {
         return;
     }
-    crate::common::section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_8;
-            let choose = lang.pick(
-                "Choose kit file",
-                "Choisir le fichier de trousse",
-                "Elegir archivo del kit",
-            );
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, choose, Variant::Outline, true) {
-                    dialogs.ask(ui.ctx(), Purpose::RecoveryKit, choose);
-                }
-                if let Some(name) = view.kit.as_ref().and_then(|kit| kit.file_name()) {
-                    ui.add(egui::Label::new(name.to_string_lossy()).truncate());
-                }
-            });
-            ui.add(
-                TextEdit::singleline(&mut view.kit_secret)
-                    .password(true)
-                    .hint_text(lang.pick("Kit secret", "Secret de la trousse", "Secreto del kit"))
-                    .desired_width(320.0),
-            )
-            .accessible_name(lang.pick(
-                "Kit secret",
-                "Secret de la trousse",
-                "Secreto del kit",
-            ));
-            let ready = !screen.busy && !view.kit_secret.trim().is_empty();
-            if btn(
-                ui,
-                lang.pick("Recover", "Récupérer", "Recuperar"),
-                Variant::Default,
-                ready && view.kit.is_some(),
-            ) && let Some(path) = view.kit.clone()
-            {
-                actions.push(AccountAction::Recover {
-                    path,
-                    secret: std::mem::take(&mut view.kit_secret),
-                });
+    Card::new().item_spacing_y(SPACE_8).show(ui, |ui| {
+        let choose = lang.pick(
+            "Choose kit file",
+            "Choisir le fichier de trousse",
+            "Elegir archivo del kit",
+        );
+        // kit-ok: kit file chooser button inline with selected filename
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_8;
+            if btn(ui, choose, Variant::Outline, true) {
+                dialogs.ask(ui.ctx(), Purpose::RecoveryKit, choose);
+            }
+            if let Some(name) = view.kit.as_ref().and_then(|kit| kit.file_name()) {
+                ui.add(egui::Label::new(name.to_string_lossy()).truncate());
             }
         });
+        Input::new(&mut view.kit_secret)
+            .password(true)
+            .hint(lang.pick("Kit secret", "Secret de la trousse", "Secreto del kit"))
+            .width(320.0)
+            .accessible_name(lang.pick("Kit secret", "Secret de la trousse", "Secreto del kit"))
+            .show(ui);
+        let ready = !screen.busy && !view.kit_secret.trim().is_empty();
+        if btn(
+            ui,
+            lang.pick("Recover", "Récupérer", "Recuperar"),
+            Variant::Default,
+            ready && view.kit.is_some(),
+        ) && let Some(path) = view.kit.clone()
+        {
+            actions.push(AccountAction::Recover {
+                path,
+                secret: std::mem::take(&mut view.kit_secret),
+            });
+        }
+    });
 }
 
 fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountAction>, lang: Lang) {
@@ -1121,7 +1118,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                     Lang::Fr => format!("Garder {label}"),
                     Lang::Es => format!("Conservar {label}"),
                 };
-                if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
+                if Checkbox::new(&mut keep, &text).show(ui).changed() {
                     actions.push(AccountAction::ToggleKeep(*device));
                 }
             }
@@ -1320,10 +1317,15 @@ fn reset_groups(
             ),
             |ui| {
                 for (index, request) in view.reset_requests.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_8;
-                        ui.label(request.label_in(lang));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ListRow::text_and_control(
+                        ui,
+                        Button::new(lang.pick("Accept", "Accepter", "Aceptar"))
+                            .size(Size::Sm)
+                            .measure(ui),
+                        |ui| {
+                            ui.label(request.label_in(lang));
+                        },
+                        |ui| {
                             if btn(
                                 ui,
                                 lang.pick("Accept", "Accepter", "Aceptar"),
@@ -1332,8 +1334,8 @@ fn reset_groups(
                             ) {
                                 actions.push(AccountAction::AcceptReset(index));
                             }
-                        });
-                    });
+                        },
+                    );
                 }
             },
         );
@@ -1363,45 +1365,39 @@ fn plan_group(
             );
         }
         for over in &plan.over_plan {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new(lang.pick(
-                    "Keep synced",
-                    "Garder synchronisé",
-                    "Mantener sincronizado",
-                ))
-                .variant(Variant::Outline)
-                .size(Size::Sm);
-                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(text_width, 0.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        let name = over.name_in(lang);
-                        let closes = over.closes_in(lang);
-                        let line = match lang {
-                            Lang::En => {
-                                format!("{} is read-only. Its synced copy closes {}.", name, closes)
-                            }
-                            Lang::Fr => format!(
-                                "{} est en lecture seule. Sa copie synchronisée se ferme le {}.",
-                                name, closes
-                            ),
-                            Lang::Es => format!(
-                                "{} es de solo lectura. Su copia sincronizada cierra el {}.",
-                                name, closes
-                            ),
-                        };
-                        ui.add(egui::Label::new(line).wrap());
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button.show(ui).clicked() {
-                        actions.push(AccountAction::KeepSynced(over.workspace));
-                    }
-                });
-            });
+            let button = Button::new(lang.pick(
+                "Keep synced",
+                "Garder synchronisé",
+                "Mantener sincronizado",
+            ))
+            .variant(Variant::Outline)
+            .size(Size::Sm);
+            let name = over.name_in(lang);
+            let closes = over.closes_in(lang);
+            let line = match lang {
+                Lang::En => format!("{} is read-only. Its synced copy closes {}.", name, closes),
+                Lang::Fr => format!(
+                    "{} est en lecture seule. Sa copie synchronisée se ferme le {}.",
+                    name, closes
+                ),
+                Lang::Es => format!(
+                    "{} es de solo lectura. Su copia sincronizada cierra el {}.",
+                    name, closes
+                ),
+            };
+            let clicked = ListRow::text_and_control(
+                ui,
+                button.measure(ui),
+                |ui| {
+                    ui.add(egui::Label::new(line).wrap());
+                },
+                |ui| button.show(ui).clicked(),
+            );
+            if clicked {
+                actions.push(AccountAction::KeepSynced(over.workspace));
+            }
         }
+        // kit-ok: plan action button bar
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             if !plan.paid
@@ -1534,23 +1530,20 @@ fn signed_in_section(
                         "Aprueba solo un dispositivo en el que estés iniciando sesión tú.",
                     ));
                     for (index, request) in view.requests.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            ui.label(request.label_in(lang));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if btn(
-                                        ui,
-                                        lang.pick("Approve", "Approuver", "Aprobar"),
-                                        Variant::Default,
-                                        true,
-                                    ) {
-                                        actions.push(AccountAction::Approve(index));
-                                    }
-                                },
-                            );
-                        });
+                        let button = Button::new(lang.pick("Approve", "Approuver", "Aprobar"))
+                            .variant(Variant::Default)
+                            .size(Size::Sm);
+                        let clicked = ListRow::text_and_control(
+                            ui,
+                            button.measure(ui),
+                            |ui| {
+                                ui.label(request.label_in(lang));
+                            },
+                            |ui| button.show(ui).clicked(),
+                        );
+                        if clicked {
+                            actions.push(AccountAction::Approve(index));
+                        }
                     }
                 }
             },
@@ -1567,20 +1560,21 @@ fn signed_in_section(
                 .collect();
             for (index, device) in devices.into_iter().enumerate() {
                 if index > 0 {
-                    common::settings_divider(ui);
+                    kit::separator::hline(ui);
                 }
                 if device.this_device {
                     let mut close_rename = false;
                     if let Some(draft) = account_view.renaming_device.as_mut() {
-                        common::settings_row(ui, |ui| {
+                        ListRow::show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
-                            let save_btn = Btn::new(lang.pick("Save", "Enregistrer", "Guardar"))
+                            let save_btn = Button::new(lang.pick("Save", "Enregistrer", "Guardar"))
                                 .variant(Variant::Default)
                                 .size(Size::Sm)
                                 .enabled(!screen.busy);
-                            let cancel_btn = Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm);
+                            let cancel_btn =
+                                Button::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm);
                             let buttons_room =
                                 save_btn.measure(ui) + cancel_btn.measure(ui) + SPACE_8 * 2.0;
                             let field_width = (ui.available_width() - buttons_room).max(120.0);
@@ -1589,13 +1583,11 @@ fn signed_in_section(
                                 "Nom de l'appareil",
                                 "Nombre del dispositivo",
                             );
-                            let response = ui
-                                .add(
-                                    TextEdit::singleline(draft)
-                                        .hint_text(hint)
-                                        .desired_width(field_width),
-                                )
-                                .accessible_name(hint);
+                            let response = Input::new(draft)
+                                .hint(hint)
+                                .width(field_width)
+                                .accessible_name(hint)
+                                .show(ui);
                             if account_view.focus_rename {
                                 response.request_focus();
                                 account_view.focus_rename = false;
@@ -1624,15 +1616,16 @@ fn signed_in_section(
                             );
                         });
                     } else {
-                        common::settings_row(ui, |ui| {
+                        ListRow::show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
-                            let button = Btn::new(lang.pick("Rename", "Renommer", "Renombrar"))
+                            let button = Button::new(lang.pick("Rename", "Renommer", "Renombrar"))
                                 .variant(Variant::Outline)
                                 .size(Size::Sm)
                                 .enabled(!screen.busy);
                             let action_room = button.measure(ui) + SPACE_8;
                             let text_width = (ui.available_width() - action_room).max(0.0);
-                            crate::common::row_text(ui, text_width, |ui| {
+                            common::row_text(ui, text_width, |ui| {
+                                // kit-ok: inline device name and subtitle
                                 ui.horizontal_wrapped(|ui| {
                                     ui.spacing_mut().item_spacing.x = SPACE_8;
                                     ui.label(RichText::new(device.name_in(lang)).strong());
@@ -1659,17 +1652,19 @@ fn signed_in_section(
                     }
                     continue;
                 }
-                common::settings_row(ui, |ui| {
+                ListRow::show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let label = if device.recovery {
                         lang.pick("Revoke", "Révoquer", "Revocar")
                     } else {
                         lang.pick("Remove", "Retirer", "Quitar")
                     };
-                    let button = Btn::new(label).variant(Variant::Destructive).size(Size::Sm);
+                    let button = Button::new(label)
+                        .variant(Variant::Destructive)
+                        .size(Size::Sm);
                     let action_room = button.measure(ui) + SPACE_8;
                     let text_width = (ui.available_width() - action_room).max(0.0);
-                    crate::common::row_text(ui, text_width, |ui| {
+                    common::row_text(ui, text_width, |ui| {
                         ui.label(RichText::new(device.name_in(lang)).strong());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1712,14 +1707,16 @@ fn signed_in_section(
                             Lang::Fr => format!("Garder {shown}"),
                             Lang::Es => format!("Conservar {shown}"),
                         };
-                        if ui
-                            .add_enabled(*keepable, egui::Checkbox::new(&mut keep, text))
+                        if Checkbox::new(&mut keep, &text)
+                            .enabled(*keepable)
+                            .show(ui)
                             .changed()
                         {
                             actions.push(AccountAction::ToggleKeep(*device));
                         }
                     }
                 }
+                // kit-ok: remove device action button bar
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(
@@ -1804,10 +1801,11 @@ fn signed_in_section(
                         Lang::Fr => format!("Garder {shown}"),
                         Lang::Es => format!("Conservar {shown}"),
                     };
-                    if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
+                    if Checkbox::new(&mut keep, &text).show(ui).changed() {
                         actions.push(AccountAction::ToggleKeep(*device));
                     }
                 }
+                // kit-ok: replace recovery kit action button bar
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(
@@ -1906,50 +1904,46 @@ fn signed_in_section(
     let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut delete_confirm = was_confirming;
     let delete_label = lang.pick("Delete account", "Supprimer le compte", "Eliminar cuenta");
-    common::settings_list_card(ui, |ui| {
+    ListCard::show(ui, |ui| {
         match &view.sign_out {
             Some(confirm) => {
-                egui::Frame::new()
-                    .inner_margin(crate::theme::margin_xy(SPACE_16, SPACE_12))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = SPACE_8;
-                        if confirm.last_device {
-                            alert(
-                                ui,
-                                lang.pick(
-                                    "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
-                                    "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
-                                    "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
-                                ),
-                            );
+                ListRow::padded(ui, |ui| {
+                    if confirm.last_device {
+                        alert(
+                            ui,
+                            lang.pick(
+                                "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                                "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
+                                "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
+                            ),
+                        );
+                    }
+                    common::centered_row(ui, ROW_HEIGHT, |ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if btn(ui, sign_out_label, Variant::Destructive, true) {
+                            actions.push(AccountAction::ConfirmSignOut);
                         }
-                        common::centered_row(ui, ROW_HEIGHT, |ui| {
-                            ui.spacing_mut().item_spacing.x = SPACE_8;
-                            if btn(ui, sign_out_label, Variant::Destructive, true) {
-                                actions.push(AccountAction::ConfirmSignOut);
-                            }
-                            if btn(
-                                ui,
-                                lang.pick("Cancel", "Annuler", "Cancelar"),
-                                Variant::Ghost,
-                                true,
-                            ) {
-                                actions.push(AccountAction::CancelSignOut);
-                            }
-                        });
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelSignOut);
+                        }
                     });
+                });
             }
             None => {
-                common::settings_row(ui, |ui| {
+                ListRow::show(ui, |ui| {
                     if btn(ui, sign_out_label, Variant::Destructive, true) {
                         actions.push(AccountAction::SignOut);
                     }
                 });
             }
         }
-        common::settings_divider(ui);
-        common::settings_row(ui, |ui| {
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
             if btn(ui, delete_label, Variant::Destructive, !screen.busy) {
                 delete_confirm = true;
             }
@@ -1957,52 +1951,47 @@ fn signed_in_section(
     });
     ui.add_space(SPACE_24);
     if delete_confirm {
-        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("account-delete-account"))
+        let modal = Dialog::new(egui::Id::unique("account-delete-account"))
+            .label(delete_label)
+            .size(DialogSize::Sm)
+            .keep_escape()
             .show(ui.ctx(), |ui| {
-                let builder = UiBuilder::new()
-                    .accessibility_role(Role::Dialog)
-                    .accessibility_label(delete_label);
-                ui.bounded_scope(builder, |ui| {
-                    ui.set_width(380.0);
-                    crate::common::dialog_title(
-                        ui,
-                        lang.pick(
-                            "Delete account?",
-                            "Supprimer le compte ?",
-                            "¿Eliminar cuenta?",
-                        ),
-                    );
-                    description(
-                        ui,
-                        lang.pick(
-                            "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
-                            "Cela supprime définitivement votre compte infonuagique et les copies synchronisées. Les fichiers sur cet ordinateur restent intacts.",
-                            "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas. Los archivos en este equipo permanecen intactos.",
-                        ),
-                    );
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![
-                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            Btn::new(delete_label)
-                                .variant(Variant::Destructive)
-                                .enabled(!screen.busy),
-                        ],
-                    );
-                    if !was_confirming {
-                        pressed[0].request_focus();
-                    }
-                    if pressed[1].clicked() {
-                        actions.push(AccountAction::DeleteAccount);
-                        delete_confirm = false;
-                    }
-                    if pressed[0].clicked() {
-                        delete_confirm = false;
-                    }
-                });
+                dialog_title(
+                    ui,
+                    lang.pick(
+                        "Delete account?",
+                        "Supprimer le compte ?",
+                        "¿Eliminar cuenta?",
+                    ),
+                );
+                description(
+                    ui,
+                    lang.pick(
+                        "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                        "Cela supprime définitivement votre compte infonuagique et les copies synchronisées. Les fichiers sur cet ordinateur restent intacts.",
+                        "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas. Los archivos en este equipo permanecen intactos.",
+                    ),
+                );
+                let pressed = DialogFooter::show(
+                    ui,
+                    vec![
+                        Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                        Button::new(delete_label)
+                            .variant(Variant::Destructive)
+                            .enabled(!screen.busy),
+                    ],
+                );
+                if !was_confirming {
+                    pressed[0].request_focus();
+                }
+                if pressed[1].clicked() {
+                    actions.push(AccountAction::DeleteAccount);
+                    delete_confirm = false;
+                }
+                if pressed[0].clicked() {
+                    delete_confirm = false;
+                }
             });
-        // Escape closes this dialog rather than the Settings window behind it.
-        crate::escape::keep(ui.ctx(), modal.response.layer_id);
         if modal.should_close() {
             delete_confirm = false;
         }

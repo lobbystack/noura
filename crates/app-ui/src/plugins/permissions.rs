@@ -4,12 +4,16 @@
 //! A switch takes effect at once and needs no restart. A new build that
 //! asks for more shows on the row, and the dialog starts with it.
 
-use super::{capabilities, keep_version_label, status_badge};
-use crate::common::{Btn, NodeBounds, Size, Variant};
+use super::{capabilities, keep_version_label};
+use crate::common::NodeBounds;
+use crate::kit::{
+    self, Button, Dialog, DialogFooter, DialogSize, Size, Variant, callout_frame, dialog_title,
+    status_badge, switch,
+};
 use crate::theme::{Palette, SPACE_8, SPACE_12, SPACE_16, SPACE_48, SUPPORTING_SIZE, margin};
 use app_core::i18n::Lang;
 use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow};
-use egui::{Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
+use egui::{Id, RichText, Ui, UiBuilder, accesskit::Role};
 
 /// The dialog's width, in a window with room for it.
 const WIDTH: f32 = 440.0;
@@ -35,9 +39,9 @@ pub(super) fn row(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     let lang = app.lang();
     let waits = !row.update.is_empty() && !row.preparing;
     let button = if waits {
-        Btn::new(lang.pick("Review", "Examiner", "Revisar")).variant(Variant::Default)
+        Button::new(lang.pick("Review", "Examiner", "Revisar")).variant(Variant::Default)
     } else {
-        Btn::new(lang.pick("Modify", "Modifier", "Modificar"))
+        Button::new(lang.pick("Modify", "Modifier", "Modificar"))
     }
     .size(Size::Sm);
     let title = lang.pick("Permissions", "Autorisations", "Permisos");
@@ -45,6 +49,7 @@ pub(super) fn row(ui: &mut Ui, app: &mut App, row: &PluginRow) {
         ui,
         button.measure(ui),
         |ui| {
+            // kit-ok: inline permissions label paired with status badge
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(title);
@@ -101,13 +106,12 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
     let height = crate::toasts::height_for_dialog(ui.ctx(), width + SPACE_48);
     let mut action = None;
     let mut done = false;
-    let modal = crate::common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(title);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(width);
-            crate::common::dialog_title(ui, title);
+    let modal = Dialog::new(id)
+        .label(title)
+        .size(DialogSize::Custom(width))
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
+            dialog_title(ui, title);
             ui.add_space(SPACE_8);
             let list = egui::ScrollArea::vertical()
                 .max_height((height - AROUND.y).max(80.0))
@@ -120,7 +124,7 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
                         top: 2,
                         bottom: 2,
                     };
-                    egui::Frame::new().inner_margin(inner).show(ui, |ui| {
+                    kit::ListRow::inset(ui, inner, |ui| {
                         if !row.update.is_empty() && !row.preparing {
                             action = waiting(ui, row, names, lang);
                             ui.add_space(SPACE_12);
@@ -135,10 +139,8 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
             if below > 1.0 {
                 fade_below(ui, list.inner_rect);
             }
-            let pressed = crate::common::dialog_footer(
-                ui,
-                vec![Btn::new(lang.pick("Done", "Terminé", "Listo"))],
-            );
+            let pressed =
+                DialogFooter::show(ui, vec![Button::new(lang.pick("Done", "Terminé", "Listo"))]);
             // The review's buttons go with it once you answer.
             let answered = matches!(
                 action,
@@ -149,8 +151,6 @@ fn dialog(ui: &Ui, app: &mut App, row: &PluginRow, id: Id, opened: bool, title: 
             }
             done = pressed[0].clicked();
         });
-    });
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     // Settings says why a change failed, under this dialog.
     let failed = action.is_some_and(|action| !app.act_on_plugin(&row.id, action));
     !(done || failed || modal.should_close())
@@ -183,23 +183,24 @@ fn waiting(ui: &mut Ui, row: &PluginRow, names: bool, lang: Lang) -> Option<Plug
         .accessibility_role(Role::Group)
         .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
-        crate::common::callout_frame(ui.ctx())
+        callout_frame(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(title);
                 capabilities(ui, &row.update, names, lang);
                 ui.add_space(SPACE_8);
+                // kit-ok: permission review action button bar
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if Btn::new(&keep_version_label(row, lang))
+                    if Button::new(&keep_version_label(row, lang))
                         .size(Size::Sm)
                         .show(ui)
                         .clicked()
                     {
                         action = Some(PluginAction::DeclineUpdate);
                     }
-                    if Btn::new(lang.pick(
+                    if Button::new(lang.pick(
                         "Allow and install",
                         "Autoriser et installer",
                         "Permitir e instalar",
@@ -235,51 +236,44 @@ fn switches(ui: &mut Ui, row: &PluginRow, names: bool, lang: Lang) -> Option<Plu
     ui.spacing_mut().item_spacing.y = 0.0;
     for (index, (line, on)) in lines(row).into_iter().enumerate() {
         if index > 0 {
-            let y = ui.cursor().top();
-            ui.painter().hline(
-                ui.max_rect().x_range(),
-                y,
-                Stroke::new(crate::theme::HAIRLINE, palette.border),
-            );
+            kit::separator::hline(ui);
         }
         let text = lang.message(&line.description);
         ui.push_id(&line.grant, |ui| {
-            egui::Frame::new()
-                .inner_margin(crate::theme::margin_xy(0.0, SPACE_12))
-                .show(ui, |ui| {
-                    super::text_and_control(
-                        ui,
-                        crate::common::SWITCH.x,
-                        |ui| {
-                            ui.add(egui::Label::new(text.as_ref()).wrap());
-                            if names {
-                                ui.label(
-                                    RichText::new(&line.name)
-                                        .size(SUPPORTING_SIZE)
-                                        .color(palette.muted_foreground),
-                                );
-                            }
-                        },
-                        |ui| {
-                            // A tool can run without asking only while the
-                            // plugin may offer tools.
-                            let enabled = offers_tools || !matches!(line.grant, Grant::ReadOnly(_));
-                            let mut now = on;
-                            let switch = crate::common::switch(ui, &mut now, &text, enabled);
-                            if switch.gained_focus() {
-                                switch.scroll_to_me(None);
-                            }
-                            if now != on {
-                                let grant = line.grant.clone();
-                                action = Some(if now {
-                                    PluginAction::Allow(grant)
-                                } else {
-                                    PluginAction::Revoke(grant)
-                                });
-                            }
-                        },
-                    );
-                });
+            kit::ListRow::inset(ui, crate::theme::margin_xy(0.0, SPACE_12), |ui| {
+                super::text_and_control(
+                    ui,
+                    kit::SWITCH.x,
+                    |ui| {
+                        ui.add(egui::Label::new(text.as_ref()).wrap());
+                        if names {
+                            ui.label(
+                                RichText::new(&line.name)
+                                    .size(SUPPORTING_SIZE)
+                                    .color(palette.muted_foreground),
+                            );
+                        }
+                    },
+                    |ui| {
+                        // A tool can run without asking only while the
+                        // plugin may offer tools.
+                        let enabled = offers_tools || !matches!(line.grant, Grant::ReadOnly(_));
+                        let mut now = on;
+                        let switch_resp = switch(ui, &mut now, &text, enabled);
+                        if switch_resp.gained_focus() {
+                            switch_resp.scroll_to_me(None);
+                        }
+                        if now != on {
+                            let grant = line.grant.clone();
+                            action = Some(if now {
+                                PluginAction::Allow(grant)
+                            } else {
+                                PluginAction::Revoke(grant)
+                            });
+                        }
+                    },
+                );
+            });
         });
     }
     action

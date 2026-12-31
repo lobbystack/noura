@@ -2,13 +2,12 @@
 //! `Settings > Plugins > Calendar`.
 
 use app_core::{App, CalDavStatus};
-use egui::{Align, Color32, Layout, RichText, Sense, TextEdit, Ui, vec2};
+use egui::{Align, Color32, Layout, RichText, Sense, Ui, vec2};
 use zeroize::Zeroizing;
 
 use crate::{
-    ai::alert,
-    common::{self, Btn, Size, Variant, field_label, muted},
     dialogs::{Dialogs, Purpose},
+    kit::{self, Button, Input, ListRow, Size, Variant, alert, muted, row_label},
     theme::{BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SUPPORTING_SIZE, Weight, font},
 };
 
@@ -29,19 +28,17 @@ impl CalendarSettingsView {
 /// Render the `Import .ics` row inside Calendar's top settings card.
 pub(crate) fn import_row(ui: &mut Ui, lang: app_core::i18n::Lang, dialogs: &mut Dialogs) {
     let mut pick = false;
-    common::settings_row(ui, |ui| {
-        field_label(
-            ui,
-            lang.pick("Import .ics", "Importer .ics", "Importar .ics"),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            pick = Btn::new(lang.pick("Import\u{2026}", "Importer\u{2026}", "Importar\u{2026}"))
+    ListRow::labeled(
+        ui,
+        lang.pick("Import .ics", "Importer .ics", "Importar .ics"),
+        |ui| {
+            pick = Button::new(lang.pick("Import\u{2026}", "Importer\u{2026}", "Importar\u{2026}"))
                 .variant(Variant::Secondary)
                 .size(Size::Sm)
                 .show(ui)
                 .clicked();
-        });
-    });
+        },
+    );
     if pick {
         let title = lang.pick(
             "Choose a calendar file",
@@ -57,7 +54,7 @@ pub(crate) fn caldav_section(ui: &mut Ui, app: &mut App, view: &mut CalendarSett
     let lang = app.lang();
     let title = lang.pick("CalDAV", "CalDAV", "CalDAV");
     let status = app.caldav_status();
-    crate::settings::card_group(ui, title, |ui| {
+    kit::Card::group(ui, title, |ui| {
         if status.connected {
             connected_body(ui, app, view, &status);
         } else {
@@ -74,27 +71,27 @@ fn connect_form(
 ) {
     let lang = app.lang();
     let url_label = lang.pick("Server URL", "URL du serveur", "URL del servidor");
-    field_label(ui, url_label);
-    ui.add(
-        TextEdit::singleline(&mut view.server_url)
-            .hint_text("https://caldav.icloud.com")
-            .desired_width(f32::INFINITY),
-    )
-    .accessible_name(url_label);
+    row_label(ui, url_label);
+    Input::new(&mut view.server_url)
+        .hint("https://caldav.icloud.com")
+        .fill_width()
+        .accessible_name(url_label)
+        .show(ui);
 
     let user_label = lang.pick("Username", "Nom d'utilisateur", "Usuario");
-    field_label(ui, user_label);
-    ui.add(TextEdit::singleline(&mut view.username).desired_width(f32::INFINITY))
-        .accessible_name(user_label);
+    row_label(ui, user_label);
+    Input::new(&mut view.username)
+        .fill_width()
+        .accessible_name(user_label)
+        .show(ui);
 
     let password_label = lang.pick("Password", "Mot de passe", "Contraseña");
-    field_label(ui, password_label);
-    ui.add(
-        TextEdit::singleline(&mut *view.password)
-            .password(true)
-            .desired_width(f32::INFINITY),
-    )
-    .accessible_name(password_label);
+    row_label(ui, password_label);
+    Input::new(&mut view.password)
+        .password(true)
+        .fill_width()
+        .accessible_name(password_label)
+        .show(ui);
 
     let can_connect = !status.syncing
         && !view.server_url.trim().is_empty()
@@ -109,7 +106,7 @@ fn connect_form(
     } else {
         lang.pick("Connect", "Connecter", "Conectar")
     };
-    if Btn::new(connect_label)
+    if Button::new(connect_label)
         .variant(Variant::Default)
         .size(Size::Sm)
         .enabled(can_connect)
@@ -144,7 +141,7 @@ fn connected_body(
     let dark = ui.visuals().dark_mode;
     for cal in &status.calendars {
         let mut enabled = cal.enabled;
-        common::centered_row(ui, ROW_HEIGHT, |ui| {
+        crate::common::centered_row(ui, ROW_HEIGHT, |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             let (dot_rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
             ui.painter().circle_filled(
@@ -152,7 +149,7 @@ fn connected_body(
                 4.0,
                 dot_color(&cal.color, dark, &palette),
             );
-            field_label(ui, &cal.name);
+            row_label(ui, &cal.name);
             if cal.supports_tasks && !cal.supports_events {
                 ui.label(
                     RichText::new(lang.pick("Tasks", "Tâches", "Tareas"))
@@ -161,7 +158,7 @@ fn connected_body(
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if common::switch(ui, &mut enabled, &cal.name, true).changed() {
+                if kit::switch(ui, &mut enabled, &cal.name, true).changed() {
                     toggles.push((cal.href.clone(), enabled));
                 }
             });
@@ -173,6 +170,7 @@ fn connected_body(
 
     let mut sync_now = false;
     let mut disconnect = false;
+    // kit-ok: CalDAV action button bar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_8;
         let sync_label = if status.syncing {
@@ -184,13 +182,13 @@ fn connected_body(
         } else {
             lang.pick("Sync now", "Synchroniser", "Sincronizar")
         };
-        sync_now = Btn::new(sync_label)
+        sync_now = Button::new(sync_label)
             .variant(Variant::Secondary)
             .size(Size::Sm)
             .enabled(!status.syncing)
             .show(ui)
             .clicked();
-        disconnect = Btn::new(lang.pick("Disconnect", "Déconnecter", "Desconectar"))
+        disconnect = Button::new(lang.pick("Disconnect", "Déconnecter", "Desconectar"))
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui)
