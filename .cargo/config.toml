@@ -7,7 +7,8 @@
 # build script fails a Windows build that doesn't see this empty value.
 MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
 # Keeps transcribe.cpp from linking the BLAS library it finds on the build
-# machine. Ubuntu's libblas.so.3 has the cblas functions it calls. Fedora,
-# openSUSE and Arch keep them in libcblas.so.3, so a program linked on Ubuntu
-# doesn't start there. macOS uses Accelerate either way.
-TRANSCRIBE_CMAKE_ARGS = "-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
+# machine (Ubuntu's libblas.so.3 doesn't match Fedora/openSUSE/Arch's
+# libcblas.so.3) and builds x86 binaries for a baseline CPU instead of the
+# build host's AVX-512 instructions. macOS uses Accelerate and pins its own
+# floor in build.rs.
+TRANSCRIBE_CMAKE_ARGS = "-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DTRANSCRIBE_X86_CONSERVATIVE=ON -DGGML_NATIVE=OFF"

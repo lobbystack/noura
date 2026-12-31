@@ -198,7 +198,7 @@ jobs:
           rustup toolchain install
           for target in $RUST_TARGETS; do rustup target add "$target"; done
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with: { key: release }
+        with: { key: release-cpu-floor }
       # rav1d, which decodes AVIF images in notes, assembles its x86 code
       # with NASM. The universal macOS build compiles for Intel too.
       - name: Install NASM
