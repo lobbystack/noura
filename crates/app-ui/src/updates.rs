@@ -12,9 +12,9 @@ use crate::common::message;
 use crate::icons;
 use crate::theme::{Palette, RAIL_ITEM, anim_time, control_radius};
 
-/// `CIRCLE_ARROW_DOWN` fills 19.5/24 of its viewBox; 28 px yields a ~22.75 px
-/// visible circle that optically matches the 20 px square workspace mark below.
-const UPDATE_ICON_SIZE: f32 = 28.0;
+/// `CIRCLE_ARROW_DOWN` fills 19.5/24 of its viewBox; 22 px yields a ~17.9 px
+/// visible circle, optically matching the 16.5 px Settings gear below it.
+const UPDATE_ICON_SIZE: f32 = 22.0;
 const UPDATE_CIRCLE_RADIUS: f32 = UPDATE_ICON_SIZE * (9.75 / 24.0);
 
 enum RailUpdateClick {
