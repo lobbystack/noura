@@ -32,6 +32,8 @@ When the AI reads a web page, `local-core` decodes it with `encoding_rs` ((Apach
 
 The note editor renders LaTeX formulas with RaTeX (`ratex-parser`, `ratex-layout`, `ratex-svg`, `ratex-types`, `ratex-font`, `ratex-lexer`, `ratex-font-loader`, `ratex-katex-fonts`, `ratex-unicode-font` 0.1.16, MIT, from https://github.com/erweixin/RaTeX). `ratex-katex-fonts` embeds the unmodified KaTeX fonts (`KaTeX_*.ttf`), Copyright (c) 2009-2010 Design Science, Inc. and Copyright (c) 2014-2018 Khan Academy, under the SIL Open Font License 1.1. These are dependencies, not copied donor implementations, and the generated license file carries their license texts.
 
+Calendar import (`ics-import`) parses RFC 5545 files with `calcard` (Apache-2.0 OR MIT), and CalDAV sync (`caldav`) reads WebDAV XML with `roxmltree` (ISC) and writes XML request bodies with `xmlwriter` (MIT). These are dependencies, not copied donor implementations, and the generated license file carries their license texts.
+
 ## atomicwrites 0.4.4 (Windows device settings)
 
 Windows settings persistence uses the MIT-licensed `atomicwrites` dependency from https://github.com/untitaker/rust-atomicwrites, pinned in Cargo.lock. No implementation source was copied. The distributed crate's license follows.

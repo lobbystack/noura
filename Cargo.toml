@@ -5,10 +5,12 @@ members = [
     "crates/account-web",
     "crates/app-core",
     "crates/app-ui",
+    "crates/caldav",
     "crates/collab-sandbox",
     "crates/editor-core",
     "crates/editor-egui",
     "crates/graph-layout",
+    "crates/ics-import",
     "crates/kit-host",
     "crates/live-tests",
     "crates/local-core",
@@ -164,6 +166,8 @@ ratex-layout = { version = "0.1.16", default-features = false }
 ratex-parser = { version = "0.1.16", default-features = false }
 ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
 ratex-types = "0.1.16"
+# Parses .ics calendar exports (RFC 5545) for calendar import. Apache-2.0 OR MIT.
+calcard = { version = "0.3.14", default-features = false, features = ["wasm"] }
 # Reads an Orb's schedule triggers, 5-field cron patterns, and finds their
 # times in the device's time zone through jiff. MIT.
 croner = { version = "=4.0.3", default-features = false, features = ["jiff"] }
@@ -254,6 +258,8 @@ regex = "1.13.1"
 ring = "0.17.14"
 rfd = "0.16"
 ropey = "1.6.1"
+# Parses CalDAV WebDAV XML responses without resolving external entities. ISC.
+roxmltree = "0.21.1"
 similar = { version = "2.7", features = ["unicode"] }
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
@@ -299,6 +305,8 @@ wasmtime = { version = "48.0.12", default-features = false, features = ["compone
 url = "2"
 # Generates plugin-sdk's Rust bindings for `noura:plugin`.
 wit-bindgen = { version = "0.63.0", default-features = false, features = ["macros", "realloc"] }
+# Writes escaped CalDAV WebDAV XML request bodies. MIT.
+xmlwriter = "0.1.0"
 libc = "0.2"
 # ISpellChecker, the Windows spell checking API, which windows-sys leaves out
 # because it is COM.

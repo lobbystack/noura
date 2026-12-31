@@ -77,6 +77,10 @@ pub const AI_SETTINGS_PLUGINS: [&str; 2] = [crate::ORBS_PLUGIN, crate::CHAT_PLUG
 /// installed. Every plugin that uses speech holds them too.
 pub const DICTATION_PLUGIN: &str = "dictation";
 
+/// The Calendar plugin's ID, whose page in Plugins holds `.ics` import and
+/// CalDAV sync settings.
+pub const CALENDAR_PLUGIN: &str = "calendar";
+
 /// The section that shows `id`: Plugins shows AI and the plugins'
 /// settings pages.
 pub(crate) fn section_showing(id: &str) -> &str {

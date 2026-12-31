@@ -21,6 +21,13 @@ pub trait FolderPicker: Send {
 
     /// Open the file dialog, which gives `answer` the chosen files.
     fn pick_files(&mut self, title: &str, answer: Answer);
+
+    /// Open the file dialog filtered to `extensions` (without leading dots),
+    /// giving `answer` the chosen files.
+    fn pick_files_filtered(&mut self, title: &str, extensions: &[&str], answer: Answer) {
+        let _ = extensions;
+        self.pick_files(title, answer);
+    }
 }
 
 /// Where a dialog leaves what the person chose, from any thread. Dropping
@@ -58,6 +65,8 @@ pub(crate) enum Purpose {
     ExportKit,
     /// The kit's file to recover an account with.
     RecoveryKit,
+    /// An `.ics` calendar file to import into the workspace.
+    ImportCalendar,
     Attach(Attach),
 }
 
@@ -83,7 +92,9 @@ impl Dialogs {
             ctx: ctx.clone(),
             window: ctx.viewport_id(),
         };
-        if matches!(purpose, Purpose::Attach(_) | Purpose::RecoveryKit) {
+        if matches!(purpose, Purpose::ImportCalendar) {
+            self.picker.pick_files_filtered(title, &["ics"], answer);
+        } else if matches!(purpose, Purpose::Attach(_) | Purpose::RecoveryKit) {
             self.picker.pick_files(title, answer);
         } else {
             self.picker.pick_folder(title, answer);

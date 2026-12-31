@@ -6,6 +6,7 @@
 mod account;
 mod ai;
 mod browser_pane;
+mod calendar_settings;
 mod common;
 mod connected_tools;
 mod dates;
@@ -716,6 +717,9 @@ impl NouraUi {
             }
             Purpose::ExportKit => account::export_kit(&mut self.app, &folder),
             Purpose::RecoveryKit => self.settings.account().choose_kit(folder),
+            Purpose::ImportCalendar => {
+                let _ = self.app.import_calendar_ics(&folder, None);
+            }
             Purpose::Attach(_) => {}
         }
     }

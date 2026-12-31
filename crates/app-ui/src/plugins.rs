@@ -212,6 +212,7 @@ pub(crate) struct PluginPages<'a> {
     pub(crate) tools: &'a mut crate::connected_tools::ConnectedToolsView,
     pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
     pub(crate) orbs: &'a mut crate::orbs_settings::OrbsSettingsView,
+    pub(crate) calendar: &'a mut crate::calendar_settings::CalendarSettingsView,
 }
 
 /// The Plugins section's content: the list of plugins with their
@@ -232,7 +233,7 @@ pub(crate) fn section(
         .settings()
         .and_then(|settings| settings.plugin_details.clone());
     if let Some(row) = details.and_then(|id| rows.iter().find(|row| row.id == id)) {
-        details_page(ui, app, row, workspace_open, pages);
+        details_page(ui, app, dialogs, row, workspace_open, pages);
         return;
     }
     let lang = app.lang();
@@ -422,6 +423,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
 fn details_page(
     ui: &mut Ui,
     app: &mut App,
+    dialogs: &mut Dialogs,
     row: &PluginRow,
     workspace_open: bool,
     pages: &mut PluginPages<'_>,
@@ -565,6 +567,10 @@ fn details_page(
             ui.add_space(crate::ai::SECTION_GAP);
             crate::orbs_settings::section(ui, app, pages.orbs);
         }
+        ui.add_space(SPACE_24);
+    }
+    if row.id == app_core::CALENDAR_PLUGIN && workspace_open {
+        crate::calendar_settings::section(ui, app, dialogs, pages.calendar);
         ui.add_space(SPACE_24);
     }
     plugin(ui, app, row);

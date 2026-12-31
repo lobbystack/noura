@@ -3,6 +3,7 @@
 //! defaults, picker options, and localized labels.
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+#[cfg(feature = "ui")]
 use plugin_sdk::{
     Color, View,
     controls::{self, ChipIcon},
@@ -181,6 +182,7 @@ pub fn format_duration(duration: SignedDuration) -> String {
 }
 
 /// Presets for a timed task or event.
+#[cfg(feature = "ui")]
 const TIMED_PRESETS: [(&str, i64); 6] = [
     ("PT0S", 0),
     ("-PT5M", -5 * 60),
@@ -191,9 +193,11 @@ const TIMED_PRESETS: [(&str, i64); 6] = [
 ];
 
 /// Presets for a date-only task or all-day event (9:00 AM on the day, or 9:00 AM the day before).
+#[cfg(feature = "ui")]
 const ALL_DAY_PRESETS: [(&str, i64); 2] = [("PT9H", 9 * 3_600), ("-PT15H", -15 * 3_600)];
 
 /// Short, human-readable label for a reminder choice.
+#[cfg(feature = "ui")]
 pub fn label(reminder: Reminder, timed: bool, lang: Lang) -> String {
     match reminder {
         Reminder::None => lang.pick("None", "Aucun", "Ninguno").to_owned(),
@@ -239,6 +243,7 @@ pub fn label(reminder: Reminder, timed: bool, lang: Lang) -> String {
 }
 
 /// Add the reminder picker chip to `view` under `pane`, styled with a bell icon.
+#[cfg(feature = "ui")]
 pub fn picker(view: &mut View, pane: u32, id: &str, current: Reminder, when: &When) {
     let lang = locale::lang();
     let timed = matches!(when, When::At(_));
@@ -273,6 +278,7 @@ pub fn picker(view: &mut View, pane: u32, id: &str, current: Reminder, when: &Wh
 }
 
 /// Parse a picker choice ID back into a [`Reminder`].
+#[cfg(feature = "ui")]
 pub fn choose(choice: &str) -> Option<Reminder> {
     if choice.eq_ignore_ascii_case(NONE) {
         Some(Reminder::None)

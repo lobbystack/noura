@@ -30,6 +30,8 @@ pub enum ServiceKind {
     Sync,
     /// AI provider keys, ChatGPT tokens, search keys and web settings keys.
     Ai,
+    /// CalDAV server passwords.
+    CalDav,
 }
 
 /// The legacy service name of a profile from before profiles existed.
@@ -37,6 +39,7 @@ pub fn legacy_service(kind: ServiceKind) -> &'static str {
     match kind {
         ServiceKind::Sync => "org.noura.sync.v2",
         ServiceKind::Ai => "org.noura.ai",
+        ServiceKind::CalDav => "org.noura.caldav",
     }
 }
 
@@ -91,8 +94,10 @@ impl CredentialVault for SystemVault {
                     None => None,
                 })
             }
-            ServiceKind::Ai if cfg!(windows) => pieces::read(&Keyring, service, reference),
-            ServiceKind::Ai => Keyring.read(kind, service, reference),
+            ServiceKind::Ai | ServiceKind::CalDav if cfg!(windows) => {
+                pieces::read(&Keyring, service, reference)
+            }
+            ServiceKind::Ai | ServiceKind::CalDav => Keyring.read(kind, service, reference),
         }
     }
 
@@ -101,16 +106,20 @@ impl CredentialVault for SystemVault {
             ServiceKind::Sync => {
                 crate::device_keychain::write(service, reference, value.as_bytes())
             }
-            ServiceKind::Ai if cfg!(windows) => pieces::write(&Keyring, service, reference, value),
-            ServiceKind::Ai => Keyring.write(kind, service, reference, value),
+            ServiceKind::Ai | ServiceKind::CalDav if cfg!(windows) => {
+                pieces::write(&Keyring, service, reference, value)
+            }
+            ServiceKind::Ai | ServiceKind::CalDav => Keyring.write(kind, service, reference, value),
         }
     }
 
     fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
         match kind {
             ServiceKind::Sync => crate::device_keychain::delete(service, reference),
-            ServiceKind::Ai if cfg!(windows) => pieces::delete(&Keyring, service, reference),
-            ServiceKind::Ai => Keyring.delete(kind, service, reference),
+            ServiceKind::Ai | ServiceKind::CalDav if cfg!(windows) => {
+                pieces::delete(&Keyring, service, reference)
+            }
+            ServiceKind::Ai | ServiceKind::CalDav => Keyring.delete(kind, service, reference),
         }
     }
 }
@@ -783,12 +792,52 @@ impl SyncCredentials for ProfileSecrets {
     }
 }
 
+struct ProfileCalDavCredentials {
+    keys: Arc<ProfileKeys>,
+    service: String,
+}
+
+impl CredentialStore for ProfileCalDavCredentials {
+    fn set(&self, reference: &str, secret: &str) -> Result<()> {
+        self.keys
+            .vault
+            .write(ServiceKind::CalDav, &self.service, reference, secret)
+    }
+
+    fn get(&self, reference: &str) -> Result<String> {
+        self.get_optional(reference)?
+            .ok_or_else(|| credential_error("caldav_credential_get"))
+    }
+
+    fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+        Ok(self
+            .keys
+            .vault
+            .read(ServiceKind::CalDav, &self.service, reference)?
+            .map(|secret| secret.to_string()))
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        self.keys
+            .vault
+            .delete(ServiceKind::CalDav, &self.service, reference)
+    }
+}
+
 impl ProfileKeys {
     /// The AI credential store for this profile.
     pub fn credentials(self: &Arc<Self>) -> Arc<dyn CredentialStore> {
         Arc::new(ProfileCredentials {
             keys: self.clone(),
             service: service(ServiceKind::Ai, &self.profile()),
+        })
+    }
+
+    /// The CalDAV credential store for this profile.
+    pub fn caldav_credentials(self: &Arc<Self>) -> Arc<dyn CredentialStore> {
+        Arc::new(ProfileCalDavCredentials {
+            keys: self.clone(),
+            service: service(ServiceKind::CalDav, &self.profile()),
         })
     }
 
@@ -887,6 +936,7 @@ pub(crate) fn migrate(
         let (old_service, new_service) = match kind {
             ServiceKind::Sync => (&old_sync, &new_sync),
             ServiceKind::Ai => (&old_ai, &new_ai),
+            ServiceKind::CalDav => continue,
         };
         let old = vault.read(kind, old_service, &name)?;
         let old_present = old.as_deref().is_some_and(|value| !value.is_empty());
@@ -925,7 +975,7 @@ pub(crate) fn migrate(
                 outcome.local_lost = true;
             }
             ServiceKind::Ai => outcome.ai_lost.push(name),
-            ServiceKind::Sync => {}
+            ServiceKind::Sync | ServiceKind::CalDav => {}
         }
     }
     profile.set_migrated(local_device);
@@ -1219,6 +1269,10 @@ mod tests {
         assert_eq!(
             service(ServiceKind::Ai, &profile),
             format!("org.noura.ai.{}", profile.id())
+        );
+        assert_eq!(
+            service(ServiceKind::CalDav, &profile),
+            format!("org.noura.caldav.{}", profile.id())
         );
     }
 }

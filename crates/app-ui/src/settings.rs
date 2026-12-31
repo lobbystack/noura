@@ -60,6 +60,8 @@ pub(crate) struct SettingsView {
     ignored: crate::ignored_files::IgnoredFilesView,
     /// The AI plugin page's Skills list and Stop all Orbs.
     orbs: crate::orbs_settings::OrbsSettingsView,
+    /// The Calendar plugin page's CalDAV connection form.
+    calendar: crate::calendar_settings::CalendarSettingsView,
 }
 
 impl SettingsView {
@@ -461,6 +463,7 @@ fn content(
                 tools: &mut view.tools,
                 speech: &mut view.speech,
                 orbs: &mut view.orbs,
+                calendar: &mut view.calendar,
             };
             crate::plugins::section(ui, app, dialogs, &mut view.release_address, &mut pages);
         }

@@ -7,11 +7,13 @@
 //! saving has one answer everywhere. A rule nobody can read stays as text,
 //! and [`Rule::parse`] returns `None` for it.
 
+#[cfg(feature = "ui")]
 pub mod controls;
 pub mod log;
 pub mod plain;
 pub mod reminder;
 pub mod when;
+#[cfg(feature = "ui")]
 pub mod words;
 
 use jiff::{
@@ -484,5 +486,5 @@ fn months_between(from: Date, to: Date) -> i64 {
     (months(to) - months(from)).max(0)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ui"))]
 mod tests;
