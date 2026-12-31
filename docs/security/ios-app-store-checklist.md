@@ -67,7 +67,7 @@ Full runtime details and physical-device checks are tracked in [docs/security/io
 - **Cryptographic Algorithms Shipped in Binary:**
   - Sync v2 client-side end-to-end encryption (`crates/sync-protocol`, `crates/sync-key-envelope`): Ed25519 signatures (`ed25519-dalek`), X25519 / X-Wing / ML-KEM key encapsulation (`x25519-dalek`, `hpke`), AEAD encryption (`chacha20poly1305`, `aead-stream`), cryptographic hashing (`blake3`), and standard OS/Rust TLS (`rustls` / `ring` / `NSURLSession`) for HTTPS/WebSocket transport.
 - **Export compliance:**
-  - `apps/ios/Config/Info.plist` leaves out `ITSAppUsesNonExemptEncryption`, so App Store Connect asks its encryption questions for each build. `YES` without a code from Apple can get an upload refused. Set `NO` only after Apple confirms that the app needs no documents.
+  - `apps/ios/project.yml` sets `ITSAppUsesNonExemptEncryption: false` (generated into `apps/ios/Config/Info.plist`). Build `0.8.2 (3)` confirmed `App Uses Non-Exempt Encryption: No` in App Store Connect; France stays unticked on the App Store until ANSSI clears.
   - Noura ships its own copies of published algorithms, so its encryption goes beyond what iOS provides. Apple then asks for a French declaration if the App Store offers the app in France.
   - US rules exempt an app whose encryption source is public. Otherwise License Exception ENC §740.17(b)(1) applies, with an annual self-classification report where required.
 - **Checklist before submission:**
