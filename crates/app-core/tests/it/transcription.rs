@@ -915,8 +915,8 @@ fn a_microphone_in_use_offers_a_recording_and_never_starts_one() {
     // Choosing it records.
     kit.app.choose_menu_item("transcription", "offer");
     kit.wait_for(NOTE, "start:");
-    wait_until(&mut kit.app, "the microphone records", |_| {
-        kit.audio.open_count() == 1
+    wait_until(&mut kit.app, "both channels record", |_| {
+        kit.audio.open_count() == 2
     });
     assert_eq!(menu(&kit.app), ["Stop Recording"]);
 
@@ -957,7 +957,7 @@ fn the_notification_for_a_call_records_and_opens_the_transcription() {
             .and_then(|tab| app.note(tab.id()))
             .is_some_and(|note| note.relative_path() == NOTE)
     });
-    assert_eq!(kit.audio.open_count(), 1);
+    assert_eq!(kit.audio.open_count(), 2);
     assert!(kit.notifier.shown().is_empty());
 
     *kit.audio.in_use.lock() = Some(false);
