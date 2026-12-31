@@ -122,9 +122,30 @@ impl Body {
     }
 }
 
+/// `body` with its subtasks unchecked, or `None` when none was checked.
+/// Only their marks change: indents, bullets and line endings stay.
+pub(crate) fn unchecked(body: &str) -> Option<String> {
+    let parsed = Body::parse(body);
+    if !parsed.subtasks.iter().any(|subtask| subtask.done) {
+        return None;
+    }
+    let mut lines = parsed.head;
+    for line in parsed.checklist.split_inclusive('\n') {
+        match line.find('[').filter(|_| subtask(line).is_some()) {
+            Some(at) => {
+                lines.push_str(&line[..=at]);
+                lines.push(' ');
+                lines.push_str(&line[at + 2..]);
+            }
+            None => lines.push_str(line),
+        }
+    }
+    Some(lines)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Body, Subtask};
+    use super::{Body, Subtask, unchecked};
 
     fn sub(text: &str, done: bool) -> Subtask {
         Subtask {
@@ -199,6 +220,19 @@ mod tests {
             Body::parse("Notes.\n\n- [ ] Gone\n").with_subtasks(&[]),
             "Notes.\n"
         );
+    }
+
+    #[test]
+    fn unchecking_changes_only_the_marks() {
+        assert_eq!(
+            unchecked("- [x] Notes\n\nText.\r\n\r\n* [X] One [x]\r\n  - [x] Part\n- [ ] Two  \n\n"),
+            Some(
+                "- [x] Notes\n\nText.\r\n\r\n* [ ] One [x]\r\n  - [ ] Part\n- [ ] Two  \n\n"
+                    .to_owned()
+            )
+        );
+        assert_eq!(unchecked("- [ ] One\n"), None);
+        assert_eq!(unchecked("Text.\n"), None);
     }
 
     #[test]

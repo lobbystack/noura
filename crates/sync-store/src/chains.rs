@@ -166,6 +166,7 @@ pub(crate) async fn end_removed_sessions(
                 },
             )
             .await?;
+            txn.delete_device_names(chain.account(), &removed).await?;
         }
     }
     Ok(())

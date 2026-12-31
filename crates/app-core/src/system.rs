@@ -137,6 +137,13 @@ pub trait System: Send + Sync {
         cached_system_locale()
     }
 
+    /// This computer or device's user-visible name (for example,
+    /// "Raphaël's MacBook Pro"), read without blocking on DNS or external
+    /// processes.
+    fn device_name(&self) -> Option<String> {
+        None
+    }
+
     /// The devices speech records, transcribes and pastes with. The
     /// default hears nothing; the desktop app passes the real ones.
     fn speech_devices(&self) -> crate::SpeechDevices {

@@ -220,7 +220,7 @@ pub(super) fn details(
                 }
                 return shown;
             }
-            "web_fetch" => {
+            "web_fetch" | "browser_open" => {
                 if let Some(url) = text("url") {
                     let host = crate::approvals::host_of(&url);
                     let bare = url
@@ -231,6 +231,27 @@ pub(super) fn details(
                         shown.push(AiToolDetail::Link(url));
                     }
                 }
+                if let crate::approvals::Reason::CarriesText(_, carried) = reason {
+                    shown.push(AiToolDetail::Field {
+                        label: "Sends".to_owned(),
+                        value: carried.clone(),
+                    });
+                }
+                return shown;
+            }
+            "browser_click"
+                if matches!(
+                    reason,
+                    crate::approvals::Reason::UnseenUrl(_)
+                        | crate::approvals::Reason::CarriesText(_, _)
+                ) =>
+            {
+                let url = match reason {
+                    crate::approvals::Reason::UnseenUrl(url)
+                    | crate::approvals::Reason::CarriesText(url, _) => url.clone(),
+                    _ => String::new(),
+                };
+                shown.push(AiToolDetail::Link(url));
                 if let crate::approvals::Reason::CarriesText(_, carried) = reason {
                     shown.push(AiToolDetail::Field {
                         label: "Sends".to_owned(),

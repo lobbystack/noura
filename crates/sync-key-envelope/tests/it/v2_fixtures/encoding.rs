@@ -127,6 +127,12 @@ pub fn fixture() -> Fixture {
                 {"field": "frame.body", "max_bytes": 65536},
                 {"field": "subscribe.channels", "max_count": 256},
                 {"field": "epoch.epoch", "min": 1},
+                {"field": "device_name.revision", "min": 1},
+                {"field": "device_name.ciphertext", "max_bytes": 1040},
+                {"field": "device_name_payload.name", "max_bytes": 192},
+                {"field": "device_name_envelope.revision", "min": 1},
+                {"field": "device_name_envelope.enc", "exactly": 1120},
+                {"field": "device_name_envelope.ciphertext", "exactly": 48},
                 {"field": "id", "nonzero": true, "except": ["frame.error.domain", "frame.error.session"]},
             ],
         }),
@@ -429,6 +435,70 @@ pub fn fixture() -> Fixture {
                     state: DeviceState::Enrolled,
                 },
             ]),
+        },
+    );
+    let device_name_key = secret("device name key");
+    let mut device_name_body = DeviceName {
+        account: w.alice_laptop.account,
+        device: w.alice_laptop.device(),
+        revision: 1,
+        key_check: Digest::ZERO,
+        nonce: sync_protocol::types::Nonce::ZERO,
+        ciphertext: Bytes::default(),
+    };
+    device_name_body.seal_payload(
+        &DeviceNamePayload {
+            name: Text::new("Alice's Laptop").unwrap(),
+        },
+        &device_name_key,
+        sync_protocol::types::Nonce([0x21; 24]),
+    );
+    let signed_device_name = Signed::sign(device_name_body, w.alice_laptop.keys.signing());
+    let mut dn_rng = super::world::SeededRng::new("encoding device name");
+    let signed_device_name_env = sync_key_envelope::v2::wrap_device_name_with_rng(
+        &sync_key_envelope::v2::DeviceNameEnvelopeHeader {
+            account: w.alice_laptop.account,
+            device: w.alice_laptop.device(),
+            revision: 1,
+            wrapping_device: w.alice_laptop.device(),
+        },
+        &device_name_key,
+        &w.alice_phone.card(),
+        &w.alice_laptop.keys,
+        &mut dn_rng,
+    )
+    .expect("wraps");
+    body(
+        &mut f,
+        "put_device_name_request",
+        &PutDeviceNameRequest {
+            record: Nested(signed_device_name.clone()),
+            envelopes: List(vec![Nested(signed_device_name_env.clone())]),
+        },
+    );
+    body(
+        &mut f,
+        "device_names_response",
+        &DeviceNamesResponse {
+            entries: List(vec![DeviceNameEntry {
+                record: Nested(signed_device_name),
+                envelope: Some(Nested(signed_device_name_env.clone())),
+                wrapped_for: Sorted::new(vec![w.alice_phone.device()]).unwrap(),
+            }]),
+        },
+    );
+    body(
+        &mut f,
+        "device_name_envelopes_request",
+        &DeviceNameEnvelopesRequest {
+            envelopes: List(vec![Nested(signed_device_name_env)]),
+        },
+    );
+    body(
+        &mut f,
+        "device_name_conflict_detail",
+        &DeviceNameConflictDetail {
+            current_revision: 2,
         },
     );
     body(

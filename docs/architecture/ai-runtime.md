@@ -217,7 +217,7 @@ The [threat model](../security/threat-model.md#orbs-and-tool-approval) says what
 
 Your own messages and files stay trusted. After a run is tainted, the kernel's gates ask before the following, in every approval mode except Full access, which asks only before spending money:
 
-- **Addresses**: `noura__web_fetch`, `noura__browser_open` and a browser click that navigates share one rule in `gates.rs`. An address in the Orb's `network` asks nothing; one in your messages or any tool result of the run opens verbatim, untrusted results included, unless it carries workspace text; an address that carries workspace text asks even when verbatim, and any other address asks once the run is tainted.
+- **Addresses**: `web_fetch`, `browser_open` and a browser click that navigates share one rule in `gates.rs`. An address in the Orb's `network` asks nothing; one in your messages or any tool result of the run opens verbatim, untrusted results included, unless it carries workspace text; an address that carries workspace text asks even when verbatim, and any other address asks once the run is tainted.
 - **Searches**: a web search whose query carries workspace text asks, showing the exact query and the service that would receive it.
 - **Other outgoing requests carrying workspace text**: a fetch of a trusted address with workspace text added, a browser action that types, fills, selects or uploads it, or a plugin tool whose manifest holds the network capability (or an MCP tool) called with it in its arguments.
 - **Commands**: a command's first connection to each host after the taint asks, even one allowed earlier in the run with This run, 1 hour or Today. Hosts in the Orb's `network` and the package indexes don't ask, but a host name carrying workspace text always asks.
@@ -354,23 +354,23 @@ A command's output counts as workspace content unless the command reached the ne
 
 ## The browser
 
-An Orb whose `browser` field is on, and every plain chat, gets its own browser (ADR 0011) and these tools. `crates/app-core/src/ai/browser.rs` serves them on `orb_runtime::browser::page`, which drives the Orb's Chrome for Testing as [the Orb runtime](orb-runtime.md#the-page-tools) describes. Phones have no browser.
+An Orb with `browser: true`, or a plain chat with Browser turned on in its Access menu, gets its own browser (ADR 0011) and these tools. Browser starts off by default for both new Orbs and plain chats so plain runs keep their prompts small; turn it on from an Orb's panel or from Chat's Access menu. `crates/app-core/src/ai/browser.rs` serves them on `orb_runtime::browser::page`, which drives Chrome for Testing as [the Orb runtime](orb-runtime.md#the-page-tools) describes. Phones have no browser.
 
 | Tool | Does |
 |---|---|
-| `noura__browser_open {url, new_tab?}` | Opens a page in the active tab, or a new one, and waits for it to load |
-| `noura__browser_snapshot {interactive_only?}` | Returns the active page's accessibility tree, with a reference such as `e12` on each element the model can act on, up to 80,000 characters |
-| `noura__browser_click {ref}` | Clicks an element |
-| `noura__browser_type {ref, text, submit?}` | Types into a field in place of what it holds, then presses Enter when `submit` |
-| `noura__browser_select {ref, value}` | Picks the option of a list by its value or label |
-| `noura__browser_press {key}` | Presses a key where the focus is, such as `Enter`, `Tab` or `Control+A` |
-| `noura__browser_scroll {direction, ref?}` | Scrolls the page, or an element, up, down, left or right |
-| `noura__browser_back {}` | Goes back in the active tab |
-| `noura__browser_tabs {action, tab?}` | Lists the tabs, switches to one or closes one |
-| `noura__browser_screenshot {ref?}` | Takes a PNG of the page or of one element, which reaches models that take images |
-| `noura__browser_upload {ref, path}` | Puts a file from `$NOURA_SCRATCH` in a file field |
+| `browser_open {url, new_tab?}` | Opens a page in the active tab, or a new one, and waits for it to load |
+| `browser_snapshot {interactive_only?}` | Returns the active page's accessibility tree, with a reference such as `e12` on each element the model can act on, up to 80,000 characters |
+| `browser_click {ref}` | Clicks an element |
+| `browser_type {ref, text, submit?}` | Types into a field in place of what it holds, then presses Enter when `submit` |
+| `browser_select {ref, value}` | Picks the option of a list by its value or label |
+| `browser_press {key}` | Presses a key where the focus is, such as `Enter`, `Tab` or `Control+A` |
+| `browser_scroll {direction, ref?}` | Scrolls the page, or an element, up, down, left or right |
+| `browser_back {}` | Goes back in the active tab |
+| `browser_tabs {action, tab?}` | Lists the tabs, switches to one or closes one |
+| `browser_screenshot {ref?}` | Takes a PNG of the page or of one element, which reaches models that take images |
+| `browser_upload {ref, path}` | Puts a file from `$NOURA_SCRATCH` in a file field |
 
-Each result names the tab, its address and its title, and adds `notes` for what happened meanwhile: a page that reloaded after Chrome restarted, a tab a page opened, a download that finished, with its path under `$NOURA_SCRATCH/downloads`. A download that finishes within a minute of the action that started it shows in that action's result. A screenshot goes to `$NOURA_SCRATCH/.screenshots/<call>.png`, and Noura adds the image to the next request, as for an image `noura__read` read.
+Each result names the tab, its address and its title, and adds `notes` for what happened meanwhile: a page that reloaded after Chrome restarted, a tab a page opened, a download that finished, with its path under `$NOURA_SCRATCH/downloads`. A download that finishes within a minute of the action that started it shows in that action's result. A screenshot goes to `$NOURA_SCRATCH/.screenshots/<call>.png`, and Noura adds the image to the next request, as for an image `read` opens.
 
 ### References
 
@@ -382,18 +382,18 @@ A snapshot past its cap ends with a line that counts the lines it left out and t
 
 The browser's tools declare `read`, and each call's facts add what it touches:
 
-- **Opening a page** touches its address through the same `gates.rs` rule as `noura__web_fetch` and a click that navigates. In a tainted run, an address in your messages or any tool result of the run opens verbatim unless it carries workspace text; one that carries workspace text, or that appeared nowhere trusted, asks. Every browser result taints the run.
+- **Opening a page** touches its address through the same `gates.rs` rule as `web_fetch` and a click that navigates. In a tainted run, an address in your messages or any tool result of the run opens verbatim unless it carries workspace text; one that carries workspace text, or that appeared nowhere trusted, asks. Every browser result taints the run.
 - **Clicking, typing, picking, pressing a key and uploading** touch the page's site: its registrable domain by the public suffix list, so `www.example.co.uk` and `shop.example.co.uk` are both `example.co.uk`. The site of an action on a reference is the site of the page whose snapshot gave it; a key press takes the active page's. An action asks unless the Orb's `network` holds the site, as an entry or under a `*.` pattern. After untrusted content, typing, selecting or uploading workspace text asks too, even on a site you approved, unless the site is in `network`; a click that navigates also follows the address rule.
 
-The sheet names the element and the site: "Click "Subscribe" on news.example", "Type in "Email" on news.example". Its record names the tool `noura__browser` and the target `site <site>`, so This run, 1 hour and Today cover every browser action on that site. Always signs a grant with the site added to `network`, then adds it to the Orb's file, so the Orb doesn't wait for review. The page tools check the active page's site before they act, and refuse with `page_changed` when it moved to another site since the approval.
+The sheet names the element and the site: "Click "Subscribe" on news.example", "Type in "Email" on news.example". Its record names the tool `browser` and the target `site <site>`, so This run, 1 hour and Today cover every browser action on that site. For an Orb with a file, Always signs a grant with the site added to `network`, then adds it to the Orb's file, so the Orb doesn't wait for review; plain chats have no file, so they don't offer Always. The page tools check the active page's site before they act, and refuse with `page_changed` when it moved to another site since the approval.
 
-Full access runs every action without asking. A Read call doesn't ask in Ask mode either: the site gate decides.
+Full access runs every action without asking, except sensitive fields (sign-in and payment). A Read call doesn't ask in Ask mode either: the site gate decides.
 
 ### Fields only you fill
 
 A password field, a field whose `autocomplete` names a password, a payment card or a one-time code, a field marked `data-sensitive` or `data-private`, and a field whose name, ID, label or placeholder names a card number, a security code, a one-time code or a password count as sensitive. The snapshot shows such a field with "password field, hidden" or its kind, and no value. A screenshot paints it black, and frames from other sites, whose fields Noura can't read, too.
 
-The model can't type into a sensitive field, pick in one or press a key while the focus is in one or in a frame. The call then waits for you inside the run, like an approval from inside a call: "Sign in to example.com", or "Pay on example.com" for a card field, with or without Full access. The wait joins Waiting for you as a `WaitingKind::BrowserWait` item with a Sign in or Pay action, and the run's browser pane shows the same words over the page. `App::ai_browser_waits` lists the waits and `App::ai_run_browser` gives the browser pane the run's `OrbBrowser`. Taking the browser over and handing it back ends the wait, as the Waiting for you action does through `App::browser_take_over` (ticket 14). The call returns `sensitive_field` with `waited_for_you`, and the model takes a new snapshot. Stop ends the wait too, and the time it waits doesn't count against the run's time budget.
+The model can't type into a sensitive field, pick in one or press a key while the focus is in one or in a frame. The call then waits for you inside the run, like an approval from inside a call: "Sign in to example.com", or "Pay on example.com" for a card field, with or without Full access. The wait appears inline inside the conversation and over the run's browser pane with a Sign in or Pay button. `App::ai_browser_waits` lists the waits and `App::ai_run_browser` gives the browser pane the run's `OrbBrowser`. Taking the browser over and handing it back ends the wait through `App::browser_take_over` and `App::browser_done`. The call returns `sensitive_field` with `waited_for_you`, and the model takes a new snapshot. Stop ends the wait too, and the time it waits doesn't count against the run's time budget.
 
 ### The browser pane
 

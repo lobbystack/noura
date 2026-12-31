@@ -334,3 +334,46 @@ fn a_click_in_the_message_box_closes_the_menu_and_types_there() {
     assert!(text.is_focused(), "the click took the keyboard there");
     assert_eq!(text.value().as_deref(), Some("Plant beans"));
 }
+
+#[test]
+fn the_browser_toggle_switches_on_and_off_in_each_language() {
+    use app_core::LanguageChoice;
+    for (language, access, browser) in [
+        (LanguageChoice::En, "Access", "Browser"),
+        (LanguageChoice::Fr, "Accès", "Navigateur"),
+        (LanguageChoice::Es, "Acceso", "Navegador"),
+    ] {
+        let (_data, mut ui) = harness(view(), vec2(900.0, 600.0));
+        ui.state_mut().app.set_language(language);
+        ui.run();
+        assert!(!ui.state().app.orb_capabilities(ORB).unwrap().browser);
+        ui.get_by_role_and_label(Role::ComboBox, access).click();
+        ui.run();
+        let row = ui.get_by_role_and_label(Role::MenuItemCheckBox, browser);
+        assert_eq!(
+            row.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::False),
+            "{language:?}"
+        );
+        row.click();
+        ui.run();
+        assert!(
+            ui.state().app.orb_capabilities(ORB).unwrap().browser,
+            "{language:?}"
+        );
+        // Toggling Browser keeps the menu open.
+        let row = ui.get_by_role_and_label(Role::MenuItemCheckBox, browser);
+        assert_eq!(
+            row.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::True),
+            "{language:?}"
+        );
+        row.click();
+        ui.run();
+        assert!(
+            !ui.state().app.orb_capabilities(ORB).unwrap().browser,
+            "{language:?}"
+        );
+        assert!(ui.state().events.is_empty());
+    }
+}

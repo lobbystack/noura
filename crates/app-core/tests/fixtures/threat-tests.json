@@ -225,5 +225,9 @@
     "threat": "Serves another account's run blob or browser state",
     "tests": ["browser_state::another_account_cannot_read_the_slot_or_run_blobs"],
     "sees": ["forbidden"]
+  },
+  {
+    "threat": "Forges, swaps or rolls back a device name",
+    "tests": ["device_names::os_rename_manual_override_clear_and_rollback_rejection"]
   }
 ]

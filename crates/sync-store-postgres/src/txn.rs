@@ -17,13 +17,13 @@ use sync_store::rows::{
 use sync_store::{
     AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, BrowserStateRow,
     CeremonyKind, CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow,
-    DeleteRow, DeletedAccount, DeviceGrantRow, DomainHistory, DomainRow, ENTRY_OPERATION, EpochRow,
-    Error, InvitationRow, KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OperationState,
-    OperationWrite, OrderRow, OverPlanRow, OwnedWorkspaceRow, PasskeyRow, PendingDomain,
-    PendingPasskeyRow, PlanStateCount, PriceChangeRow, PruneScan, PrunedEntry, QueuedMail,
-    RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow, RunBlobRow, RunBlobToCollect,
-    ServerStats, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage,
-    WriteTxn, decode_envelopes, encode_envelopes,
+    DeleteRow, DeletedAccount, DeviceGrantRow, DeviceNameEnvelopeRow, DeviceNameRow, DomainHistory,
+    DomainRow, ENTRY_OPERATION, EpochRow, Error, InvitationRow, KeyRow, LeaseRow, LinkRow,
+    LockPlan, OfferRow, OperationState, OperationWrite, OrderRow, OverPlanRow, OwnedWorkspaceRow,
+    PasskeyRow, PendingDomain, PendingPasskeyRow, PlanStateCount, PriceChangeRow, PruneScan,
+    PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow,
+    RunBlobRow, RunBlobToCollect, ServerStats, Session, SessionRow, ShareRow, SubscriptionState,
+    WorkspaceRow, WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
 };
 
 /// One transaction: a read-only REPEATABLE READ snapshot for reads, or a
@@ -2690,6 +2690,114 @@ impl ReadTxn for PgTxn {
         .fetch_all(self.c())
         .await
         .map_err(db)?;
+        rows.into_iter().map(|r| id(r.account)).collect()
+    }
+
+    async fn device_name(&mut self, account: Id, device: Id) -> Result<Option<DeviceNameRow>> {
+        let account = &account.0[..];
+        let device = &device.0[..];
+        let row = sqlx::query!(
+            "SELECT device, revision, record FROM device_names WHERE account = $1 AND device = $2",
+            account,
+            device
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| {
+            Ok(DeviceNameRow {
+                device: id(r.device)?,
+                revision: uint(r.revision)?,
+                record: r.record,
+            })
+        })
+        .transpose()
+    }
+
+    async fn device_names(&mut self, account: Id) -> Result<Vec<DeviceNameRow>> {
+        let account = &account.0[..];
+        let rows = sqlx::query!(
+            "SELECT device, revision, record FROM device_names WHERE account = $1 ORDER BY device",
+            account
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(DeviceNameRow {
+                    device: id(r.device)?,
+                    revision: uint(r.revision)?,
+                    record: r.record,
+                })
+            })
+            .collect()
+    }
+
+    async fn device_name_envelopes(
+        &mut self,
+        account: Id,
+        device: Id,
+    ) -> Result<Vec<DeviceNameEnvelopeRow>> {
+        let account = &account.0[..];
+        let device = &device.0[..];
+        let rows = sqlx::query!(
+            "SELECT device, recipient, revision, by_owner, envelope
+             FROM device_name_envelopes
+             WHERE account = $1 AND device = $2
+             ORDER BY recipient",
+            account,
+            device
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(DeviceNameEnvelopeRow {
+                    device: id(r.device)?,
+                    recipient: id(r.recipient)?,
+                    revision: uint(r.revision)?,
+                    by_owner: r.by_owner != 0,
+                    envelope: r.envelope,
+                })
+            })
+            .collect()
+    }
+
+    async fn account_device_name_envelopes(
+        &mut self,
+        account: Id,
+    ) -> Result<Vec<DeviceNameEnvelopeRow>> {
+        let account = &account.0[..];
+        let rows = sqlx::query!(
+            "SELECT device, recipient, revision, by_owner, envelope
+             FROM device_name_envelopes
+             WHERE account = $1
+             ORDER BY device, recipient",
+            account
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(DeviceNameEnvelopeRow {
+                    device: id(r.device)?,
+                    recipient: id(r.recipient)?,
+                    revision: uint(r.revision)?,
+                    by_owner: r.by_owner != 0,
+                    envelope: r.envelope,
+                })
+            })
+            .collect()
+    }
+
+    async fn device_name_accounts(&mut self) -> Result<Vec<Id>> {
+        let rows = sqlx::query!("SELECT DISTINCT account FROM device_names ORDER BY account")
+            .fetch_all(self.c())
+            .await
+            .map_err(db)?;
         rows.into_iter().map(|r| id(r.account)).collect()
     }
 
@@ -6100,6 +6208,8 @@ impl WriteTxn for PgTxn {
             "DELETE FROM challenges WHERE account = $1",
             "DELETE FROM reset_codes WHERE account = $1",
             "DELETE FROM passkeys WHERE account = $1",
+            "DELETE FROM device_name_envelopes WHERE account = $1",
+            "DELETE FROM device_names WHERE account = $1",
             "DELETE FROM cards WHERE account = $1",
             "DELETE FROM account_plans WHERE account = $1",
             "DELETE FROM latest_orders WHERE account = $1",
@@ -6172,6 +6282,137 @@ impl WriteTxn for PgTxn {
             .map_err(db)?;
         }
 
+        Ok(deleted)
+    }
+
+    async fn replace_device_name(
+        &mut self,
+        account: Id,
+        row: &DeviceNameRow,
+        envelopes: &[DeviceNameEnvelopeRow],
+    ) -> Result<()> {
+        let account = &account.0[..];
+        let device = &row.device.0[..];
+        let revision = int(row.revision)?;
+        let record = &row.record[..];
+        sqlx::query!(
+            "INSERT INTO device_names (account, device, revision, record)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (account, device) DO UPDATE SET
+                 revision = EXCLUDED.revision,
+                 record = EXCLUDED.record",
+            account,
+            device,
+            revision,
+            record
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        sqlx::query!(
+            "DELETE FROM device_name_envelopes WHERE account = $1 AND device = $2",
+            account,
+            device
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        for env in envelopes {
+            let recipient = &env.recipient.0[..];
+            let env_rev = int(env.revision)?;
+            let by_owner = i16::from(env.by_owner);
+            let bytes = &env.envelope[..];
+            sqlx::query!(
+                "INSERT INTO device_name_envelopes
+                     (account, device, recipient, revision, by_owner, envelope)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                account,
+                device,
+                recipient,
+                env_rev,
+                by_owner,
+                bytes
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        }
+        Ok(())
+    }
+
+    async fn upsert_device_name_envelope(
+        &mut self,
+        account: Id,
+        row: &DeviceNameEnvelopeRow,
+    ) -> Result<()> {
+        let account = &account.0[..];
+        let device = &row.device.0[..];
+        let recipient = &row.recipient.0[..];
+        let revision = int(row.revision)?;
+        let by_owner = i16::from(row.by_owner);
+        let envelope = &row.envelope[..];
+        sqlx::query!(
+            "INSERT INTO device_name_envelopes
+                 (account, device, recipient, revision, by_owner, envelope)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (account, device, recipient) DO UPDATE SET
+                 revision = EXCLUDED.revision,
+                 by_owner = EXCLUDED.by_owner,
+                 envelope = EXCLUDED.envelope
+             WHERE device_name_envelopes.by_owner = 0 AND EXCLUDED.by_owner = 1",
+            account,
+            device,
+            recipient,
+            revision,
+            by_owner,
+            envelope
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn delete_device_names(&mut self, account: Id, devices: &[Id]) -> Result<u64> {
+        let account = &account.0[..];
+        let mut deleted = 0;
+        for device in devices {
+            let d = &device.0[..];
+            deleted += sqlx::query!(
+                "DELETE FROM device_names WHERE account = $1 AND device = $2",
+                account,
+                d
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?
+            .rows_affected();
+            sqlx::query!(
+                "DELETE FROM device_name_envelopes WHERE account = $1 AND (device = $2 OR recipient = $2)",
+                account,
+                d
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        }
+        Ok(deleted)
+    }
+
+    async fn delete_account_device_names(&mut self, account: Id) -> Result<u64> {
+        let account = &account.0[..];
+        sqlx::query!(
+            "DELETE FROM device_name_envelopes WHERE account = $1",
+            account
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        let deleted = sqlx::query!("DELETE FROM device_names WHERE account = $1", account)
+            .execute(self.c())
+            .await
+            .map_err(db)?
+            .rows_affected();
         Ok(deleted)
     }
 }

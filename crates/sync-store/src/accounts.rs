@@ -293,7 +293,12 @@ impl<B: Backend> Store<B> {
     /// every 10 seconds.
     pub async fn delete_expired(&self) -> Result<u64> {
         let now = self.clock().now();
-        let deleted = write_txn!(self, |txn| txn.delete_expired(now).await).await?;
+        let deleted = write_txn!(self, |txn| {
+            let expired = txn.delete_expired(now).await?;
+            let names = crate::device_names::delete_expired_device_names(txn, now).await?;
+            Ok(expired + names)
+        })
+        .await?;
         Ok(deleted + self.delete_expired_shares(now).await?)
     }
 

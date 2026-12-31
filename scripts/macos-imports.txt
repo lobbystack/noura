@@ -371,6 +371,7 @@ _OBJC_METACLASS_$_NSObject
 _RegisterEventHotKey
 _RemoveEventHandler
 _SANDBOX_CHECK_NO_REPORT
+_SCDynamicStoreCopyComputerName
 _SCDynamicStoreCopyProxies
 _SCDynamicStoreCreateWithOptions
 _SecAccessControlCreateWithFlags
@@ -728,6 +729,7 @@ _getcwd
 _getentropy
 _getenv
 _geteuid
+_gethostname
 _gethostuuid
 _getifaddrs
 _getpeername

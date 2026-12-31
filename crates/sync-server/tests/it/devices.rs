@@ -823,3 +823,106 @@ async fn the_device_pages_localize_for_en_fr_and_es() {
         Some("/device")
     );
 }
+
+#[tokio::test]
+async fn device_name_http_routes_and_server_blindness() {
+    use sync_key_envelope::v2::{
+        DeviceNameEnvelopeHeader, unwrap_device_name, wrap_device_name, wrap_device_name_for_cards,
+    };
+    use sync_protocol::codec::Bytes;
+    use sync_protocol::crypto::{random_array, random_nonce};
+    use sync_protocol::messages::{
+        DeviceNameEnvelopesRequest, DeviceNamesResponse, PutDeviceNameRequest,
+    };
+    use sync_protocol::records::{DeviceName, DeviceNamePayload};
+    use sync_protocol::types::{Nonce, SecretKey};
+
+    let site = site().await;
+    let seeded = support::seed_store(&site.store, 2).await;
+    let laptop = &seeded.keys[0];
+    let phone = &seeded.keys[1];
+    let laptop_client = Client::new(site.base.clone(), Some(seeded.token(0)));
+    let phone_client = Client::new(site.base.clone(), Some(seeded.token(1)));
+
+    // Publish laptop's name wrapped only for laptop first, then backfill phone.
+    let secret_name = "Secret-Workstation-42";
+    let name_key = SecretKey(random_array().unwrap());
+    let mut record = DeviceName {
+        account: seeded.account,
+        device: laptop.device(),
+        revision: 1,
+        key_check: Digest::ZERO,
+        nonce: Nonce::ZERO,
+        ciphertext: Bytes::default(),
+    };
+    record.seal_payload(
+        &DeviceNamePayload {
+            name: Text::new(secret_name).unwrap(),
+        },
+        &name_key,
+        random_nonce().unwrap(),
+    );
+    let signed_record = Signed::sign(record, laptop.signing());
+    let header = DeviceNameEnvelopeHeader {
+        account: seeded.account,
+        device: laptop.device(),
+        revision: 1,
+        wrapping_device: laptop.device(),
+    };
+    let envelopes =
+        wrap_device_name_for_cards(&header, &name_key, &[laptop.card(seeded.account)], laptop)
+            .unwrap()
+            .into_iter()
+            .map(Nested)
+            .collect();
+    let put_path = format!("/v2/devices/{}/name", laptop.device().to_base64url());
+    let reply = laptop_client
+        .put(
+            &put_path,
+            PutDeviceNameRequest {
+                record: Nested(signed_record),
+                envelopes: List(envelopes),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Backfill for phone via POST /v2/devices/names/envelopes.
+    let phone_env =
+        wrap_device_name(&header, &name_key, &phone.card(seeded.account), laptop).unwrap();
+    let reply = laptop_client
+        .post(
+            "/v2/devices/names/envelopes",
+            DeviceNameEnvelopesRequest {
+                envelopes: List(vec![Nested(phone_env)]),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Phone reads GET /v2/devices/names and decrypts the name.
+    let names: DeviceNamesResponse = phone_client.get("/v2/devices/names").await.decode();
+    assert_eq!(names.entries.len(), 1);
+    let entry = &names.entries[0];
+    let env = entry.envelope.as_ref().expect("phone envelope");
+    let opened_key =
+        unwrap_device_name(&env.0.body, phone, &phone.card(seeded.account)).expect("unwrap");
+    let payload = entry
+        .record
+        .0
+        .body
+        .open_payload(&opened_key)
+        .expect("open payload");
+    assert_eq!(payload.name.as_str(), secret_name);
+
+    // Server blindness: raw SQLite database file and tables must not contain plaintext device name.
+    let db_bytes = std::fs::read(site.data.join(DATABASE_FILE)).expect("read sqlite file");
+    assert!(
+        !db_bytes
+            .windows(secret_name.len())
+            .any(|window| window == secret_name.as_bytes()),
+        "plaintext device name must never appear in server database bytes"
+    );
+}

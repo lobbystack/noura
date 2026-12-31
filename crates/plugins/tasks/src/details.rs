@@ -9,19 +9,28 @@
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
+use jiff::civil::{Date, Time};
 use plugin_sdk::{
     Color, Editable, EditableStyle, Error, Event, Icon, NodeKind, Value, View,
     buttons::Icon as ButtonIcon,
+    controls::{self as ui_controls, ChipIcon},
     locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes, Object},
 };
-use serde_json::json;
+use repeats::{
+    reminder::{self, Kind as ReminderKind, Reminder},
+    when::When,
+};
+use serde_json::{Value as Json, json};
 
 use crate::{
     State,
     body::{Body, Subtask},
-    links, menus, reason, settings, state,
+    links, menus, reason,
+    repeat::{self, Ask},
+    repeating::{self, Change, Repeating},
+    settings, state,
     task::{self, PRIORITIES, STATUSES, Task},
 };
 
@@ -43,14 +52,14 @@ const FLAGS: [(&str, Color); 4] = [
     ("urgent", Color::Red),
 ];
 
-fn node(name: &str) -> String {
+pub(crate) fn node(name: &str) -> String {
     format!("{PREFIX}{name}")
 }
 
 /// The ID of the field `name` you type in for the task `id`. It names the
 /// task, so your text goes to the task you typed it in, whichever one the
 /// pane shows by the time the text arrives.
-fn field(name: &str, id: &str) -> String {
+pub(crate) fn field(name: &str, id: &str) -> String {
     format!("{PREFIX}{name}:{id}")
 }
 
@@ -91,26 +100,74 @@ pub(crate) fn render(
     let task = Task::of(&object);
     state.panels.insert(task.id.clone(), task.revision.clone());
 
-    // Due date, status and priority share the top row, with the task's
-    // other actions at its end.
-    let due = task.due.map(|due| match due {
-        task::Due::Day(day) => day.to_string(),
-        // A due time shows its day; picking a day drops the time.
-        task::Due::At(_) => due.day(&crate::views::Now::read().zone).to_string(),
-    });
+    // Unified Schedule chip (Date + Time + Reminder + Repeat popover),
+    // status and priority share the top row, with More at its end.
+    let now = crate::views::Now::read();
+    let properties = repeat::properties(&object);
+    let raw_due = properties.get("due").and_then(Json::as_str);
+    let raw_zone = properties.get("time_zone").and_then(Json::as_str);
+    let raw_reminder = properties.get("reminder").and_then(Json::as_str);
+    let due_when = raw_due.and_then(|value| When::parse(value, raw_zone, &now.zone));
+    let due_day = due_when.as_ref().map(|when| when.day().to_string());
+    let due_node = node("due");
     view.date_picker(
         pane,
-        &node("due"),
+        &due_node,
         lang.pick("Due date", "Échéance", "Fecha límite"),
-        due.as_deref(),
+        due_day.as_deref(),
     );
+    let repeating = Repeating::read(&object);
+    if let Some(when) = &due_when {
+        let time_detail = match when {
+            When::At(at) => {
+                let local = at.with_time_zone(now.zone.clone());
+                Some(locale::time(local.hour(), local.minute()))
+            }
+            When::Day(_) => None,
+        };
+        let active_reminder = Reminder::resolve(raw_reminder, ReminderKind::Task, when);
+        let mut marks = Vec::new();
+        if repeating.is_repeating() {
+            marks.push(ChipIcon::Repeat);
+        }
+        if active_reminder != Reminder::None {
+            marks.push(ChipIcon::Reminder);
+        }
+        if time_detail.is_some() || !marks.is_empty() {
+            ui_controls::set_chip(&due_node, None, time_detail.as_deref(), &marks);
+        }
+        // TickTick-style Time, Reminder, and Repeat rows embedded inside the
+        // Date & Repeat popover (no card box in the details pane).
+        let extras_id = node("schedule-extras");
+        let extras = view.add(pane, &extras_id, NodeKind::Panel(None));
+        ui_controls::attach_popover(&due_node, &extras_id);
+
+        time_picker(view, extras, when, &now.zone, lang);
+        reminder::picker(view, extras, &node(reminder::PICKER), active_reminder, when);
+        repeating.picker(view, extras, &task.id);
+        if repeating.unreadable() {
+            view.text(
+                extras,
+                &node("repeat-problem-popover"),
+                &crate::invalid("repeat", lang),
+            );
+        }
+        if state.repeat_rows || repeating.wordless() {
+            repeating.rows(view, extras, &task.id);
+        }
+    }
     let statuses: Vec<(&str, &str, Option<Color>)> = STATUSES
         .iter()
         .map(|(id, _)| (*id, task::status_label(id, lang), None))
         .collect();
+    // A repeating task's names its date, as its row does.
+    let status_node = match task.stands {
+        Some(_) => field("status", &task.row()),
+        None => node("status"),
+    };
     view.picker(
         pane,
-        &node("status"),
+        &status_node,
         lang.pick("Status", "Statut", "Estado"),
         &statuses,
         STATUSES
@@ -160,6 +217,14 @@ pub(crate) fn render(
         ),
         true,
     );
+    if task.stands.is_some() {
+        view.menu_item(
+            menu,
+            &field("skip", &task.row()),
+            menus::skip_label(lang),
+            true,
+        );
+    }
     view.menu_item(
         menu,
         &node("trash"),
@@ -183,6 +248,13 @@ pub(crate) fn render(
     };
     if problem_row == ProblemRow::Top {
         show_problem(view);
+    }
+    if repeating.unreadable() {
+        view.text(
+            pane,
+            &node("repeat-problem"),
+            &crate::invalid("repeat", lang),
+        );
     }
     if let Some(notice) = state.panel_notices.get(&task.id) {
         view.text(pane, &node("notice"), notice);
@@ -283,6 +355,7 @@ pub(crate) fn render(
     if problem_row == ProblemRow::Bottom {
         show_problem(view);
     }
+    repeating.past(view, pane, state.past_shown);
 }
 
 /// The row of a task's details that shows its problem: the one under the
@@ -428,6 +501,13 @@ pub(crate) fn handle(id: &str, event: &Event) -> bool {
             }
         }
         Event::Selected(target) | Event::Activated(target) if target.node == node(SUBTASKS) => {}
+        Event::Pressed(pressed) if *pressed == node(repeating::PAST) => {
+            let mut state = state();
+            state.past_shown = !state.past_shown;
+        }
+        Event::Chosen(item) if item.starts_with(&node("skip:")) => {
+            ask(&item[node("skip:").len()..], Ask::Skip);
+        }
         Event::Chosen(item) if *item == node("open") => {
             if let Err(error) = navigation::open_object(id, Placement::Preview) {
                 let why = reason(&error);
@@ -514,12 +594,52 @@ fn change(id: &str, field: &str, value: Value) {
         ("list", Value::Choice(Some(choice))) => {
             move_to_list(id, &choice);
         }
+        ("status", Value::Choice(Some(status))) => ask(id, Ask::Status(&status)),
+        ("time", Value::Choice(Some(choice))) => set_time(id, &choice),
+        (reminder::PICKER, Value::Choice(Some(choice))) => set_reminder(id, &choice),
+        (repeating::PICKER, Value::Choice(Some(choice))) => {
+            let rows = choice == repeating::CUSTOM;
+            state().repeat_rows = rows;
+            repeat_by(id, |repeating| repeating.choose(&choice));
+        }
+        (field, value) if field.starts_with(repeating::ROW) => {
+            repeat_by(id, |repeating| repeating.change(field, &value));
+        }
         (field, value) => set_property(id, field, value),
     }
     if typed {
         let mut state = state();
         let failed = state.panel_notices.contains_key(id);
         state.unsaved = failed.then(|| id.to_owned());
+    }
+}
+
+/// Do what `ask` says to the task `row` stands for, as the pane drew it.
+fn ask(row: &str, ask: Ask) {
+    let id = task::of_row(row);
+    let Some(revision) = state().panels.get(id).cloned() else {
+        return;
+    };
+    match repeat::act(row, &revision, ask) {
+        // Someone handled that date already.
+        Ok(None) => {}
+        Ok(Some(task)) => after_write(id, Ok(task)),
+        Err(error) => after_write(id, Err(error)),
+    }
+}
+
+/// Have the task `id`, as the pane drew it, repeat as `change` says. It
+/// stays as it is when `change` gives nothing.
+fn repeat_by(id: &str, change: impl FnOnce(&Repeating) -> Option<Change>) {
+    match objects::get(id) {
+        // A rule worked out from a file that changed since doesn't go in:
+        // the write names the revision the pane drew.
+        Ok(object) => {
+            if let Some(change) = change(&Repeating::read(&object)) {
+                write_properties(id, change);
+            }
+        }
+        Err(error) => after_write(id, Err(error)),
     }
 }
 
@@ -574,11 +694,27 @@ fn edit_body(id: &str, edit: impl FnOnce(&Body) -> String) {
 /// pick names.
 fn set_property(id: &str, field: &str, value: Value) {
     let (set, remove) = match (field, value) {
-        ("status", Value::Choice(Some(status))) => (json!({ "status": status }), Vec::new()),
         ("priority", Value::Choice(Some(priority))) => {
             (json!({ "priority": priority }), Vec::new())
         }
         ("due", Value::Date(Some(day)) | Value::DateTime(Some(day))) => {
+            // Preserve the task's due time when picking another date.
+            if day.len() == 10
+                && let Ok(object) = objects::get(id)
+                && let Ok(picked_day) = day.parse::<Date>()
+            {
+                let props = repeat::properties(&object);
+                let raw_due = props.get("due").and_then(Json::as_str);
+                let raw_zone = props.get("time_zone").and_then(Json::as_str);
+                let now = crate::views::Now::read();
+                if let Some(When::At(at)) =
+                    raw_due.and_then(|v| When::parse(v, raw_zone, &now.zone))
+                    && let Some(moved) = When::At(at).on(picked_day)
+                {
+                    write_properties(id, (json!({ "due": moved.text() }), Vec::new()));
+                    return;
+                }
+            }
             (json!({ "due": day }), Vec::new())
         }
         ("due", Value::Date(None) | Value::DateTime(None)) => (json!({}), vec!["due".to_owned()]),
@@ -695,4 +831,133 @@ fn after_write(id: &str, written: Result<Object, Error>) {
 
 fn notice(id: &str, text: String) {
     state().panel_notices.insert(id.to_owned(), text);
+}
+
+/// Time picker row embedded in the task's Date & Repeat popover: `None` plus
+/// every 15-minute slot in the day, localized to the device's clock.
+fn time_picker(view: &mut View, pane: u32, when: &When, zone: &jiff::tz::TimeZone, lang: Lang) {
+    const STEP: i64 = 15;
+    let current = match when {
+        When::At(at) => {
+            let local = at.with_time_zone(zone.clone()).time();
+            Some(
+                local
+                    .with()
+                    .second(0)
+                    .subsec_nanosecond(0)
+                    .build()
+                    .unwrap_or(local),
+            )
+        }
+        When::Day(_) => None,
+    };
+    let mut times: Vec<Time> = (0..24 * 60 / STEP)
+        .filter_map(|step| {
+            let mins = step * STEP;
+            Time::new((mins / 60) as i8, (mins % 60) as i8, 0, 0).ok()
+        })
+        .collect();
+    if let Some(own) = current
+        && !times.contains(&own)
+    {
+        times.push(own);
+        times.sort();
+    }
+    let mut entries: Vec<(String, String)> = vec![(
+        "none".to_owned(),
+        lang.pick("None", "Aucune", "Ninguna").to_owned(),
+    )];
+    for time in times {
+        entries.push((
+            time.strftime("%H:%M").to_string(),
+            locale::time(time.hour(), time.minute()),
+        ));
+    }
+    let chosen = current
+        .map(|t| t.strftime("%H:%M").to_string())
+        .unwrap_or_else(|| "none".to_owned());
+    let options: Vec<(&str, &str, Option<Color>)> = entries
+        .iter()
+        .map(|(id, label)| (id.as_str(), label.as_str(), None))
+        .collect();
+    let id = node("time");
+    view.picker(
+        pane,
+        &id,
+        lang.pick("Time", "Heure", "Hora"),
+        &options,
+        Some(&chosen),
+    );
+    ui_controls::set_chip(&id, Some(ChipIcon::Clock), None, &[]);
+}
+
+/// Set or clear the due time of task `id`, preserving its due day and keeping
+/// `time_zone` when the task repeats.
+fn set_time(id: &str, choice: &str) {
+    let object = match objects::get(id) {
+        Ok(object) => object,
+        Err(error) => {
+            after_write(id, Err(error));
+            return;
+        }
+    };
+    let now = crate::views::Now::read();
+    let props = repeat::properties(&object);
+    let raw_due = props.get("due").and_then(Json::as_str);
+    let raw_zone = props.get("time_zone").and_then(Json::as_str);
+    let Some(when) = raw_due.and_then(|value| When::parse(value, raw_zone, &now.zone)) else {
+        return;
+    };
+    let day = when.day();
+    if choice == "none" {
+        write_properties(
+            id,
+            (
+                json!({ "due": day.to_string() }),
+                vec!["time_zone".to_owned()],
+            ),
+        );
+        return;
+    }
+    let Ok(time) = choice.parse::<Time>() else {
+        return;
+    };
+    let Ok(zoned) = day.to_datetime(time).to_zoned(now.zone.clone()) else {
+        return;
+    };
+    let formatted = When::At(zoned).text();
+    let mut set = json!({ "due": formatted });
+    if props.get("repeat").is_some()
+        && !props.get("time_zone").is_some_and(Json::is_string)
+        && let Some(zone_name) = now.zone.iana_name()
+    {
+        set["time_zone"] = json!(zone_name);
+    }
+    write_properties(id, (set, Vec::new()));
+}
+
+/// Set or clear the `reminder` property of task `id`.
+fn set_reminder(id: &str, choice: &str) {
+    let Some(chosen) = reminder::choose(choice) else {
+        return;
+    };
+    let object = match objects::get(id) {
+        Ok(object) => object,
+        Err(error) => {
+            after_write(id, Err(error));
+            return;
+        }
+    };
+    let now = crate::views::Now::read();
+    let props = repeat::properties(&object);
+    let raw_due = props.get("due").and_then(Json::as_str);
+    let raw_zone = props.get("time_zone").and_then(Json::as_str);
+    let Some(when) = raw_due.and_then(|value| When::parse(value, raw_zone, &now.zone)) else {
+        return;
+    };
+    let change = match chosen.property_value(ReminderKind::Task, &when) {
+        Some(value) => (json!({ "reminder": value }), Vec::new()),
+        None => (json!({}), vec!["reminder".to_owned()]),
+    };
+    write_properties(id, change);
 }

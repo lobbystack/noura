@@ -190,7 +190,7 @@
 			à Undo run. Sur un ordinateur où Noura ne peut pas isoler les commandes dans
 			un bac à sable, chaque commande demande d’abord votre accord dans tous les modes
 			sauf l’accès complet. Les exécutions qui attendent une approbation, une question,
-			ou que vous vous connectiez ou payiez, apparaissent dans Waiting for you. Les
+			ou que vous vous connectiez ou payiez, se mettent en pause dans leur conversation. Les
 			Orbs peuvent aussi démarrer selon un horaire ou un événement pendant que Noura
 			est ouvert; après 7 jours sans vous, Noura suspend leurs déclencheurs jusqu’à
 			votre réponse. Chaque exécution a des limites sur le nombre de réponses, le
@@ -204,7 +204,7 @@
 		</li>
 		<li>
 			<strong>Navigateur et pages Web.</strong> Un Orb dont le navigateur est activé,
-			et un clavardage ordinaire qui utilise les outils de navigateur, obtient son
+			ou un clavardage ordinaire avec le navigateur activé, obtient son
 			propre profil Chrome for Testing sur votre appareil, avec ses propres témoins
 			et données de sites. Les sites que vous visitez reçoivent votre adresse IP et
 			les requêtes de page de votre appareil, comme depuis un navigateur. Noura masque

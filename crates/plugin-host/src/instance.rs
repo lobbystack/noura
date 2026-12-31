@@ -39,6 +39,7 @@ pub use bindings::exports::noura::plugin::kernel_events::{
     KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use bindings::exports::noura::plugin::object_types::ObjectType;
+pub use bindings::exports::noura::plugin::reminders::{Action as ReminderAction, Reminder};
 pub use bindings::exports::noura::plugin::tools::{
     Effect as ToolEffect, Idempotency as ToolIdempotency, Tool,
 };
@@ -46,8 +47,8 @@ pub use bindings::exports::noura::plugin::view::Page;
 use bindings::exports::noura::plugin::{
     calendar_changes as calendar_changes_export, commands as commands_export,
     config_events as config_events_export, inbox as inbox_export, kernel_events as events_export,
-    object_types as types_export, settings as settings_export, tools as tools_export,
-    view as view_export,
+    object_types as types_export, reminders as reminders_export, settings as settings_export,
+    tools as tools_export, view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
     Attachment as AiAttachment, AttachmentKind as AiAttachmentKind, ChangeKind as AiChangeKind,
@@ -69,6 +70,7 @@ pub use bindings::noura::plugin::ai::{
 };
 pub use bindings::noura::plugin::buttons::Icon as ButtonIcon;
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
+pub use bindings::noura::plugin::controls::{ChipIcon, ItemIcon};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
 pub use bindings::noura::plugin::graph::{Dot, Kind as DotKind, Picture};
 pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as MenuBarEntryKind};
@@ -93,8 +95,8 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, buttons, clock, command_calls, config, errors, events, global_shortcuts, graph, links,
-    locale, menu_bar, navigation, network, notifications, objects, paste, recording_signals,
+    ai, buttons, clock, command_calls, config, controls, errors, events, global_shortcuts, graph,
+    links, locale, menu_bar, navigation, network, notifications, objects, paste, recording_signals,
     speech, types, workspace,
 };
 
@@ -287,6 +289,8 @@ pub(crate) struct HostState {
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
     icons: HashMap<String, ButtonIcon>,
+    /// Extra control presentation hints collected during `render`.
+    controls: crate::ViewControls,
     /// The graph of the view the plugin draws now, and the node it's in.
     graph: Option<(String, Arc<Picture>)>,
     /// How long until the view the plugin draws now draws again.
@@ -1144,6 +1148,50 @@ impl buttons::Host for HostState {
     }
 }
 
+impl controls::Host for HostState {
+    fn set_item_icon(&mut self, node: String, icon: ItemIcon) {
+        if self.controls.item_icons.len() < MAX_NODES
+            || self.controls.item_icons.contains_key(&node)
+        {
+            self.controls.item_icons.insert(node, icon);
+        }
+    }
+
+    fn set_chip(
+        &mut self,
+        node: String,
+        icon: Option<ChipIcon>,
+        detail: Option<String>,
+        marks: Vec<ChipIcon>,
+    ) {
+        if self.controls.chips.len() < MAX_NODES || self.controls.chips.contains_key(&node) {
+            self.controls.chips.insert(
+                node,
+                crate::ChipStyle {
+                    icon,
+                    detail,
+                    marks,
+                },
+            );
+        }
+    }
+
+    fn attach_popover(&mut self, trigger: String, panel: String) {
+        if self.controls.attached_popovers.len() < MAX_NODES
+            || self.controls.attached_popovers.contains_key(&trigger)
+        {
+            self.controls.attached_popovers.insert(trigger, panel);
+        }
+    }
+
+    fn set_pill_strip(&mut self, panel: String) {
+        if self.controls.pill_strips.len() < MAX_NODES || self.controls.pill_strips.contains(&panel)
+        {
+            self.controls.pill_strips.insert(panel);
+        }
+    }
+}
+
 impl links::Host for HostState {
     fn every(&mut self) -> Result<links::LinkGraph, types::Error> {
         self.reads.note_everything();
@@ -1747,6 +1795,7 @@ struct Exports {
     events: Option<events_export::Guest>,
     config_events: Option<config_events_export::Guest>,
     calendar_changes: Option<calendar_changes_export::Guest>,
+    reminders: Option<reminders_export::Guest>,
     view: Option<view_export::Guest>,
     object_types: Option<types_export::Guest>,
     commands: Option<commands_export::Guest>,
@@ -1760,6 +1809,7 @@ struct ExportIndices {
     events: Option<events_export::GuestIndices>,
     config_events: Option<config_events_export::GuestIndices>,
     calendar_changes: Option<calendar_changes_export::GuestIndices>,
+    reminders: Option<reminders_export::GuestIndices>,
     view: Option<view_export::GuestIndices>,
     object_types: Option<types_export::GuestIndices>,
     commands: Option<commands_export::GuestIndices>,
@@ -1784,23 +1834,24 @@ macro_rules! export_indices {
 impl ExportIndices {
     fn new(pre: &InstancePre<HostState>) -> wasmtime::Result<Self> {
         Ok(Self {
-            events: export_indices!(events_export, "noura:plugin/kernel-events@0.1.2", pre),
+            events: export_indices!(events_export, "noura:plugin/kernel-events@0.1.3", pre),
             config_events: export_indices!(
                 config_events_export,
-                "noura:plugin/config-events@0.1.2",
+                "noura:plugin/config-events@0.1.3",
                 pre
             ),
             calendar_changes: export_indices!(
                 calendar_changes_export,
-                "noura:plugin/calendar-changes@0.1.2",
+                "noura:plugin/calendar-changes@0.1.3",
                 pre
             ),
-            view: export_indices!(view_export, "noura:plugin/view@0.1.2", pre),
-            object_types: export_indices!(types_export, "noura:plugin/object-types@0.1.2", pre),
-            commands: export_indices!(commands_export, "noura:plugin/commands@0.1.2", pre),
-            inbox: export_indices!(inbox_export, "noura:plugin/inbox@0.1.2", pre),
-            settings: export_indices!(settings_export, "noura:plugin/settings@0.1.2", pre),
-            tools: export_indices!(tools_export, "noura:plugin/tools@0.1.2", pre),
+            reminders: export_indices!(reminders_export, "noura:plugin/reminders@0.1.3", pre),
+            view: export_indices!(view_export, "noura:plugin/view@0.1.3", pre),
+            object_types: export_indices!(types_export, "noura:plugin/object-types@0.1.3", pre),
+            commands: export_indices!(commands_export, "noura:plugin/commands@0.1.3", pre),
+            inbox: export_indices!(inbox_export, "noura:plugin/inbox@0.1.3", pre),
+            settings: export_indices!(settings_export, "noura:plugin/settings@0.1.3", pre),
+            tools: export_indices!(tools_export, "noura:plugin/tools@0.1.3", pre),
         })
     }
 
@@ -1822,6 +1873,11 @@ impl ExportIndices {
                 .transpose()?,
             calendar_changes: self
                 .calendar_changes
+                .as_ref()
+                .map(|indices| indices.load(&mut *store, instance))
+                .transpose()?,
+            reminders: self
+                .reminders
                 .as_ref()
                 .map(|indices| indices.load(&mut *store, instance))
                 .transpose()?,
@@ -2018,6 +2074,7 @@ impl PluginInstance {
             reads: owner.reads.clone(),
             lists: None,
             icons: HashMap::new(),
+            controls: crate::ViewControls::default(),
             graph: None,
             redraw_after: None,
             reported: None,
@@ -2085,6 +2142,7 @@ impl PluginInstance {
     ) -> Result<Drawn, PluginError> {
         let state = self.store.data_mut();
         state.icons.clear();
+        state.controls = crate::ViewControls::default();
         state.graph = None;
         state.redraw_after = None;
         let nodes = render(self)?;
@@ -2092,6 +2150,7 @@ impl PluginInstance {
         Ok(Drawn {
             nodes,
             icons: std::mem::take(&mut state.icons),
+            controls: std::mem::take(&mut state.controls),
             graph: state.graph.take(),
             redraw_after: state.redraw_after.take(),
             changeable: HashSet::new(),
@@ -2148,6 +2207,44 @@ impl PluginInstance {
         changes
             .call_changed(&mut self.store, page, change)
             .map(|answer| answer.map_err(service_error))
+            .map_err(|error| self.failed(&error))
+    }
+
+    /// Every reminder the plugin schedules in `[from, to)`. Returns empty when
+    /// the plugin doesn't hold `reminders` or doesn't export the interface.
+    pub(crate) fn upcoming_reminders(
+        &mut self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<Reminder>, PluginError> {
+        if !self.store.data().holds("reminders") {
+            return Ok(Vec::new());
+        }
+        let Some(reminders) = self.exports.reminders.clone() else {
+            return Ok(Vec::new());
+        };
+        reminders
+            .call_upcoming(&mut self.store, from, to)
+            .map_err(|error| self.failed(&error))
+    }
+
+    /// Tell the plugin you clicked a reminder notification or one of its actions.
+    pub(crate) fn reminder_acted(
+        &mut self,
+        id: &str,
+        object: &str,
+        action: Option<&str>,
+    ) -> Result<(), PluginError> {
+        self.needs("reminders")?;
+        let reminders = self
+            .exports
+            .reminders
+            .clone()
+            .ok_or(PluginError::NotExported {
+                interface: "noura:plugin/reminders",
+            })?;
+        reminders
+            .call_acted(&mut self.store, id, object, action)
             .map_err(|error| self.failed(&error))
     }
 

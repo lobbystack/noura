@@ -122,7 +122,7 @@
 		Commands run in an operating-system sandbox by default, and sandboxed
 		commands reach the network only through Noura's proxy. Downloaded tools such
 		as Chrome for Testing, Python, uv, and Node are third-party software under
-		their own licenses. A browser used by an Orb is a separate Chrome for
+		their own licenses. A browser used by an Orb or a chat is a separate Chrome for
 		Testing profile on your device with its own cookies and site data. Noura
 		hides password, payment-card, and one-time-code fields from the AI and
 		pauses so you can sign in or pay yourself, but you remain responsible for

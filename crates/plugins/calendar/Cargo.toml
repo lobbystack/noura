@@ -16,9 +16,11 @@ crate-type = ["cdylib"]
 # system, and nothing reads the system's clock or zone.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 plugin-sdk = { version = "0.8.3", path = "../../plugin-sdk" }
+repeats = { version = "0.8.3", path = "../repeats" }
 serde_json.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 # Reads the shared queries fixture's files as the host reads them, for the
 # calendar cases. Tests only: the plugin reaches files through the host.
 workspace-format = { version = "0.8.3", path = "../../workspace-format" }

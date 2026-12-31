@@ -1,6 +1,6 @@
 # Noura plugins
 
-A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.2`. It runs in Wasmtime with no filesystem, socket, or console access outside the capabilities declared in `plugin.toml` and granted when it installs.
+A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.3`. It runs in Wasmtime with no filesystem, socket, or console access outside the capabilities declared in `plugin.toml` and granted when it installs.
 
 ## When to build one
 
@@ -37,7 +37,7 @@ id = "bookmarks"
 name = "Bookmarks"
 icon = "link"
 version = "0.1.0"
-interface-version = "0.1.2"
+interface-version = "0.1.3"
 entry = "dist/plugin.wasm"
 platforms = ["desktop"]
 
@@ -52,7 +52,7 @@ Required fields:
 - `id`: lowercase letters, digits, and hyphens (max 64 chars, starts with a letter).
 - `name`: display name.
 - `version`: semver string (for example, `"0.1.0"`).
-- `interface-version`: `"0.1.2"`.
+- `interface-version`: `"0.1.3"`.
 - `entry`: relative path to the compiled `.wasm` component (for example, `"dist/plugin.wasm"`).
 - `platforms`: array containing `"desktop"`, `"ios"`, `"android"`, and so on.
 
@@ -67,7 +67,7 @@ Exact capability names (`[[capabilities]]` with `name = "..."`):
 - Give each page a title of one or two words. The rail shows it when you point at the icon.
 - Choose the `icon` in `plugin.toml` by what the plugin is about: `done` for habits, `clock` for a timer, `sun` for weather, `book` for reading, `chart` for a dashboard, `heart` for health or pets. When nothing fits closely, use `star`.
 - Pick the icon that fits for headings, empty states and lines: `calendar`, `done`, `folder`, `note`, `tasks` or `person`, from `ui.icon` in `plugin.wit`. Leave it out when none fits.
-- Name a button's icon with `setIcon` from `noura:plugin/buttons@0.1.2`: `create`, `previous`, `next`, `more`, `repeat` or `plain`.
+- Name a button's icon with `setIcon` from `noura:plugin/buttons@0.1.3`: `create`, `previous`, `next`, `more`, `repeat` or `plain`.
 
 ## Build a JavaScript plugin with `componentize-qjs` (recommended)
 
@@ -220,7 +220,7 @@ This covers most plugins. For the rest, print one interface of the full definiti
 
 ### Clock
 
-`import { now, today } from 'noura:plugin/clock@0.1.2';` needs no capability.
+`import { now, today } from 'noura:plugin/clock@0.1.3';` needs no capability.
 
 - `today()` returns this device's date as `YYYY-MM-DD`.
 - `now()` returns `{ instant, timeZone }`, such as `2026-10-21T13:30:00Z` and `America/Toronto`.
@@ -230,13 +230,13 @@ This covers most plugins. For the rest, print one interface of the full definiti
 
 `redrawAfter` works only in `render`, only while the page is on screen, and draws once, so call it on each draw for as long as something moves. Work out what shows from the time it ends, never by counting draws: the page doesn't draw while it's hidden.
 
-`notifyAfter(notification, seconds)` from `noura:plugin/notifications@0.1.2` shows a system notification after 1 to 86,400 seconds, whether or not the page is on screen. It needs `notifications` and works only in `handleEvent`. One waits per plugin, and a new one replaces it. `withdraw(id)` cancels it, as when the person stops the timer. `notify(notification)` shows one at once.
+`notifyAfter(notification, seconds)` from `noura:plugin/notifications@0.1.3` shows a system notification after 1 to 86,400 seconds, whether or not the page is on screen. It needs `notifications` and works only in `handleEvent`. One waits per plugin, and a new one replaces it. `withdraw(id)` cancels it, as when the person stops the timer. `notify(notification)` shows one at once.
 
 This is a whole `plugin.js` with both. Its manifest has `views` and `notifications`:
 
 ```js
-import { now, redrawAfter } from 'noura:plugin/clock@0.1.2';
-import { notifyAfter, withdraw } from 'noura:plugin/notifications@0.1.2';
+import { now, redrawAfter } from 'noura:plugin/clock@0.1.3';
+import { notifyAfter, withdraw } from 'noura:plugin/notifications@0.1.3';
 import { draw, el } from './tree.js';
 
 const MINUTES = 4;
@@ -298,7 +298,7 @@ export const view = {
 
 ### Saved data
 
-`import { create, get, list, update } from 'noura:plugin/objects@0.1.2';` needs `object-types`. Each object is a Markdown file the person can read and edit, such as `Readings/Dune.md`. Save things there: one object for each thing the person would name, such as a book, a habit or a plant.
+`import { create, get, list, update } from 'noura:plugin/objects@0.1.3';` needs `object-types`. Each object is a Markdown file the person can read and edit, such as `Readings/Dune.md`. Save things there: one object for each thing the person would name, such as a book, a habit or a plant.
 
 - Register the type: `export const objectTypes = { types: () => [{ name: 'reading', schema: JSON.stringify({ properties: [...] }) }] };`
 - A type's name is a singular word in lowercase, such as `reading`. Its files go in a folder named after its plural.
@@ -306,13 +306,13 @@ export const view = {
 - `list(type)` returns every object: `{ id, title, path, body, properties, revision, created, updated }`. `properties` is JSON text, so call `JSON.parse`.
 - `create({ objectType, title, body: '', properties: JSON.stringify({...}) })` returns the object. The title names the file.
 - `update(id, revision, { properties: JSON.stringify({...}), remove: [] })` changes only the properties you pass. Take `revision` from a fresh `get(id)`.
-- `trashObject(id)` from `noura:plugin/navigation@0.1.2` moves one to the trash, and `openObject(id, 'preview')` opens it as a note. Both need `views` and work only while you handle an event.
+- `trashObject(id)` from `noura:plugin/navigation@0.1.3` moves one to the trash, and `openObject(id, 'preview')` opens it as a note. Both need `views` and work only while you handle an event.
 
 Something ticked once a day is a list of the dates it was done, such as `{ name: 'done', kind: { list: 'date' }, default: [] }`: ticking adds `today()`, and each new day starts unticked by itself.
 
 ### Network
 
-`import { fetch } from 'noura:plugin/network@0.1.2';` needs `network` with each host, and only `https`:
+`import { fetch } from 'noura:plugin/network@0.1.3';` needs `network` with each host, and only `https`:
 
 ```toml
 [[capabilities]]
@@ -347,14 +347,14 @@ Use a service that needs no key and no account, such as Open-Meteo (`api.open-me
 
 ### Workspace files
 
-`import { listEntries, readFile } from 'noura:plugin/workspace@0.1.2';` needs `workspace-read`. A plugin's own objects don't need it.
+`import { listEntries, readFile } from 'noura:plugin/workspace@0.1.3';` needs `workspace-read`. A plugin's own objects don't need it.
 
 - `listEntries()` returns an array of `{ tag: 'ok', val: { path, kind, objectId, objectType, revision } }` or `{ tag: 'err', val }` items (`kind` is `'file'` or `'folder'`).
 - `readFile(path)` returns `{ path, bytes, revision }`. Decode `bytes` with `new TextDecoder().decode(file.bytes)`.
 
 ### Links between files
 
-`import { every } from 'noura:plugin/links@0.1.2';` needs `workspace-read`. `every()` returns `{ files, links, cut }`. Each file is `{ path, id, objectType, missing }`, and each link is a pair of indices in `files`. Use it for questions about `[[links]]` instead of reading every note.
+`import { every } from 'noura:plugin/links@0.1.3';` needs `workspace-read`. `every()` returns `{ files, links, cut }`. Each file is `{ path, id, objectType, missing }`, and each link is a pair of indices in `files`. Use it for questions about `[[links]]` instead of reading every note.
 
 ### Pages
 
@@ -406,7 +406,7 @@ Use a service that needs no key and no account, such as Open-Meteo (`api.open-me
 
 ### Graph pages
 
-`import { draw as drawGraph } from 'noura:plugin/graph@0.1.2';` needs `views`.
+`import { draw as drawGraph } from 'noura:plugin/graph@0.1.3';` needs `views`.
 
 - Call `drawGraph(nodeId, { kinds, dots, lines })` inside `render`. `nodeId` is a `panel` with no children that is the last child of the page's root panel, and Noura places and draws the dots.
 - A kind is `{ id, label, color, shown }`, a dot is `{ id, label, kind, path, faint }` with `kind` as an index in `kinds`, and `lines` holds pairs of indices in `dots`.

@@ -107,6 +107,13 @@ const CALENDAR_CHANGES = `export const calendarChanges = part(exported('calendar
 });
 `;
 
+/** The same for the interface that 0.1.3 added. */
+const REMINDERS = `export const reminders = part(exported('reminders'), {
+	upcoming: nothing,
+	acted: ignore,
+});
+`;
+
 /** A console whose every method does nothing. */
 const QUIET_CONSOLE = `const nothing = () => {};
 export default new Proxy({}, { get: () => nothing });
@@ -128,9 +135,13 @@ export async function build(folder: string): Promise<Built> {
 		);
 	}
 	const interfaces = await readFile(join(wit, 'plugin.wit'), 'utf8');
-	const defaults = interfaces.includes('\ninterface calendar-changes {')
-		? DEFAULTS + CALENDAR_CHANGES
-		: DEFAULTS;
+	let defaults = DEFAULTS;
+	if (interfaces.includes('\ninterface calendar-changes {')) {
+		defaults += CALENDAR_CHANGES;
+	}
+	if (interfaces.includes('\ninterface reminders {')) {
+		defaults += REMINDERS;
+	}
 	const component = await componentPath(folder, manifest.entry);
 	const work = await mkdtemp(join(tmpdir(), 'noura-plugin-'));
 	try {

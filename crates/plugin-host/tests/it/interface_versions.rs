@@ -11,13 +11,14 @@ use plugin_host::{INTERFACE_VERSIONS, InstallErrorCode};
 
 /// The interfaces a plugin exports. Noura calls them, so an older plugin
 /// can't have a function that a later version adds.
-const EXPORTED: [&str; 9] = [
+const EXPORTED: [&str; 10] = [
     "calendar-changes",
     "commands",
     "config-events",
     "inbox",
     "kernel-events",
     "object-types",
+    "reminders",
     "settings",
     "tools",
     "view",

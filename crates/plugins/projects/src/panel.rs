@@ -103,6 +103,7 @@ pub(crate) struct Remembered {
 /// A card as the board drew it.
 #[derive(Debug, Clone)]
 struct Card {
+    /// What [`Task::card`] calls it.
     task: String,
     order: String,
     revision: String,
@@ -363,7 +364,7 @@ fn cache_columns(tasks: &[Task], remembered: &mut Remembered) {
         let drawn = cards
             .iter()
             .map(|task| Card {
-                task: task.id.clone(),
+                task: task.card(),
                 order: task.order.clone(),
                 revision: task.revision.clone(),
             })
@@ -390,7 +391,7 @@ fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remember
         for (index, task) in cards.iter().enumerate() {
             let card = view.card(
                 column,
-                &format!("card:{}", task.id),
+                &format!("card:{}", task.card()),
                 &task.title,
                 card_detail(task, now).as_deref(),
             );
@@ -399,25 +400,25 @@ fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remember
                 Lang::Fr => format!("Déplacer {}", task.title),
                 Lang::Es => format!("Mover {}", task.title),
             };
-            let menu = view.menu(card, &format!("card-menu:{}", task.id), &menu_label);
+            let menu = view.menu(card, &format!("card-menu:{}", task.card()), &menu_label);
             view.menu_item(
                 menu,
-                &format!("move-up:{}", task.id),
+                &format!("move-up:{}", task.card()),
                 lang.pick("Move up", "Monter", "Subir"),
                 index > 0,
             );
             view.menu_item(
                 menu,
-                &format!("move-down:{}", task.id),
+                &format!("move-down:{}", task.card()),
                 lang.pick("Move down", "Descendre", "Bajar"),
                 index + 1 < cards.len(),
             );
-            view.separator(menu, &format!("card-gap:{}", task.id));
+            view.separator(menu, &format!("card-gap:{}", task.card()));
             for (other, _) in STATUSES {
                 let other_label = status_label(other);
                 view.menu_item(
                     menu,
-                    &format!("move-to:{other}:{}", task.id),
+                    &format!("move-to:{other}:{}", task.card()),
                     &other_label,
                     other != status,
                 );
@@ -426,7 +427,7 @@ fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remember
         let drawn = cards
             .iter()
             .map(|task| Card {
-                task: task.id.clone(),
+                task: task.card(),
                 order: task.order.clone(),
                 revision: task.revision.clone(),
             })
@@ -848,7 +849,7 @@ fn open(project: &str, item: &str) {
         .or_else(|| item.strip_prefix("task:"))
         .or_else(|| item.strip_prefix("note:"))
     {
-        task
+        tasks::of_card(task)
     } else if let Some(dated) = item.strip_prefix("dated:") {
         match dated.rsplit_once(':') {
             Some((source, _)) if source != project => source,
@@ -1058,7 +1059,7 @@ fn move_card(project: &str, task: &str, status: &str, position: usize) {
     } else {
         json!({ "status": status, "kanban_order": key })
     };
-    let notice = match tasks::update(task, &revision, properties) {
+    let notice = match tasks::update(tasks::of_card(task), &revision, properties) {
         Ok(()) => None,
         Err(Refused::Changed) => Some(move_changed().to_owned()),
         Err(Refused::Off) => Some(tasks_off().to_owned()),

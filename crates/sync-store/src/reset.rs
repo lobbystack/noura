@@ -236,6 +236,7 @@ async fn retire_chain(
         txn.retire_proven_sessions(account, &cards, session.device, link)
             .await?;
     }
+    txn.delete_account_device_names(account).await?;
     txn.insert_account_link(
         account,
         &LinkRow {

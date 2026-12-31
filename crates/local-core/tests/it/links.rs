@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use local_core::{CreateObjectInput, ObjectPatch, WorkspaceEngine};
+use local_core::{CreateObjectInput, ObjectPatch, SearchInput, WorkspaceEngine};
 use tempfile::TempDir;
 use workspace_format::{ObjectTypeRegistry, PropertySchema};
 
@@ -256,6 +256,75 @@ fn two_files_sharing_a_title_keep_their_own_links() {
         fixture.read("Notes/Index.md"),
         "[[Home/Plan]] and [[Roadmap]]\n"
     );
+}
+
+/// A series split in two: the second file keeps the first one's name in a
+/// folder of its own, as the format says, and no link changes its place.
+#[test]
+fn a_second_event_of_one_name_leaves_the_links_to_the_first_alone() {
+    let event = |id: u8, body: &str| {
+        format!(
+            "---\nid: event_01j0000000000000000000000{id}\ntype: event\nstart: 2026-12-21\n---\n{body}"
+        )
+    };
+    let fixture = Fixture::new(&[
+        ("Events/Planning.md", &event(1, "Bring the budget.\n")),
+        ("Events/Lunch.md", &event(2, "After [[Planning]].\n")),
+        ("Notes/Index.md", "[[Planning]] and ![[Planning]]\n"),
+    ]);
+    let second = fixture
+        .engine
+        .create_object_checked(
+            CreateObjectInput {
+                object_type: "event".into(),
+                title: String::new(),
+                body: "Bring the budget.\n".into(),
+                relative_path: Some("Events/2027-01-05/Planning.md".into()),
+                properties: BTreeMap::from([("start".into(), "2027-01-05".into())]),
+            },
+            &ObjectTypeRegistry::new(),
+        )
+        .unwrap()
+        .value;
+    let (first, second) = ("Events/Planning.md", second.relative_path);
+    assert_eq!(second, "Events/2027-01-05/Planning.md");
+    for source in ["Notes/Index.md", "Events/Lunch.md"] {
+        let leads = fixture.engine.resolve_link(Some(source), "Planning");
+        assert_eq!(leads.unwrap().as_deref(), Some(first), "from {source}");
+    }
+    assert_eq!(fixture.engine.backlinks(first).unwrap().len(), 2);
+    assert!(fixture.engine.backlinks(&second).unwrap().is_empty());
+    let path = fixture
+        .engine
+        .link_to_path(Some("Notes/Index.md"), &second)
+        .unwrap();
+    assert!(path.contains("Events/2027-01-05/Planning"), "{path}");
+
+    // Search finds both, by name and by what they say.
+    for text in ["planning", "budget"] {
+        let mut found: Vec<String> = fixture
+            .engine
+            .search(&SearchInput {
+                query: text.into(),
+                limit: Some(10),
+                ..SearchInput::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|hit| hit.relative_path)
+            .filter(|path| path.ends_with("Planning.md"))
+            .collect();
+        found.sort();
+        assert_eq!(found, [second.as_str(), first], "{text}");
+    }
+
+    // Renaming the second one leaves the links to the first as written.
+    let index = fixture.read("Notes/Index.md");
+    fixture
+        .engine
+        .move_file(&second, "Events/2027-01-05/Review.md")
+        .unwrap();
+    assert_eq!(fixture.read("Notes/Index.md"), index);
 }
 
 #[test]

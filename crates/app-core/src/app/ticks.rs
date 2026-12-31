@@ -1,6 +1,8 @@
 //! Undoing what you did in the window: a box you checked in a plugin's
-//! page or Inbox section, such as a task you marked done, an entry you moved
-//! in a calendar grid, or a file you moved to the trash. The window says so
+//! page or Inbox section, such as a task you marked done, a date of a
+//! repeating task you completed or skipped, an entry you moved in a calendar
+//! grid, dates of a repeating event you changed there, or a file you moved
+//! to the trash. The window says so
 //! in a notice with Undo, and ⌘Z undoes it too while you're on the page
 //! where you did it, then what you did before it. The notice's Undo only
 //! undoes what the notice speaks of.
@@ -9,14 +11,20 @@
 
 use std::sync::mpsc::{self, TryRecvError};
 
+use jiff::{Timestamp, civil::Date};
 use local_core::KeptFile;
 use plugin_host::{Check, Event, ViewKind, ViewNode};
+use workspace_format::{
+    repeat_dates::{DatesWritten, dates_between},
+    repeat_log::handled_between,
+};
 
-use super::{App, PluginPlace};
+use super::{App, PluginPlace, plugins::object_named};
 use crate::{
     AppError, EntryMove,
     files::{EntryKind, TreeEdit},
-    plugins::{NotUndone, Written},
+    i18n::Lang,
+    plugins::{self, NotUndone, Written},
 };
 
 /// How many actions a window keeps to undo. Each trashed file stays open.
@@ -48,6 +56,7 @@ struct Done {
 #[derive(Debug)]
 pub(crate) enum Undoable {
     Checked(Ticked),
+    Repeated(Repeated),
     Moved(Moved),
     Trashed(Trashed),
 }
@@ -61,12 +70,38 @@ pub(crate) struct Ticked {
     written: Vec<Written>,
 }
 
-/// An entry you moved in a calendar grid, and what the plugin wrote for it.
+/// A date of a repeating task you completed or skipped, and what the plugins
+/// wrote for it.
+#[derive(Debug)]
+pub(crate) struct Repeated {
+    /// The rail page you did it on, or none for a file's properties panel.
+    page: Option<String>,
+    written: Vec<Written>,
+}
+
+impl Repeated {
+    /// Whether clearing the box of `object` on `page` takes this back: it
+    /// was the task's last date, so its box is checked now.
+    fn cleared_by(&self, page: Option<&str>, object: Option<&str>) -> bool {
+        self.page.as_deref() == page
+            && self.written.iter().any(|written| {
+                Some(written.after.id.as_str()) == object
+                    && (written.before.as_ref())
+                        .and_then(|before| handled_between(before, &written.after))
+                        .is_some_and(|handled| handled.next.is_none())
+            })
+    }
+}
+
+/// An entry you moved in a calendar grid, or dates of a repeating event you
+/// changed there, and what the plugin wrote for it.
 #[derive(Debug)]
 pub(crate) struct Moved {
     /// The rail page the grid is on.
     page: String,
     written: Vec<Written>,
+    /// Its plugin still asks which other dates it's for.
+    waits: bool,
 }
 
 /// A file you moved to the trash.
@@ -103,6 +138,24 @@ fn label<'a>(node: &'a ViewNode, id: &str) -> Option<&'a str> {
         ViewKind::Item { label, .. } if node.id == id => Some(label),
         _ => node.children.iter().find_map(|child| label(child, id)),
     }
+}
+
+/// What a notice says of the dates of a repeating event that `written`
+/// changed, or `deleted`, with the name its file has now.
+fn said_of_dates(written: &[Written], deleted: bool) -> Option<String> {
+    let (did, title) = written.iter().find_map(|written| {
+        let before = written.before.as_ref()?;
+        let title = local_core::title_from_path(&written.after.relative_path);
+        let named = before.relative_path != written.after.relative_path;
+        let did =
+            dates_between(before, &written.after).or(named.then_some(DatesWritten::Changed))?;
+        Some((did, title))
+    })?;
+    Some(if deleted || did == DatesWritten::Deleted {
+        format!("Deleted \u{201c}{title}\u{201d}")
+    } else {
+        format!("Changed \u{201c}{title}\u{201d}")
+    })
 }
 
 impl App {
@@ -147,7 +200,8 @@ impl App {
             written,
             ..self.checking.remove(at)
         };
-        if tick.written.is_empty() {
+        // One that only made files changed nothing you see in the box.
+        if tick.written.iter().all(|written| written.before.is_none()) {
             return;
         }
         let title = &tick.title;
@@ -159,9 +213,59 @@ impl App {
         self.offer_undo(Undoable::Checked(tick));
     }
 
+    /// What you did on the rail page `page`, or in a properties panel,
+    /// completed or skipped a date of a repeating task, as `written` says:
+    /// say so, and offer to undo it.
+    pub(super) fn show_repeated(&mut self, page: Option<String>, written: Vec<Written>) {
+        let Some((handled, title)) = written.iter().find_map(|written| {
+            let handled = handled_between(written.before.as_ref()?, &written.after)?;
+            let title = local_core::title_from_path(&written.after.relative_path);
+            Some((handled, title))
+        }) else {
+            return;
+        };
+        let next = handled.next.and_then(|due| self.short_day(&due));
+        let said = match (next, handled.skipped) {
+            (Some(date), false) => format!("Done. Next: {date}"),
+            (Some(date), true) => format!("Skipped. Next: {date}"),
+            (None, false) => format!("Checked off \u{201c}{title}\u{201d}"),
+            (None, true) => format!("Skipped \u{201c}{title}\u{201d}"),
+        };
+        self.show_done(&said, String::new(), false);
+        self.offer_undo(Undoable::Repeated(Repeated { page, written }));
+    }
+
+    /// The day of the due date `due` here, such as "Mon, Dec 28", with its
+    /// year when that isn't this one.
+    fn short_day(&self, due: &str) -> Option<String> {
+        let day: Date = match due.len() {
+            10 => due.parse().ok()?,
+            _ => {
+                let due: Timestamp = due.parse().ok()?;
+                due.to_zoned(self.time_zone()).date()
+            }
+        };
+        let lang = self.lang();
+        let date = if day.year() == self.today().year() {
+            lang.format_short_date(day.month(), day.day())
+        } else {
+            lang.format_short_date_year(day.year(), day.month(), day.day())
+        };
+        let weekday = usize::try_from(day.weekday().to_monday_zero_offset()).unwrap_or(0);
+        let weekday = lang.short_weekday_name(weekday);
+        Some(match lang {
+            Lang::En => format!("{weekday}, {date}"),
+            Lang::Fr | Lang::Es => format!("{weekday} {date}"),
+        })
+    }
+
     /// The plugin moved the calendar entry `moved` on the rail page `page`
-    /// and wrote `written`: say so, and offer to undo it.
+    /// and wrote `written`: say so, and offer to undo it. One that wrote
+    /// nothing may still ask what to do, so nothing says it's done.
     pub(super) fn show_moved(&mut self, page: String, moved: &EntryMove, written: Vec<Written>) {
+        if written.is_empty() {
+            return;
+        }
         let title = &moved.title;
         let said = if moved.only_end() {
             format!("Changed \u{201c}{title}\u{201d}")
@@ -169,8 +273,73 @@ impl App {
             format!("Moved \u{201c}{title}\u{201d}")
         };
         self.show_done(&said, String::new(), false);
-        if !written.is_empty() {
-            self.offer_undo(Undoable::Moved(Moved { page, written }));
+        self.offer_undo(Undoable::Moved(Moved {
+            page,
+            written,
+            waits: false,
+        }));
+    }
+
+    /// What you did on the rail page `page` changed or deleted dates of a
+    /// repeating event, as `written` says, or `deleted` them with Delete: say
+    /// so, and offer to undo it.
+    pub(super) fn show_dates_changed(
+        &mut self,
+        page: String,
+        written: Vec<Written>,
+        deleted: bool,
+    ) {
+        let written = plugins::joined(&written);
+        let Some(said) = said_of_dates(&written, deleted) else {
+            return;
+        };
+        if !plugins::can_undo(&written) {
+            // A new name for all of them renames the file, and ⌘Z must not
+            // reach past that.
+            self.end_undo();
+            self.show_done(&said, String::new(), false);
+            return;
+        }
+        self.show_done(&said, String::new(), false);
+        self.offer_undo(Undoable::Moved(Moved {
+            page,
+            written,
+            waits: false,
+        }));
+    }
+
+    /// The same, while the plugin asks which other dates it's for: ⌘Z undoes
+    /// it, and nothing says so yet.
+    pub(super) fn hold_dates(&mut self, page: String, written: Vec<Written>) {
+        self.keep_undo(Undoable::Moved(Moved {
+            page,
+            written,
+            waits: true,
+        }));
+    }
+
+    /// The question about the dates [`Self::hold_dates`] kept closed, and its
+    /// answer wrote `written`: say what came of it all, unless `quiet`.
+    pub(super) fn settle_dates(&mut self, page: String, written: Vec<Written>, quiet: bool) {
+        let waits = |done: &Done| match &done.what {
+            Undoable::Moved(moved) => moved.waits && moved.page == page,
+            _ => false,
+        };
+        let Some(at) = self.undoable.done.iter().rposition(waits) else {
+            // You undid it meanwhile.
+            if !written.is_empty() {
+                self.show_dates_changed(page, written, false);
+            }
+            return;
+        };
+        if !quiet {
+            let done = self.undoable.done.remove(at);
+            if let Undoable::Moved(moved) = done.what {
+                let all = moved.written.into_iter().chain(written).collect();
+                self.show_dates_changed(page, all, false);
+            }
+        } else if let Undoable::Moved(moved) = &mut self.undoable.done[at].what {
+            moved.waits = false;
         }
     }
 
@@ -187,18 +356,24 @@ impl App {
 
     /// Offer to undo `what` in the notice that shows.
     fn offer_undo(&mut self, what: Undoable) {
+        let number = self.keep_undo(what);
+        self.undoable.in_notice = Some(number);
+    }
+
+    /// Have ⌘Z undo `what`, and give its number.
+    fn keep_undo(&mut self, what: Undoable) -> u64 {
         let list = &mut self.undoable;
         if list.done.len() == MOST_KEPT {
             list.done.remove(0);
         }
         let number = list.next;
         list.next += 1;
-        list.in_notice = Some(number);
         list.done.push(Done {
             number,
             what,
             failed: false,
         });
+        number
     }
 
     /// Offer to undo `trashed` again, in the notice that says it failed.
@@ -233,8 +408,15 @@ impl App {
     /// Forget the check of `item` at `place`, and the notice that offers
     /// to undo it.
     fn forget_tick(&mut self, place: &PluginPlace, item: &str) {
+        let object = object_named(item);
+        let page = match place {
+            PluginPlace::Page(page) => Some(page.as_str()),
+            PluginPlace::Inbox { .. } => Some(crate::FILES_PAGE),
+            _ => None,
+        };
         let of_item = |done: &Done| match &done.what {
             Undoable::Checked(tick) => tick.place == *place && tick.item == item,
+            Undoable::Repeated(repeated) => repeated.cleared_by(page, object),
             Undoable::Moved(_) | Undoable::Trashed(_) => false,
         };
         let list = &mut self.undoable;
@@ -287,6 +469,17 @@ impl App {
                         PluginPlace::Inbox { .. } => shows == Some(crate::FILES_PAGE),
                         _ => false,
                     },
+                    Undoable::Repeated(Repeated { page, written }) => match page {
+                        Some(page) => shows == Some(page),
+                        None => self
+                            .active_tab()
+                            .and_then(|tab| tab.file())
+                            .is_some_and(|file| {
+                                written.iter().any(|written| {
+                                    written.after.relative_path == file.relative_path
+                                })
+                            }),
+                    },
                     Undoable::Moved(moved) => shows == Some(moved.page.as_str()),
                     Undoable::Trashed(trashed) => self.current_page() == trashed.page,
                 })
@@ -319,6 +512,7 @@ impl App {
         }
         match done.what {
             Undoable::Checked(tick) => self.put_back(&tick.written),
+            Undoable::Repeated(repeated) => self.put_back(&repeated.written),
             Undoable::Moved(moved) => self.put_back(&moved.written),
             Undoable::Trashed(trashed) => self.restore(Trashed { number, ..trashed }),
         }
@@ -409,15 +603,24 @@ impl App {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
+        // What you still type in a file that would leave counts as a change
+        // to it.
+        for written in written.iter().filter(|written| written.before.is_none()) {
+            let path = &written.after.relative_path;
+            if !self.save_before(path, "moving it to the trash") {
+                return;
+            }
+        }
         let schemas = self.session.plugins().type_owners().0.schemas();
-        let undone = written
-            .iter()
-            .rev()
-            .try_for_each(|written| written.undo(workspace.engine(), &schemas));
+        let undone = plugins::undo(written, workspace.engine(), &schemas);
+        for path in undone.iter().flatten() {
+            self.writes.forget(path);
+            self.close_inside(path);
+        }
         self.check_notes_on_disk();
         self.show_own_change(&[]);
         let error = match undone {
-            Ok(()) => return,
+            Ok(_) => return,
             Err(NotUndone::Changed) => AppError::new(
                 "revision_conflict",
                 "It changed since, so Noura left it as it is.",

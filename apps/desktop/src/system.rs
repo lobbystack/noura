@@ -119,6 +119,10 @@ impl System for DesktopSystem {
         app_core::user_documents()
     }
 
+    fn device_name(&self) -> Option<String> {
+        os_device_name()
+    }
+
     /// The models.dev catalog.
     fn model_list_url(&self) -> Option<String> {
         Some(app_core::MODEL_LIST_URL.to_owned())
@@ -199,6 +203,224 @@ fn open_terminal(_folder: &Path) -> io::Result<()> {
         io::ErrorKind::Unsupported,
         "no terminal Noura can rely on",
     ))
+}
+
+/// Strips a trailing `.local` or `.localdomain` suffix (ASCII case-insensitive)
+/// from a Unix hostname.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn strip_hostname_suffix(raw: &str, strip_localdomain: bool) -> String {
+    let trimmed = raw.trim();
+    if strip_localdomain
+        && trimmed.len() > ".localdomain".len()
+        && trimmed[trimmed.len() - ".localdomain".len()..].eq_ignore_ascii_case(".localdomain")
+    {
+        return trimmed[..trimmed.len() - ".localdomain".len()].to_owned();
+    }
+    if trimmed.len() > ".local".len()
+        && trimmed[trimmed.len() - ".local".len()..].eq_ignore_ascii_case(".local")
+    {
+        return trimmed[..trimmed.len() - ".local".len()].to_owned();
+    }
+    trimmed.to_owned()
+}
+
+/// Parses `PRETTY_HOSTNAME=...` from `/etc/machine-info` per `machine-info(5)`.
+#[cfg(any(target_os = "linux", test))]
+fn parse_pretty_hostname(contents: &str) -> Option<String> {
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some(value) = trimmed.strip_prefix("PRETTY_HOSTNAME=") else {
+            continue;
+        };
+        let value = value.trim();
+        let unquoted = if (value.starts_with('"') && value.ends_with('"') && value.len() >= 2)
+            || (value.starts_with('\'') && value.ends_with('\'') && value.len() >= 2)
+        {
+            let quote = value.as_bytes()[0];
+            let inner = &value[1..value.len() - 1];
+            if quote == b'\'' {
+                inner.to_owned()
+            } else {
+                let mut out = String::with_capacity(inner.len());
+                let mut chars = inner.chars();
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        match chars.next() {
+                            Some('n') => out.push('\n'),
+                            Some('r') => out.push('\r'),
+                            Some('t') => out.push('\t'),
+                            Some(escaped) => out.push(escaped),
+                            None => break,
+                        }
+                    } else {
+                        out.push(c);
+                    }
+                }
+                out
+            }
+        } else {
+            value.to_owned()
+        };
+        if !unquoted.trim().is_empty() {
+            return Some(unquoted);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn unix_gethostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: `buf` is valid for `buf.len()` writable bytes.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc != 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let name = std::str::from_utf8(&buf[..len]).ok()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn os_device_name() -> Option<String> {
+    use std::ffi::c_void;
+    use std::ptr;
+
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    unsafe extern "C" {
+        fn SCDynamicStoreCopyComputerName(
+            store: *const c_void,
+            name_encoding: *mut u32,
+        ) -> *const c_void;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringGetLength(the_string: *const c_void) -> isize;
+        fn CFStringGetBytes(
+            the_string: *const c_void,
+            range: CFRange,
+            encoding: u32,
+            loss_byte: u8,
+            is_external_representation: u8,
+            buffer: *mut u8,
+            max_buf_len: isize,
+            used_buf_len: *mut isize,
+        ) -> isize;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CFRange {
+        location: isize,
+        length: isize,
+    }
+
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+
+    // SAFETY: `SCDynamicStoreCopyComputerName(NULL, NULL)` returns a retained
+    // `CFStringRef` or NULL; we release it with `CFRelease` on every path.
+    let cf_name = unsafe { SCDynamicStoreCopyComputerName(ptr::null(), ptr::null_mut()) };
+    if !cf_name.is_null() {
+        let result = unsafe {
+            let len = CFStringGetLength(cf_name);
+            let range = CFRange {
+                location: 0,
+                length: len,
+            };
+            let mut needed: isize = 0;
+            let converted = CFStringGetBytes(
+                cf_name,
+                range,
+                K_CF_STRING_ENCODING_UTF8,
+                0,
+                0,
+                ptr::null_mut(),
+                0,
+                &mut needed,
+            );
+            let out = if converted == len && needed > 0 {
+                let mut buf = vec![0u8; needed as usize];
+                let mut written: isize = 0;
+                let copied = CFStringGetBytes(
+                    cf_name,
+                    range,
+                    K_CF_STRING_ENCODING_UTF8,
+                    0,
+                    0,
+                    buf.as_mut_ptr(),
+                    needed,
+                    &mut written,
+                );
+                if copied == len && written > 0 {
+                    buf.truncate(written as usize);
+                    String::from_utf8(buf).ok()
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            CFRelease(cf_name);
+            out
+        };
+        if let Some(name) = result.filter(|s| !s.trim().is_empty()) {
+            return Some(name);
+        }
+    }
+    unix_gethostname().map(|host| strip_hostname_suffix(&host, false))
+}
+
+#[cfg(target_os = "windows")]
+fn os_device_name() -> Option<String> {
+    use windows_sys::Win32::System::SystemInformation::{
+        ComputerNameNetBIOS, ComputerNamePhysicalDnsHostname, GetComputerNameExW,
+    };
+
+    for format in [ComputerNamePhysicalDnsHostname, ComputerNameNetBIOS] {
+        let mut size: u32 = 256;
+        let mut buf = vec![0u16; size as usize];
+        // SAFETY: `buf` holds `size` UTF-16 code units.
+        let mut ok = unsafe { GetComputerNameExW(format, buf.as_mut_ptr(), &mut size) };
+        if ok == 0 && size > buf.len() as u32 {
+            buf.resize(size as usize, 0);
+            // SAFETY: `buf` was resized to the required `size`.
+            ok = unsafe { GetComputerNameExW(format, buf.as_mut_ptr(), &mut size) };
+        }
+        if ok != 0 && size > 0 {
+            buf.truncate(size as usize);
+            let name = String::from_utf16_lossy(&buf);
+            if !name.trim().is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn os_device_name() -> Option<String> {
+    if let Ok(contents) = std::fs::read_to_string("/etc/machine-info")
+        && let Some(pretty) = parse_pretty_hostname(&contents)
+    {
+        return Some(pretty);
+    }
+    let host = unix_gethostname().or_else(|| {
+        std::fs::read_to_string("/etc/hostname")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    })?;
+    Some(strip_hostname_suffix(&host, true))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn os_device_name() -> Option<String> {
+    None
 }
 
 /// Wait for a launcher process off the UI thread, so it doesn't linger as
@@ -560,6 +782,35 @@ mod env_tests {
             out.get("LD_PRELOAD").map(String::as_str),
             Some("/tmp/.mount_Noura2/libfoo.so")
         );
+    }
+
+    #[test]
+    fn parses_machine_info_pretty_hostname_and_strips_local_suffixes() {
+        let info = "# hostnamectl\nICON_NAME=computer-laptop\nPRETTY_HOSTNAME=\"Rapha\\x27s \\\"Work\\\" ThinkPad\"\n";
+        assert_eq!(
+            parse_pretty_hostname(info).as_deref(),
+            Some("Raphax27s \"Work\" ThinkPad")
+        );
+        let simple = "PRETTY_HOSTNAME=\"Rapha\u{00EB}l's ThinkPad\"\n";
+        assert_eq!(
+            parse_pretty_hostname(simple).as_deref(),
+            Some("Rapha\u{00EB}l's ThinkPad")
+        );
+        let single_quoted = "PRETTY_HOSTNAME='Home Desktop'\n";
+        assert_eq!(
+            parse_pretty_hostname(single_quoted).as_deref(),
+            Some("Home Desktop")
+        );
+        let bare = "PRETTY_HOSTNAME=workstation\n";
+        assert_eq!(parse_pretty_hostname(bare).as_deref(), Some("workstation"));
+
+        assert_eq!(strip_hostname_suffix("macbook.local", false), "macbook");
+        assert_eq!(strip_hostname_suffix("MacBook.LOCAL", false), "MacBook");
+        assert_eq!(
+            strip_hostname_suffix("thinkpad.localdomain", true),
+            "thinkpad"
+        );
+        assert_eq!(strip_hostname_suffix(".local", false), ".local");
     }
 }
 

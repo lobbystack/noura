@@ -1620,6 +1620,7 @@ mod tests {
                 redraws: 0,
                 window: Id::unique("window"),
                 place: Place::Page("chat"),
+                view: None,
                 app: &mut app,
                 events: Vec::new(),
                 overs: Vec::new(),

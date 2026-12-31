@@ -40,9 +40,15 @@ pub mod context {
     pub const PASSKEY_USER: &str = "noura.sync.v2 passkey user";
     /// The device page's confirmation key, from the server's secret.
     pub const DEVICE_CONFIRMATION: &str = "noura.sync.v2 device confirmation";
+    /// A device name's payload, from its fresh `name_key`.
+    #[cfg(feature = "device-names")]
+    pub const DEVICE_NAME_KEY: &str = "noura.sync.v2 device name key";
+    /// A device name record's `key_check`, from its `name_key`.
+    #[cfg(feature = "device-names")]
+    pub const DEVICE_NAME_CHECK: &str = "noura.sync.v2 device name check";
 
     /// Every context, in the order of §32.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: &[&str] = &[
         OPERATION_KEY,
         LINEAGE_KEY,
         KEY_CHECK,
@@ -57,6 +63,10 @@ pub mod context {
         SECRET_CHECK,
         PASSKEY_USER,
         DEVICE_CONFIRMATION,
+        #[cfg(feature = "device-names")]
+        DEVICE_NAME_KEY,
+        #[cfg(feature = "device-names")]
+        DEVICE_NAME_CHECK,
     ];
 }
 

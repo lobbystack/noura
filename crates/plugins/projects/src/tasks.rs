@@ -40,6 +40,20 @@ pub(crate) struct Task {
 }
 
 impl Task {
+    /// What the task's card and its menu call it: its stable ID, and for one
+    /// that repeats the date it stands at, as Tasks names its rows. A move of
+    /// a card some window still shows at a date already done then moves
+    /// nothing.
+    pub(crate) fn card(&self) -> String {
+        let text = |key: &str| self.properties.get(key).and_then(Value::as_str);
+        match (text("repeat"), text("due")) {
+            (Some(_), Some(due)) if !matches!(&*self.status, "done" | "cancelled") => {
+                format!("{}@{due}", self.id)
+            }
+            _ => self.id.clone(),
+        }
+    }
+
     fn of(value: &Value) -> Option<Self> {
         let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let properties = value
@@ -65,6 +79,11 @@ impl Task {
             id,
         })
     }
+}
+
+/// The stable ID of the task a [`Task::card`] stands for.
+pub(crate) fn of_card(card: &str) -> &str {
+    card.split_once('@').map_or(card, |(id, _)| id)
 }
 
 /// Why a call to Tasks didn't do what Projects asked.

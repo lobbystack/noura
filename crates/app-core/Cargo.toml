@@ -57,7 +57,7 @@ rmcp = { workspace = true, default-features = false, features = ["auth", "client
 serde.workspace = true
 serde_json.workspace = true
 sync-key-envelope = { version = "0.8.3", path = "../sync-key-envelope" }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases"] }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases", "device-names"] }
 # The locale calendar grids name months, weekdays and times in.
 sys-locale.workspace = true
 # The empty workspace a plugin the AI built is tried in.

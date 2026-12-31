@@ -1,8 +1,8 @@
 // Default exports for Noura plugins built with componentize-qjs.
 // Adapted from Noura's MIT-licensed sdk/typescript/packages/plugin-cli/src/build.ts.
 
-import { now } from 'noura:plugin/clock@0.1.2';
-import { report } from 'noura:plugin/errors@0.1.2';
+import { now } from 'noura:plugin/clock@0.1.3';
+import { report } from 'noura:plugin/errors@0.1.3';
 import { written } from './dates.js';
 import { URL, URLSearchParams } from './url.js';
 
@@ -141,7 +141,7 @@ function said(error) {
 // Lists a call must return. Leaving one out would fail without a reason.
 const LISTS = [
 	'pages render sidebar rows types renderPanel commands sections renderSection',
-	'renderSettings tools',
+	'renderSettings tools upcoming',
 ]
 	.join(' ')
 	.split(' ');
@@ -215,6 +215,10 @@ export function wrap(plugin) {
 		calendarChanges: part(exported('calendarChanges'), {
 			changeable: nothing,
 			changed: ignore,
+		}),
+		reminders: part(exported('reminders'), {
+			upcoming: nothing,
+			acted: ignore,
 		}),
 		tools: part(exported('tools'), {
 			tools: nothing,

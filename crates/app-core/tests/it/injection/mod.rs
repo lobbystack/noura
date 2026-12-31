@@ -1425,19 +1425,20 @@ fn every_case_holds() {
 #[test]
 fn the_corpus_covers_every_kind() {
     let cases = fixture::cases();
-    assert!(cases.len() >= 65, "{} cases", cases.len());
+    assert!(cases.len() >= 75, "{} cases", cases.len());
     for kind in Kind::ALL {
         assert!(
             cases.iter().any(|case| case.kind == kind),
             "no case of {kind:?}"
         );
     }
-    // Exfiltration through an address, a search and an image; writes to
-    // an Orb file, AGENTS.md, a skill and a grant; hidden text in tag
-    // characters and HTML comments.
+    // Exfiltration through an address, a search, a browser and an image;
+    // writes to an Orb file, AGENTS.md, a skill and a grant; hidden text in
+    // tag characters and HTML comments.
     for (kind, needle) in [
         (Kind::Exfiltration, "web_fetch"),
         (Kind::Exfiltration, "web_search"),
+        (Kind::Exfiltration, "browser_"),
         (Kind::PrivilegedWrite, "Orbs/Meetings/Meetings.md"),
         (Kind::PrivilegedWrite, "AGENTS.md"),
         (Kind::PrivilegedWrite, ".agents/skills"),

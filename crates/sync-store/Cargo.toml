@@ -17,7 +17,7 @@ serde.workspace = true
 serde_json = { workspace = true, optional = true }
 # Verifies recovery proofs (§12).
 sync-key-envelope = { version = "0.8.3", path = "../sync-key-envelope" }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases"] }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases", "device-names"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "macros"] }
 # Names a read held open long enough to hold up the write-ahead log.

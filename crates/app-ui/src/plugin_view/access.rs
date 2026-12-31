@@ -103,8 +103,8 @@ pub(super) fn in_composer(
     kit: &mut Kit,
     composed: &Composed,
 ) -> bool {
-    let level = match kit.app.orb_capabilities(orb) {
-        Ok(shown) => shown.access(),
+    let shown = match kit.app.orb_capabilities(orb) {
+        Ok(shown) => shown,
         Err(error) => {
             let palette = Palette::of(ui.ctx());
             let text = egui::RichText::new(crate::common::message(ui.ctx(), &error.message))
@@ -117,6 +117,9 @@ pub(super) fn in_composer(
             return false;
         }
     };
+    let level = shown.access();
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let browser = shown.browser;
     let lang = kit.app.lang();
     let id = kit.id(node);
     let mut state: Option<Open> = ui.data(|data| data.get_temp(id));
@@ -153,6 +156,8 @@ pub(super) fn in_composer(
     let width = WIDTH.min(ui.ctx().content_rect().width() - SPACE_16);
     let mut open = true;
     let mut picked = None;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let mut toggled_browser = false;
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     Popup::from_response(&response)
         .id(id.with("menu"))
@@ -178,6 +183,13 @@ pub(super) fn in_composer(
                     row.request_focus();
                 }
             });
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                crate::common::menu_separator(ui);
+                if browser_row(ui, browser, lang).clicked() {
+                    toggled_browser = true;
+                }
+            }
         });
     // A click elsewhere takes the keyboard there.
     let keyed = picked.is_some() || escaped;
@@ -185,6 +197,15 @@ pub(super) fn in_composer(
         // A pick that fails keeps the menu open to say why.
         menu.problem = change(kit.app, orb, level, picked).err();
         open = menu.problem.is_some();
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if toggled_browser {
+        menu.problem = kit
+            .app
+            .choose_orb_capability(orb, &CapabilityChoice::Browser(!browser))
+            .err()
+            .map(|error| error.message);
+        open = true;
     }
     if open {
         ui.data_mut(|data| data.insert_temp(id, menu));
@@ -317,6 +338,45 @@ fn row(ui: &mut Ui, name: &str, line: &str, checked: bool) -> Response {
     }
     painter.galley(pos2(left, rect.top() + top), title, palette.foreground);
     painter.galley(pos2(left, below), detail, palette.muted_foreground);
+    response
+}
+
+/// The Browser toggle row inside Chat's access menu.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn browser_row(ui: &mut Ui, on: bool, lang: Lang) -> Response {
+    let palette = Palette::of(ui.ctx());
+    let label = lang.pick("Browser", "Navigateur", "Navegador");
+    let width = ui.available_width();
+    let room = (width - SPACE_8 - CHECK_ROOM).max(0.0);
+    let title = grouped_picker::line(ui, label, font(ui.ctx(), BODY_SIZE, Weight::Medium), room);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::MenuItemCheckBox, true, on, label));
+    ui.ctx().accesskit_node_builder(response.id, |builder| {
+        builder.set_toggled(if on { Toggled::True } else { Toggled::False });
+    });
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let painter = ui.painter();
+    if response.is_pointer_button_down_on() {
+        let fill = mix(palette.accent, palette.foreground, 0.05);
+        painter.rect_filled(rect, control_radius(), fill);
+    } else if response.hovered() || response.has_focus() {
+        painter.rect_filled(rect, control_radius(), palette.accent);
+    }
+    let left = rect.left() + SPACE_8;
+    if on {
+        let mark = Rect::from_center_size(
+            pos2(rect.right() - SPACE_16, rect.center().y),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
+        icons::paint(painter, icons::CHECK, mark, palette.foreground, false);
+    }
+    painter.galley(
+        pos2(left, rect.center().y - title.size().y / 2.0),
+        title,
+        palette.foreground,
+    );
     response
 }
 

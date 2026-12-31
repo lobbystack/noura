@@ -192,6 +192,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         &providers,
         active_question.as_deref(),
     );
+    if let Some(active) = &run
+        && ai::read_run_view(&active.id).is_ok_and(|shown| shown.has_browser)
+    {
+        view.browser_pane(talk, "orb-browser", &active.id);
+    }
     if let Some(run) = &run {
         if run.message_written {
             state.unsent.remove(&run.id);

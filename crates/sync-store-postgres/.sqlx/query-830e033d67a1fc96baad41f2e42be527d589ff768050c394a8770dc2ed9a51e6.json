@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT device, recipient, revision, by_owner, envelope\n             FROM device_name_envelopes\n             WHERE account = $1 AND device = $2\n             ORDER BY recipient",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recipient",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "by_owner",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "by_owner"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "envelope",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "device_name_envelopes",
+            "name": "envelope"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "830e033d67a1fc96baad41f2e42be527d589ff768050c394a8770dc2ed9a51e6"
+}

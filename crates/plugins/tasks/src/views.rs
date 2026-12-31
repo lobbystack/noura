@@ -14,6 +14,7 @@ use crate::task::{Due, Task};
 
 /// The day it is in this device's time zone, and that zone.
 pub(crate) struct Now {
+    pub(crate) instant: Timestamp,
     pub(crate) zone: TimeZone,
     pub(crate) today: Date,
 }
@@ -25,7 +26,11 @@ impl Now {
         let instant = reading.instant.parse().unwrap_or(Timestamp::UNIX_EPOCH);
         let zone = zone(&reading.time_zone);
         let today = instant.to_zoned(zone.clone()).date();
-        Self { zone, today }
+        Self {
+            instant,
+            zone,
+            today,
+        }
     }
 
     /// The first instant of tomorrow. A task due before it is due by the

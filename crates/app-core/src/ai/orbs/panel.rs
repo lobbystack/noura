@@ -25,6 +25,7 @@ pub const ANYWHERE: &str = "anywhere";
 
 /// The Orb file's properties behind the switches and lists.
 const APPROVAL: &str = "approval";
+const BROWSER: &str = "browser";
 const FULL_ACCESS: &str = "full_access";
 /// The MCP servers it may use.
 const CONNECTORS: &str = "connectors";
@@ -82,6 +83,7 @@ pub struct OrbCapabilities {
     pub runs_on: Vec<RunsOnPlace>,
     pub ask_before_changes: bool,
     pub full_access: bool,
+    pub browser: bool,
     /// The MCP servers this device has and any other the Orb names. Empty
     /// for the default Orb, which uses each one that's on.
     pub connectors: Vec<OrbConnector>,
@@ -125,6 +127,7 @@ pub enum AccessLevel {
 pub enum CapabilityChoice {
     AskBeforeChanges(bool),
     FullAccess(bool),
+    Browser(bool),
     /// Both switches at once.
     Access(AccessLevel),
     /// A [`RunsOnPlace`]'s ID.
@@ -158,6 +161,7 @@ impl CapabilityChoice {
             Self::Access(AccessLevel::Auto) => (Some(false), Some(false)),
             Self::Access(AccessLevel::Full) => (None, Some(true)),
             Self::RunsOn(_)
+            | Self::Browser(_)
             | Self::Connector(..)
             | Self::AddRoutine(_)
             | Self::AddNamedRoutine { .. }
@@ -261,6 +265,9 @@ fn with_choice(
     if let Some(full) = full {
         next.full_access = full;
     }
+    if let CapabilityChoice::Browser(on) = choice {
+        next.browser = *on;
+    }
     if let CapabilityChoice::Connector(id, on) = choice {
         next.connectors = with_connector(&next.connectors, id, *on);
     }
@@ -287,6 +294,7 @@ impl Ai {
                 runs_on: Vec::new(),
                 ask_before_changes: self.asks_before_changes(),
                 full_access: self.default_orb_full_access(),
+                browser: self.default_orb_browser(),
                 connectors: Vec::new(),
                 routines: Vec::new(),
                 routines_problem: None,
@@ -337,6 +345,7 @@ impl Ai {
                     .is_some_and(|allowed| allowed.approval == ApprovalMode::Ask),
             full_access: orb.full_access
                 && allowed.as_ref().is_some_and(|allowed| allowed.full_access),
+            browser: orb.browser && allowed.as_ref().is_some_and(|allowed| allowed.browser),
             connectors: self.orb_connectors(&orb),
             routines,
             routines_problem: self.idle_schedules(&engine, &orb),
@@ -427,8 +436,14 @@ impl Ai {
         choice: &CapabilityChoice,
     ) -> Result<(), ServiceError> {
         if id == orb::DEFAULT_ORB_ID {
+            if let CapabilityChoice::Browser(on) = choice {
+                return self
+                    .set_default_orb_browser(*on)
+                    .map_err(|error| ServiceError::Failed(error.message));
+            }
             let (ask, full) = match choice {
                 CapabilityChoice::RunsOn(_)
+                | CapabilityChoice::Browser(_)
                 | CapabilityChoice::Connector(..)
                 | CapabilityChoice::AddRoutine(_)
                 | CapabilityChoice::AddNamedRoutine { .. }
@@ -452,7 +467,10 @@ impl Ai {
         }
         // No grant counts, so the switch alone can't allow what the file
         // already asks for.
-        if allowed.is_none() && orb.full_access && choice.switches().1 == Some(true) {
+        if allowed.is_none()
+            && ((orb.full_access && choice.switches().1 == Some(true))
+                || (orb.browser && matches!(choice, CapabilityChoice::Browser(true))))
+        {
             return Err(ServiceError::Failed("Review it first.".to_owned()));
         }
         let written_out;
@@ -522,6 +540,7 @@ impl Ai {
         // so nothing but this panel or a review gives it back.
         let (_, removed_trigger) = trigger_delta(&orb, &written, choice);
         let narrows = allowed.as_ref().is_some_and(|allowed| match choice {
+            CapabilityChoice::Browser(false) => allowed.browser,
             CapabilityChoice::Connector(id, false) => allowed.connectors.contains(id),
             CapabilityChoice::ToggleRoutine(_, false) | CapabilityChoice::RemoveRoutine(_) => {
                 removed_trigger
@@ -543,9 +562,12 @@ impl Ai {
                 &self.grant_time_zone(),
             );
             if let Err(error) = signed {
-                // A level is one choice, so without its grant the file goes
-                // back to what it held.
-                if let CapabilityChoice::Access(_) = choice {
+                // A level or browser toggle is one choice, so without its grant
+                // the file goes back to what it held.
+                if matches!(
+                    choice,
+                    CapabilityChoice::Access(_) | CapabilityChoice::Browser(_)
+                ) {
                     self.restore_capabilities(&engine, &before)?;
                     self.changed();
                 }
@@ -576,6 +598,9 @@ impl Ai {
         }
         if let Some(full) = full {
             properties.insert(FULL_ACCESS.to_owned(), Value::Bool(full));
+        }
+        if let CapabilityChoice::Browser(on) = choice {
+            properties.insert(BROWSER.to_owned(), Value::Bool(*on));
         }
         if let CapabilityChoice::Connector(id, on) = choice {
             properties.insert(
@@ -687,7 +712,7 @@ impl Ai {
         let now = engine.read_object(&before.id).map_err(failed)?;
         let mut properties = BTreeMap::new();
         let mut remove_properties = Vec::new();
-        for name in [APPROVAL, FULL_ACCESS] {
+        for name in [APPROVAL, BROWSER, FULL_ACCESS] {
             match before.properties.get(name) {
                 Some(value) => {
                     properties.insert(name.to_owned(), value.clone());

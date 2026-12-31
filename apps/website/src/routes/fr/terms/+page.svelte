@@ -141,7 +141,7 @@
 		d’exploitation, et les commandes isolées n’atteignent le réseau que par le
 		mandataire (proxy) de Noura. Les outils téléchargés comme Chrome for
 		Testing, Python, uv et Node sont des logiciels de tiers régis par leurs
-		propres licences. Le navigateur utilisé par un Orb est un profil Chrome for
+		propres licences. Le navigateur utilisé par un Orb ou un clavardage est un profil Chrome for
 		Testing distinct sur votre appareil, avec ses propres témoins et données de
 		sites. Noura masque les champs de mot de passe, de carte de paiement et de
 		code à usage unique à l’IA et met l’exécution en pause pour que vous vous

@@ -131,7 +131,7 @@
 		Por defecto los comandos corren dentro de un entorno aislado del sistema
 		operativo y solo llegan a la red a través del proxy de Noura. Herramientas
 		descargadas como Chrome for Testing, Python, uv y Node son software de
-		terceros regido por sus propias licencias. El navegador de un Orb es un
+		terceros regido por sus propias licencias. El navegador de un Orb o de un chat es un
 		perfil independiente de Chrome for Testing en tu dispositivo con sus propias
 		cookies y datos de sitios. Noura oculta a la IA los campos de contraseña,
 		tarjeta y códigos de un solo uso y pausa la ejecución para que inicies

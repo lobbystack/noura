@@ -1,0 +1,52 @@
+{
+	"cases": [
+		{
+			"name": "a free name goes where the event belongs",
+			"beside": "Events/Lunch.md",
+			"title": "Planning",
+			"date": "2027-01-04",
+			"taken": ["Events/Lunch.md"],
+			"path": "Events/Planning.md"
+		},
+		{
+			"name": "a taken name goes in a folder named after the first date",
+			"beside": "Events/Planning.md",
+			"title": "Planning",
+			"date": "2027-01-04",
+			"taken": ["Events/Planning.md"],
+			"path": "Events/2027-01-04/Planning.md"
+		},
+		{
+			"name": "a second one on the same date takes a number there",
+			"beside": "Events/Lunch.md",
+			"title": "Lunch",
+			"date": "2027-01-04",
+			"taken": ["Events/Lunch.md", "Events/2027-01-04/Lunch.md"],
+			"path": "Events/2027-01-04/Lunch 1.md"
+		},
+		{
+			"name": "a dated folder holds no other one",
+			"beside": "Events/2027-01-04/Planning.md",
+			"title": "Planning",
+			"date": "2027-02-01",
+			"taken": ["Events/Planning.md", "Events/2027-01-04/Planning.md"],
+			"path": "Events/2027-02-01/Planning.md"
+		},
+		{
+			"name": "an event you keep in a folder of your own stays with it",
+			"beside": "Work/Team/Planning.md",
+			"title": "Planning",
+			"date": "2027-01-04",
+			"taken": ["Work/Team/Planning.md"],
+			"path": "Work/Team/2027-01-04/Planning.md"
+		},
+		{
+			"name": "an event at the top of the workspace",
+			"beside": "Planning.md",
+			"title": "Planning",
+			"date": "2027-01-04",
+			"taken": ["Planning.md"],
+			"path": "2027-01-04/Planning.md"
+		}
+	]
+}

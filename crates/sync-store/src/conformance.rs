@@ -30,6 +30,7 @@ use crate::{Backend, Error, LockPlan, Refusal, Session, Store, WriteTxn};
 mod billing;
 mod blobs;
 mod checkpoints;
+mod device_names;
 mod devices;
 mod domains;
 mod invitations;
@@ -44,6 +45,7 @@ mod stats;
 pub use billing::*;
 pub use blobs::*;
 pub use checkpoints::*;
+pub use device_names::*;
 pub use devices::*;
 pub use domains::*;
 pub use invitations::*;
@@ -186,6 +188,10 @@ macro_rules! conformance_tests {
             price_notices_and_languages_record_once,
             deleting_an_account_removes_its_data_and_preserves_shared_workspaces,
             server_stats_counts_aggregates_without_identifiers,
+            device_names_put_get_retry_and_validation,
+            pending_device_names_require_request_and_expire,
+            device_name_envelope_backfill_and_recovery_reads,
+            device_names_deleted_on_removal_reset_and_account_delete,
         );
     };
     (@cases $open:path; $($case:ident,)*) => {

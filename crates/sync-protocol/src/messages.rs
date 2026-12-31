@@ -686,6 +686,7 @@ pub const SERVER_ERRORS: &[(&str, u16)] = &[
     ("share_limit", 409),
     ("lease_conflict", 409),
     ("lease_limit", 409),
+    ("device_name_conflict", 409),
     ("internal", 500),
 ];
 
@@ -1580,3 +1581,64 @@ pub fn records_frame_is_well_formed(previous_seq: u64, entries: &[Entry]) -> boo
         .first()
         .is_some_and(|first| first.seq > previous_seq)
 }
+
+#[cfg(feature = "device-names")]
+mod device_name_messages {
+    use crate::codec::{List, Nested, Sorted, Whole};
+    use crate::records::{
+        DeviceName, DeviceNameEnvelope, MAX_ACCOUNT_DEVICE_NAMES, MAX_DEVICE_NAME_ENVELOPES, Signed,
+    };
+    use crate::types::Id;
+
+    crate::wire_struct! {
+        /// `PUT /v2/devices/{device}/name` request (§7, §26).
+        pub struct PutDeviceNameRequest {
+            /// The signed encrypted device name record.
+            pub record: Nested<Signed<DeviceName>>,
+            /// One key envelope per recipient card (1 to 257).
+            pub envelopes: List<Nested<Signed<DeviceNameEnvelope>>, MAX_DEVICE_NAME_ENVELOPES>,
+        }
+    }
+
+    crate::wire_struct! {
+        /// One entry of `GET /v2/devices/names` (§7, §26).
+        pub struct DeviceNameEntry {
+            /// The signed encrypted device name record.
+            pub record: Nested<Signed<DeviceName>>,
+            /// The envelope addressed to the requested recipient, if present at this revision.
+            pub envelope: Option<Nested<Signed<DeviceNameEnvelope>>>,
+            /// Sorted recipient IDs that hold an envelope for this record's current revision.
+            pub wrapped_for: Sorted<Id, Whole, MAX_DEVICE_NAME_ENVELOPES>,
+        }
+    }
+
+    crate::wire_struct! {
+        /// `GET /v2/devices/names` response (§7, §26).
+        pub struct DeviceNamesResponse {
+            /// Active and pending device name entries for the account.
+            pub entries: List<DeviceNameEntry, MAX_ACCOUNT_DEVICE_NAMES>,
+        }
+    }
+
+    crate::wire_struct! {
+        /// `POST /v2/devices/names/envelopes` request (§7, §26).
+        pub struct DeviceNameEnvelopesRequest {
+            /// Envelopes to backfill (1 to 257).
+            pub envelopes: List<Nested<Signed<DeviceNameEnvelope>>, MAX_DEVICE_NAME_ENVELOPES>,
+        }
+    }
+
+    crate::wire_struct! {
+        /// The detail of `device_name_conflict`: the server's current revision.
+        pub struct DeviceNameConflictDetail {
+            /// The revision currently stored on the server for `(account, device)`.
+            pub current_revision: u64,
+        }
+    }
+}
+
+#[cfg(feature = "device-names")]
+pub use device_name_messages::{
+    DeviceNameConflictDetail, DeviceNameEntry, DeviceNameEnvelopesRequest, DeviceNamesResponse,
+    PutDeviceNameRequest,
+};

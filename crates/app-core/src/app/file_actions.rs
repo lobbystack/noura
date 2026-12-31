@@ -551,7 +551,7 @@ impl App {
     /// Close the tabs of the item at `relative_path` and of everything
     /// inside it, and stop renaming when the row being renamed is one of
     /// them.
-    fn close_inside(&mut self, relative_path: &str) {
+    pub(super) fn close_inside(&mut self, relative_path: &str) {
         self.close_tabs_inside(relative_path);
         if self.renaming.as_ref().is_some_and(|rename| {
             remap(&rename.relative_path, relative_path, relative_path).is_some()
@@ -618,6 +618,9 @@ impl App {
         if let Some(tree) = &self.tree {
             let tree = tree.edited(edits);
             self.show_tree(tree, &moves);
+        }
+        if let Some(page) = self.active_tab().and_then(|tab| tab.page_id()) {
+            let _ = self.session.plugins().frame().page(page);
         }
         self.relist();
     }

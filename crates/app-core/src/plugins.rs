@@ -88,7 +88,7 @@ use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use shown::Shown;
-pub(crate) use ticks::{NotUndone, Ticks, Written};
+pub(crate) use ticks::{NotUndone, Ticks, Written, can_undo, joined, undo};
 pub(crate) use trial::{Action, MOST_ACTIONS, Tried};
 use worker::{
     Doing, Job, NEEDS_NEWER_NOURA, Outcome, Registrations, RowsFetched, ToolEntry, Worker,
@@ -749,6 +749,8 @@ pub(crate) struct Plugins {
     network: Arc<HostRequests>,
     /// The object types the running plugins registered.
     types: ObjectTypes,
+    /// What the plugins write while they answer something you did.
+    ticks: Arc<Ticks>,
     /// How many times a running plugin ran code that may have written
     /// files: it handled an event, or ran a command for the palette,
     /// another plugin or a tool. Each window's open notes look at their
@@ -845,6 +847,7 @@ impl Plugins {
             called,
             network: Arc::new(HostRequests::https()),
             types: ObjectTypes::new(),
+            ticks: Arc::default(),
             acts: 0,
             running: BTreeMap::new(),
             generations: 0,
@@ -1447,7 +1450,7 @@ impl Plugins {
             #[cfg(feature = "test-hooks")]
             self.links_read.clone(),
         ));
-        let ticks = Arc::new(Ticks::default());
+        let ticks = self.ticks.clone();
         let objects: Arc<dyn WorkspaceObjects> = Arc::new(
             ObjectStore::new(id, workspace.clone(), self.types.clone())
                 .with_locale(self.locale.clone())
@@ -1524,6 +1527,7 @@ impl Plugins {
             workspace: self.workspace.clone(),
             settings,
             dev: record.is_dev(),
+            reminders: self.speech.as_ref().map(|kernel| kernel.reminders()),
             texts: Default::default(),
         };
         if let Err(error) = std::thread::Builder::new()
@@ -2152,6 +2156,35 @@ impl Plugins {
             .as_ref()
             .map(|kernel| kernel.take())
             .unwrap_or_default();
+        if let Some(scheduler) = self.speech.as_ref().map(|kernel| kernel.reminders()) {
+            for acted in scheduler.take_actions() {
+                if let Some(running) = self.running.get_mut(&acted.plugin) {
+                    let job = Job::ReminderActed {
+                        id: acted.id,
+                        object: acted.object,
+                        action: acted.action,
+                    };
+                    if running.jobs.send(job).is_ok() {
+                        running.outstanding += 1;
+                    }
+                }
+            }
+            if scheduler.needs_window_refresh(std::time::SystemTime::now()) {
+                let ids: Vec<String> = self
+                    .running
+                    .keys()
+                    .filter(|id| self.holds(id, "reminders"))
+                    .cloned()
+                    .collect();
+                for id in ids {
+                    if let Some(running) = self.running.get_mut(&id)
+                        && running.jobs.send(Job::RefreshReminders).is_ok()
+                    {
+                        running.outstanding += 1;
+                    }
+                }
+            }
+        }
         for (plugin, event) in queued {
             match event {
                 Some(event) => {

@@ -1585,6 +1585,220 @@ fn a_tick_shows_on_the_next_frame() {
     assert_eq!((cost.walks, cost.objects_listed), (0, 0));
 }
 
+/// A double click on a repeating task's box: the first click gives the task
+/// its next date, and the second lands on the box of that one.
+#[test]
+fn a_double_click_moves_a_repeating_task_on_once() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path);
+    let text = text.replacen("status:", "repeat: FREQ=DAILY\nstatus:", 1);
+    std::fs::write(folder.join(path), text).unwrap();
+    click_view(&harness, "Views", "All");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::CheckBox, "Water the beds")
+            .is_some()
+    });
+    settle(&mut harness);
+    let days = || file(&folder, path).matches(" done 20").count();
+    let click = |harness: &mut Ui| {
+        let at = harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .rect()
+            .center();
+        harness.hover_at(at);
+        for pressed in [true, false] {
+            harness.event(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            harness.step();
+        }
+    };
+    // A step of the test's clock is long for the time between two clicks.
+    harness.ctx.options_mut(|options| {
+        options.input_options.max_double_click_delay = 5.0;
+    });
+    click(&mut harness);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while days() == 0 || harness.state().app().plugin_frame().is_working() {
+        assert!(std::time::Instant::now() < deadline, "the task never moved");
+        harness.state_mut().app_mut().poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.state_mut().app_mut().poll();
+    harness.step();
+    click(&mut harness);
+    settle(&mut harness);
+    assert_eq!(days(), 1);
+
+    // A click of its own later counts.
+    settle(&mut harness);
+    for _ in 0..30 {
+        harness.step();
+    }
+    click(&mut harness);
+    settle(&mut harness);
+    assert_eq!(days(), 2);
+}
+
+/// "Every month on the fourth Wednesday" and "Every month on the 23rd" are
+/// one choice once cut short.
+#[test]
+fn the_repeat_menu_is_wide_enough_for_its_longest_rule() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    click_view(&harness, "Views", "All");
+    let label = "Water the beds, Jan 6, 2020";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, label)
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Water the beds")
+    });
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Due date"))
+        .expect("the details show the unified Schedule chip")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Repeat"))
+        .expect("the schedule popover shows Repeat")
+        .click();
+    settle(&mut harness);
+    let mut rules = 0;
+    for option in harness.query_all_by_role(Role::MenuItemRadio) {
+        let label = option.accesskit_node().label().unwrap();
+        let text = harness.ctx.fonts_mut(|fonts| {
+            let font = egui::FontId::proportional(app_ui::theme::BODY_SIZE);
+            fonts
+                .layout_no_wrap(label.clone(), font, egui::Color32::BLACK)
+                .size()
+                .x
+        });
+        assert!(option.rect().width() >= text + 36.0, "{label}");
+        rules += 1;
+    }
+    assert_eq!(rules, 7);
+}
+
+/// Where each painted text whose whole text is `text` starts.
+fn text_starts(harness: &Ui, text: &str) -> Vec<f32> {
+    fn visit(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    visit(shape, text, found);
+                }
+            }
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                found.push(shape.pos.x + shape.galley.rect.left());
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        visit(&clipped.shape, text, &mut found);
+    }
+    found
+}
+
+#[test]
+fn past_dates_line_up_with_the_tasks_title_and_description() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path).replacen(
+        "status:",
+        "repeat: FREQ=DAILY\nrepeat_log:\n- 2019-12-14 done 2019-12-14T14:00:00Z\nstatus:",
+        1,
+    );
+    std::fs::write(folder.join(path), text).unwrap();
+    harness.set_size(egui::vec2(1200.0, 900.0));
+    click_view(&harness, "Views", "All");
+    let label = "Water the beds, Jan 6, 2020, Repeats";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, label)
+        .click();
+    let section = |harness: &Ui| {
+        harness
+            .query_all_by_role(Role::Button)
+            .find(|button| {
+                let node = button.accesskit_node();
+                node.data().is_expanded().is_some() && node.description().as_deref() == Some("1")
+            })
+            .map(|button| (button.rect(), button.accesskit_node().label().unwrap()))
+    };
+    wait_until(&mut harness, |harness| section(harness).is_some());
+    let (rect, name) = section(&harness).unwrap();
+    harness.hover_at(rect.center());
+    harness.step();
+    let press = |pressed| Event::PointerButton {
+        pos: rect.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(press(true));
+    harness.step();
+    harness.event(press(false));
+    let day = "Dec 14, 2019";
+    wait_until(&mut harness, |harness| {
+        !text_starts(harness, day).is_empty()
+    });
+    settle(&mut harness);
+    let title = harness
+        .get_all_by_role(Role::TextInput)
+        .find(|field| field.accesskit_node().value().as_deref() == Some("Water the beds"))
+        .expect("the details show the title")
+        .rect()
+        .left();
+    // The list's row holds the title too, to the left of the details.
+    let title = text_starts(&harness, "Water the beds")
+        .into_iter()
+        .find(|start| *start >= title)
+        .expect("the details paint the title");
+    for text in [name.as_str(), day] {
+        let start = text_starts(&harness, text)
+            .into_iter()
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (start - title).abs() < 1.0,
+            "{text} at {start}, not {title}"
+        );
+    }
+}
+
 /// Choose the task `title` among All and wait for its details.
 fn choose_task(harness: &mut Ui, title: &str) {
     click_view(harness, "Views", "All");
@@ -1745,4 +1959,158 @@ fn a_task_moved_to_the_trash_from_its_menu_comes_back() {
         assert_eq!(file(&folder, path), before);
     }
     wait_until(harness, |harness| task_list(harness) == [row]);
+}
+
+#[test]
+fn the_ticktick_schedule_popover_holds_time_reminder_and_custom_repeat_without_a_card_box() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let path = "tasks/Water the beds.md";
+    let text = file(&folder, path).replacen(
+        "status:",
+        "repeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_log:\n- 2019-12-30 done 2019-12-30T14:00:00Z\nstatus:",
+        1,
+    );
+    std::fs::write(folder.join(path), text).unwrap();
+    harness.set_size(egui::vec2(1200.0, 900.0));
+    click_view(&harness, "Views", "All");
+
+    // Repeating rows carry the subtle repeat marker in AccessKit.
+    let repeating_label = "Water the beds, Jan 6, 2020, Repeats";
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, repeating_label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, repeating_label)
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Water the beds")
+    });
+
+    // No inline card box or standalone Repeat control in the details pane.
+    assert!(
+        harness.query_all_by_role(Role::Button).all(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            != Some("Repeat")),
+        "Repeat belongs inside the Schedule popover, not inline in details"
+    );
+    // Past occurrences section is titled History, not Past dates.
+    assert!(
+        harness.query_all_by_role(Role::Button).any(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            == Some("History")),
+        "past occurrences section should be named History"
+    );
+    assert!(
+        harness.query_all_by_role(Role::Button).all(|button| button
+            .accesskit_node()
+            .label()
+            .as_deref()
+            != Some("Past dates")),
+    );
+
+    // Open the unified Schedule popover from the Due date chip.
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Due date"))
+        .expect("the details show the unified Schedule chip")
+        .click();
+    settle(&mut harness);
+
+    for control in [
+        "Today",
+        "Tomorrow",
+        "Next week",
+        "Time",
+        "Reminder",
+        "Repeat",
+        "Clear",
+        "Done",
+    ] {
+        assert!(
+            harness.query_all_by_role(Role::Button).any(|button| button
+                .accesskit_node()
+                .label()
+                .as_deref()
+                == Some(control)),
+            "Schedule popover should show {control}"
+        );
+    }
+
+    // Open Repeat -> Custom and toggle Wednesday in the circular weekday strip.
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Repeat"))
+        .unwrap()
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "Custom")
+        .click();
+    settle(&mut harness);
+
+    for control in ["Interval", "Unit"] {
+        assert!(
+            harness.query_all_by_role(Role::Button).any(|button| button
+                .accesskit_node()
+                .label()
+                .as_deref()
+                == Some(control)),
+            "Custom repeat popover should show {control}"
+        );
+    }
+    for segment in ["Completion", "Never", "On date", "After"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::RadioButton, segment)
+                .is_some()
+                || harness.query_all_by_role(Role::Button).any(|button| button
+                    .accesskit_node()
+                    .label()
+                    .as_deref()
+                    == Some(segment)),
+            "Custom repeat popover should show segmented option {segment}"
+        );
+    }
+    for weekday in [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::CheckBox, weekday)
+                .is_some(),
+            "weekday pill strip should expose full AccessKit name {weekday}"
+        );
+    }
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Wednesday")
+        .click();
+    wait_until(&mut harness, |_| {
+        file(&folder, path).contains("BYDAY=MO,WE")
+    });
+
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().label().as_deref() == Some("Done"))
+        .unwrap()
+        .click();
+    settle(&mut harness);
 }

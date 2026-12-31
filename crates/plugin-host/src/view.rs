@@ -25,9 +25,9 @@ use std::{
 };
 
 use crate::{
-    ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
-    EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind,
-    PickerOption, PickerSection, Picture, Value, VirtualRow,
+    ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, ChipIcon, Choice, Color,
+    Column, EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemIcon, ItemStatus, MessageAuthor,
+    Node, NodeKind, PickerOption, PickerSection, Picture, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -41,12 +41,34 @@ pub const MAX_DEPTH: usize = 64;
 /// here.
 pub const MAX_ROWS: u32 = 1_000_000;
 
+/// Presentation hints for a date-picker or picker chip.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChipStyle {
+    pub icon: Option<ChipIcon>,
+    pub detail: Option<String>,
+    pub marks: Vec<ChipIcon>,
+}
+
+/// Extra sideband presentation hints a plugin attaches during `render`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ViewControls {
+    /// Subtle icons beside list items' due dates or details, by item node ID.
+    pub item_icons: HashMap<String, ItemIcon>,
+    /// Chip icons, extra detail text, and trailing marks, by node ID.
+    pub chips: HashMap<String, ChipStyle>,
+    /// Panels embedded inside a date-picker or picker's popover (`trigger -> panel`).
+    pub attached_popovers: HashMap<String, String>,
+    /// Panels whose checkbox children draw as a horizontal pill strip.
+    pub pill_strips: HashSet<String>,
+}
+
 /// A checked view: its root and everything under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     root: ViewNode,
     graph: Option<Arc<Picture>>,
     redraw_after: Option<Duration>,
+    controls: ViewControls,
 }
 
 /// What a plugin drew: a view's nodes, the icons it gave the buttons
@@ -55,6 +77,8 @@ pub struct View {
 pub struct Drawn {
     pub nodes: Vec<Node>,
     pub icons: HashMap<String, ButtonIcon>,
+    /// Extra control presentation hints collected during `render`.
+    pub controls: ViewControls,
     /// The graph it drew, and the ID of the panel it's in.
     pub graph: Option<(String, Arc<Picture>)>,
     pub redraw_after: Option<Duration>,
@@ -438,6 +462,7 @@ impl View {
             root,
             graph: None,
             redraw_after: None,
+            controls: ViewControls::default(),
         })
     }
 
@@ -474,6 +499,7 @@ impl View {
             view.graph = Some(graph);
         }
         view.redraw_after = drawn.redraw_after;
+        view.controls = drawn.controls;
         Ok(view)
     }
 
@@ -488,7 +514,56 @@ impl View {
             },
             graph: None,
             redraw_after: None,
+            controls: ViewControls::default(),
         }
+    }
+
+    /// Subtle icon beside a list item's detail or due date.
+    pub fn item_icon(&self, node: &str) -> Option<ItemIcon> {
+        self.controls.item_icons.get(node).copied()
+    }
+
+    /// Presentation hints for a date-picker or picker chip.
+    pub fn chip(&self, node: &str) -> Option<&ChipStyle> {
+        self.controls.chips.get(node)
+    }
+
+    /// The panel embedded inside `trigger`'s popover, if any.
+    pub fn attached_popover(&self, trigger: &str) -> Option<&str> {
+        self.controls
+            .attached_popovers
+            .get(trigger)
+            .map(String::as_str)
+    }
+
+    /// Whether `panel` is embedded in a trigger's popover and therefore
+    /// skipped during inline pane layout.
+    pub fn is_attached_panel(&self, panel: &str) -> bool {
+        self.controls
+            .attached_popovers
+            .values()
+            .any(|attached| attached == panel)
+    }
+
+    /// Whether `panel`'s checkboxes draw as a horizontal circular pill strip.
+    pub fn is_pill_strip(&self, panel: &str) -> bool {
+        self.controls.pill_strips.contains(panel)
+    }
+
+    /// Find a node anywhere in the view by ID.
+    pub fn find(&self, id: &str) -> Option<&ViewNode> {
+        fn walk<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
+            if node.id == id {
+                return Some(node);
+            }
+            for child in &node.children {
+                if let Some(found) = walk(child, id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        walk(&self.root, id)
     }
 
     /// The graph the view ends with, which its last panel makes room for.

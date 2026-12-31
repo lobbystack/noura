@@ -27,7 +27,7 @@ use super::{
     concern::Known,
     navigation::{Navigator, Opening, Stayed},
     shown::Shown,
-    ticks::Ticks,
+    ticks::{Ticks, Written},
 };
 use crate::{EntryMove, Span, session::WindowKey};
 
@@ -44,6 +44,51 @@ pub(super) struct Texts {
     sent: HashMap<(Option<WindowKey>, String), String>,
     /// What each field that names its object showed last.
     drawn: HashMap<String, DrawnField>,
+    /// The popovers each page showed last, by the plugin's ID for the page.
+    popovers: HashMap<String, Vec<String>>,
+}
+
+/// What you did that a plugin answers with a question: it opened a popover
+/// and wrote nothing yet.
+enum Asked {
+    /// You moved this entry of a calendar grid.
+    Move(EntryMove),
+    /// You pressed a button. The only one that changes dates is Delete:
+    /// anything else that does is a field, which you change.
+    Press,
+}
+
+/// Something you did on a page, told once the page drew again.
+struct Acted {
+    /// The page, by the plugin's ID for it and by the rail's.
+    page: String,
+    on: String,
+    window: Option<WindowKey>,
+    /// You pressed a button.
+    pressed: bool,
+    /// You pressed, changed or moved something, so a question that's open
+    /// afterwards is about that.
+    changes: bool,
+    /// The window heard of what was written for it already.
+    told: bool,
+    /// What this answers.
+    answers: Option<Asked>,
+    written: Vec<Written>,
+    /// The popovers the page showed when you did it.
+    open: Vec<String>,
+}
+
+/// A change to the dates of a series that its file has, while its plugin
+/// still asks which others it's for. Nothing says it's done until the
+/// question closes.
+struct Held {
+    page: String,
+    on: String,
+    window: Option<WindowKey>,
+    /// The question.
+    popover: String,
+    /// The question is still about this change, not one you made after it.
+    own: bool,
 }
 
 struct DrawnField {
@@ -103,6 +148,14 @@ pub(super) enum Job {
     /// The plugin's settings in this scope may have changed from outside
     /// it: tell the plugin when they did, then draw its views again.
     ConfigChanged(plugin_host::ConfigScope),
+    /// Re-query upcoming reminders from the plugin (e.g. hourly window advance).
+    RefreshReminders,
+    /// You clicked a reminder notification or one of its actions.
+    ReminderActed {
+        id: String,
+        object: String,
+        action: Option<String>,
+    },
     /// Fetch `count` rows from `start` of the virtual list `node` on the
     /// page `page`, for the views drawn `drawn` times.
     Rows {
@@ -130,6 +183,8 @@ impl Job {
             Self::PanelEvent(..) => "panel-event",
             Self::Rows { .. } => "rows",
             Self::ConfigChanged(_) => "config-changed",
+            Self::RefreshReminders => "refresh-reminders",
+            Self::ReminderActed { .. } => "reminder-acted",
         }
     }
 }
@@ -304,7 +359,7 @@ pub(super) struct Worker {
     /// What the plugin asks windows to show, which only calls that answer
     /// what you did may use.
     pub(super) navigator: Arc<Navigator>,
-    /// What the plugin writes while it answers a box you checked.
+    /// What plugins write while they answer something you did.
     pub(super) ticks: Arc<Ticks>,
     pub(super) jobs: Receiver<Job>,
     pub(super) outcomes: Sender<Outcome>,
@@ -326,6 +381,8 @@ pub(super) struct Worker {
     /// You install its builds from a folder, as its author does, so its
     /// page in Settings says why a properties panel fails.
     pub(super) dev: bool,
+    /// Scheduled reminders coordinator when the host provides one.
+    pub(super) reminders: Option<Arc<crate::reminders::ReminderScheduler>>,
     pub(super) texts: RefCell<Texts>,
 }
 
@@ -337,6 +394,9 @@ impl Worker {
         let mut known = self.workspace.clone().map(Known::new);
         // The last views it drew hold an error, so any change draws again.
         let mut views_failed = false;
+        // What you did last, by its page, while its plugin asks about it.
+        let mut asked: Option<(String, Asked)> = None;
+        let mut held: Option<Held> = None;
         loop {
             let waiting = if put_off.surfaces.is_empty() {
                 self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
@@ -373,6 +433,7 @@ impl Worker {
             let mut acted = true;
             let mut draws = true;
             let mut panels_again = false;
+            let mut acted_here: Option<Acted> = None;
             let files_changed = matches!(job, Job::FilesChanged);
             // New registrations show with every view they add.
             let refreshes = matches!(job, Job::Refresh);
@@ -446,6 +507,7 @@ impl Worker {
                 }
                 Job::PanelEvent(object, event, over, origin) => {
                     self.navigator.set_origin(origin);
+                    self.ticks.listen();
                     let now = || self.draw_panel(object.clone()).view;
                     let handled = if let Some(typed) =
                         self.changed_elsewhere(&event, over, origin, Some(&object), now)
@@ -457,6 +519,7 @@ impl Worker {
                             self.plugin.handle_panel_event(&object, &event)
                         })
                     };
+                    self.say_repeated(None, self.ticks.take());
                     self.navigator.set_origin(None);
                     let failure = handled.err().map(|error| {
                         tracing::warn!(plugin = %self.id, %error, "a plugin failed to handle a press in a panel");
@@ -479,13 +542,15 @@ impl Worker {
                 Job::Event(surface, event, over, origin) => {
                     self.navigator.set_origin(origin);
                     self.navigator.set_settings(surface == Surface::Settings);
+                    let open = match &surface {
+                        Surface::Page(page) => self.popovers(page),
+                        _ => Vec::new(),
+                    };
                     let ticked = match &event {
                         Event::Checked(check) if check.checked => Some(check.item.clone()),
                         _ => None,
                     };
-                    if ticked.is_some() {
-                        self.ticks.listen();
-                    }
+                    self.ticks.listen();
                     let now = || {
                         let drawn = self
                             .plugin
@@ -504,8 +569,33 @@ impl Worker {
                             self.plugin.handle_surface_event(&surface, &event)
                         })
                     };
+                    let page = match &surface {
+                        Surface::Page(page) | Surface::Sidebar(page) => {
+                            Some(super::page_id(&self.id, page))
+                        }
+                        Surface::InboxSection(_) => Some(crate::FILES_PAGE.to_owned()),
+                        Surface::Settings => None,
+                    };
+                    let mut written = self.say_repeated(page.clone(), self.ticks.take());
+                    let answered = asked.take();
+                    if ticked.is_none()
+                        && let (Surface::Page(page), Some(on)) = (&surface, page)
+                    {
+                        let pressed = matches!(event, Event::Pressed(_));
+                        let answers = answered.filter(|(asks, _)| *asks == on && pressed);
+                        acted_here = Some(Acted {
+                            page: page.clone(),
+                            on,
+                            window: origin,
+                            pressed,
+                            changes: pressed || matches!(event, Event::Changed(_)),
+                            told: false,
+                            answers: answers.map(|(_, asked)| asked),
+                            written: std::mem::take(&mut written),
+                            open,
+                        });
+                    }
                     if let Some(item) = ticked {
-                        let written = self.ticks.take();
                         // An event with no window has none to tell.
                         let _ = self.navigator.request(Opening::Ticked { item, written });
                     }
@@ -523,6 +613,20 @@ impl Worker {
                     let answer = self.move_entry(&page, moved.from, &change);
                     let written = self.ticks.take();
                     let title = moved.title.clone();
+                    let on = super::page_id(&self.id, &page);
+                    acted_here = Some(Acted {
+                        page: page.clone(),
+                        on: on.clone(),
+                        window: Some(origin),
+                        pressed: false,
+                        changes: true,
+                        told: !written.is_empty(),
+                        answers: None,
+                        written: Vec::new(),
+                        open: Vec::new(),
+                    });
+                    asked = (matches!(answer, Ok(Ok(()))) && written.is_empty())
+                        .then(|| (on, Asked::Move(moved.clone())));
                     let opening = match answer {
                         Ok(Ok(())) => Some(Opening::EntryMoved {
                             page: super::page_id(&self.id, &page),
@@ -591,6 +695,32 @@ impl Worker {
                         }
                     }
                 }
+                Job::RefreshReminders => {
+                    acted = false;
+                    draws = false;
+                    self.refresh_reminders();
+                }
+                Job::ReminderActed { id, object, action } => {
+                    self.navigator.set_kernel(true);
+                    let handled = self.plugin.reminder_acted(&id, &object, action.as_deref());
+                    self.navigator.set_kernel(false);
+                    if let Err(error) = handled {
+                        tracing::warn!(%error, "a plugin failed to handle a reminder action");
+                        failed = Some((None, failure_message(&error, Doing::Handling)));
+                    }
+                }
+            }
+            if matches!(
+                name,
+                "refresh"
+                    | "files-changed"
+                    | "config-changed"
+                    | "event"
+                    | "entry-moved"
+                    | "command"
+                    | "reminder-acted"
+            ) {
+                self.refresh_reminders();
             }
             let drawing = Instant::now();
             let views = draws.then(|| {
@@ -625,6 +755,7 @@ impl Worker {
             if let Some(drawn) = &views {
                 views_failed = drawn.views.values().any(Result::is_err);
             }
+            self.tell(acted_here, &mut asked, &mut held);
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
@@ -687,6 +818,144 @@ impl Worker {
                 return;
             }
         }
+    }
+
+    /// Query this plugin for upcoming reminders and hand them to the kernel
+    /// scheduler whenever the plugin holds the `reminders` capability.
+    fn refresh_reminders(&self) {
+        let Some(scheduler) = &self.reminders else {
+            return;
+        };
+        if !plugin_host::Capability::holds(&self.plugin.granted(), "reminders") {
+            return;
+        }
+        let now = std::time::SystemTime::now();
+        let (from, to) = crate::reminders::ReminderScheduler::query_window(now);
+        match self.plugin.upcoming_reminders(&from, &to) {
+            Ok(list) => scheduler.sync_plugin(&self.id, list, now),
+            Err(error) => {
+                tracing::warn!(plugin = %self.id, %error, "a plugin failed to list reminders");
+            }
+        }
+    }
+
+    /// Tell the window you acted in, on the rail page `page`, that what the
+    /// plugins `written` there handled a date of a repeating task, if it
+    /// did. Returns what's left to tell it of.
+    fn say_repeated(&self, page: Option<String>, written: Vec<Written>) -> Vec<Written> {
+        let repeated = written.iter().any(|written| {
+            let before = written.before.as_ref();
+            before
+                .and_then(|before| {
+                    workspace_format::repeat_log::handled_between(before, &written.after)
+                })
+                .is_some()
+        });
+        if !repeated {
+            return written;
+        }
+        // An event with no window has none to tell.
+        let _ = self.navigator.request(Opening::Repeated { page, written });
+        Vec::new()
+    }
+
+    /// Tell the window you acted in what `acted` changed of the dates of a
+    /// repeating event, now that its page drew again. A change whose plugin
+    /// asks about it is `held` until the question closes, and what the answer
+    /// writes goes with it, so one Undo takes back both. The window can undo
+    /// it meanwhile, but says nothing yet.
+    fn tell(
+        &self,
+        mut acted: Option<Acted>,
+        asked: &mut Option<(String, Asked)>,
+        held: &mut Option<Held>,
+    ) {
+        if let Some(mut waiting) = held.take() {
+            let here = acted.as_mut().filter(|acted| acted.page == waiting.page);
+            if self.popovers(&waiting.page).contains(&waiting.popover) {
+                waiting.own &= !here.is_some_and(|acted| acted.changes);
+                *held = Some(waiting);
+            } else {
+                let (written, quiet) = match here {
+                    Some(acted) if waiting.own && acted.pressed => {
+                        (std::mem::take(&mut acted.written), false)
+                    }
+                    // Its own notice comes next.
+                    Some(acted) => (Vec::new(), acted.told || !acted.written.is_empty()),
+                    None => (Vec::new(), false),
+                };
+                let settled = Opening::DatesSettled {
+                    page: waiting.on,
+                    written,
+                    quiet,
+                };
+                self.say(waiting.window, settled);
+            }
+        }
+        let Some(acted) = acted else {
+            return;
+        };
+        let now = self.popovers(&acted.page);
+        let opened = now.into_iter().find(|now| !acted.open.contains(now));
+        let (page, written) = (acted.on, acted.written);
+        if written.is_empty() {
+            if acted.pressed && (opened.is_some() || held.is_some()) {
+                *asked = Some((page, Asked::Press));
+            }
+            return;
+        }
+        if let Some(Asked::Move(moved)) = acted.answers {
+            let moved = Opening::EntryMoved {
+                page,
+                moved,
+                written,
+            };
+            self.say(acted.window, moved);
+            return;
+        }
+        let changed = written.iter().any(|written| {
+            let before = written.before.as_ref();
+            before
+                .and_then(|before| {
+                    workspace_format::repeat_dates::dates_between(before, &written.after)
+                })
+                .is_some()
+        });
+        if !changed {
+            return;
+        }
+        let opening = match opened.filter(|_| !acted.pressed) {
+            Some(popover) => {
+                *held = Some(Held {
+                    page: acted.page,
+                    on: page.clone(),
+                    window: acted.window,
+                    popover,
+                    own: true,
+                });
+                Opening::DatesWaiting { page, written }
+            }
+            None => Opening::DatesChanged {
+                page,
+                deleted: acted.answers.is_some()
+                    && written.iter().all(|written| written.before.is_some()),
+                written,
+            },
+        };
+        self.say(acted.window, opening);
+    }
+
+    /// Ask `window` for `opening`. An event with no window has none to tell.
+    fn say(&self, window: Option<WindowKey>, opening: Opening) {
+        self.navigator.set_origin(window);
+        let _ = self.navigator.request(opening);
+        self.navigator.set_origin(None);
+    }
+
+    /// The popovers the page `page` showed when it drew last.
+    fn popovers(&self, page: &str) -> Vec<String> {
+        let texts = self.texts.borrow();
+        texts.popovers.get(page).cloned().unwrap_or_default()
     }
 
     /// Whether the text you typed `event` over changed since its field
@@ -884,6 +1153,15 @@ impl Worker {
         let views = draw(&self.plugin, surfaces);
         for view in views.values().flatten() {
             self.note_fields(view);
+        }
+        for (surface, view) in &views {
+            if let Surface::Page(page) = surface {
+                let mut open = Vec::new();
+                if let Ok(view) = view {
+                    popovers_under(view.root(), &mut open);
+                }
+                self.texts.borrow_mut().popovers.insert(page.clone(), open);
+            }
         }
         #[cfg(feature = "test-hooks")]
         self.shown.drew(views.keys());
@@ -1166,6 +1444,16 @@ fn warn_unless_declined(error: &PluginError) {
 fn dedup_by<T>(items: &mut Vec<T>, key: impl Fn(&T) -> String) {
     let mut seen = std::collections::HashSet::new();
     items.retain(|item| seen.insert(key(item)));
+}
+
+/// The IDs of the popovers under `node`.
+fn popovers_under(node: &ViewNode, found: &mut Vec<String>) {
+    if matches!(node.kind, ViewKind::Popover { .. }) {
+        found.push(node.id.clone());
+    }
+    for child in &node.children {
+        popovers_under(child, found);
+    }
 }
 
 /// Draw the views at `surfaces`, in one pass that reads each object list

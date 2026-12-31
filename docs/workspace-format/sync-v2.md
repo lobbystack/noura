@@ -49,7 +49,7 @@ Each epoch key ([§9](#9-key-domains)) serves several purposes, so clients deriv
 | `noura.sync.v2 presence key` | presence payloads and presence channels |
 | `noura.sync.v2 profile key` | the workspace profile |
 
-Nine contexts derive from other inputs. `noura.sync.v2 share key` derives the snapshot key from a share link's key. `noura.sync.v2 invitation key` derives the context key, and `noura.sync.v2 invitation proof` the proof key, from an invitation secret. `noura.sync.v2 recovery kit` derives the kit key from the kit's secret and salt ([§12](#12-recovery-kit)). `noura.sync.v2 blob nonce` derives a blob's nonce prefix from its key and ID ([§21](#blob-format)). `noura.sync.v2 account id` derives the account ID key, `noura.sync.v2 secret check` the secret's key check, `noura.sync.v2 passkey user` the key of each account's passkey user handle, and `noura.sync.v2 device confirmation` the key of the device page's confirmations ([§7](#desktop-sign-in)), from the server's secret ([§14](#after-a-server-restore)).
+Eleven contexts derive from other inputs. `noura.sync.v2 share key` derives the snapshot key from a share link's key. `noura.sync.v2 invitation key` derives the context key, and `noura.sync.v2 invitation proof` the proof key, from an invitation secret. `noura.sync.v2 recovery kit` derives the kit key from the kit's secret and salt ([§12](#12-recovery-kit)). `noura.sync.v2 blob nonce` derives a blob's nonce prefix from its key and ID ([§21](#blob-format)). `noura.sync.v2 account id` derives the account ID key, `noura.sync.v2 secret check` the secret's key check, `noura.sync.v2 passkey user` the key of each account's passkey user handle, and `noura.sync.v2 device confirmation` the key of the device page's confirmations ([§7](#desktop-sign-in)), from the server's secret ([§14](#after-a-server-restore)). `noura.sync.v2 device name key` derives a device name record's payload key, and `noura.sync.v2 device name check` its `key_check` key, from that record's fresh 32-byte `name_key` ([§7](#device-names)).
 
 ## 4. Encoding
 
@@ -229,6 +229,59 @@ A device learns of new links from the `account_changed` realtime frame and from 
 ### Device list
 
 The app builds your device list from your account chain: each active card, the device that added it and how, and each removed card with the link that removed it. It reads `GET /v2/devices` only to show which cards hold a session. It alerts you to an enrolled card there that your chain doesn't list byte for byte, whatever state the server reports for it and also when it holds no session, and that has no pending approval request, whose sessions any active device of your account can end with `DELETE /v2/devices/{device}`; to a workspace that `GET /v2/workspaces` lists for your account and whose log it can't verify; to each link of your chain that the device didn't sign and that isn't the `add_device` of an approval it took part in, naming the signing device, the card's fingerprint, and whether the card is a device or a recovery identity; and to each policy change other than `account_heads` that another device of your account signed after this device first trusted that workspace, naming the signing device, the workspace and the change. When the device first trusts a workspace through a change that another device of your account signed ([§8](#verifying-the-chain)), rather than through an approval anchor, a kit or a genesis it signed, it alerts you to every change in that log other than `account_heads` that another device of your account signed, the earlier ones included.
+
+### Device names
+
+Each device can publish an account-scoped encrypted display name so your other devices and your recovery kit show real computer or device names instead of opaque identifiers. Device names live at the account layer rather than inside workspace files, so an account with no workspaces still names its devices, a pending device can name itself before approval, and private computer names never leak to other members of a shared workspace.
+
+`device_name`, signed by `device`:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.sync.device.name)` | |
+| account | `id` | |
+| device | `id` | device ID of the named card and signer |
+| revision | `u64` | 1 on first publish, then +1 on each update |
+| key_check | `digest` | `BLAKE3.keyed_hash(derive_key("noura.sync.v2 device name check", name_key), tag(noura.sync.device.name.check) \|\| account \|\| device \|\| u64 revision)` |
+| *AEAD associated data ends here* | | |
+| nonce | `nonce` | 24 random bytes from the operating system's CSPRNG |
+| ciphertext | `bytes` | XChaCha20-Poly1305 under `derive_key("noura.sync.v2 device name key", name_key)` over Padmé-padded `device_name_payload`, plus 16-byte tag |
+| sig | `sig` | Ed25519 signature by `device` over tag through ciphertext |
+
+`device_name_payload`, padded plaintext:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.sync.device.name.payload)` | |
+| name | `str` | sanitized UTF-8 display name, at most 64 Unicode scalar values and 192 UTF-8 bytes |
+
+Every sanitized name fits in at most 231 bytes including its tag, length prefix and Padmé framing, so Padmé pads every valid `device_name_payload` to the same 256-byte bucket (272 bytes of ciphertext). The server checks that `ciphertext.len() - 16` is a valid padded length and refuses anything else with `padding_invalid`.
+
+`device_name_envelope`, signed by `wrapping_device`:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.sync.device.name.envelope)` | |
+| account | `id` | |
+| device | `id` | device ID whose `device_name` this envelope opens |
+| revision | `u64` | matches `device_name.revision` |
+| recipient | `id` | recipient card's device ID |
+| recipient_hpke_digest | `digest` | `BLAKE3` of recipient card's raw 1,216-byte X-Wing public key |
+| wrapping_device | `id` | card that wrapped and signed this envelope |
+| *HPKE `info` ends here* | | |
+| enc | `bytes` | HPKE encapsulated key, exactly 1,120 bytes |
+| ciphertext | `bytes` | 48 bytes: the 32-byte `name_key` and 16-byte tag |
+| sig | `sig` | Ed25519 signature by `wrapping_device` |
+
+HPKE runs in base mode with the suite of [§3](#3-primitives), `info` set to the prefix from `tag` through `wrapping_device`, empty `aad` and plaintext equal to the 32-byte `name_key`. A recovery identity never signs a `device_name` or `device_name_envelope`; it only receives envelopes so a recovering device can read device names during recovery review ([§12](#12-recovery-kit)).
+
+A device publishes or updates its name with `PUT /v2/devices/{device}/name` carrying its signed `device_name` and one `device_name_envelope` per active card on the account's current chain (plus itself when pending approval), using a fresh random 32-byte `name_key` on every revision. An active non-recovery device or a pending candidate with an unexpired own-account approval request may call `PUT` for its own `{device}`. A retry with identical record and envelope bytes succeeds again; a stale or skipped revision gets `device_name_conflict` with the server's `current_revision`.
+
+When an active device approves a new card (`add_device`) or exports a recovery kit (`add_recovery`), it unwraps each active device's `name_key` from its own envelopes, wraps it for the new card (signed by the approving or exporting device), and posts those envelopes with `POST /v2/devices/names/envelopes`. Active devices read `GET /v2/devices/names`, which returns each active or pending device's record, the caller's envelope and the sorted `wrapped_for` list of recipients holding an envelope at that revision; during upkeep, any active device that holds a `name_key` backfills envelopes for active cards missing from `wrapped_for`. A third-party envelope never overwrites an envelope wrapped by the record's own `device`, while the record's own `device` may overwrite a third-party envelope. A proven recovery session reads `GET /v2/devices/names?recipient={recovery_device}` to decrypt device names on the recovery review screen.
+
+Before displaying a name, a client checks that `record.account` matches its own account, `record.device` is either an active non-recovery card on its verified account chain or an unexpired own-account approval request's enrolled card, `record.sig` verifies under that card, `envelope` names the caller's card and `hpke_digest`, `envelope.wrapping_device` is either `record.device` or an active non-recovery card on the verified account chain, `envelope.sig` verifies under `wrapping_device`, `key_check` matches the unwrapped `name_key`, AEAD opening and Padmé unpadding succeed, sanitization yields a non-empty name, and `record.revision` is at least the highest revision accepted for `device` in the current `restore_generation`. Any failure discards that record and falls back to the generic label without halting workspace sync. When `restore_generation` advances and passes [§14](#after-a-server-restore) checks, clients clear their local device-name revision cache and republish their own name if the server holds an older revision or none.
+
+When a `remove` link commits, the server deletes in the same transaction every `device_names` row whose `device` was removed and every `device_name_envelopes` row whose `device` or `recipient` was removed. Ending an enrolled card's sessions (`DELETE /v2/devices/{device}`), resetting devices (`POST /v2/account/reset`), deleting an account and expiring unapproved requests delete the corresponding rows as well.
 
 ### Removing a device
 
@@ -1065,6 +1118,7 @@ Clients resolve these cases without asking:
 
 - **Identical branches.** Branches whose decrypted path and revision match aren't a conflict.
 - **Disjoint changes.** When one branch changed only the path and another only the content, relative to the common base operation the covers name, the client materializes the merged state. Any writer device that holds the base writes a merge operation covering both. Two devices writing the same merge produce identical branches, which the previous rule collapses.
+- **Property merge for tasks and events.** When two live branches of a `task` or `event` managed Markdown object share a common base operation and neither deletes, the client merges them property by property (`workspace-format` `merge_objects`): a property changed on only one side takes that change; `updated` takes the later timestamp; `repeat_except` and `repeat_changes` combine additions without conflicting dates; the body merges by line; and when both sides logged the same repeating date in `repeat_log`, the earliest entry stands and the side whose `due` is later supplies `due`, `repeat` and `status`. The merged object serializes deterministically over the base bytes so every device produces identical bytes; writer devices sign a state operation covering both branches, which identical-branch collapse settles. Any incompatible edit stays a conflict for you to choose.
 - **Edit against delete.** The edit stays on disk and the conflict asks whether to delete it. When a delete reaches a device while you type in that text-mode note, the device signs a `file` operation with what you typed. The operation covers every live operation of the note except the delete, so it becomes such an edit. An edit to an object whose delete a checkpoint's `floor` has already dropped from the live set ([§17](#leaves-and-tree)) revives the object without asking.
 - **Run records from different lease epochs.** When every branch is a valid `orb-run` record (`v1.md` § Run records) and one carries the highest `epoch` alone, the client keeps that version without asking, moves every other version to the review store as a stale step, and writes a state operation covering every branch. Several records at the highest epoch that all name the same `executor`, not `null`, count as one holder's, and the client keeps the latest of them the same way. They arise when the holder writes its next record before it receives another device's resolution. The latest is the one that sorts highest by, in order: whether the run ended (`succeeded`, `failed`, `interrupted` or `cancelled`), `step`, `budgets`, `resumed`, `tool_calls`, `status` (`queued`, `running`, `waiting`, then ended), `undo` (`null`, `undoing`, `undone`, `expired`), the body's length in bytes, the content revision as lowercase hex, and the path in byte order. When any other version is `cancelled` or has `stop_requested: true` and the kept version is `queued` or `running`, the client sets `stop_requested: true` in the kept version, so a cancel that crosses a claim still stops the run. Every device derives the same bytes from the same branches, so their resolutions are identical branches. Records at the same highest epoch that name different executors, or none, keep the normal conflict path, because they mean the server let two holders write one epoch. `fixtures/orb-v1.json` lists cases under `settled_runs`. The Thread hides messages whose `epoch` the run record doesn't list.
 
@@ -1550,6 +1604,7 @@ Every route that creates something under a client-chosen ID (a workspace, blob, 
 | `POST /v2/device/authorize`, `POST /v2/device/token` | device authorization grant |
 | `POST /v2/devices/challenge`, `POST /v2/devices` | enrollment challenge; enroll with an `enroll` record, or bind a new session to an enrolled card ([§7](#enrollment-proof)) |
 | `GET /v2/devices`, `DELETE /v2/devices/{device}` | list the account's enrolled cards that no link removed, with their session counts; end the sessions of an enrolled card that no chain lists, from an active device's session ([§7](#device-list)) |
+| `PUT /v2/devices/{device}/name`, `GET /v2/devices/names`, `POST /v2/devices/names/envelopes` | publish an encrypted device name and its key envelopes; list encrypted device names with the caller's (or proven recovery identity's, via `?recipient={device}`) envelope and `wrapped_for` list; backfill key envelopes for active cards ([§7](#device-names)) |
 | `POST /v2/accounts/chain`, `POST /v2/accounts/chains` | append links to the session's account chain, in order and all or none; read links of the chains the session may read, after given seqnos ([§7](#account-chain)) |
 | `POST /v2/account/reset-code`, `POST /v2/account/reset` | email a reset code; start a new account chain with it ([§7](#resetting-your-devices)) |
 | `GET /v2/account` | the session account's plan, limits and usage, and the state of each workspace it owns ([§20](#plans)) |
@@ -1608,6 +1663,9 @@ Five routes page, each with its own cursor: `policy` by revision (`after`, the l
 | `POST /v2/devices/challenge` | | `key challenge`, `u32 expires_in` |
 | `POST /v2/devices` | `bytes enroll` | |
 | `GET /v2/devices` | | `list<device_info>`: `bytes card`, `u32 sessions`, `u8 state` (1 enrolled and listed by no chain, 2 active in the account's chain) |
+| `PUT /v2/devices/{device}/name` | `bytes record`, `list<bytes> envelopes` (1 to 257) | |
+| `GET /v2/devices/names` | | `list<device_name_entry>`: `bytes record`, `opt<bytes> envelope`, `list<id> wrapped_for` (sorted) |
+| `POST /v2/devices/names/envelopes` | `list<bytes> envelopes` (1 to 257) | |
 | `POST /v2/accounts/chain` | `list<bytes>` of account links | `u64 seqno` of the chain's new head |
 | `POST /v2/accounts/chains` | `list<chain_cursor>`: `id account`, `opt<digest> genesis` (absent for the account's current chain), `u64 after` | `list<chain_page>`, one per cursor in request order: `id account`, `digest genesis`, `u8 status` (1 current, 2 retired by a reset), `u64 head_seqno`, `list<bytes>` of links after `after` in seqno order; at most 1 MiB in all. More than 256 cursors get `too_large`, and two cursors that name one chain the same way get `bad_request` |
 | `POST /v2/account/reset` | `str code`, `bytes genesis` | |
@@ -1653,7 +1711,7 @@ Five routes page, each with its own cursor: `policy` by revision (`after`, the l
 | `GET .../leases/{lease}/blobs/{id}/envelopes` | | `u64 length`, `digest digest`, `list<bytes>` of key envelopes |
 | `PUT`/`GET .../orbs/{orb-key}/browser-state` | `u64 length`, `digest digest`, `list<bytes>` of key envelopes, `bytes data` | same fields; `PUT` takes the whole body, at most 1 MiB |
 
-`error` is `str code | str message | opt<u64> retry_after_seconds | opt<bytes> detail`. The `detail` of `chain_conflict` is `id domain | u64 counter | digest record_digest`, the server's head, counting the records before the failing one in the same push; of `cursor_compacted` from `live` or `manifest`, `u64 retention_floor | u64 checkpoint_covered_seq` (a pull reports both conditions per page instead, [§15](#pull)); of a failed push, `u32 record_index | str code | opt<bytes> record_detail`, where `record_detail` holds the failing record's own detail, such as a `chain_conflict` head; of `device_removed`, `digest genesis | u64 seqno`, the link that removed the card or the genesis that retired its chain; of `lease_conflict`, the run lease record the server holds, absent when it holds none.
+`error` is `str code | str message | opt<u64> retry_after_seconds | opt<bytes> detail`. The `detail` of `chain_conflict` is `id domain | u64 counter | digest record_digest`, the server's head, counting the records before the failing one in the same push; of `cursor_compacted` from `live` or `manifest`, `u64 retention_floor | u64 checkpoint_covered_seq` (a pull reports both conditions per page instead, [§15](#pull)); of a failed push, `u32 record_index | str code | opt<bytes> record_detail`, where `record_detail` holds the failing record's own detail, such as a `chain_conflict` head; of `device_removed`, `digest genesis | u64 seqno`, the link that removed the card or the genesis that retired its chain; of `lease_conflict`, the run lease record the server holds, absent when it holds none; of `device_name_conflict`, `u64 current_revision`.
 
 Server error codes:
 
@@ -1699,6 +1757,7 @@ Server error codes:
 | `authorization_pending`, `slow_down`, `expired_token`, `access_denied` | 400 | RFC 8628 device grant: you haven't approved yet; add 5 seconds to the polling interval; the device code expired; you refused |
 | `offer_expired`, `invitation_limit`, `invitation_invalid`, `share_limit` | 410, 409, 404, 409 | the approval offer is older than 10 minutes; the workspace already has 100 open invitations; the invitation is revoked, expired, used or unknown; the workspace already has 1,000 active share links |
 | `lease_conflict`, `lease_limit` | 409 | a run lease record or move request doesn't follow the record the server holds, which `detail` carries; the account already holds 256 leases that aren't closed ([§34](#34-run-leases)) |
+| `device_name_conflict` | 409 | a device name's `revision` isn't one above the server's current revision, or a backfilled envelope names another revision than the stored record; `detail` holds `u64 current_revision` ([§7](#device-names)) |
 | `internal` | 500 | the server failed to finish the request, such as when its database failed or a body took too long to arrive; it committed nothing, its local log holds the cause, and the client retries later |
 
 Client error codes: `sync_chain_gap`, `sync_chain_reordered`, `sync_chain_replayed`, `sync_chain_forked`, `sync_policy_forked`, `sync_policy_rollback`, `sync_policy_unauthorized`, `sync_policy_regressed`, `sync_writer_not_authorized`, `sync_epoch_stale`, `sync_key_mismatch`, `sync_record_unreadable`, `sync_manifest_mismatch`, `sync_manifest_rollback`, `sync_journal_rollback`, `sync_approval_mismatch`, `sync_recovery_kit_invalid`, `sync_workspace_unverified`, `sync_profile_rollback`, `sync_reseal_limit`, `sync_server_rollback`, `sync_account_forked`, `sync_account_unauthorized`, `sync_restore_lost`, `sync_text_conflict`, `sync_lease_forged`. Chain and record errors name the device and domain involved. A client that gets `before_history_floor` or `cursor_compacted`, or a pull page with status 2 or 3, bootstraps that domain ([§18](#18-bootstrap)).
@@ -1784,6 +1843,7 @@ Each `POST` route takes the web session and refuses a request whose `Origin` isn
 | Device authorization codes, enrollment challenges, magic links, reset codes, approval requests and offers | 10 minutes, which start again for a magic link each time the server tries to send its email |
 | Sessions | no expiry; a link that removes its card or a reset that retires its chain marks a session removed, which then reads only its account's chains and answers `device_removed` elsewhere ([§7](#desktop-sign-in)); for a card no chain lists, an active device ends it |
 | Active cards in an account chain | 256, at most one of them a recovery identity |
+| Device names | at most 64 Unicode scalar values and 192 UTF-8 bytes; ciphertext at most 1,040 bytes and Padmé-valid; 1 to 257 envelopes per request; at most 288 stored rows per account (256 active cards plus 32 pending requests) ([§7](#device-names)) |
 | Workspaces | 1,000 per account, 100 of them owned, or fewer as the owner's plan sets ([§20](#plans)) |
 | Plan limits | storage per account, owned workspaces, largest file, members per owned workspace and daily transfer, from the table in [§20](#plans) on a server that sells plans |
 | Over plan | 90 days, then the server closes the workspace |
@@ -1864,6 +1924,7 @@ At the default bootstrap allowance of 512 MiB a minute ([§26](#rate-limits)), t
 | Sessions | token hash, account, device; no expiry | that a device signed in |
 | Magic links, device grants, enrollment challenges | token hashes, account, expiry, and for a device grant the user code's hash, the polling interval and the earliest second the next poll may arrive; deleted when used or after 10 minutes | that you're signing in |
 | Devices | enrolled cards (account, device ID, public keys) and which sessions belong to which card; whether a card is active comes from its account chain, and whether it is a device of a workspace from that workspace's policy | how many devices you enrolled and which hold a session |
+| Device names | per account and device: revision, signed Padmé-padded ciphertext record, and per-recipient signed X-Wing key envelopes; deleted on removal, reset, account deletion or pending-request expiry ([§7](#device-names)) | which devices published or updated a name and which active cards hold an envelope; never the name or its length |
 | Pending approvals | approval requests with their commitments, offers and reveals until they expire | that a device is waiting for approval |
 | Server | the restore generation, the secret's key check, and the stamp `backup` writes into a copy; outside the database, the server secret | when the server was last restored, since the generation is a Unix time |
 | Workspaces | workspace ID, owner account, per-domain usage and history, the order the server created it in among all workspaces, whether its owner chose to keep it active, and while it's over plan the day it went over and how many notices went out; a closed workspace keeps its row after the reclaim | that the workspace exists, how much data it holds, which of an owner's workspaces is older, and when one went over plan |
@@ -1945,6 +2006,7 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 | Forges a lease record or move request | yes | each is signed by an active device of the lease's account, and a device that gets one that fails reports `sync_lease_forged` and acts on nothing it says ([§34](#34-run-leases)) |
 | Reads or alters a run blob or browser state | no | each is a fresh-key encrypted blob; the server holds no key, and recipients open only their envelope. A run record's hash and the blob digest are checked before unpacking or importing; ciphertext tampering fails AEAD or the digest check ([§35](#35-run-blobs-and-browser-state)) |
 | Serves another account's run blob or browser state | no | the server keys run blobs by the lease's account and browser states by account and Orb key, and answers `forbidden`, never the bytes, to a member of another account |
+| Forges, swaps or rolls back a device name | yes | Ed25519 signature under the device's card, `key_check`, AEAD associated data over account, device and revision, and monotonic revision per restore generation; failed records fall back to the generic label ([§7](#device-names)) |
 
 ### What the client can't prevent
 
@@ -1971,6 +2033,7 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 - **Run leases.** A server that accepts two takeovers it must refuse, or hides a takeover from the old holder, lets two devices run one step until one of them meets the other's record. It gains nothing it couldn't get by delaying sync, and a holder cut off from the server sends nothing outside the workspace once its last renewal is 45 seconds old ([§34](#holders)). The server also learns which device of an account runs each active run and when the run moves.
 - **Run blobs and sign-ins.** The server sees when a device uploads an encrypted archive, how large it is, which active cards the envelopes name, and when the Orb's browser state is replaced. The envelopes name recipient device IDs in cleartext so each device can find its key; the server already knows the account's active card IDs but not which Orb uses which as executors. It sees no file names, content, sites or cookies. A server that withholds an upload or download only delays a move; a server that serves an old blob is caught when its hash differs from the run record's hash.
 - **Logs and backups.** PostgreSQL's write-ahead log and its archives date every push to the second, and a streamed SQLite replica's object times date batches of commits ([§29](#29-what-the-server-stores)). Whoever holds them learns when each record arrived.
+- **Pending device names before approval.** Before first approval, a new device holds no trust anchor for its account chain. An active malicious server could return a fake account chain containing a server-controlled card to the candidate, learning the candidate's pending OS name. It can't forge workspace keys or bypass the 8-digit approval code, and once approved the device verifies its real chain and wraps future updates only for verified active cards ([§7](#device-names)).
 
 ### Members and devices
 
@@ -2136,8 +2199,12 @@ Each tag is the length byte, the ASCII domain string and `0002`:
 | `noura.run.lease.request` | 23 | `176e6f7572612e72756e2e6c656173652e726571756573740002` |
 | `noura.run.blob.envelope` | 23 | `176e6f7572612e72756e2e626c6f622e656e76656c6f70650002` |
 | `noura.run.orb.key` | 17 | `116e6f7572612e72756e2e6f72622e6b65790002` |
+| `noura.sync.device.name` | 22 | `166e6f7572612e73796e632e6465766963652e6e616d650002` |
+| `noura.sync.device.name.payload` | 30 | `1e6e6f7572612e73796e632e6465766963652e6e616d652e7061796c6f61640002` |
+| `noura.sync.device.name.check` | 28 | `1c6e6f7572612e73796e632e6465766963652e6e616d652e636865636b0002` |
+| `noura.sync.device.name.envelope` | 31 | `1f6e6f7572612e73796e632e6465766963652e6e616d652e656e76656c6f70650002` |
 
-BLAKE3 `derive_key` contexts are the exact ASCII strings in [§3](#3-primitives), with no tag and no version bytes: `noura.sync.v2 operation key`, `noura.sync.v2 lineage key`, `noura.sync.v2 key check`, `noura.sync.v2 presence key`, `noura.sync.v2 profile key`, `noura.sync.v2 share key`, `noura.sync.v2 invitation key`, `noura.sync.v2 invitation proof`, `noura.sync.v2 recovery kit`, `noura.sync.v2 blob nonce`, `noura.sync.v2 account id` and `noura.sync.v2 secret check`.
+BLAKE3 `derive_key` contexts are the exact ASCII strings in [§3](#3-primitives), with no tag and no version bytes: `noura.sync.v2 operation key`, `noura.sync.v2 lineage key`, `noura.sync.v2 key check`, `noura.sync.v2 presence key`, `noura.sync.v2 profile key`, `noura.sync.v2 share key`, `noura.sync.v2 invitation key`, `noura.sync.v2 invitation proof`, `noura.sync.v2 recovery kit`, `noura.sync.v2 blob nonce`, `noura.sync.v2 account id`, `noura.sync.v2 secret check`, `noura.sync.v2 passkey user`, `noura.sync.v2 device confirmation`, `noura.sync.v2 device name key` and `noura.sync.v2 device name check`.
 
 ### Example: a device card
 

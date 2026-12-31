@@ -16,7 +16,7 @@ Orbs/<Name>/
 - `type`: `orb`
 - `avatar`, `color`: optional emoji/short text and palette color
 - `provider`, `model`, `effort`: AI provider ID (`null` for default), optional model override, and reasoning effort (`off`, `low`, `medium`, `high`, `xhigh`, `max`, or `null`)
-- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `install_plugin`, `ask`, mobile `list`/`search`, and `web_search`/`web_fetch` when configured). `'*'` leaves plugin tools out: add each as `<plugin>__<tool>`, such as `tasks__create`, or `tasks__*` for all of a plugin's tools. See `mcp.md` for how a run calls them.
+- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `install_plugin`, `ask`, mobile `list`/`search`, `web_search`/`web_fetch` when configured, and `browser_*` when `browser: true`). `'*'` leaves plugin tools out: add each as `<plugin>__<tool>`, such as `tasks__create`, or `tasks__*` for all of a plugin's tools. See `mcp.md` for how a run calls them.
 - `reads`: links limiting what the Orb can read; `[]` allows the whole workspace.
 - `writes`: links limiting what the Orb can write; `['*']` allows the whole workspace.
 - `memory`: link to the memory file (usually `'[[Memory]]'`).
@@ -24,7 +24,7 @@ Orbs/<Name>/
 - `routines`: list of named, toggleable routines (`id`, `title`, `trigger`, `task` or `null`, `enabled`). Enabled routines contribute their triggers to capabilities.
 - `network`: allowed hostnames for network commands and web calls (for example `api.example.com` or `*.example.com`).
 - `env`: approved OS-keychain credential bindings exposed only inside command child processes. Never store secret values in Markdown files.
-- `code`, `browser`, `full_access`: booleans. Keep `full_access: false` unless the user asks to run commands outside the sandbox.
+- `code`, `browser`, `full_access`: booleans. `browser` defaults to `false` so plain runs stay small; turn it on from the Orb's panel to offer `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_scroll`, `browser_back`, `browser_tabs`, `browser_screenshot`, and `browser_upload`. Keep `full_access: false` unless the user asks to run commands outside the sandbox. Payments and sign-in fields always pause for the user, even with `full_access: true`.
 - `approval`: `auto` (asks only on consequential actions) or `ask` (asks before any workspace change).
 - `paused`: `true` stops all triggers.
 

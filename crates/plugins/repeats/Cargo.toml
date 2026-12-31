@@ -1,0 +1,26 @@
+[package]
+name = "repeats"
+description = "Repeat rules for the Tasks and Calendar plugins: RFC 5545 rules, their dates, time zones, and their wording."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The dates the rrule crate takes and gives.
+chrono = { version = "0.4", default-features = false }
+# Days, instants and time zones, as the plugins use them.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+plugin-sdk = { version = "0.8.3", path = "../../plugin-sdk" }
+# RFC 5545 recurrence rules. MIT OR Apache-2.0. It sees plain dates only;
+# jiff handles the time zones. Its text parser stays unused, so the regex
+# crate it needs isn't linked into the plugins.
+rrule = "0.14"
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

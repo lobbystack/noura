@@ -22,6 +22,8 @@ const PROPERTIES: &str = r#"{
     "project": {"title": "Project", "type": ["string", "null"], "description": "A link to a project, such as [[Garden]], or the project's stable ID."},
     "source": {"title": "From", "type": ["string", "null"], "description": "A link to the object the task came from, such as [[Team sync]], or its stable ID."},
     "due": {"title": "Due", "type": ["string", "null"], "description": "A day as YYYY-MM-DD, or an RFC 3339 time with its offset."},
+    "repeat": {"title": "Repeat", "type": ["string", "null"], "description": "An RFC 5545 recurrence rule, such as FREQ=WEEKLY;BYDAY=MO. The task needs a due date, which is the first date."},
+    "repeat_from": {"title": "Repeat from", "enum": ["due", "completion", null], "description": "completion counts from the day the task is done instead of from its due date."},
     "kanban_order": {"type": ["string", "null"]}
   },
   "additionalProperties": false
@@ -93,8 +95,9 @@ pub(crate) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "complete".into(),
-            description: "Mark a task done, by its stable ID. Pass the revision you read: a \
-                          task that changed since stays as it is."
+            description: "Mark a task done, by its stable ID. A repeating task moves to its \
+                          next due date and stays open. Pass the revision you read: a task \
+                          that changed since stays as it is."
                 .into(),
             input_schema: r#"{
   "type": "object",

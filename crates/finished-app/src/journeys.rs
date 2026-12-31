@@ -24,6 +24,33 @@ pub const ALL: [(&str, Journey); 9] = [
     ("orb-run", orb_run),
 ];
 
+/// How each platform's accessibility layer reports AccessKit's `Switch`.
+#[cfg(target_os = "windows")]
+const SWITCH: &str = "check_box";
+#[cfg(not(target_os = "windows"))]
+const SWITCH: &str = "switch";
+
+/// How each platform's accessibility layer reports AccessKit's
+/// `MultilineTextInput`.
+#[cfg(target_os = "windows")]
+const TEXT_AREA: &str = "text_field";
+#[cfg(not(target_os = "windows"))]
+const TEXT_AREA: &str = "text_area";
+
+/// How each platform's accessibility layer reports AccessKit's
+/// `ListBoxOption`.
+#[cfg(target_os = "macos")]
+const LIST_OPTION: &str = "static_text";
+#[cfg(not(target_os = "macos"))]
+const LIST_OPTION: &str = "list_item";
+
+/// How each platform's accessibility layer reports AccessKit's
+/// `MenuItemRadio`.
+#[cfg(target_os = "linux")]
+const RADIO_MENU_ITEM: &str = "radio_menu_item";
+#[cfg(not(target_os = "linux"))]
+const RADIO_MENU_ITEM: &str = "menu_item";
+
 /// From the first launch to a note that's still there after a restart, with
 /// every page the chosen plugins add opened once on the way.
 fn first_note(noura: &mut Noura) -> Result {
@@ -40,11 +67,11 @@ fn first_note(noura: &mut Noura) -> Result {
         "Chat",
         "Orbs",
     ] {
-        noura.click(&format!("switch[name='{plugin}']"))?;
+        noura.click(&format!("{SWITCH}[name='{plugin}']"))?;
     }
     noura.click("button[name='Create workspace']")?;
 
-    noura.click("text_area[name='Note text']")?;
+    noura.click(&format!("{TEXT_AREA}[name='Note text']"))?;
     noura.type_text("Buy seeds and string")?;
     let file = noura.home.documents().join("My workspace/Untitled.md");
     until("the note's file to hold the words", || {
@@ -61,7 +88,9 @@ fn first_note(noura: &mut Noura) -> Result {
     noura.restart()?;
     noura.click("link[name='Files']")?;
     noura.click("tree_item[name='Untitled']")?;
-    noura.see("text_area[name='Note text'][value*='Buy seeds and string']")?;
+    noura.see(&format!(
+        "{TEXT_AREA}[name='Note text'][value*='Buy seeds and string']"
+    ))?;
     noura.settle()
 }
 
@@ -110,10 +139,17 @@ fn providers(noura: &mut Noura) -> Result {
 /// A plugin's file opens as a note with nothing beside it, whether the plugin
 /// is on or off.
 fn plugin_files(noura: &mut Noura) -> Result {
+    #[cfg(target_os = "macos")]
     const NOTE: [&str; 3] = [
         "text_field File name",
         "toolbar Formatting",
         "group Note text",
+    ];
+    #[cfg(not(target_os = "macos"))]
+    const NOTE: [&str; 3] = [
+        "text_field File name",
+        "toolbar Formatting",
+        "web_area Note text",
     ];
     // The one button each plugin puts beside the name of its file.
     const KINDS: [(&str, &str, &[&str]); 4] = [
@@ -146,23 +182,31 @@ fn search_and_links(noura: &mut Noura) -> Result {
     workspace(noura, &PLUGINS, FILES)?;
     noura.click("link[name='Files']")?;
     noura.click("tree_item[name='Welcome']")?;
-    noura.click("text_area[name='Note text']")?;
+    noura.click(&format!("{TEXT_AREA}[name='Note text']"))?;
     noura.shortcut('k')?;
     noura.see("dialog[name='Search'] text_field[name='Search']")?;
     noura.type_text("tomato")?;
-    noura.click("dialog[name='Search'] static_text[name='Seed swap']")?;
+    noura.click(&format!(
+        "dialog[name='Search'] {LIST_OPTION}[name='Seed swap']"
+    ))?;
     noura.see("text_field[name='File name'][value='Seed swap']")?;
 
-    noura.click("text_area[name='Note text']")?;
+    noura.click(&format!("{TEXT_AREA}[name='Note text']"))?;
     noura.type_text(" See the catalog")?;
-    noura.see("text_area[name='Note text'][value*='See the catalog']")?;
+    noura.see(&format!(
+        "{TEXT_AREA}[name='Note text'][value*='See the catalog']"
+    ))?;
     noura.select_word()?;
     // Let the rendered frame update the menu bar so Mod+K goes to the note.
     noura.settle()?;
     noura.shortcut('k')?;
-    noura.see("text_area[name='Note text'][value*='[catalog]()']")?;
+    noura.see(&format!(
+        "{TEXT_AREA}[name='Note text'][value*='[catalog]()']"
+    ))?;
     noura.type_text("https://example.com/seeds")?;
-    noura.see("text_area[name='Note text'][value*='[catalog](https://example.com/seeds)']")?;
+    noura.see(&format!(
+        "{TEXT_AREA}[name='Note text'][value*='[catalog](https://example.com/seeds)']"
+    ))?;
     noura.press(Key::Enter)?;
     noura.type_text(" first.")?;
     noura.file_holds(
@@ -233,11 +277,13 @@ fn chat(noura: &mut Noura) -> Result {
 
     noura.restart()?;
     noura.click("link[name='Chat']")?;
-    noura.click("list[name='Chats'] static_text[name='How many rows of beans?']")?;
+    noura.click(&format!(
+        "list[name='Chats'] {LIST_OPTION}[name='How many rows of beans?']"
+    ))?;
     noura.see("static_text[name='Two rows by the wall.']")?;
 
     noura.click("combo_box[name='Access']")?;
-    noura.click("menu_item[name='Ask first']")?;
+    noura.click(&format!("{RADIO_MENU_ITEM}[name='Ask first']"))?;
     let note = noura.home.workspace_folder().join("Compost.md");
     for (time, answer) in [(1, "Deny"), (2, "Allow")] {
         say(noura, "Ask anything", REQUEST)?;
@@ -268,7 +314,7 @@ fn orb_run(noura: &mut Noura) -> Result {
     workspace(noura, &PLUGINS, FILES)?;
     connect(noura, "Orbs")?;
     noura.click("combo_box[name='Access']")?;
-    noura.click("menu_item[name='Ask first']")?;
+    noura.click(&format!("{RADIO_MENU_ITEM}[name='Ask first']"))?;
     noura.file_holds(ORB, "approval: ask")?;
     say(
         noura,
@@ -319,7 +365,7 @@ fn wait_for_press_settle(noura: &Noura) -> Result {
 
 /// Send `words` from the message box `to`.
 fn say(noura: &Noura, to: &str, words: &str) -> Result {
-    noura.click(&format!("text_area[name='{to}']"))?;
+    noura.click(&format!("{TEXT_AREA}[name='{to}']"))?;
     noura.type_text(words)?;
     noura.press(Key::Enter)
 }

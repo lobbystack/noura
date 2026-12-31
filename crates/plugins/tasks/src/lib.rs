@@ -23,6 +23,8 @@ mod details;
 mod inbox;
 mod links;
 mod menus;
+mod repeat;
+mod repeating;
 mod settings;
 mod task;
 mod tools;
@@ -33,18 +35,25 @@ use std::{
     sync::Mutex,
 };
 
-use jiff::civil::Date;
+use jiff::{Timestamp, civil::Date};
 use plugin_sdk::{
     Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
-    Page, Plugin, Tool, Value, View,
+    Page, Plugin, Reminder as HostReminder, ReminderAction, Tool, Value, View,
     buttons::Icon as ButtonIcon,
+    config::{self, Scope as ConfigScope},
+    controls::{self as ui_controls, ItemIcon},
     locale::{self, Lang},
     navigation,
-    objects::{self, Changes, NewObject},
+    objects::{self, NewObject},
     workspace::Entry,
 };
-use serde_json::json;
+use repeats::{
+    reminder::{Kind as ReminderKind, Reminder as Trigger},
+    when::When,
+};
+use serde_json::{Value as Json, json};
 
+use repeat::Ask;
 use settings::{
     COLOR_LIST_ITEM, DEFAULT_LIST_ITEM, DELETE_LIST_ITEM, MY_LISTS, NEW_LIST, NEW_LIST_NAME,
     PALETTE, RENAME_LIST_ITEM, RENAME_LIST_NAME, Settings,
@@ -106,6 +115,10 @@ struct State {
     rename_problem: Option<String>,
     /// The subtask of the selected task that shows the rename field.
     renaming_subtask: Option<usize>,
+    /// The rows that make a repeat rule of your own show in the details.
+    repeat_rows: bool,
+    /// The past dates of the selected task show.
+    past_shown: bool,
     /// How many tasks Due today's field added, which names its next field.
     added: u32,
     /// Why the last task the field added couldn't be created.
@@ -118,6 +131,15 @@ struct State {
     renaming_list: Option<String>,
     /// Why the last list action failed, shown under My lists.
     list_problem: Option<String>,
+}
+
+impl State {
+    /// Another task's details show from now on, or none.
+    fn leave_details(&mut self) {
+        self.renaming_subtask = None;
+        self.repeat_rows = false;
+        self.past_shown = false;
+    }
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -137,6 +159,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     renaming: None,
     rename_problem: None,
     renaming_subtask: None,
+    repeat_rows: false,
+    past_shown: false,
     added: 0,
     add_problem: None,
     filters_shown: false,
@@ -261,6 +285,137 @@ impl Plugin for Tasks {
 
     fn call_tool(name: String, arguments: String, _key: Option<String>) -> Result<String, String> {
         tools::call(&name, &arguments)
+    }
+
+    fn settings_page() -> Option<String> {
+        Some(locale::lang().pick("Tasks", "Tâches", "Tareas").to_owned())
+    }
+
+    fn render_settings() -> Vec<Node> {
+        let lang = locale::lang();
+        let mut view = View::panel(
+            "tasks-settings",
+            Some(lang.pick("Tasks", "Tâches", "Tareas")),
+        );
+        view.input(
+            View::ROOT,
+            "reminders-enabled",
+            lang.pick("Reminders", "Rappels", "Recordatorios"),
+            Value::Checkbox(reminders_enabled()),
+        );
+        view.into_nodes()
+    }
+
+    fn handle_settings_event(event: Event) {
+        if let Event::Changed(field) = event
+            && field.node == "reminders-enabled"
+            && let Value::Checkbox(on) = field.value
+        {
+            set_reminders_enabled(on);
+        }
+    }
+
+    fn upcoming_reminders(from: String, to: String) -> Vec<HostReminder> {
+        upcoming_task_reminders(&from, &to)
+    }
+
+    fn reminder_acted(id: String, object: String, action: Option<String>) {
+        handle_reminder_action(&id, &object, action.as_deref());
+    }
+}
+
+/// Device-scoped Tasks reminders switch (defaults to on).
+fn reminders_enabled() -> bool {
+    config::load_object(ConfigScope::Device)
+        .ok()
+        .and_then(|map| map.get("reminders").and_then(Json::as_bool))
+        .unwrap_or(true)
+}
+
+fn set_reminders_enabled(on: bool) {
+    let _ = config::update(ConfigScope::Device, |map| {
+        map.insert("reminders".to_owned(), json!(on));
+    });
+}
+
+fn upcoming_task_reminders(from: &str, to: &str) -> Vec<HostReminder> {
+    if !reminders_enabled() {
+        return Vec::new();
+    }
+    let (Ok(from), Ok(to)) = (from.parse::<Timestamp>(), to.parse::<Timestamp>()) else {
+        return Vec::new();
+    };
+    let Ok(objects) = objects::list(TASK) else {
+        return Vec::new();
+    };
+    let now = Now::read();
+    let lang = locale::lang();
+    let mut out = Vec::new();
+    for object in objects {
+        let props = repeat::properties(&object);
+        let text = |key: &str| props.get(key).and_then(Json::as_str);
+        if matches!(text("status"), Some("done" | "cancelled")) {
+            continue;
+        }
+        let Some(raw_due) = text("due") else {
+            continue;
+        };
+        let Some(when) = When::parse(raw_due, text("time_zone"), &now.zone) else {
+            continue;
+        };
+        let trigger = Trigger::resolve(text("reminder"), ReminderKind::Task, &when);
+        let Some(fire_at) = trigger.fire_at(&when, &now.zone) else {
+            continue;
+        };
+        if fire_at < from || fire_at >= to {
+            continue;
+        }
+        let body = task::Due::parse(raw_due)
+            .map(|due| views::due_label(due, &now))
+            .unwrap_or_default();
+        out.push(HostReminder {
+            id: format!("{}@{raw_due}", object.id),
+            at: fire_at.to_string(),
+            title: object.title,
+            body,
+            object: object.id,
+            actions: vec![
+                ReminderAction {
+                    id: "done".to_owned(),
+                    label: lang.pick("Done", "Terminé", "Hecho").to_owned(),
+                },
+                ReminderAction {
+                    id: "snooze".to_owned(),
+                    label: lang.pick("Snooze", "Rappeler", "Posponer").to_owned(),
+                },
+            ],
+        });
+    }
+    out
+}
+
+fn handle_reminder_action(id: &str, object: &str, action: Option<&str>) {
+    match action {
+        Some("done") => {
+            if let Ok(found) = objects::get(object) {
+                let props = repeat::properties(&found);
+                let target = if repeat::stands(&props).is_some() {
+                    id
+                } else {
+                    object
+                };
+                let _ = repeat::act(target, &found.revision, Ask::Status("done"));
+            }
+        }
+        None => {
+            let mut state = state();
+            state.choice = Choice::All;
+            state.filters = Filters::NONE;
+            state.selected = Some(object.to_owned());
+            drop(state);
+            let _ = navigation::open_page(PAGE);
+        }
+        _ => {}
     }
 }
 
@@ -442,7 +597,7 @@ fn page() -> Vec<Node> {
             .any(|task| task.id == *selected)
     });
     if selected.is_none() {
-        state.renaming_subtask = None;
+        state.leave_details();
     }
     if let Some(id) = &selected {
         details::render(
@@ -502,8 +657,12 @@ fn page() -> Vec<Node> {
         );
         for task in tasks {
             let (detail, overdue) = detail(task, &now, projects, in_project);
+            let row_id = task.row();
             let item =
-                view.checkbox_item(list, &task.id, &task.title, detail.as_deref(), task.done());
+                view.checkbox_item(list, &row_id, &task.title, detail.as_deref(), task.done());
+            if task.stands.is_some() {
+                ui_controls::set_item_icon(&row_id, ItemIcon::Repeat);
+            }
             if let Some(overdue) = overdue {
                 view.warn(item, &overdue);
             }
@@ -512,9 +671,9 @@ fn page() -> Vec<Node> {
         }
         if let Some(selected) = selected
             .as_deref()
-            .filter(|selected| tasks.iter().any(|task| task.id == *selected))
+            .and_then(|selected| tasks.iter().find(|task| task.id == selected))
         {
-            view.select(list, selected);
+            view.select(list, &selected.row());
         }
     }
     if shown.len() > MOST_SHOWN {
@@ -970,10 +1129,10 @@ fn handle(event: Event) {
         {
             choose(&target.item);
         }
-        Event::Selected(target) => select(target.item),
+        Event::Selected(target) => select(task::of_row(&target.item).to_owned()),
         // Return on a task edits its title.
         Event::Activated(target) => {
-            let id = target.item;
+            let id = task::of_row(&target.item).to_owned();
             select(id.clone());
             state().focus_title = Some(id);
         }
@@ -1153,7 +1312,7 @@ fn delete_list(name: &str) {
 fn select(id: String) {
     let mut state = state();
     if state.selected.as_deref() != Some(id.as_str()) {
-        state.renaming_subtask = None;
+        state.leave_details();
     }
     // Its details say why, beside your text.
     state.unsaved.take_if(|unsaved| *unsaved == id);
@@ -1281,33 +1440,30 @@ fn create(name: &str) {
     if !state.filters.keep(&task, &now, &root) {
         state.filters = Filters::NONE;
     }
-    state.renaming_subtask = None;
+    state.leave_details();
     state.selected = Some(task.id);
 }
 
-/// Mark the task `id` done, or back to todo, against the revision the
-/// list drew it at.
-fn complete(id: &str, done: bool) {
-    let Some(revision) = state().listed.get(id).cloned() else {
-        return;
-    };
-    state().notice = set_done(id, &revision, done);
+/// Mark the task `row` stands for done, or back to todo, against the
+/// revision the list drew it at.
+fn complete(row: &str, done: bool) {
+    ask_listed(row, Ask::Status(if done { "done" } else { "todo" }));
 }
 
-/// Mark the task `id` done, or back to todo, against `revision`, and say
-/// what the list should tell you: nothing when it worked.
-fn set_done(id: &str, revision: &str, done: bool) -> Option<String> {
-    let status = if done { "done" } else { "todo" };
-    let written = objects::update(
-        id,
-        revision,
-        &Changes {
-            body: None,
-            properties: json!({ "status": status }).to_string(),
-            remove: Vec::new(),
-        },
-    );
-    match written {
+/// Do what `ask` says to the task `row` stands for, against the revision
+/// the list drew it at.
+fn ask_listed(row: &str, ask: Ask) {
+    let Some(revision) = state().listed.get(task::of_row(row)).cloned() else {
+        return;
+    };
+    let notice = self::ask(row, &revision, ask);
+    state().notice = notice;
+}
+
+/// Do what `ask` says to the task `row` stands for, against `revision`, and
+/// say what the list should tell you: nothing when it worked.
+fn ask(row: &str, revision: &str, ask: Ask) -> Option<String> {
+    match repeat::act(row, revision, ask) {
         Ok(_) => None,
         Err(Error::RevisionConflict(_)) => Some(changed_elsewhere().to_owned()),
         Err(error) => {
@@ -1383,6 +1539,7 @@ pub(crate) fn invalid(property: &str, lang: Lang) -> String {
             "Le projet est illisible. Choisissez-en un autre.",
             "No se puede leer el proyecto. Elige otro.",
         ),
+        "repeat" => repeats::controls::unreadable(lang),
         "assignee" => lang.pick(
             "The assignee can't be read. Enter a new one.",
             "Le nom du responsable est illisible. Saisissez-en un autre.",

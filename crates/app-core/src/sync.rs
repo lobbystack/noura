@@ -17,6 +17,7 @@ mod blobs;
 pub mod checkpoints;
 pub mod device;
 pub mod device_list;
+pub mod device_names;
 pub mod heads;
 pub mod invitations;
 pub mod joining;
@@ -815,6 +816,9 @@ pub struct SyncService {
     /// haven't committed yet, while the device trusts no workspace beyond
     /// the kit's and those step 3 verified (§12).
     recovery_removing: bool,
+    /// True once the server answered `404` / `not_found` on a device-name route,
+    /// so we stop retrying on older servers without raising an error banner.
+    device_names_unsupported: bool,
 }
 
 impl SyncService {
@@ -836,6 +840,7 @@ impl SyncService {
             outstanding: None,
             recovery: None,
             recovery_removing: false,
+            device_names_unsupported: false,
         })
     }
 
@@ -890,6 +895,146 @@ impl SyncService {
     /// The HTTP client, for routes the service doesn't wrap yet.
     pub fn client(&mut self) -> &mut SyncClient {
         &mut self.client
+    }
+
+    /// Opens this device's local BLAKE3-authenticated device name cache.
+    pub fn device_name_cache(&self) -> Option<device_names::DeviceNameCache> {
+        let dir = self.heads.state_dir()?;
+        Some(device_names::DeviceNameCache::open(
+            dir,
+            self.heads.mac_key(),
+            self.client.restore_generation(),
+        ))
+    }
+
+    /// Fetches and verifies encrypted device names for the account (§7).
+    /// Returns `None` when an older server doesn't support device names yet.
+    pub async fn fetch_device_names(
+        &mut self,
+        chain: &AccountChain,
+        pending_cards: &BTreeMap<Id, Card>,
+    ) -> Result<Option<device_names::VerifiedDeviceNames>, SyncError> {
+        if self.device_names_unsupported {
+            return Ok(None);
+        }
+        let response = match self.client.device_names(None).await {
+            Ok(response) => response,
+            Err(error) if device_names::is_unsupported_device_names(&error) => {
+                self.device_names_unsupported = true;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let mut cache = self.device_name_cache();
+        let own_card = self.credentials.card();
+        let verified = device_names::verify_device_names_response(
+            &response,
+            self.credentials.account,
+            chain,
+            pending_cards,
+            &self.credentials.keys,
+            &own_card,
+            cache.as_mut(),
+        );
+        Ok(Some(verified))
+    }
+
+    /// Publishes or updates this device's encrypted name if needed (when the
+    /// effective name changed, when the server holds no name for this device,
+    /// when `force` is true, or when any active card on `chain` is missing from
+    /// this device's `wrapped_for`). Returns the updated verified map if fetched
+    /// or `Ok(())`.
+    pub async fn sync_own_device_name(
+        &mut self,
+        chain: &AccountChain,
+        effective_name: Option<&str>,
+        server_entry: Option<&device_names::DecryptedDeviceName>,
+        force: bool,
+    ) -> Result<(), SyncError> {
+        if self.device_names_unsupported {
+            return Ok(());
+        }
+        let Some(clean_name) =
+            effective_name.and_then(sync_protocol::records::sanitize_device_name)
+        else {
+            return Ok(());
+        };
+        let mut cache = self.device_name_cache();
+        let head = chain.head_seqno();
+        let active_cards: Vec<Card> = chain
+            .active_at(head)
+            .into_iter()
+            .map(|s| s.card.clone())
+            .collect();
+        let missing_recipient = server_entry.is_some_and(|entry| {
+            active_cards
+                .iter()
+                .any(|card| !entry.wrapped_for.contains(&card.device))
+        });
+        let cached_name = cache
+            .as_ref()
+            .and_then(|c| c.own_published_name().map(str::to_owned));
+        let server_name = server_entry.map(|e| e.name.as_str());
+        let needs_publish = force
+            || server_entry.is_none()
+            || server_name != Some(clean_name.as_str())
+            || cached_name.as_deref() != Some(clean_name.as_str())
+            || missing_recipient;
+        if !needs_publish {
+            return Ok(());
+        }
+        let current_rev = server_entry
+            .map_or(0, |e| e.revision)
+            .max(cache.as_ref().map_or(0, |c| c.own_published_revision()));
+        let next_rev = current_rev.saturating_add(1).max(1);
+        match device_names::publish_own_device_name(
+            &mut self.client,
+            &self.credentials.keys,
+            self.credentials.account,
+            &active_cards,
+            &clean_name,
+            next_rev,
+        )
+        .await?
+        {
+            device_names::PublishOutcome::Published { revision, .. } => {
+                if let Some(cache) = cache.as_mut() {
+                    cache.record_own_publish(self.credentials.keys.device(), revision, clean_name);
+                }
+            }
+            device_names::PublishOutcome::Unsupported => {
+                self.device_names_unsupported = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Backfills missing device name envelopes for `only_recipients` (or every
+    /// active card on `chain` when `None`). Ignores `404` on older servers.
+    pub async fn backfill_device_names_for(
+        &mut self,
+        chain: &AccountChain,
+        only_recipients: Option<&[Card]>,
+    ) {
+        if self.device_names_unsupported {
+            return;
+        }
+        let pending = BTreeMap::new();
+        let Ok(Some(verified)) = self.fetch_device_names(chain, &pending).await else {
+            return;
+        };
+        if let Err(error) = device_names::backfill_missing_envelopes(
+            &mut self.client,
+            &self.credentials.keys,
+            self.credentials.account,
+            chain,
+            &verified,
+            only_recipients,
+        )
+        .await
+        {
+            tracing::debug!(?error, "device name envelope backfill skipped");
+        }
     }
 
     /// Appends links this device signed to its account's chain, then takes

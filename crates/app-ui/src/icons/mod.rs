@@ -151,6 +151,7 @@ icons! {
     CLOCK => CLOCK;
     HEART => HEART;
     STAR => STAR;
+    BELL => BELL;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -314,6 +315,7 @@ mod tests {
             CLOCK,
             HEART,
             STAR,
+            BELL,
         ] {
             for filled in [false, true] {
                 let image = render(icon.glyph, filled, icon.solid, 24).expect(icon.name);

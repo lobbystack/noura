@@ -296,6 +296,7 @@ const CHAT_LINES: &str = "crates/app-core/src/ai/flow.rs";
 /// a word to recognize.
 const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/ai/agents_md.rs",
+    "crates/app-core/src/ai/browser.rs",
     "crates/app-core/src/ai/commands.rs",
     "crates/app-core/src/ai/complete.rs",
     "crates/app-core/src/ai/files.rs",

@@ -8,13 +8,18 @@ pub(crate) const CALENDAR: &str = "calendar";
 /// An event in one calendar, in `Events/`.
 pub(crate) const EVENT: &str = "event";
 
+/// A task, which the Tasks plugin registers. Calendar shows its due dates.
+pub(crate) const TASK: &str = "task";
+
 /// The color a calendar draws its events in.
 pub(crate) const CALENDAR_SCHEMA: &str = r#"{"properties":[
   {"name":"color","kind":{"enum":["red","orange","yellow","green","blue","purple","brown","gray"]},"default":"blue"}
 ]}"#;
 
 /// The calendar an event belongs to, by stable ID, and when it starts
-/// and ends. A date start makes an all-day event.
+/// and ends. A date start makes an all-day event. How it repeats stays
+/// undeclared: a value Noura can't read there means it happens once, and
+/// must not keep you from changing the rest of the event.
 pub(crate) const EVENT_SCHEMA: &str = r#"{"properties":[
   {"name":"calendar","kind":{"id":"calendar"}},
   {"name":"start","kind":"date"},

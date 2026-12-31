@@ -176,6 +176,15 @@ impl Noura {
             }
         };
         self.running = Some(running);
+        #[cfg(target_os = "windows")]
+        {
+            // GitHub Actions' Windows virtual display is 1024x768, which clips
+            // Noura's default window unless it moves inside the display and fits.
+            if let Ok(window) = self.window() {
+                let _ = window.move_to(16, 16);
+                let _ = window.resize_to(980, 700);
+            }
+        }
         Ok(())
     }
 
@@ -195,7 +204,16 @@ impl Noura {
         }
         .map_err(said)?;
         #[cfg(not(target_os = "macos"))]
-        running.app.locator("window").close().map_err(said)?;
+        {
+            if running
+                .input
+                .keyboard()
+                .chord(Key::Char('q'), &[Key::Ctrl])
+                .is_err()
+            {
+                running.app.locator("window").close().map_err(said)?;
+            }
+        }
         let gone = until("Noura to quit", || (!running.runs()).then_some(()));
         if gone.is_err() {
             running.end();
@@ -227,7 +245,30 @@ impl Noura {
     }
 
     pub fn resize(&self, (width, height): (u32, u32)) -> Result {
-        self.window()?.resize_to(width, height).map_err(said)
+        let resized = self.window()?.resize_to(width, height);
+        #[cfg(target_os = "linux")]
+        if resized.is_err() {
+            let pid = self.running().pid.to_string();
+            let status = Command::new("xdotool")
+                .args([
+                    "search",
+                    "--sync",
+                    "--pid",
+                    &pid,
+                    "--onlyvisible",
+                    "windowsize",
+                    "--sync",
+                    &width.to_string(),
+                    &height.to_string(),
+                ])
+                .status()
+                .map_err(|error| format!("xdotool failed: {error}"))?;
+            if status.success() {
+                return Ok(());
+            }
+            return Err(format!("xdotool exited with {status}"));
+        }
+        resized.map_err(said)
     }
 
     /// Everything a screen reader finds in the window, as text.

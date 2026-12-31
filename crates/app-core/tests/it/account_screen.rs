@@ -628,13 +628,7 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
         "{review:?}"
     );
     assert_eq!(review.devices.len(), 1);
-    assert_eq!(
-        review.devices[0].1,
-        format!(
-            "Device {}",
-            app_core::account::short_id(&laptop.credentials.card().device)
-        )
-    );
+    assert_eq!(review.devices[0].1, "Device");
 
     account.act(AccountAction::ConfirmRecovery);
     let screen = wait_for(

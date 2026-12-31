@@ -340,6 +340,20 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     // the run's undo takes back; following one only reads.
     ("bash", Effect::Change),
     ("bash_poll", Effect::Read),
+    // The browser's tools read pages. Acting on a page asks by its site
+    // (`Touch::Site`), and opening a page by its address
+    // (`Touch::UnseenUrl`), as each call's facts say.
+    ("browser_open", Effect::Read),
+    ("browser_snapshot", Effect::Read),
+    ("browser_click", Effect::Read),
+    ("browser_type", Effect::Read),
+    ("browser_select", Effect::Read),
+    ("browser_press", Effect::Read),
+    ("browser_scroll", Effect::Read),
+    ("browser_back", Effect::Read),
+    ("browser_tabs", Effect::Read),
+    ("browser_screenshot", Effect::Read),
+    ("browser_upload", Effect::Read),
     // Reach MCP servers and plugins' tools on demand, in a run without
     // `bash`. A call to a plugin's tool goes by that tool's own effect.
     ("mcp_search", Effect::Read),
@@ -627,7 +641,7 @@ pub fn target(reason: &Reason) -> String {
 /// run, 1 hour and Today cover every browser action on the site.
 pub fn record_tool(reason: &Reason, tool: &str) -> String {
     match reason {
-        Reason::FirstOnSite(_) => "noura__browser".to_owned(),
+        Reason::FirstOnSite(_) => "browser".to_owned(),
         Reason::TaintedHost { .. } => "bash".to_owned(),
         _ => tool.to_owned(),
     }

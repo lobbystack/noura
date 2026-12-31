@@ -1,7 +1,7 @@
 id = "calendar"
 name = "Calendar"
 version = "0.1.0"
-interface-version = "0.1.2"
+interface-version = "0.1.3"
 entry = "calendar_plugin.wasm"
 platforms = ["desktop"]
 
@@ -20,6 +20,14 @@ name = "views"
 # Next 7 days in the Inbox.
 [[capabilities]]
 name = "inbox-sections"
+
+# Reminders switch in Settings > Plugins > Calendar.
+[[capabilities]]
+name = "settings"
+
+# Scheduled reminders for events.
+[[capabilities]]
+name = "reminders"
 
 # New event from the command palette and New menu.
 [[capabilities]]
