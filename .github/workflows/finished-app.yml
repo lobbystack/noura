@@ -198,7 +198,7 @@ jobs:
       - name: Install Noura and a desktop on Linux
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
+          scripts/apt-install.sh xvfb openbox xdotool at-spi2-core libglib2.0-bin libfaketime \
             mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 libxkbcommon-dev
           sudo apt-get install -y ./packages/*.deb
           scripts/prepare-credential-store.sh
