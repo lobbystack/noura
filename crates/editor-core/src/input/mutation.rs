@@ -80,8 +80,22 @@ impl<'ast> MdDoc {
         let mut response = buffer::Response::default();
         match event {
             Event::Select { region } => {
+                // Flush pending operations first so word/line/caret motions
+                // see any earlier edit in the same batch, then flush the new
+                // selection so a following Replace/Delete/ToggleStyle in the
+                // same batch reads the updated selection instead of the stale
+                // one. Selection-only frames join the surrounding undo unit,
+                // so undo grouping stays intact.
+                let flushed = self.flush_operations(operations);
+                if flushed.text_updated {
+                    self.bump_text_seq();
+                    self.calc_source_lines();
+                    self.calc_words();
+                }
+                response |= flushed;
                 let range = self.region_to_range(region, layout);
                 operations.push(Operation::Select(range));
+                response |= self.flush_operations(operations);
             }
             Event::Replace {
                 region,

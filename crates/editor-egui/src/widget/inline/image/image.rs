@@ -332,14 +332,14 @@ impl<'ast> MdEdit {
         url: &str,
         salt: egui::Id,
         open: bool,
-    ) {
+    ) -> editor_core::buffer::Response {
         let response = match self
             .renderer
             .interaction_responses
             .get(&ui.scope_id().with(salt))
         {
             Some(r) => r.clone(), // clone to release the `renderer` borrow
-            None => return,
+            None => return editor_core::buffer::Response::default(),
         };
 
         let tap = if self.renderer.readonly {
@@ -376,9 +376,10 @@ impl<'ast> MdEdit {
                     start: Location::Grapheme(node_range.start()),
                     end: Location::Grapheme(node_range.end()),
                 };
-                self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
+                return self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
             }
         }
+        editor_core::buffer::Response::default()
     }
 
     /// Open or select an inline image clicked this frame (see [`Self::handle_embed_tap`]).
@@ -388,14 +389,16 @@ impl<'ast> MdEdit {
         ui: &egui::Ui,
         id: egui::Id,
         ops: &mut Vec<Operation>,
-    ) {
+    ) -> editor_core::buffer::Response {
         let open = self.embed_tap_opens(ui);
+        let mut resp = editor_core::buffer::Response::default();
         for target in self.renderer.targets(root).iter() {
             if target.kind != TargetKind::Image {
                 continue;
             }
             let salt = MdRender::image_interaction_id_salt(target.range);
-            self.handle_embed_tap(root, target.range, ui, id, ops, &target.url, salt, open);
+            resp |= self.handle_embed_tap(root, target.range, ui, id, ops, &target.url, salt, open);
         }
+        resp
     }
 }

@@ -69,7 +69,7 @@ drag.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSAccessibilityConstants", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSAccessibilityConstants", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core"] }
 objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
 # A folder or file dialog answers through a future.
 futures.workspace = true

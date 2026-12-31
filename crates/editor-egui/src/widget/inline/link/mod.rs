@@ -180,9 +180,9 @@ impl<'ast> MdEdit {
         ui: &egui::Ui,
         id: egui::Id,
         ops: &mut Vec<Operation>,
-    ) {
+    ) -> editor_core::buffer::Response {
         if !self.renderer.touch_mode || self.renderer.readonly {
-            return;
+            return editor_core::buffer::Response::default();
         }
         let parent_base = ui.scope_id();
         for node in root.descendants() {
@@ -206,9 +206,9 @@ impl<'ast> MdEdit {
                     start: Location::Grapheme(node_range.start()),
                     end: Location::Grapheme(node_range.end()),
                 };
-                self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
-                return;
+                return self.calc_operations(ui.ctx(), root, Event::Select { region }, ops);
             }
         }
+        editor_core::buffer::Response::default()
     }
 }

@@ -677,10 +677,11 @@ impl MdEdit {
         self.renderer.handle_image_load_buttons(root, ui);
 
         let mut ops = Vec::new();
+        let mut pointer_resp = buffer::Response::default();
 
         // image / link taps → open (cmd) or select (touch)
-        self.handle_image_interactions(root, ui, id, &mut ops);
-        self.handle_link_menu_taps(root, ui, id, &mut ops);
+        pointer_resp |= self.handle_image_interactions(root, ui, id, &mut ops);
+        pointer_resp |= self.handle_link_menu_taps(root, ui, id, &mut ops);
 
         // --- pointer → selection change ---------------------------------------
         // Reads last-frame fragments to resolve pos → offset. Skipped
@@ -753,12 +754,13 @@ impl MdEdit {
                 && let Some(region) = region_opt
             {
                 self.request_focus(ui.ctx(), id);
-                self.calc_operations(ui.ctx(), root, Event::Select { region }, &mut ops);
+                pointer_resp |=
+                    self.calc_operations(ui.ctx(), root, Event::Select { region }, &mut ops);
             }
         }
 
         self.renderer.buffer.queue(ops);
-        let pointer_resp = self.renderer.buffer.update();
+        pointer_resp |= self.renderer.buffer.update();
         if pointer_resp.text_updated || pointer_resp.selection_user_moved {
             self.cursor_last_interact = Some(ui.ctx().input(|i| i.time));
         }

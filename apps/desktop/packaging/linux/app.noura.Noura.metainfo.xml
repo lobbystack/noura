@@ -67,9 +67,10 @@
           Sync, with updated People, Invitations, and Restricted folders cards.
           Chat adds LM Studio beside Ollama, Dictation lets you pick a
           recording sound with a preview, and sync web pages and starter
-          folders are now localized in French and Spanish. Also fixes browser
-          launches from the Linux AppImage, window size restore, saving typed
-          subtasks on quit, and divider lines in managed notes.
+          folders are now localized in French and Spanish. Also fixes Cmd+K
+          link insertion on macOS, browser launches from the Linux AppImage,
+          window size restore, saving typed subtasks on quit, and divider lines
+          in managed notes.
         </p>
       </description>
     </release>
