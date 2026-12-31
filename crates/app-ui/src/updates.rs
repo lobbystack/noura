@@ -1,16 +1,19 @@
-//! Settings' Updates section, and the Restart offer every screen shows
-//! once an update is ready.
+//! Settings' Updates section, and the circular download button in the slim
+//! rail once an update is ready, installing, restarting, or failed after a
+//! check you started.
 
 use egui::{
-    RichText, Spinner, Ui, UiBuilder, Widget,
-    accesskit::{Live, Role},
+    Color32, Context, Id, Painter, Pos2, Rect, RichText, Sense, Shape, Spinner, Stroke, Ui,
+    UiBuilder, Widget, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use app_core::{App, UpdateStatus};
 
 use crate::common::{Btn, NodeBounds, callout_frame, description, message, primary_button};
-use crate::theme::{Palette, SPACE_12, margin};
-use crate::toasts::{self, Corner, Toast};
+use crate::icons;
+use crate::theme::{
+    ICON as ICON_SIZE, Palette, RAIL_ITEM, SPACE_12, anim_time, control_radius, margin,
+};
 
 /// The Updates section: the running version, Check for updates and where
 /// updating stands, or Restart to update once a new version is ready.
@@ -152,48 +155,157 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
     }
 }
 
-/// Offer Restart in the window's `corner` while an update waits, until the
-/// person chooses Later.
-pub(crate) fn restart_offer(ui: &Ui, app: &mut App, corner: &mut Corner) {
-    if !app.updates().offers_restart() {
+enum RailUpdateClick {
+    Restart,
+    Check,
+}
+
+/// The slim rail's circular down-arrow update button, directly above the
+/// workspace switcher. Shown only when an update is ready, installing,
+/// restarting, or failed after a check you started.
+pub(crate) fn rail_button(ui: &mut Ui, app: &mut App) {
+    if !app.updates().show_in_rail() {
         return;
     }
-    let UpdateStatus::Ready {
-        version, problem, ..
-    } = app.updates().status()
-    else {
-        return;
-    };
-    let busy = app.updates().is_busy();
+    let updates = app.updates();
+    let status = updates.status();
+    let busy = updates.is_busy();
     let lang = app.lang();
-    let title = match lang {
-        app_core::i18n::Lang::En => format!("Noura {version} is ready"),
-        app_core::i18n::Lang::Fr => format!("Noura {version} est prêt"),
-        app_core::i18n::Lang::Es => format!("Noura {version} está listo"),
+    let (label, tooltip, enabled, working, click) = match &status {
+        UpdateStatus::Ready {
+            version, problem, ..
+        } => {
+            let label = match lang {
+                app_core::i18n::Lang::En => format!("Restart to update to {version}"),
+                app_core::i18n::Lang::Fr => format!("Redémarrer pour passer à {version}"),
+                app_core::i18n::Lang::Es => format!("Reiniciar para actualizar a {version}"),
+            };
+            let tooltip = problem.as_deref().map_or_else(
+                || label.clone(),
+                |problem| message(ui.ctx(), problem).into_owned(),
+            );
+            (label, tooltip, !busy, false, Some(RailUpdateClick::Restart))
+        }
+        UpdateStatus::Installing { version } => {
+            let text = match lang {
+                app_core::i18n::Lang::En => format!("Installing update {version}…"),
+                app_core::i18n::Lang::Fr => format!("Installation de la mise à jour {version}…"),
+                app_core::i18n::Lang::Es => format!("Instalando actualización {version}…"),
+            };
+            (text.clone(), text, false, true, None)
+        }
+        UpdateStatus::Restarting { .. } => {
+            let text = lang
+                .pick("Restarting…", "Redémarrage…", "Reiniciando…")
+                .to_owned();
+            (text.clone(), text, false, true, None)
+        }
+        UpdateStatus::Failed { message: err } => {
+            let label = lang
+                .pick(
+                    "Retry update",
+                    "Réessayer la mise à jour",
+                    "Reintentar actualización",
+                )
+                .to_owned();
+            let tooltip = message(ui.ctx(), err).into_owned();
+            (label, tooltip, !busy, false, Some(RailUpdateClick::Check))
+        }
+        _ => return,
     };
-    let problem = problem.map(|problem| message(ui.ctx(), &problem).into_owned());
-    let toast = Toast {
-        id: "update-offer",
-        title: &title,
-        message: problem.as_deref().unwrap_or_default(),
-        role: Role::Status,
-        live: Live::Polite,
-        problem: problem.is_some(),
+
+    let id = Id::unique("rail-update");
+    let rect = ui.allocate_space(vec2(RAIL_ITEM, RAIL_ITEM)).1;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
     };
-    let restart = lang.pick("Restart", "Redémarrer", "Reiniciar");
-    let later = lang.pick("Later", "Plus tard", "Más tarde");
-    let buttons = vec![
-        toasts::button(ui.ctx(), restart, true).enabled(!busy),
-        toasts::button(ui.ctx(), later, false),
-    ];
-    let Some((_, pressed)) = corner.show(ui, &toast, buttons) else {
-        return;
-    };
-    if pressed[0].clicked() {
-        app.restart_to_update();
-    } else if pressed[1].clicked() {
-        app.hide_update_offer();
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &label));
+    if matches!(
+        &status,
+        UpdateStatus::Failed { .. }
+            | UpdateStatus::Ready {
+                problem: Some(_),
+                ..
+            }
+    ) {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_description(tooltip.clone());
+        });
     }
+    let palette = Palette::of(ui.ctx());
+    if ui.is_rect_visible(rect) {
+        let time = anim_time(ui.ctx(), 0.14);
+        let hovered = enabled && response.hovered();
+        let hover_t = if time == 0.0 {
+            f32::from(hovered)
+        } else {
+            ui.ctx()
+                .animate_bool_with_time(id.with("hover"), hovered, time)
+        };
+        let painter = ui.painter();
+        let corner = control_radius();
+        let pressed = enabled && response.is_pointer_button_down_on();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+            );
+        } else if hover_t > 0.01 {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(Color32::TRANSPARENT, palette.sidebar_accent, hover_t),
+            );
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, rect, corner, &palette);
+        }
+        let color = if pressed {
+            crate::common::mix(palette.brand, palette.foreground, 0.12)
+        } else {
+            palette.brand
+        };
+        let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
+        icons::paint(painter, icons::CIRCLE_ARROW_DOWN, square, color, false);
+        if working && anim_time(ui.ctx(), 1.0) > 0.0 {
+            paint_progress_arc(
+                ui.ctx(),
+                painter,
+                rect.center(),
+                ICON_SIZE / 2.0 + 2.0,
+                color,
+            );
+        }
+    }
+    if response.on_hover_text(tooltip).clicked()
+        && let Some(click) = click
+    {
+        match click {
+            RailUpdateClick::Restart => app.restart_to_update(),
+            RailUpdateClick::Check => app.check_for_updates(),
+        }
+    }
+}
+
+fn paint_progress_arc(ctx: &Context, painter: &Painter, center: Pos2, radius: f32, color: Color32) {
+    const STEPS: usize = 12;
+    let start = ctx.input(|input| input.time) as f32 * 4.0;
+    let sweep = std::f32::consts::FRAC_PI_2;
+    let points: Vec<Pos2> = (0..=STEPS)
+        .map(|step| {
+            let angle = start + sweep * (step as f32 / STEPS as f32);
+            pos2(
+                center.x + radius * angle.cos(),
+                center.y + radius * angle.sin(),
+            )
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.5, color)));
+    ctx.request_repaint();
 }
 
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {

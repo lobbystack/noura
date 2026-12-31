@@ -610,6 +610,10 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
         }
         ui.add_space(ITEM_GAP);
         crate::workspace::show_switcher(state, ui);
+        if state.app.updates().show_in_rail() {
+            ui.add_space(ITEM_GAP);
+            crate::updates::rail_button(ui, &mut state.app);
+        }
     });
 
     if let Some((page_id, how)) = open {

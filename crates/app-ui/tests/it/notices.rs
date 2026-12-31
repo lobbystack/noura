@@ -197,25 +197,14 @@ fn a_card_stays_in_the_corner_on_chat_and_orbs_and_moves_nothing() {
             };
             let (before, send) = (box_of(&harness), button(&harness, "Send"));
             let corner = harness.ctx.content_rect().right_bottom() - egui::vec2(24.0, 24.0);
-            crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
-            wait_until(&mut harness, |harness| {
-                harness.state().app().updates().offers_restart()
-            });
             trash_plan_staying(&mut harness);
             assert_eq!(box_of(&harness), before, "{page} at {size}");
             assert_eq!(button(&harness, "Send"), send, "{page} at {size}");
             let notice = card(&harness, "Dismiss").rect();
-            let offer = card(&harness, "Restart").rect();
             assert!(
                 (notice.max - corner).length() <= 1.0,
                 "{page} at {size}: notice {notice} expected corner {corner}"
             );
-            assert!(
-                (offer.right() - corner.x).abs() <= 1.0,
-                "{page} at {size}: offer {offer} expected right {}",
-                corner.x
-            );
-            assert!(offer.bottom() < notice.top());
 
             // Focusing and typing in the message box keeps cards in the corner.
             harness
@@ -232,7 +221,6 @@ fn a_card_stays_in_the_corner_on_chat_and_orbs_and_moves_nothing() {
             );
             press_with(&mut harness, Modifiers::COMMAND, Key::A);
             support::press(&mut harness, Key::Backspace);
-            harness.state_mut().app_mut().hide_update_offer();
             harness.state_mut().app_mut().dismiss_notice();
             settle(&mut harness);
             assert_eq!(box_of(&harness), before, "{page} at {size}");
@@ -353,10 +341,10 @@ fn lines_up(harness: &Harness<'static, NouraUi>, first: &str) -> (usize, usize) 
 #[test]
 fn a_card_s_words_and_buttons_line_up_in_every_language() {
     let long = "The plan for the vegetable garden behind the house this spring";
-    for (language, dismiss, restart) in [
-        (LanguageChoice::En, "Dismiss", "Restart"),
-        (LanguageChoice::Fr, "Ignorer", "Redémarrer"),
-        (LanguageChoice::Es, "Descartar", "Reiniciar"),
+    for (language, dismiss) in [
+        (LanguageChoice::En, "Dismiss"),
+        (LanguageChoice::Fr, "Ignorer"),
+        (LanguageChoice::Es, "Descartar"),
     ] {
         let (mut harness, folders) = window();
         let folder = folders[1].path().join("Garden");
@@ -391,13 +379,6 @@ fn a_card_s_words_and_buttons_line_up_in_every_language() {
             settle(&mut harness);
             assert_eq!(lines_up(&harness, dismiss), (buttons, 2), "{link}");
         }
-
-        crate::updates::offer_restart(harness.state_mut().app_mut(), "0.9.0");
-        wait_until(&mut harness, |harness| {
-            harness.state().app().updates().offers_restart()
-        });
-        settle(&mut harness);
-        assert_eq!(lines_up(&harness, restart), (2, 1));
     }
 }
 

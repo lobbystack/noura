@@ -1,6 +1,5 @@
-//! The cards in the window's bottom right corner: the current notice, and
-//! above it the restart an update waits for. They float over the page and
-//! take no room in it.
+//! The card in the window's bottom right corner: the current notice. It
+//! floats over the page and takes no room in it.
 //!
 //! A card covers nothing you need while you write in a small field or
 //! answer a dialog: it sits above the field when it would cover one, and a
@@ -127,7 +126,6 @@ pub(crate) fn show(state: &mut NouraUi, ui: &Ui) {
     let before = held(ctx);
     let mut corner = Corner::new(ctx, &before);
     notice(state, ui, &mut corner);
-    crate::updates::restart_offer(ui, &mut state.app, &mut corner);
     let cards = corner.cards;
     let layered = cards.is_some() && (before.layered || corner.over_dialog);
     let id = held_id(ctx);

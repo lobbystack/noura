@@ -1,4 +1,4 @@
-//! Settings' Updates section and the Restart offer, through AccessKit.
+//! Settings' Updates section and the slim rail's update button, through AccessKit.
 
 use crate::support;
 use std::{
@@ -182,8 +182,6 @@ fn the_section_shows_the_download_then_offers_restart() {
     release.send(()).unwrap();
     wait_for(&mut harness, "Version 0.3.0 is ready");
     harness.get_by_label("Faster search.");
-    // The corner offers it too, and Settings keeps clear of that.
-    support::settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Restart to update")
         .scroll_to_me();
@@ -234,37 +232,16 @@ fn a_build_without_updates_explains_and_offers_no_check() {
     assert!(harness.query_by_label("Check for updates").is_none());
 }
 
-#[test]
-fn every_screen_offers_restart_until_you_choose_later() {
-    let app_data = tempfile::tempdir().unwrap();
-    let source = FakeSource::default();
-    *source.release.lock().unwrap() = Some("0.3.0".into());
-    let mut app = app_with(&source, app_data.path());
-    app.check_for_updates();
-    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 700.0])
-        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
-
-    wait_for(&mut harness, "Noura 0.3.0 is ready");
-    harness.get_by_role_and_label(Role::Button, "Restart");
-    harness.get_by_role_and_label(Role::Button, "Later").click();
-    harness.run();
-
-    assert!(harness.query_by_label("Noura 0.3.0 is ready").is_none());
-    assert_eq!(*source.log.lock().unwrap(), ["check", "download"]);
-}
-
-#[test]
-fn the_restart_offer_sits_above_a_notice_without_overlapping() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Garden");
-    support::create_workspace(app_data.path(), &folder);
-    std::fs::write(folder.join("Plan.md"), "See [[Missing]] soon.\n").unwrap();
-    let source = FakeSource::default();
-    *source.release.lock().unwrap() = Some("0.3.0".into());
-    let app = app_with(&source, app_data.path());
+fn workspace_window(
+    source: &FakeSource,
+    app_data: &std::path::Path,
+    workspace_parent: &std::path::Path,
+) -> (Harness<'static, NouraUi>, Instant) {
+    let folder = workspace_parent.join("Garden");
+    support::create_workspace(app_data, &folder);
+    let mut app = App::launch(app_data);
+    let far_future = Instant::now() + Duration::from_secs(60 * 60);
+    app.enable_updates("0.2.0", Arc::new(source.clone()), far_future);
     let mut harness = support::test_window(
         app,
         app_core::Platform::current(),
@@ -272,30 +249,183 @@ fn the_restart_offer_sits_above_a_notice_without_overlapping() {
         (),
     );
     support::settle(&mut harness);
+    (harness, far_future)
+}
+
+#[test]
+fn rail_update_button_is_hidden_when_up_to_date_or_checking() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let source = FakeSource::default();
+    let (mut harness, _) = workspace_window(&source, app_data.path(), parent.path());
+    assert!(!harness.state().app().updates().show_in_rail());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restart to update to 0.3.0")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Retry update")
+            .is_none()
+    );
+
     harness.state_mut().app_mut().check_for_updates();
-    wait_for(&mut harness, "Noura 0.3.0 is ready");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !matches!(
+        harness.state().app().updates().status(),
+        app_core::UpdateStatus::UpToDate
+    ) {
+        assert!(Instant::now() < deadline, "update check never finished");
+        assert!(!harness.state().app().updates().show_in_rail());
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    assert!(!harness.state().app().updates().show_in_rail());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Retry update")
+            .is_none()
+    );
+}
+
+#[test]
+fn rail_update_button_sits_above_workspace_switcher_and_restarts() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let source = FakeSource::default();
+    *source.release.lock().unwrap() = Some("0.3.0".into());
+    let release = source.hold_downloads();
+    let (mut harness, _) = workspace_window(&source, app_data.path(), parent.path());
+
+    harness.state_mut().app_mut().check_for_updates();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !matches!(
+        harness.state().app().updates().status(),
+        app_core::UpdateStatus::Downloading { .. }
+    ) {
+        assert!(Instant::now() < deadline, "update download never started");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    assert!(!harness.state().app().updates().show_in_rail());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restart to update to 0.3.0")
+            .is_none()
+    );
+
+    release.send(()).unwrap();
+    wait_for(&mut harness, "Restart to update to 0.3.0");
+    assert!(harness.query_by_label("Noura 0.3.0 is ready").is_none());
+    let switcher = harness
+        .get_by_role_and_label(Role::Button, "Workspace: Garden")
+        .rect();
+    let ready = harness.get_by_role_and_label(Role::Button, "Restart to update to 0.3.0");
+    assert!(!ready.accesskit_node().is_disabled());
+    assert_eq!(ready.rect().size(), egui::vec2(32.0, 32.0));
+    assert_eq!(ready.rect().left(), switcher.left());
+    assert_eq!(switcher.top() - ready.rect().bottom(), 4.0);
+
+    ready.click();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !source.log.lock().unwrap().contains(&"restart".to_owned()) {
+        assert!(Instant::now() < deadline, "restart never ran");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        *source.log.lock().unwrap(),
+        ["check", "download", "install", "restart"]
+    );
+}
+
+#[test]
+fn rail_update_button_shows_user_failed_check_and_hides_background_failure() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let source = FakeSource::default();
+    *source.unreachable.lock().unwrap() = true;
+    let (mut harness, far_future) = workspace_window(&source, app_data.path(), parent.path());
+
+    // Scheduled background failure stays hidden from the rail.
+    harness
+        .state_mut()
+        .app_mut()
+        .poll_at(far_future + app_core::FIRST_UPDATE_CHECK);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !matches!(
+        harness.state().app().updates().status(),
+        app_core::UpdateStatus::Failed { .. }
+    ) {
+        assert!(Instant::now() < deadline, "background check never failed");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    assert!(!harness.state().app().updates().show_in_rail());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Retry update")
+            .is_none()
+    );
+
+    // User-initiated failure shows the button with the error description and
+    // clicking retries.
+    harness.state_mut().app_mut().check_for_updates();
+    wait_for(&mut harness, "Retry update");
+    let switcher = harness
+        .get_by_role_and_label(Role::Button, "Workspace: Garden")
+        .rect();
+    let retry = harness.get_by_role_and_label(Role::Button, "Retry update");
+    assert_eq!(retry.rect().size(), egui::vec2(32.0, 32.0));
+    assert_eq!(retry.rect().left(), switcher.left());
+    assert_eq!(switcher.top() - retry.rect().bottom(), 4.0);
+    assert_eq!(
+        retry.accesskit_node().description().as_deref(),
+        Some("Can't reach the update server. Check your connection.")
+    );
+    retry.click();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while source
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|entry| *entry == "check")
+        .count()
+        < 2
+    {
+        assert!(Instant::now() < deadline, "retry never checked again");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn rail_update_button_localizes_to_french_and_spanish() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let source = FakeSource::default();
+    *source.release.lock().unwrap() = Some("0.3.0".into());
+    let (mut harness, _) = workspace_window(&source, app_data.path(), parent.path());
+
+    harness.state_mut().app_mut().check_for_updates();
+    wait_for(&mut harness, "Restart to update to 0.3.0");
 
     harness
         .state_mut()
         .app_mut()
-        .open_file("Plan.md", app_core::OpenAs::Kept);
-    support::settle(&mut harness);
-    let tab = harness
-        .state()
-        .app()
-        .active_tab()
-        .expect("the note opened")
-        .id();
+        .set_language(app_core::LanguageChoice::Fr);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Redémarrer pour passer à 0.3.0");
+
     harness
         .state_mut()
         .app_mut()
-        .follow_note_link(tab, "Missing", app_core::OpenAs::Preview);
+        .set_language(app_core::LanguageChoice::Es);
     harness.run();
-    harness.get_by_label("Couldn't open the link");
-    let notice_top = harness.get_by_label("Couldn't open the link").rect().top();
-    let later = harness.get_by_role_and_label(Role::Button, "Later").rect();
-    assert!(
-        later.bottom() < notice_top,
-        "the update offer {later:?} overlaps the notice at {notice_top}"
-    );
+    harness.get_by_role_and_label(Role::Button, "Reiniciar para actualizar a 0.3.0");
 }
