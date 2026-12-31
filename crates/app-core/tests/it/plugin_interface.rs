@@ -24,7 +24,7 @@ fn page(app: &App) -> Vec<String> {
 #[test]
 fn a_plugin_built_for_an_earlier_noura_works_and_updates() {
     let (_, earlier) = plugin_host::INTERFACE_VERSIONS.split_last().unwrap();
-    assert_eq!(earlier, ["0.1.0", "0.1.1"]);
+    assert_eq!(earlier, ["0.1.0", "0.1.1", "0.1.2"]);
     for interface in earlier {
         works_and_updates(interface);
     }

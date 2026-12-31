@@ -78,6 +78,15 @@ import type * as CalendarChanges from 'noura:plugin/calendar-changes@${version}'
 export type CalendarChangesExports = Partial<typeof CalendarChanges>;
 `
 		: '';
+	// 0.1.3 added it.
+	const reminders = text.includes('\ninterface reminders {')
+		? `
+import type * as Reminders from 'noura:plugin/reminders@${version}';
+
+/** Scheduled reminders for dated objects. Needs \`reminders\`. */
+export type RemindersExports = Partial<typeof Reminders>;
+`
+		: '';
 	return `// What a plugin built against noura:plugin@${version} exports. Generated
 // by scripts/generate.mjs from the version's WIT.
 //
@@ -122,7 +131,7 @@ export type KernelEventsExports = Partial<typeof KernelEvents>;
 /** Changes to the plugin's own settings from outside it. Needs no
  * capability. */
 export type ConfigEventsExports = Partial<typeof ConfigEvents>;
-${calendarChanges}`;
+${calendarChanges}${reminders}`;
 }
 
 rmSync(out, { recursive: true, force: true });

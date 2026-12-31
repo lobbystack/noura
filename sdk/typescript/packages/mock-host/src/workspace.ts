@@ -306,8 +306,8 @@ function folderOf(path: string): string {
 	return cut < 0 ? '' : path.slice(0, cut);
 }
 
-type LinkGraph = import('noura:plugin/links@0.1.2').LinkGraph;
-type LinkedFile = import('noura:plugin/links@0.1.2').LinkedFile;
+type LinkGraph = import('noura:plugin/links@0.1.3').LinkGraph;
+type LinkedFile = import('noura:plugin/links@0.1.3').LinkedFile;
 
 export class MockWorkspace {
 	/** The workspace's files, by path. Objects live in `objects`. */
