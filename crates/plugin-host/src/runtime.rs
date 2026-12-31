@@ -41,7 +41,12 @@ const CRANELIFT_CALL_DEADLINE: Duration = Duration::from_secs(1);
 
 /// Default call deadline for Pulley's bytecode interpreter.
 #[cfg(feature = "pulley")]
-const PULLEY_CALL_DEADLINE: Duration = Duration::from_secs(10);
+const PULLEY_CALL_DEADLINE: Duration = Duration::from_secs(15);
+
+/// One-time instantiation budget for Pulley's bytecode interpreter, so cold
+/// startup across several plugins on a phone doesn't trip the call timer.
+#[cfg(feature = "pulley")]
+const PULLEY_START_DEADLINE: Duration = Duration::from_secs(30);
 
 /// WASI interfaces the host never links. Plugins reach files and the network
 /// only through the host's own capability interfaces.
@@ -71,6 +76,21 @@ impl Backend {
             Self::Cranelift
         }
     }
+
+    /// One-time instantiation and export-lookup deadline for `self`.
+    /// Preserves explicitly tighter custom deadlines below
+    /// `PULLEY_CALL_DEADLINE`.
+    pub(crate) fn start_deadline(self, limits: Limits) -> Duration {
+        match self {
+            Self::Cranelift => limits.call_deadline,
+            #[cfg(feature = "pulley")]
+            Self::Pulley if limits.call_deadline >= PULLEY_CALL_DEADLINE => {
+                limits.call_deadline.max(PULLEY_START_DEADLINE)
+            }
+            #[cfg(feature = "pulley")]
+            Self::Pulley => limits.call_deadline,
+        }
+    }
 }
 
 /// What one plugin instance may use.
@@ -91,7 +111,7 @@ pub struct Limits {
 
 impl Limits {
     /// Default limits tuned for `backend`: 1 second per call on Cranelift's
-    /// native code, and 10 seconds on Pulley's bytecode interpreter.
+    /// native code, and 15 seconds on Pulley's bytecode interpreter.
     pub fn for_backend(backend: Backend) -> Self {
         let call_deadline = match backend {
             Backend::Cranelift => CRANELIFT_CALL_DEADLINE,
@@ -141,9 +161,30 @@ pub fn wasmtime_config(backend: Backend) -> wasmtime::Result<Config> {
                 (false, true) => "pulley32be",
             };
             config.target(target)?;
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            configure_mobile_memory(&mut config);
         }
     }
     Ok(config)
+}
+
+#[cfg(all(
+    feature = "pulley",
+    any(test, target_os = "ios", target_os = "android")
+))]
+fn configure_mobile_memory(config: &mut Config) {
+    // Mobile OSes cap virtual address space tightly (~4-6 GiB on iPhone),
+    // while Wasmtime defaults to a 4 GiB mmap reservation and a 2 GiB growth
+    // reservation on 64-bit targets. Shrinking those reservations and turning
+    // off signal-based traps, guard pages, and CoW init selects malloc-backed
+    // memories so multiple plugins and the collaboration sandbox fit without
+    // ENOMEM.
+    config.signals_based_traps(false);
+    config.memory_guard_size(0);
+    config.memory_reservation(0);
+    config.memory_reservation_for_growth(1 << 20);
+    config.memory_init_cow(false);
+    config.memory_may_move(true);
 }
 
 /// The names of the interfaces `component` imports.
@@ -483,10 +524,50 @@ mod tests {
         #[cfg(feature = "pulley")]
         {
             let pulley = Limits::for_backend(Backend::Pulley);
-            assert_eq!(pulley.call_deadline, Duration::from_secs(10));
+            assert_eq!(pulley.call_deadline, Duration::from_secs(15));
+            assert_eq!(
+                Backend::Pulley.start_deadline(pulley),
+                Duration::from_secs(30)
+            );
+            let tight = Limits {
+                call_deadline: Duration::from_millis(100),
+                ..pulley
+            };
+            assert_eq!(
+                Backend::Pulley.start_deadline(tight),
+                Duration::from_millis(100)
+            );
             assert_eq!(pulley.memory_bytes, cranelift.memory_bytes);
             assert_eq!(pulley.max_call_time, cranelift.max_call_time);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "pulley")]
+    fn mobile_pulley_engine_flags_build_on_host() {
+        use std::hash::{Hash as _, Hasher as _};
+
+        let mut default_config =
+            wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+        default_config.epoch_interruption(true);
+        let default_engine =
+            Engine::new(&default_config).expect("the default Pulley engine starts");
+
+        let mut config = wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+        config.epoch_interruption(true);
+        configure_mobile_memory(&mut config);
+        let engine = Engine::new(&config).expect("the mobile Pulley engine starts");
+
+        let hash_of = |e: &Engine| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            e.precompile_compatibility_hash().hash(&mut hasher);
+            hasher.finish()
+        };
+        assert_ne!(
+            hash_of(&engine),
+            hash_of(&default_engine),
+            "mobile Pulley config must differ from Wasmtime's multi-GiB defaults"
+        );
     }
 
     #[test]

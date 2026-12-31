@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use local_core::{CoreError, HostRequest, HostRequests, WebMethod};
 use parking_lot::RwLock;
@@ -2053,22 +2053,31 @@ impl PluginInstance {
     /// Start `linked` in a new store for `owner` that may use what `grants`
     /// holds. Host linking already completed in [`LinkedPlugin::new`], so
     /// the call deadline starts right before guest instantiation runs.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal constructor taking the host's execution parameters"
+    )]
     pub(crate) fn start(
         linked: &LinkedPlugin,
         engine: &Engine,
         epochs: &Arc<EpochTicker>,
         limits: Limits,
+        start_deadline: Duration,
         owner: Owner,
         grants: Grants,
         services: Services,
     ) -> Result<Self, PluginError> {
+        let start_limits = Limits {
+            call_deadline: start_deadline,
+            ..limits
+        };
         let state = HostState {
             limiter: StoreLimiter::new(limits.memory_bytes),
             grants,
             services,
             chain: Vec::new(),
             epochs: Arc::clone(epochs),
-            clock: Clock::start(limits, epochs.elapsed()),
+            clock: Clock::start(start_limits, epochs.elapsed()),
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
             reads: owner.reads.clone(),
@@ -2094,14 +2103,31 @@ impl PluginInstance {
                 Ok(left) => Ok(UpdateDeadline::Continue(deadline_ticks(left))),
             }
         });
-        // Start the guest deadline right before guest instantiation runs.
-        store.data_mut().clock = Clock::start(limits, epochs.elapsed());
-        store.set_epoch_deadline(deadline_ticks(limits.call_deadline));
+        // Start the guest deadline right before guest instantiation runs,
+        // using the dedicated one-time startup budget.
+        let started = Instant::now();
+        store.data_mut().clock = Clock::start(start_limits, epochs.elapsed());
+        store.set_epoch_deadline(deadline_ticks(start_deadline));
         let exports = (|| -> wasmtime::Result<Exports> {
             let instance = linked.pre.instantiate(&mut store)?;
             linked.indices.load(&mut store, &instance)
         })()
-        .map_err(|error| failure(&store, &error, PluginError::Instantiate))?;
+        .map_err(|error| {
+            let mapped = failure(&store, &error, PluginError::Instantiate);
+            tracing::warn!(
+                plugin = %owner.plugin,
+                took = ?started.elapsed(),
+                error = %mapped,
+                "plugin instantiation failed"
+            );
+            mapped
+        })?;
+        let took = started.elapsed();
+        if took >= Duration::from_millis(500) {
+            tracing::warn!(plugin = %owner.plugin, ?took, "slow plugin instantiation");
+        } else {
+            tracing::info!(plugin = %owner.plugin, ?took, "instantiated plugin");
+        }
         Ok(Self {
             store,
             exports,
