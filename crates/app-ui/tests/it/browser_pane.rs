@@ -13,7 +13,7 @@ use crate::support::{
 };
 use app_core::{AiBrowserWait, App, BrowserControl, Platform, WaitingAction, WaitingKind};
 use egui::accesskit::Role;
-use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 
 struct Opened {
     harness: kit::Ui,
@@ -360,4 +360,131 @@ fn open_larger_opens_its_own_tab() {
             .query_by_role_and_label(Role::Image, "Noura's browser, https://shop.example/a")
             .is_some()
     );
+}
+
+#[test]
+fn inline_orb_sign_in_wait_shows_inside_conversation_without_external_card() {
+    use app_core::{
+        CapabilityChoice,
+        ai_client::{AiProviderEventStream, AiStreamer, ResolvedAiStreamRequest, Result},
+    };
+    use std::{future::Future, pin::Pin};
+
+    struct HoldOpen;
+    impl AiStreamer for HoldOpen {
+        fn stream(
+            &self,
+            _request: ResolvedAiStreamRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+            Box::pin(async {
+                let stream: AiProviderEventStream = Box::pin(futures::stream::pending());
+                Ok(stream)
+            })
+        }
+    }
+
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    if plugins::install_shipped(
+        app_data.path(),
+        parent.path(),
+        &[plugins::CHAT, plugins::ORBS],
+        true,
+    )
+    .is_none()
+    {
+        return;
+    }
+    crate::support::set_up_provider(app_data.path());
+    let fake = FakePane::default();
+    let installed = fake.clone();
+    let mut harness = harness_on(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::current()),
+        move |app| {
+            app.set_ai_client(Arc::new(HoldOpen));
+            app.set_browser_pane_controller(Arc::new(installed));
+        },
+    );
+    settle(&mut harness);
+    let orb = app(&mut harness).create_orb("Research").unwrap();
+    app(&mut harness)
+        .choose_orb_capability(&orb.id, &CapabilityChoice::Browser(true))
+        .unwrap();
+    let started = app(&mut harness)
+        .send_to_orb(&orb.id, "Sign in at login.example")
+        .unwrap();
+    fake.send_frame("https://login.example/", [255, 0, 0]);
+    app(&mut harness).add_browser_wait(AiBrowserWait {
+        run: started.id.clone(),
+        call: "call_1".to_owned(),
+        orb: orb.id.clone(),
+        orb_title: "Research".to_owned(),
+        run_title: "Sign in at login.example".to_owned(),
+        site: "login.example".to_owned(),
+        pays: false,
+        since: jiff::Timestamp::now(),
+    });
+    settle(&mut harness);
+
+    // No external "Waiting for you" list outside conversations on Files.
+    kit::open_page(&mut harness, "Files");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .is_none()
+    );
+
+    // Open Orbs and select Research: both the inline Sign in card and the
+    // live browser pane render inside the conversation, with no external list.
+    kit::open_page(&mut harness, "Orbs");
+    let option = harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .query_all(By::new().role(Role::ListBoxOption))
+        .find_map(|row| {
+            let label = row.accesskit_node().label()?;
+            label.starts_with("Research").then(|| label.to_owned())
+        })
+        .expect("Research listed on Orbs");
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, &option)
+        .click();
+    settle(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .is_none()
+    );
+    wait_until(&mut harness, |h| {
+        h.query_by_role_and_label(Role::Image, "Research's browser, https://login.example/")
+            .is_some()
+            && h.query_by_role(Role::Log).is_some_and(|log| {
+                log.query_by_role_and_label(Role::Group, "Sign in to login.example, Research")
+                    .is_some()
+            })
+    });
+
+    // Clicking Sign in takes over the browser pane; Done hands it back and
+    // clears the wait.
+    harness
+        .get_by_role(Role::Log)
+        .get_by_role_and_label(Role::Group, "Sign in to login.example, Research")
+        .get_by_role_and_label(Role::Button, "Sign in")
+        .click();
+    settle(&mut harness);
+    assert_eq!(fake.take_overs(), 1);
+    assert_eq!(fake.control(), BrowserControl::You);
+    wait_until(&mut harness, |h| {
+        h.query_by_role_and_label(Role::Button, "Done").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, "Done").click();
+    settle(&mut harness);
+    wait_until(&mut harness, |h| {
+        h.state().app().ai_browser_waits().is_empty()
+    });
+    assert_eq!(fake.dones(), 1);
+    assert_eq!(fake.control(), BrowserControl::Orb);
 }

@@ -37,6 +37,10 @@ pub(crate) struct DefaultOrb {
     /// approval prompts. Off by default.
     #[serde(default)]
     full_access: bool,
+    /// Whether plain chats offer browser tools. Off by default so plain
+    /// runs stay small.
+    #[serde(default)]
+    browser: bool,
 }
 
 impl DefaultOrb {
@@ -64,6 +68,15 @@ impl DefaultOrb {
 
     pub(crate) fn set_full_access(&mut self, on: bool) {
         self.full_access = on;
+    }
+
+    /// Whether plain chats offer browser tools on this device.
+    pub(crate) fn browser(&self) -> bool {
+        self.browser
+    }
+
+    pub(crate) fn set_browser(&mut self, on: bool) {
+        self.browser = on;
     }
 }
 
@@ -144,11 +157,13 @@ mod tests {
             ..DefaultOrb::default()
         };
         next.set_effort(Some(Effort::High));
+        next.set_browser(true);
         settings.save(next.clone()).unwrap();
         let reopened = Settings::load(app_data.path());
         assert_eq!(reopened.current(), &next);
         assert_eq!(reopened.current().effort(), Some(Effort::High));
         assert!(!reopened.current().asks_before_changes());
+        assert!(reopened.current().browser());
     }
 
     #[test]

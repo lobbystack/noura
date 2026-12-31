@@ -500,7 +500,7 @@ impl Ai {
                         }
                     }
                 }
-                "web_fetch" => {
+                "web_fetch" | "browser_open" => {
                     if let Some(url) = value.get("url").and_then(serde_json::Value::as_str) {
                         let title = value.get("title").and_then(serde_json::Value::as_str);
                         add(title, url);
@@ -532,7 +532,7 @@ fn message_is_stale(record: &OrbRun, message: &local_core::ChatMessage) -> bool 
 /// The arguments and result a step shows when opened: indented JSON, with
 /// the text a browser `type` call wrote hidden so a password never shows.
 pub fn step_detail(tool: &str, arguments: &str, output: Option<&str>) -> (String, Option<String>) {
-    let browser_type = tool.ends_with("__browser_type");
+    let browser_type = tool == "browser_type" || tool.ends_with("__browser_type");
     let input = pretty_json(&redact_browser_text(arguments, browser_type));
     let output = output.map(|content| pretty_json(&redact_browser_text(content, browser_type)));
     (input, output)

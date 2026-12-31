@@ -181,7 +181,7 @@
 			trabajo, y no los cubre Undo run. En un equipo donde Noura no pueda aislar
 			comandos, cada comando pide aprobación en todos los modos salvo Full
 			access. Las ejecuciones que esperan aprobación, respuesta, inicio de
-			sesión o pago aparecen en Waiting for you. Los Orbs también pueden
+			sesión o pago se pausan dentro de su conversación. Los Orbs también pueden
 			arrancar por horario o evento mientras Noura está abierto; tras 7 días sin
 			respuesta tuya, Noura pausa sus disparadores hasta que respondas. Cada
 			ejecución tiene límites de respuestas, tiempo, tokens y rechazos, y se
@@ -194,7 +194,7 @@
 		</li>
 		<li>
 			<strong>Navegador y páginas web.</strong> Un Orb con el navegador activado
-			y un chat normal que use herramientas de navegador obtienen su propio
+			o un chat normal con el navegador activado obtienen su propio
 			perfil de Chrome for Testing en tu dispositivo, con sus propias cookies y
 			datos de sitios. Los sitios que visitas reciben tu dirección IP y las
 			solicitudes desde tu dispositivo, como desde cualquier navegador. Noura

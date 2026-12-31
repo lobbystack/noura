@@ -442,10 +442,11 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 }
 
 /// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
-/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on). A run with
-/// `on_demand` may use an MCP server or a plugin's tool: it reaches them
-/// through `noura-mcp` in `bash`, or without `bash` through `mcp_search` and
-/// `mcp_call`, so none of their schemas are here.
+/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on, and the
+/// `browser_*` tools when `orb.browser` is on). A run with `on_demand` may
+/// use an MCP server or a plugin's tool: it reaches them through `noura-mcp`
+/// in `bash`, or without `bash` through `mcp_search` and `mcp_call`, so none
+/// of their schemas are here.
 pub(super) fn allowed_tools(orb: &Orb, web: bool, on_demand: bool) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
     let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
@@ -459,6 +460,14 @@ pub(super) fn allowed_tools(orb: &Orb, web: bool, on_demand: bool) -> Vec<AiTool
             super::commands::definitions()
                 .into_iter()
                 .chain([super::plugin_builds::definition()])
+                .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
+        );
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if orb.browser {
+        allowed.extend(
+            super::browser::definitions()
+                .into_iter()
                 .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
         );
     }
@@ -1953,6 +1962,10 @@ impl Ai {
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if super::commands::is_command_tool(tool) {
             return self.command_call(run, tool, call);
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if super::browser::is_browser_tool(tool) {
+            return self.browser_call(run, tool, call);
         }
         let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
             || (None, Vec::new()),

@@ -510,6 +510,7 @@ pub fn step_icon(tool: &str) -> StepIcon {
         "ask" | "suggest_routine" => StepIcon::Ask,
         "bash" => StepIcon::Command,
         "search" | "list" => StepIcon::Notes,
+        name if name.starts_with("browser_") => StepIcon::Browser,
         _ => StepIcon::Plugin,
     }
 }
@@ -597,6 +598,9 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
         }
         "search" | "list" | "web_search" | "web_fetch" => {
             done_in(tool, arguments, None, None, lang)
+        }
+        name if name.starts_with("browser_") => {
+            browser_words_in(name, arguments, None, false, lang)
         }
         _ => None,
     }
@@ -781,6 +785,9 @@ pub fn doing_in(
     if tool == "bash_poll" {
         return None;
     }
+    if tool.starts_with("browser_") {
+        return browser_words_in(tool, arguments, None, false, lang);
+    }
     if let Some(plugin) = plugin
         && let Some(words) = plugin.words
         && let Some(doing) = words
@@ -957,6 +964,9 @@ pub fn done_in(
 ) -> Option<String> {
     if tool == "bash_poll" {
         return None;
+    }
+    if tool.starts_with("browser_") {
+        return browser_words_in(tool, arguments, None, true, lang);
     }
     if let Some(plugin) = plugin
         && let Some(words) = plugin.words
@@ -1136,6 +1146,232 @@ fn write_verb(result: Option<&str>) -> Option<&'static str> {
     }
 }
 
+/// What a run does while a call to the browser tool `tool` with
+/// `arguments` runs, naming the element by `element`, its name as the
+/// snapshot showed it: `Clicking "Subscribe"`, `Typing in "Email"`. Never
+/// the text typed. None for a tool that isn't the browser's.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn browser_doing(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_doing_in(tool, arguments, element, Lang::En)
+}
+
+/// [`browser_doing`], localized for `lang`.
+pub fn browser_doing_in(
+    tool: &str,
+    arguments: &str,
+    element: Option<&str>,
+    lang: Lang,
+) -> Option<String> {
+    browser_words_in(tool, arguments, element, false, lang)
+}
+
+/// What a run did once a call to the browser tool `tool` ended:
+/// `Clicked "Subscribe"`, `Typed in "Email"`, `Opened twilio.com/pricing`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_done_in(tool, arguments, element, Lang::En)
+}
+
+/// [`browser_done`], localized for `lang`.
+pub fn browser_done_in(
+    tool: &str,
+    arguments: &str,
+    element: Option<&str>,
+    lang: Lang,
+) -> Option<String> {
+    browser_words_in(tool, arguments, element, true, lang)
+}
+
+fn browser_words_in(
+    tool: &str,
+    arguments: &str,
+    element: Option<&str>,
+    done: bool,
+    lang: Lang,
+) -> Option<String> {
+    let tool = tool.strip_prefix("browser_")?;
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    let quoted = |text: &str| {
+        let text = one_line(text);
+        match lang {
+            Lang::En => format!("\u{201c}{text}\u{201d}"),
+            Lang::Fr => format!("«\u{a0}{text}\u{a0}»"),
+            Lang::Es => format!("«{text}»"),
+        }
+    };
+    let named = element.map(quoted);
+    let on = |named: Option<String>, with: [&str; 3], without: [&str; 3]| match named {
+        Some(named) => format!("{}{named}", lang.pick(with[0], with[1], with[2])),
+        None => lang.pick(without[0], without[1], without[2]).to_owned(),
+    };
+    let (doing, did) = match tool {
+        "open" => {
+            let url = field("url").map(|url| page(&url));
+            (
+                on(
+                    url.clone(),
+                    ["Reading ", "Lecture de ", "Leyendo "],
+                    ["Reading a page", "Lecture d'une page", "Leyendo una página"],
+                ),
+                on(
+                    url,
+                    ["Opened ", "Page consultée : ", "Página abierta: "],
+                    ["Opened a page", "Page consultée", "Página abierta"],
+                ),
+            )
+        }
+        "snapshot" => (
+            lang.pick(
+                "Reading the page",
+                "Lecture de la page",
+                "Leyendo la página",
+            )
+            .to_owned(),
+            lang.pick("Read the page", "Page lue", "Página leída")
+                .to_owned(),
+        ),
+        "click" => (
+            on(
+                named.clone(),
+                ["Clicking ", "Clic sur ", "Haciendo clic en "],
+                [
+                    "Clicking on the page",
+                    "Clic sur la page",
+                    "Haciendo clic en la página",
+                ],
+            ),
+            on(
+                named,
+                ["Clicked ", "Cliqué sur ", "Clic en "],
+                [
+                    "Clicked on the page",
+                    "Cliqué sur la page",
+                    "Clic en la página",
+                ],
+            ),
+        ),
+        "type" => (
+            on(
+                named.clone(),
+                ["Typing in ", "Saisie dans ", "Escribiendo en "],
+                [
+                    "Typing in a field",
+                    "Saisie dans un champ",
+                    "Escribiendo en un campo",
+                ],
+            ),
+            on(
+                named,
+                ["Typed in ", "Saisi dans ", "Escrito en "],
+                [
+                    "Typed in a field",
+                    "Saisi dans un champ",
+                    "Escrito en un campo",
+                ],
+            ),
+        ),
+        "select" => {
+            let option = field("value").map(|value| quoted(&value));
+            (
+                on(
+                    option.clone(),
+                    ["Picking ", "Sélection de ", "Eligiendo "],
+                    [
+                        "Picking an option",
+                        "Sélection d'une option",
+                        "Eligiendo una opción",
+                    ],
+                ),
+                on(
+                    option,
+                    ["Picked ", "Sélectionné : ", "Elegido: "],
+                    ["Picked an option", "Option sélectionnée", "Opción elegida"],
+                ),
+            )
+        }
+        "press" => {
+            let key = field("key");
+            (
+                on(
+                    key.clone(),
+                    ["Pressing ", "Appui sur ", "Pulsando "],
+                    [
+                        "Pressing a key",
+                        "Appui sur une touche",
+                        "Pulsando una tecla",
+                    ],
+                ),
+                on(
+                    key,
+                    ["Pressed ", "Appuyé sur ", "Pulsado: "],
+                    ["Pressed a key", "Touche appuyée", "Tecla pulsada"],
+                ),
+            )
+        }
+        "scroll" => (
+            lang.pick("Scrolling", "Défilement", "Desplazando")
+                .to_owned(),
+            lang.pick("Scrolled", "Défilé", "Desplazado").to_owned(),
+        ),
+        "back" => (
+            lang.pick("Going back", "Retour en arrière", "Volviendo atrás")
+                .to_owned(),
+            lang.pick("Went back", "Revenu en arrière", "Vuelto atrás")
+                .to_owned(),
+        ),
+        "tabs" => (
+            lang.pick(
+                "Looking at tabs",
+                "Consultation des onglets",
+                "Revisando pestañas",
+            )
+            .to_owned(),
+            lang.pick("Looked at tabs", "Onglets consultés", "Pestañas revisadas")
+                .to_owned(),
+        ),
+        "screenshot" => (
+            lang.pick(
+                "Taking a screenshot",
+                "Capture d'écran en cours",
+                "Tomando una captura",
+            )
+            .to_owned(),
+            lang.pick(
+                "Took a screenshot",
+                "Capture d'écran prise",
+                "Captura tomada",
+            )
+            .to_owned(),
+        ),
+        "upload" => {
+            let file = field("path").and_then(|path| {
+                std::path::Path::new(&path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            });
+            (
+                on(
+                    file.clone(),
+                    ["Uploading ", "Envoi de ", "Subiendo "],
+                    [
+                        "Uploading a file",
+                        "Envoi d'un fichier",
+                        "Subiendo un archivo",
+                    ],
+                ),
+                on(
+                    file,
+                    ["Uploaded ", "Envoyé : ", "Subido: "],
+                    ["Uploaded a file", "Fichier envoyé", "Archivo subido"],
+                ),
+            )
+        }
+        _ => return None,
+    };
+    Some(if done { did } else { doing })
+}
+
 /// A plugin's tool name with its separators as spaces: `add_ingredient`
 /// reads as `add ingredient`.
 fn spaced(tool: &str) -> String {
@@ -1268,6 +1504,52 @@ mod tests {
 
     fn done_(tool: &str, arguments: &str) -> String {
         done(tool, arguments).unwrap()
+    }
+
+    #[test]
+    fn browser_steps_name_the_element_and_never_the_text() {
+        let typed = r#"{"ref":"e3","text":"hunter2"}"#;
+        assert_eq!(
+            browser_doing("browser_type", typed, Some("Password")).unwrap(),
+            "Typing in \u{201c}Password\u{201d}"
+        );
+        let done = browser_done("browser_type", typed, Some("Password")).unwrap();
+        assert_eq!(done, "Typed in \u{201c}Password\u{201d}");
+        assert!(!done.contains("hunter2"));
+        assert_eq!(
+            browser_done("browser_click", r#"{"ref":"e2"}"#, Some("Subscribe")).unwrap(),
+            "Clicked \u{201c}Subscribe\u{201d}"
+        );
+        assert_eq!(
+            browser_done(
+                "browser_open",
+                r#"{"url":"https://www.twilio.com/pricing"}"#,
+                None
+            )
+            .unwrap(),
+            "Opened twilio.com/pricing"
+        );
+        assert_eq!(
+            browser_done_in(
+                "browser_click",
+                r#"{"ref":"e2"}"#,
+                Some("Subscribe"),
+                Lang::Fr
+            )
+            .unwrap(),
+            "Cliqué sur «\u{a0}Subscribe\u{a0}»"
+        );
+        assert_eq!(
+            browser_done_in(
+                "browser_click",
+                r#"{"ref":"e2"}"#,
+                Some("Subscribe"),
+                Lang::Es
+            )
+            .unwrap(),
+            "Clic en «Subscribe»"
+        );
+        assert_eq!(browser_doing("read", "{}", None), None);
     }
 
     #[test]

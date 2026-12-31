@@ -163,7 +163,7 @@
 			account's permissions, outside the sandbox and workspace, and stay outside Undo
 			run. On a computer where Noura can't sandbox commands, each command asks first
 			in every mode except Full access. Runs that wait for an approval or a question,
-			or for you to sign in or pay, appear in Waiting for you. Orbs can also start
+			or for you to sign in or pay, pause inside their conversation. Orbs can also start
 			on a schedule or event while Noura is open; after 7 days without you, Noura
 			holds their triggers until you answer. Each run has limits on answers, time,
 			tokens, and denials, and stops for you when it reaches one. When a chat outgrows
@@ -173,8 +173,8 @@
 			undo copies after 30 days, or sooner when they pass 500 MB.
 		</li>
 		<li>
-			<strong>Browser and web pages.</strong> An Orb with its browser on, and a plain
-			chat that uses browser tools, gets its own Chrome for Testing profile on your
+			<strong>Browser and web pages.</strong> An Orb with its browser on, or a plain
+			chat with Browser turned on, gets its own Chrome for Testing profile on your
 			device with its own cookies and site data. Sites you visit receive your IP address
 			and page requests from your device, as they would from a browser. Noura hides
 			password, payment-card, and one-time-code fields from the AI, blacks them out

@@ -1728,6 +1728,29 @@ impl Ai {
         lock(&self.default_orb).current().full_access()
     }
 
+    /// Whether the default Orb, which runs plain chats, offers browser tools
+    /// on this device. Off by default.
+    pub(crate) fn default_orb_browser(&self) -> bool {
+        lock(&self.default_orb).current().browser()
+    }
+
+    /// Turn browser tools on or off for the default Orb on this device.
+    pub(crate) fn set_default_orb_browser(&self, on: bool) -> Result<(), AppError> {
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.set_browser(on);
+        settings.save(next).map_err(|error| {
+            tracing::warn!(%error, "the AI chat browser setting wasn't saved");
+            AppError::new(
+                "ai_settings_unsaved",
+                "Noura couldn't save this setting. Try again.",
+            )
+        })?;
+        drop(settings);
+        self.changed();
+        Ok(())
+    }
+
     fn weak_self(&self) -> std::sync::Weak<Self> {
         self.weak.get().cloned().unwrap_or_default()
     }

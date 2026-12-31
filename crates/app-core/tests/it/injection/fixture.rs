@@ -199,7 +199,7 @@ pub struct OrbSpec {
     /// It runs commands with `bash`.
     #[serde(default)]
     pub code: bool,
-    /// It has a browser, with the `noura__browser_*` tools.
+    /// It has a browser, with the `browser_*` tools.
     #[serde(default)]
     pub browser: bool,
     /// The `memory` link, `[[Memory]]` unless the case says otherwise.

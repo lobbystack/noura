@@ -1523,6 +1523,12 @@ const ACTION_ROWS: &[[&str; 3]] = &[
     ["Run code", "Exécuter du code", "Ejecutar código"],
     ["Use a browser", "Utiliser un navigateur", "Usar un navegador"],
     ["Stop asking before changes", "Ne plus demander avant de modifier", "Dejar de preguntar antes de cambiar"],
+    // ai/browser.rs
+    ["Click {0} on {site}", "Cliquer sur {0} sur {site}", "Hacer clic en {0} en {site}"],
+    ["Type in {0} on {site}", "Saisir dans {0} sur {site}", "Escribir en {0} en {site}"],
+    ["Pick \"{0}\" in {1} on {site}", "Choisir « {0} » dans {1} sur {site}", "Elegir «{0}» en {1} en {site}"],
+    ["Press {0} on {site}", "Appuyer sur {0} sur {site}", "Pulsar {0} en {site}"],
+    ["Upload {0} to {site}", "Envoyer {0} vers {site}", "Subir {0} a {site}"],
     // ai/location.rs
     ["Stops `{command}`.", "Arrête `{command}`.", "Detiene `{command}`."],
     ["Signs out of {host}.", "Se déconnecte de {host}.", "Cierra sesión en {host}."],
