@@ -225,6 +225,32 @@ pub fn contains_cursive_script(text: &str) -> bool {
     text.chars().any(is_cursive_script_char)
 }
 
+/// Returns `true` when `text` should disable heading letter spacing (tracking)
+/// because it contains a cursive-joining script, a connected Indic/SE-Asian
+/// script (such as Devanagari's top Shirorekha bar), or any multi-codepoint
+/// grapheme cluster where `cosmic-text` 0.19 applies negative letter spacing
+/// to zero-width marks and moves the next glyph backward.
+pub fn disables_letter_spacing(text: &str) -> bool {
+    if text.is_ascii() {
+        return false;
+    }
+    use unicode_segmentation::UnicodeSegmentation as _;
+    text.chars().any(|c| {
+        is_cursive_script_char(c)
+            || matches!(
+                c,
+                '\u{0591}'..='\u{05C7}'   // Hebrew cantillation and niqqud marks
+                | '\u{0900}'..='\u{0DFF}' // Indic (Devanagari .. Malayalam)
+                | '\u{0E00}'..='\u{0EFF}' // Thai, Lao
+                | '\u{0F00}'..='\u{0FFF}' // Tibetan
+                | '\u{1000}'..='\u{109F}' // Myanmar
+                | '\u{1780}'..='\u{17FF}' // Khmer
+            )
+    }) || text
+        .graphemes(true)
+        .any(|g| g.chars().next().is_some_and(|c| g.len() > c.len_utf8()))
+}
+
 /// Returns `true` for Arabic/Persian/Urdu letters and ZWJ that participate in
 /// contextual shaping, used to preserve joining across inline formatting runs
 /// (such as bold or italic inside a single word).

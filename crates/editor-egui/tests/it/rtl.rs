@@ -523,3 +523,36 @@ fn neutral_table_cells_inherit_rtl_table_direction() {
         "neutral numeric cell should right-align under RTL column header: hdr_max={hdr_max}, num_max={num_max}"
     );
 }
+
+#[test]
+fn wrapped_bidi_heading_with_highlight_wikilinks_and_devanagari_has_disjoint_fragments() {
+    let note = "---\ntitle: foo\n---\n\n> # **foo foo* foo foo foo* foo ==foo foo *foo hello *[[foo]] foo foo foo foo foo [[hello]] foo नमस्ते مرحبا**==\n";
+    let mut harness = rtl_harness(note);
+    // Test multiple widths so the heading wraps across rows and splits around
+    // highlight, wikilink, Devanagari, and Arabic spans.
+    let widths = [250.0, 350.0, 450.0, 550.0, 650.0, 750.0, 850.0];
+    for width in widths {
+        harness.set_size(egui::vec2(width, 600.0));
+        harness.run_steps(2);
+        let rects: Vec<egui::Rect> = editor(&harness)
+            .edit
+            .renderer
+            .fragments
+            .iter()
+            .map(|f| f.rect)
+            .filter(|r| r.width() > 0.01 && r.height() > 0.01)
+            .collect();
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                let inter = rects[i].intersect(rects[j]);
+                assert!(
+                    !(inter.width() > 0.01 && inter.height() > 0.01),
+                    "width={width}: overlapping fragments {i} ({:?}) and {j} ({:?})",
+                    rects[i],
+                    rects[j]
+                );
+            }
+        }
+    }
+    assert_eq!(editor(&harness).text(), note);
+}

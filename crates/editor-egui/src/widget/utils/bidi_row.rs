@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, RwLock};
 
 use editor_core::bidi::{
-    Direction, contains_cursive_script, contains_rtl_char, is_arabic_joining_char,
+    Direction, contains_rtl_char, disables_letter_spacing, is_arabic_joining_char,
     is_arabic_left_joining_char,
 };
 use editor_core::offset_types::{Grapheme, RangeExt as _};
@@ -797,8 +797,8 @@ fn shape_text_pieces(
     for p in pieces {
         raw_text.push_str(&p.text);
     }
-    let has_cursive = contains_cursive_script(&raw_text);
-    let base_tracking = if has_cursive {
+    let no_tracking = disables_letter_spacing(&raw_text);
+    let base_tracking = if no_tracking {
         0.0
     } else {
         crate::style::tracking(row_height)
@@ -906,7 +906,7 @@ fn shape_text_pieces(
     let dir_tag = if forced_dir.is_rtl() { 0x4u32 } else { 0x8u32 };
     let key = GlyphonCacheKey {
         spans: cache_spans,
-        font_size_bits: (row_height * ppi).to_bits() ^ if has_cursive { 0x1 } else { 0x0 },
+        font_size_bits: (row_height * ppi).to_bits() ^ if no_tracking { 0x1 } else { 0x0 },
         line_height_bits: line_metric.to_bits() ^ dir_tag,
         // Use a dedicated marker so whole-row BiDi buffers never collide with
         // single-chunk `Wrap::None` buffers (`^ 1`) or `Wrap::WordOrGlyph` buffers.
