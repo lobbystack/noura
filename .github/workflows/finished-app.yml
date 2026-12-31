@@ -192,6 +192,16 @@ jobs:
           github-token: ${{ github.token }}
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      # Openbox moves the keyboard to the window, and resizes and closes it.
+      # libfaketime gives the pictures their fixed day, and libxkbcommon-dev
+      # provides the linker library xa11y-linux needs when building the tests.
+      - name: Install Noura and a desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
+            mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 libxkbcommon-dev
+          sudo apt-get install -y ./packages/*.deb
+          scripts/prepare-credential-store.sh
       - name: Build the tests
         run: cargo build --locked --manifest-path crates/finished-app/Cargo.toml
       - name: Test on macOS
@@ -213,15 +223,6 @@ jobs:
           crates/finished-app/target/debug/finished-app.exe run journeys `
             --app "$env:ProgramFiles/Noura/noura.exe" --plugins packages/plugins --version $env:VERSION
           exit $LASTEXITCODE
-      # Openbox moves the keyboard to the window, and resizes and closes it.
-      # libfaketime gives the pictures their fixed day.
-      - name: Install Noura and a desktop on Linux
-        if: runner.os == 'Linux'
-        run: |
-          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
-            mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
-          sudo apt-get install -y ./packages/*.deb
-          scripts/prepare-credential-store.sh
       - name: Test on Linux and compare the pictures
         if: runner.os == 'Linux'
         run: |

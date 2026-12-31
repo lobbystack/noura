@@ -1,5 +1,7 @@
 //! What people do with Noura, from start to end.
 
+use std::time::Duration;
+
 use xa11y::Key;
 
 use crate::{
@@ -108,7 +110,11 @@ fn providers(noura: &mut Noura) -> Result {
 /// A plugin's file opens as a note with nothing beside it, whether the plugin
 /// is on or off.
 fn plugin_files(noura: &mut Noura) -> Result {
-    const NOTE: [&str; 2] = ["text_field File name", "group Note text"];
+    const NOTE: [&str; 3] = [
+        "text_field File name",
+        "toolbar Formatting",
+        "group Note text",
+    ];
     // The one button each plugin puts beside the name of its file.
     const KINDS: [(&str, &str, &[&str]); 4] = [
         ("Events", "Seed swap", &["button Open event"]),
@@ -151,7 +157,10 @@ fn search_and_links(noura: &mut Noura) -> Result {
     noura.type_text(" See the catalog")?;
     noura.see("text_area[name='Note text'][value*='See the catalog']")?;
     noura.select_word()?;
+    // Let the rendered frame update the menu bar so Mod+K goes to the note.
+    noura.settle()?;
     noura.shortcut('k')?;
+    noura.see("text_area[name='Note text'][value*='[catalog]()']")?;
     noura.type_text("https://example.com/seeds")?;
     noura.press(Key::Enter)?;
     noura.type_text(" first.")?;
@@ -235,6 +244,7 @@ fn chat(noura: &mut Noura) -> Result {
         if note.exists() {
             return Err("Chat wrote the note before anyone allowed it.".to_owned());
         }
+        wait_for_press_settle(noura)?;
         noura.click(&format!(
             "dialog[name='Change Compost.md'] button[name='{answer}']"
         ))?;
@@ -269,12 +279,14 @@ fn orb_run(noura: &mut Noura) -> Result {
     if plan.exists() {
         return Err("The Orb wrote its note before anyone allowed it.".to_owned());
     }
+    wait_for_press_settle(noura)?;
     noura.click("button[name='Allow']")?;
     noura.see("static_text[name='The watering plan is written down.']")?;
     noura.file_holds("Watering plan.md", "Water the beans at dusk.")?;
 
     say(noura, "Message Garden helper", "Look every morning")?;
     noura.see("*[name*='Every day at 8:00']")?;
+    wait_for_press_settle(noura)?;
     noura.click("button[name='Allow']")?;
     noura.see("static_text[name='I look every morning from now on.']")?;
     noura.file_holds(ORB, "trigger: schedule 0 8 * * *")?;
@@ -294,6 +306,14 @@ pub fn connect(noura: &Noura, page: &str) -> Result {
     noura.type_text(model::NAME)?;
     noura.click("button[name='Save provider']")?;
     noura.click("dialog[name='Settings'] button[name='Close']")
+}
+
+/// Wait past `Presses::SETTLES` (500 ms) so the anti-accidental-click guard
+/// on approval buttons accepts the click.
+fn wait_for_press_settle(noura: &Noura) -> Result {
+    noura.settle()?;
+    std::thread::sleep(Duration::from_millis(250));
+    Ok(())
 }
 
 /// Send `words` from the message box `to`.

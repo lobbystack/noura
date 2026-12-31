@@ -97,12 +97,12 @@ impl Home {
         if keep_plugins && plugins.exists() {
             fs::rename(&plugins, &kept)?;
         }
-        for folder in [self.app_data(), self.documents()] {
-            if folder.exists() {
-                fs::remove_dir_all(&folder)?;
-            }
-            fs::create_dir_all(&folder)?;
+        let app_data = self.app_data();
+        if app_data.exists() {
+            fs::remove_dir_all(&app_data)?;
         }
+        fs::create_dir_all(&app_data)?;
+        clear_documents(&self.documents())?;
         if kept.exists() {
             fs::rename(&kept, &plugins)?;
         }
@@ -161,6 +161,55 @@ impl Home {
             json!({ "appearance": appearance, "language": language }).to_string(),
         )
     }
+}
+
+/// Clear workspaces inside `documents`. On Windows, `USERPROFILE\Documents`
+/// contains protected system junctions (`My Music`, `My Pictures`, `My Videos`)
+/// that fail `remove_dir_all` with Access Denied, so remove only Noura's own
+/// workspace folders there.
+fn clear_documents(documents: &Path) -> io::Result<()> {
+    if cfg!(target_os = "windows") {
+        clear_noura_workspaces(documents)
+    } else {
+        if documents.exists() {
+            fs::remove_dir_all(documents)?;
+        }
+        fs::create_dir_all(documents)
+    }
+}
+
+/// Remove Noura workspace directories inside `documents` without touching
+/// symlinks, Windows reparse-point junctions, or unrelated folders.
+fn clear_noura_workspaces(documents: &Path) -> io::Result<()> {
+    fs::create_dir_all(documents)?;
+    for entry in fs::read_dir(documents)? {
+        let entry = entry?;
+        let path = entry.path();
+        if is_noura_workspace_dir(&path) {
+            fs::remove_dir_all(&path)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_noura_workspace_dir(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return false;
+        }
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name == WORKSPACE || name == "My workspace" || path.join(".noura").is_dir()
 }
 
 /// Copy everything in `from` into `to`, over what's there.
@@ -226,4 +275,37 @@ fn keychain(home: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_noura_workspaces_removes_only_noura_folders() {
+        let root =
+            std::env::temp_dir().join(format!("finished-app-home-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let docs = root.join("Documents");
+        fs::create_dir_all(docs.join("Garden/.noura")).unwrap();
+        fs::create_dir_all(docs.join("My workspace")).unwrap();
+        fs::create_dir_all(docs.join("Mon espace/.noura")).unwrap();
+        fs::create_dir_all(docs.join("WindowsPowerShell")).unwrap();
+        fs::write(docs.join("desktop.ini"), "[.ShellClassInfo]\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(docs.join("WindowsPowerShell"), docs.join("My Pictures"))
+            .unwrap();
+
+        clear_noura_workspaces(&docs).unwrap();
+
+        assert!(!docs.join("Garden").exists());
+        assert!(!docs.join("My workspace").exists());
+        assert!(!docs.join("Mon espace").exists());
+        assert!(docs.join("WindowsPowerShell").exists());
+        assert!(docs.join("desktop.ini").exists());
+        #[cfg(unix)]
+        assert!(fs::symlink_metadata(docs.join("My Pictures")).is_ok());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }
