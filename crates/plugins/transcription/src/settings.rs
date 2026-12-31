@@ -347,7 +347,7 @@ pub(crate) fn render() -> Vec<Node> {
 
     let system_audio = speech::read_preferences()
         .map(|preferences| preferences.system_audio)
-        .unwrap_or(false);
+        .unwrap_or(true);
     view.input(
         View::ROOT,
         "system-audio",

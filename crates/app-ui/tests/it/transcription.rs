@@ -272,7 +272,11 @@ fn the_settings_page_holds_each_setting() {
             "{expected}: {labels:?}"
         );
     }
-    harness.get_by_role_and_label(Role::CheckBox, "System audio");
+    let system_audio = harness.get_by_role_and_label(Role::CheckBox, "System audio");
+    assert_eq!(
+        system_audio.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
     harness.get_by_role_and_label(Role::MultilineTextInput, "Prompt");
     // Long choice lists render as a compact scrollable dropdown rather than radio buttons.
     assert!(
