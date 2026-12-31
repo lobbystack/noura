@@ -23,15 +23,19 @@ use app_core::{
     date_time_fields, date_time_value,
 };
 use egui::{
-    Align2, Color32, Id, Key, Modifiers, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
+    Align2, Color32, Id, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
-use crate::common::{self, NodeBounds, mix, primary_button};
+use crate::common::{self, NodeBounds, mix};
+use crate::kit::{
+    Button, Input, Popover, Size, Textarea, Variant, menu_item, primary_button, row_label,
+    segmented as kit_segmented, segmented_toggles_width, switch,
+};
 use crate::theme::{
     BODY_SIZE, HAIRLINE, ICON_XS, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, Weight, font,
-    margin_xy, popover_frame, spacing,
+    margin_xy, spacing,
 };
 
 /// What an input remembers between frames, in egui's memory under its ID.
@@ -98,9 +102,9 @@ pub(super) fn form(
             .iter()
             .all(|input| holds_text(ui, node, input, kit));
         let pressed = if single {
-            common::Btn::new(submit)
-                .variant(common::Variant::Default)
-                .size(common::Size::Sm)
+            Button::new(submit)
+                .variant(Variant::Default)
+                .size(Size::Sm)
                 .enabled(ready)
                 .show(ui)
                 .clicked()
@@ -131,8 +135,8 @@ pub(super) fn form(
                 let inline = std::mem::replace(&mut kit.inline, true);
                 // The field leaves the button exactly its room, so the row
                 // never runs past the column the rest of the view fills.
-                let button = common::Btn::new(submit).size(common::Size::Sm).measure(ui)
-                    + ui.spacing().item_spacing.x;
+                let button =
+                    Button::new(submit).size(Size::Sm).measure(ui) + ui.spacing().item_spacing.x;
                 ui.allocate_ui(vec2(ui.available_width() - button, 32.0), |ui| {
                     super::node(ui, &node.children[0], kit);
                 });
@@ -207,7 +211,7 @@ pub(super) fn segments_width(ui: &Ui, choices: &[Choice]) -> f32 {
         .iter()
         .map(|choice| ((), choice.label.as_str(), None))
         .collect();
-    common::segmented_toggles_width(ui, &options)
+    segmented_toggles_width(ui, &options)
 }
 
 /// A row of joined buttons, one per choice. Returns the choice picked.
@@ -217,20 +221,14 @@ fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<Str
         .map(|choice| (Some(choice.id.as_str()), choice.label.as_str()))
         .collect();
     let mut picked = chosen;
-    common::segmented(ui, &options, &mut picked).then(|| picked.unwrap_or_default().to_owned())
+    kit_segmented(ui, &options, &mut picked).then(|| picked.unwrap_or_default().to_owned())
 }
 
 /// A choice input as a chip in a composer's row: a light pill that shows
 /// the chosen option and opens a menu of the options. Each pick sends the
 /// input's new value.
 pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    picker_at(
-        ui,
-        node,
-        kit,
-        egui::RectAlign::TOP_START,
-        common::Variant::Ghost,
-    );
+    picker_at(ui, node, kit, egui::RectAlign::TOP_START, Variant::Ghost);
 }
 
 /// A choice input in a side panel or Settings row, as a setting: its label
@@ -241,12 +239,12 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         return;
     };
     let variant = if matches!(kit.place, super::Place::Settings(_)) {
-        common::Variant::Ghost
+        Variant::Ghost
     } else {
-        common::Variant::Secondary
+        Variant::Secondary
     };
     common::centered_row(ui, ROW_HEIGHT, |ui| {
-        common::field_label(ui, label);
+        row_label(ui, label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker_at(ui, node, kit, egui::RectAlign::BOTTOM_END, variant);
         });
@@ -258,7 +256,7 @@ fn picker_at(
     node: &ViewNode,
     kit: &mut Kit,
     align: egui::RectAlign,
-    variant: common::Variant,
+    variant: Variant,
 ) {
     let ViewKind::Input {
         label,
@@ -276,13 +274,11 @@ fn picker_at(
     };
     let shown = chosen.map_or(label.as_str(), |choice| choice.label.as_str());
     let popup_id = id.with("popup");
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let open = Popover::is_open(ui.ctx(), popup_id);
     let palette = crate::theme::Palette::of(ui.ctx());
     // The option's name, then a caret that says the button opens a menu.
-    let mut button = common::Btn::new(shown)
-        .variant(variant)
-        .size(common::Size::Sm);
-    if open && variant == common::Variant::Ghost {
+    let mut button = Button::new(shown).variant(variant).size(Size::Sm);
+    if open && variant == Variant::Ghost {
         button = button.fill(palette.accent);
     }
     let width = button.measure(ui) + 16.0;
@@ -330,20 +326,17 @@ fn picker_at(
         })
         .fold(0.0_f32, f32::max);
     let inner_width = (widest + 44.0).ceil().clamp(180.0, 280.0);
-    egui::Popup::menu(&trigger)
+    Popover::menu(&trigger)
         .id(popup_id)
         .width(inner_width + crate::theme::SPACE_8)
-        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .show(|ui| {
             shown_popup = true;
-            ui.set_width(inner_width);
-            ui.spacing_mut().item_spacing.y = 0.0;
             let mut draw_choices = |ui: &mut Ui| {
                 for choice in choices {
                     let checked = chosen.is_some_and(|chosen| chosen.id == choice.id);
-                    if common::menu_item(ui, None, &choice.label, None, checked, true).clicked() {
+                    if menu_item(ui, None, &choice.label, None, checked, true).clicked() {
                         picked = Some(choice.id.clone());
                         ui.close();
                     }
@@ -396,9 +389,9 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
             if kit.in_settings_row {
                 common::centered_row(ui, ROW_HEIGHT, |ui| {
-                    common::field_label(ui, label.as_str());
+                    row_label(ui, label.as_str());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if common::switch(ui, &mut checked, label.as_str(), true).changed() {
+                        if switch(ui, &mut checked, label.as_str(), true).changed() {
                             draft.shown = InputValue::Checkbox(checked);
                         }
                     });
@@ -441,7 +434,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let show_label = !short || matches!(kit.place, super::Place::Settings(_));
             ui.bounded_scope(builder, |ui| {
                 if show_label {
-                    common::field_label(ui, label);
+                    row_label(ui, label);
                 }
                 let chosen_id = match &draft.shown {
                     InputValue::Choice(Some(id)) => Some(id.clone()),
@@ -469,27 +462,36 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         InputValue::Text(_) | InputValue::Multiline(_) => {
             if !kit.inline {
-                common::field_label(ui, label);
+                row_label(ui, label);
             }
             let multiline = matches!(value, InputValue::Multiline(_));
-            let field = if multiline {
-                TextEdit::multiline(&mut draft.text)
+            let response = if multiline {
+                Textarea::new(&mut draft.text)
+                    .id(id.with("text"))
                     .align(Align2::LEFT_TOP)
-                    .desired_rows(3)
+                    .rows(3)
                     .lock_focus(false)
+                    .width(f32::INFINITY)
+                    .accessible_name(label)
+                    .show(ui)
             } else if kit.inline {
-                TextEdit::singleline(&mut draft.text)
-                    .hint_text(label.as_str())
+                Input::new(&mut draft.text)
+                    .id(id.with("text"))
+                    .hint(label.as_str())
                     .margin(margin_xy(
                         SPACE_12,
                         crate::theme::centered(crate::theme::CONTROL_HEIGHT, crate::theme::ICON),
                     ))
+                    .fill_width()
+                    .accessible_name(label)
+                    .show(ui)
             } else {
-                TextEdit::singleline(&mut draft.text)
+                Input::new(&mut draft.text)
+                    .id(id.with("text"))
+                    .fill_width()
+                    .accessible_name(label)
+                    .show(ui)
             };
-            let response = ui
-                .add(field.id(id.with("text")).desired_width(f32::INFINITY))
-                .accessible_name(label);
             if response.changed() {
                 draft.shown = if multiline {
                     InputValue::Multiline(draft.text.clone())
@@ -505,7 +507,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         }
         InputValue::Date(_) => {
-            common::field_label(ui, label);
+            row_label(ui, label);
             let held = match &draft.shown {
                 InputValue::Date(date) => date.clone(),
                 _ => None,
@@ -525,7 +527,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         }
         InputValue::DateTime(_) => {
-            common::field_label(ui, label);
+            row_label(ui, label);
             let held = match &draft.shown {
                 InputValue::DateTime(at) => at.clone(),
                 _ => None,
@@ -661,24 +663,26 @@ fn name_field_layout(
         ui.data_mut(|data| data.remove::<TextEditState>(field_id));
     }
     let edit = if compact {
-        TextEdit::singleline(&mut draft.text)
+        Input::new(&mut draft.text)
             .id(field_id)
-            .hint_text(label)
+            .hint(label)
             .margin(margin_xy(SPACE_8, SPACE_4))
-            .desired_width(f32::INFINITY)
+            .fill_width()
+            .accessible_name(label)
     } else {
-        TextEdit::singleline(&mut draft.text)
+        Input::new(&mut draft.text)
             .id(field_id)
-            .hint_text(label)
-            .desired_width(f32::INFINITY)
+            .hint(label)
+            .fill_width()
+            .accessible_name(label)
     };
     let response = if compact {
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add(edit).accessible_name(label)
+            edit.show(ui)
         })
         .inner
     } else {
-        ui.add(edit).accessible_name(label)
+        edit.show(ui)
     };
     if appeared {
         response.request_focus();

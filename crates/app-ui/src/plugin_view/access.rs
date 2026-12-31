@@ -7,7 +7,7 @@
 
 use app_core::{AccessLevel, App, CapabilityChoice, i18n::Lang};
 use egui::{
-    Id, Key, Popup, PopupCloseBehavior, PopupKind, Rect, RectAlign, Response, Sense, TextStyle,
+    Id, Key, PopupCloseBehavior, PopupKind, Rect, RectAlign, Response, Sense, TextStyle,
     TextWrapMode, Ui, WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role, Toggled},
     pos2, vec2,
@@ -18,12 +18,12 @@ use super::{
     grouped_picker::{self, FRAME},
 };
 use crate::{
-    ai::alert,
     common::mix,
     icons,
+    kit::{Popover, alert, menu_separator},
     theme::{
         BODY_SIZE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_6, SPACE_8,
-        SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight, control_radius, font, popover_frame,
+        SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight, control_radius, font,
     },
 };
 
@@ -159,12 +159,11 @@ pub(super) fn in_composer(
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let mut toggled_browser = false;
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
-    Popup::from_response(&response)
+    Popover::from_response(&response)
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .style(crate::theme::menu_style)
-        .frame(popover_frame(ui.ctx()))
         .align(RectAlign::TOP_START)
         .align_alternatives(&[])
         .gap(SPACE_4)
@@ -172,8 +171,6 @@ pub(super) fn in_composer(
         .open_bool(&mut open)
         .accessible_name(title(lang).to_owned())
         .show(|ui| {
-            ui.set_width(width - SPACE_8);
-            ui.spacing_mut().item_spacing.y = 0.0;
             if let Some(problem) = &menu.problem {
                 alert(ui, problem);
                 ui.add_space(SPACE_4);
@@ -185,7 +182,7 @@ pub(super) fn in_composer(
             });
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
-                crate::common::menu_separator(ui);
+                menu_separator(ui);
                 if browser_row(ui, browser, lang).clicked() {
                     toggled_browser = true;
                 }

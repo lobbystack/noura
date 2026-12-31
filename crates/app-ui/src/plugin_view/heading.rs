@@ -573,6 +573,6 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 });
             }
         });
-        crate::common::empty_state_with(ui, symbol.map(icon), title, detail.as_deref(), controls);
+        crate::kit::empty_state_with(ui, symbol.map(icon), title, detail.as_deref(), controls);
     });
 }

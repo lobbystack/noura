@@ -21,9 +21,9 @@ use std::sync::Arc;
 
 use app_core::{App, Choice as InputChoice, Field, InputValue, PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align2, Color32, EventFilter, FontId, Galley, Id, Key, Margin, Modifiers, Popup,
-    PopupCloseBehavior, PopupKind, Pos2, Rect, RectAlign, Response, ScrollArea, Sense, Stroke,
-    TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
+    Align2, Color32, EventFilter, FontId, Galley, Id, Key, Margin, Modifiers, PopupCloseBehavior,
+    PopupKind, Pos2, Rect, RectAlign, Response, ScrollArea, Sense, Stroke, TextWrapMode, Ui,
+    UiBuilder, WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role, Toggled},
     pos2, vec2,
 };
@@ -31,11 +31,12 @@ use egui::{
 use super::Kit;
 use crate::theme::{
     HAIRLINE, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, control_radius,
-    control_sm_radius, margin, popover_frame,
+    control_sm_radius, margin,
 };
 use crate::{
     common::{self, NodeBounds, mix},
     icons,
+    kit::{Input, Popover},
     theme::{BODY_SIZE, ICON_SMALL, ICON_XS, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
@@ -353,12 +354,11 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, composed: 
         None if kit.side => (RectAlign::BOTTOM_END, WIDTH),
         None => (RectAlign::BOTTOM_START, WIDTH),
     };
-    let mut popup = Popup::from_response(&response)
+    let mut popup = Popover::from_response(&response)
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .style(crate::theme::menu_style)
-        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .width(width)
@@ -370,9 +370,6 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, composed: 
     }
     let above = response.rect.top() - SPACE_4 - ui.ctx().content_rect().top();
     popup.show(|ui| {
-        // The frame's margin on each side.
-        let inner = width - SPACE_8;
-        ui.set_width(inner);
         let room = composed.map(|_| above);
         outcome = body(ui, id, &mut search, parts, room);
     });
@@ -775,22 +772,22 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts, above: Option<f
     let field_id = id.with("search");
     // The field sits 4 points further in than the rows, so its focus ring
     // stays clear of the popup's edge, as search's field does.
+    // kit-ok: picker search input padding
     let field = egui::Frame::new()
         .inner_margin(margin(SPACE_4))
         .show(ui, |ui| {
-            ui.add(
-                TextEdit::singleline(&mut search.query)
-                    .id(field_id)
-                    .hint_text(parts.search)
-                    .margin(Margin {
-                        left: 32,
-                        right: 10,
-                        top: 6,
-                        bottom: 6,
-                    })
-                    .desired_width(f32::INFINITY),
-            )
-            .accessible_name(parts.search)
+            Input::new(&mut search.query)
+                .id(field_id)
+                .hint(parts.search)
+                .margin(Margin {
+                    left: 32,
+                    right: 10,
+                    top: 6,
+                    bottom: 6,
+                })
+                .fill_width()
+                .accessible_name(parts.search)
+                .show(ui)
         });
     let field_height = field.response.rect.height();
     let field = field.inner;

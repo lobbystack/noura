@@ -33,15 +33,13 @@ use crate::{
     icons,
     kit::{
         self, Button, Card, Dialog, DialogFooter, DialogSize, Input, ListCard, ListRow, Popover,
-        SearchInput, Size, Variant, badge, clicked_outside, description, dialog_title,
-        dropdown_outlined, menu_item, muted, row_label, segmented, status_badge, switch,
+        SearchInput, Size, Variant, alert, badge, clicked_outside, description, dialog_title,
+        dropdown_outlined, menu_item, muted, row_label, section_title, segmented, status_badge,
+        switch,
     },
     presses::Presses,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
-
-pub(crate) use crate::kit::alert;
-pub(crate) use crate::kit::section_title;
 
 /// The height of a provider's row.
 const ROW_HEIGHT: f32 = 48.0;
@@ -1569,7 +1567,7 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
             let title = crate::common::lang(ui.ctx()).action(&prompt.heading);
-            crate::common::dialog_title(ui, &title);
+            dialog_title(ui, &title);
             let context = if prompt.run_title.trim().is_empty() {
                 prompt.orb.clone()
             } else {
@@ -1652,7 +1650,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             response.context_menu(|ui| {
                 ui.set_width(120.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if crate::common::menu_item(
+                if menu_item(
                     ui,
                     None,
                     lang.pick("Copy", "Copier", "Copiar"),
@@ -1695,7 +1693,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             response.context_menu(|ui| {
                 ui.set_width(120.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if crate::common::menu_item(
+                if menu_item(
                     ui,
                     None,
                     lang.pick("Copy", "Copier", "Copiar"),
@@ -1777,7 +1775,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
         app_core::AiToolDetail::Field { label, value } => {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                crate::common::muted(ui, &lang.message(label));
+                muted(ui, &lang.message(label));
                 ui.add(egui::Label::new(value).wrap())
                     .accessible_name(format!("{}: {value}", lang.message(label)));
             });
@@ -1789,7 +1787,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
         } => {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                crate::common::muted(ui, &lang.message(label));
+                muted(ui, &lang.message(label));
                 let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
                 ui.add(
                     egui::Label::new(marked_text(

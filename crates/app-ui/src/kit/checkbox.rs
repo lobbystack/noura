@@ -19,7 +19,6 @@ pub(crate) struct Checkbox<'a> {
     checked: &'a mut bool,
     label: &'a str,
     enabled: bool,
-    color: Option<Color32>,
 }
 
 impl<'a> Checkbox<'a> {
@@ -28,17 +27,11 @@ impl<'a> Checkbox<'a> {
             checked,
             label,
             enabled: true,
-            color: None,
         }
     }
 
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
-        self
-    }
-
-    pub(crate) fn color(mut self, color: Option<Color32>) -> Self {
-        self.color = color;
         self
     }
 
@@ -76,7 +69,7 @@ impl<'a> Checkbox<'a> {
                 box_rect,
                 &response,
                 *self.checked,
-                self.color,
+                None,
                 enabled,
                 &palette,
             );
@@ -91,11 +84,6 @@ impl<'a> Checkbox<'a> {
         }
         response
     }
-}
-
-/// Convenience helper for an enabled checkbox.
-pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
-    Checkbox::new(checked, label).show(ui)
 }
 
 /// Paint a 16 px checkbox square with 4 px corners, matching Noura's form
@@ -190,11 +178,6 @@ impl<'a> Radio<'a> {
     pub(crate) fn mark_only(mut self, slot_size: f32) -> Self {
         self.mark_only = true;
         self.slot_size = slot_size;
-        self
-    }
-
-    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
         self
     }
 
@@ -315,9 +298,4 @@ impl<'a> Radio<'a> {
         }
         response
     }
-}
-
-/// Convenience helper for a labeled radio button.
-pub(crate) fn radio(ui: &mut Ui, selected: bool, label: &str) -> Response {
-    Radio::new(selected, label).show(ui)
 }

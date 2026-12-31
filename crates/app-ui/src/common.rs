@@ -1,5 +1,4 @@
-//! Shared runtime and layout helpers plus temporary delegating shims into
-//! [`crate::kit`] for screens awaiting Phase 2 migration.
+//! Shared runtime and layout helpers.
 
 use app_core::i18n::Lang;
 use editor_egui::node_bounds::set_bounds;
@@ -8,21 +7,6 @@ use egui::{Color32, Id, InnerResponse, Rect, Response, Stroke, Ui, UiBuilder, ve
 use crate::theme::{HAIRLINE, Palette};
 
 pub(crate) use crate::theme::TITLE_BAR_HEIGHT;
-
-// Temporary Phase 2 shims delegating directly into `crate::kit`.
-pub(crate) use crate::kit::separator::hline as settings_divider;
-#[cfg(test)]
-pub(crate) use crate::kit::{dialog_frame, switch_off};
-
-/// A 52 px Settings row shim delegating to [`crate::kit::ListRow::show`].
-pub(crate) fn settings_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    crate::kit::ListRow::show(ui, add)
-}
-pub(crate) use crate::kit::{
-    Button as Btn, Size, Variant, clicked_outside, dialog, dialog_footer, dialog_title,
-    empty_state_with, menu_item, menu_label, menu_separator, muted, paint_spinner, primary_button,
-    row_label as field_label, section_card, segmented, segmented_toggles_width, switch,
-};
 
 /// Gives a container's AccessKit node its place on screen, with
 /// [`editor_egui::node_bounds`], which says why egui leaves it without one.
@@ -452,7 +436,7 @@ mod tests {
 
         ctx.set_theme(egui::Theme::Light);
         let light = Palette::light();
-        let section = section_card(&ctx);
+        let section = crate::kit::section_card(&ctx);
         assert_eq!(section.fill, light.surface);
         assert_eq!(section.corner_radius, card_radius());
         assert_eq!(section.stroke, Stroke::new(HAIRLINE, light.border));
@@ -474,12 +458,12 @@ mod tests {
 
         ctx.set_theme(egui::Theme::Dark);
         let dark = Palette::dark();
-        assert_eq!(section_card(&ctx).fill, dark.surface);
-        assert_eq!(section_card(&ctx).shadow, surface_shadow(true));
+        assert_eq!(crate::kit::section_card(&ctx).fill, dark.surface);
+        assert_eq!(crate::kit::section_card(&ctx).shadow, surface_shadow(true));
         assert_eq!(crate::kit::callout_frame(&ctx).fill, dark.brand_soft);
 
         ctx.set_theme(egui::Theme::Light);
-        let dialog = dialog_frame(&ctx);
+        let dialog = crate::kit::dialog_frame(&ctx);
         assert_eq!(dialog.fill, light.popover);
         assert_eq!(dialog.corner_radius, crate::theme::modal_radius());
         assert_eq!(dialog.inner_margin, margin(SPACE_24));
@@ -498,7 +482,10 @@ mod tests {
         );
 
         ctx.set_theme(egui::Theme::Dark);
-        assert_eq!(dialog_frame(&ctx).shadow, crate::theme::modal_shadow(true));
+        assert_eq!(
+            crate::kit::dialog_frame(&ctx).shadow,
+            crate::theme::modal_shadow(true)
+        );
         assert_eq!(
             crate::kit::menu_frame(&ctx).shadow,
             crate::theme::popup_shadow(true)
@@ -536,7 +523,7 @@ mod tests {
             warmup.textures_delta.clear();
         }
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            paint_spinner(ui, rect, Palette::light().foreground);
+            crate::kit::paint_spinner(ui, rect, Palette::light().foreground);
         });
         let reduced_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         output.textures_delta.clear();
@@ -547,7 +534,7 @@ mod tests {
 
         ctx.all_styles_mut(|style| style.animation_time = 0.2);
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            paint_spinner(ui, rect, Palette::light().foreground);
+            crate::kit::paint_spinner(ui, rect, Palette::light().foreground);
         });
         let animated_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         output.textures_delta.clear();

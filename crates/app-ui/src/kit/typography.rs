@@ -1,6 +1,6 @@
 //! Typography primitives following Noura's type scale in `theme.rs`.
 
-use egui::{Color32, Response, RichText, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
+use egui::{Response, RichText, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use crate::{
     common, icons,

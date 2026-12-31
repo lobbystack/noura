@@ -12,10 +12,7 @@ use crate::{
         button::{Button, Size, Variant},
         popover::{Popover, menu_item},
     },
-    theme::{
-        BODY_SIZE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_0, SPACE_8, SPACE_16, Weight,
-        font,
-    },
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_8, SPACE_16, Weight, font},
 };
 
 /// Visual style of a [`Select`] trigger.
@@ -57,9 +54,6 @@ pub(crate) struct Select<'a, T> {
     current: &'a T,
     variant: SelectVariant,
     align: RectAlign,
-    width: Option<f32>,
-    menu_width: Option<f32>,
-    enabled: bool,
     id_salt: Option<Id>,
 }
 
@@ -71,9 +65,6 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             current,
             variant: SelectVariant::Outline,
             align: RectAlign::BOTTOM_START,
-            width: None,
-            menu_width: None,
-            enabled: true,
             id_salt: None,
         }
     }
@@ -81,32 +72,6 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
     pub(crate) fn ghost(mut self) -> Self {
         self.variant = SelectVariant::Ghost;
         self.align = RectAlign::BOTTOM_END;
-        self
-    }
-
-    pub(crate) fn outline(mut self) -> Self {
-        self.variant = SelectVariant::Outline;
-        self.align = RectAlign::BOTTOM_START;
-        self
-    }
-
-    pub(crate) fn align(mut self, align: RectAlign) -> Self {
-        self.align = align;
-        self
-    }
-
-    pub(crate) fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    pub(crate) fn menu_width(mut self, width: f32) -> Self {
-        self.menu_width = Some(width);
-        self
-    }
-
-    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
         self
     }
 
@@ -146,48 +111,38 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         } else {
             0.0
         };
-        let popup_width = self
-            .menu_width
-            .unwrap_or_else(|| (widest + icon_room + 44.0).ceil().clamp(180.0, 280.0) + SPACE_8);
+        let popup_width = (widest + icon_room + 44.0).ceil().clamp(180.0, 280.0) + SPACE_8;
         let popup_id = self
             .id_salt
             .unwrap_or_else(|| ui.make_persistent_id(("kit-select-popup", self.label)));
         let open = Popover::is_open(ui.ctx(), popup_id);
-        let trigger = ui
-            .add_enabled_ui(self.enabled, |ui| {
-                let variant = match self.variant {
-                    SelectVariant::Ghost => Variant::Ghost,
-                    SelectVariant::Outline => Variant::Outline,
-                };
-                let mut button = Button::new(current_label).variant(variant).size(Size::Sm);
-                if open && variant == Variant::Ghost {
-                    button = button.fill(Palette::of(ui.ctx()).accent);
-                }
-                let width = self
-                    .width
-                    .unwrap_or_else(|| dropdown_width(ui, current_label))
-                    .min(ui.available_width());
-                let trigger = button.width(width).show(ui);
-                let caret = Rect::from_center_size(
-                    pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
-                    vec2(ICON_XS, ICON_XS),
-                );
-                icons::paint(
-                    ui.painter(),
-                    icons::CARET_DOWN,
-                    caret,
-                    Palette::of(ui.ctx()).muted_foreground,
-                    false,
-                );
-                ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                    node.set_role(Role::ComboBox);
-                    node.set_label(self.label);
-                    node.set_value(current_label);
-                    node.set_has_popup(HasPopup::Listbox);
-                });
-                trigger
-            })
-            .inner;
+        let variant = match self.variant {
+            SelectVariant::Ghost => Variant::Ghost,
+            SelectVariant::Outline => Variant::Outline,
+        };
+        let mut button = Button::new(current_label).variant(variant).size(Size::Sm);
+        if open && variant == Variant::Ghost {
+            button = button.fill(Palette::of(ui.ctx()).accent);
+        }
+        let width = dropdown_width(ui, current_label).min(ui.available_width());
+        let trigger = button.width(width).show(ui);
+        let caret = Rect::from_center_size(
+            pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
+            vec2(ICON_XS, ICON_XS),
+        );
+        icons::paint(
+            ui.painter(),
+            icons::CARET_DOWN,
+            caret,
+            Palette::of(ui.ctx()).muted_foreground,
+            false,
+        );
+        ui.ctx().accesskit_node_builder(trigger.id, |node| {
+            node.set_role(Role::ComboBox);
+            node.set_label(self.label);
+            node.set_value(current_label);
+            node.set_has_popup(HasPopup::Listbox);
+        });
 
         let mut picked = None;
         Popover::menu(&trigger)
@@ -203,7 +158,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                             option.label,
                             None,
                             &option.value == self.current,
-                            self.enabled,
+                            true,
                         )
                         .clicked()
                         {

@@ -22,7 +22,9 @@
 //! While Settings records a shortcut's keys, the window passes no key on,
 //! and the recorder reads Escape as a key of its own.
 
-use egui::{Context, Event, Id, Key, LayerId, Modifiers, Popup};
+use egui::{Context, Event, Id, Key, LayerId, Modifiers};
+
+use crate::kit::Popover;
 
 /// Keep the next frame's Escape for the dialog on `layer`, which app-ui
 /// shows this frame and closes on Escape itself, as a dialog that a page
@@ -47,13 +49,13 @@ pub(crate) fn begin_frame(ctx: &Context) -> bool {
     let mut popup_on_top = false;
     // A popup's area has the popup's ID.
     for layer in layers {
-        if !Popup::is_id_open(ctx, layer.id) {
+        if !Popover::is_open(ctx, layer.id) {
             continue;
         }
         if on_top(layer) {
             popup_on_top = true;
         } else {
-            Popup::close_id(ctx, layer.id);
+            Popover::close_id(ctx, layer.id);
         }
     }
     let kept = popup_on_top || kept.is_some_and(on_top);

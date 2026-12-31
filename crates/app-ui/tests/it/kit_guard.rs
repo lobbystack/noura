@@ -1,9 +1,8 @@
 //! Static guard enforcing `crates/app-ui/src/kit/` adoption. Modeled on
 //! `tests/it/spacing.rs`: seeded fixtures verify every rule fires and that
 //! `// kit-ok: <reason>` skips only the annotated line (or the immediately
-//! following line). All 15 Settings screens (plus `plugins/permissions.rs`)
-//! must stay at zero violations; non-Settings files still awaiting Phase 2
-//! live in [`PHASE_2_ALLOWLIST`], which can only shrink.
+//! following line). Every non-test `.rs` file outside `kit/` (except
+//! `theme.rs` frame factories) must stay at zero violations.
 
 use std::path::{Path, PathBuf};
 
@@ -27,25 +26,9 @@ const SETTINGS_FILES: &[&str] = &[
     "web_search.rs",
 ];
 
-/// Files that hold the component kit itself, temporary Phase 2 shims, or
-/// theme frame factories.
+/// Files that hold the component kit itself or theme frame factories.
 const EXEMPT_PREFIX: &str = "kit/";
-const EXEMPT_FILES: &[&str] = &["common.rs", "theme.rs"];
-
-/// Non-Settings files still awaiting Phase 2 migration. Every entry must exist
-/// and have at least one violation so this list can only shrink.
-const PHASE_2_ALLOWLIST: &[&str] = &[
-    // Phase 2B: plugin_view
-    "plugin_view.rs",
-    "plugin_view/avatar.rs",
-    "plugin_view/composer.rs",
-    "plugin_view/conversation.rs",
-    "plugin_view/conversation/steps.rs",
-    "plugin_view/edit.rs",
-    "plugin_view/form.rs",
-    "plugin_view/grouped_picker.rs",
-    "plugin_view/popover.rs",
-];
+const EXEMPT_FILES: &[&str] = &["theme.rs"];
 
 const GLOBAL_RULES: &[(&str, &[&str])] = &[
     ("raw checkbox", &["ui.checkbox(", "egui::Checkbox::"]),
@@ -66,6 +49,8 @@ const GLOBAL_RULES: &[(&str, &[&str])] = &[
         ],
     ),
     ("raw separator", &["ui.separator("]),
+    ("raw modal", &["egui::Modal::", "Modal::"]),
+    ("raw popup", &["egui::Popup::", "Popup::"]),
 ];
 
 const LOCAL_HELPER_NAMES: &[&str] = &["alert", "status_badge", "key_cap"];
@@ -137,8 +122,11 @@ fn contains_call(code: &str, pattern: &str) -> bool {
     }
     code.match_indices(pattern).any(|(at, _)| {
         ident_boundary_before(code, at)
-            || (pattern.starts_with("Frame::") && code[..at].ends_with("egui::"))
-            || (pattern.starts_with("TextEdit::") && code[..at].ends_with("egui::"))
+            || ((pattern.starts_with("Frame::")
+                || pattern.starts_with("TextEdit::")
+                || pattern.starts_with("Modal::")
+                || pattern.starts_with("Popup::"))
+                && code[..at].ends_with("egui::"))
     })
 }
 
@@ -205,14 +193,11 @@ fn scan(name: &str, text: &str, check_settings_horizontal: bool) -> Vec<(usize, 
 }
 
 #[test]
-fn settings_and_unlisted_files_use_kit() {
+fn all_files_outside_kit_use_kit() {
     let mut violations = Vec::new();
     for path in sources() {
         let name = relative(&path);
         if name.starts_with(EXEMPT_PREFIX) || EXEMPT_FILES.contains(&name.as_str()) {
-            continue;
-        }
-        if PHASE_2_ALLOWLIST.contains(&name.as_str()) {
             continue;
         }
         let is_settings = SETTINGS_FILES.contains(&name.as_str());
@@ -225,35 +210,6 @@ fn settings_and_unlisted_files_use_kit() {
         violations.is_empty(),
         "use crate::kit::* primitives instead of raw egui widgets (or annotate genuine custom layouts with `// kit-ok: <reason>`):\n{}",
         violations.join("\n")
-    );
-}
-
-#[test]
-fn phase_2_allowlist_has_no_settings_files_or_stale_entries() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut problems = Vec::new();
-    for name in PHASE_2_ALLOWLIST {
-        if SETTINGS_FILES.contains(name) {
-            problems.push(format!(
-                "{name}: Settings files cannot appear in PHASE_2_ALLOWLIST"
-            ));
-            continue;
-        }
-        let path = src.join(name);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            problems.push(format!("{name}: file does not exist"));
-            continue;
-        };
-        if scan(name, &text, false).is_empty() {
-            problems.push(format!(
-                "{name}: has 0 violations; remove from PHASE_2_ALLOWLIST"
-            ));
-        }
-    }
-    assert!(
-        problems.is_empty(),
-        "PHASE_2_ALLOWLIST is out of date:\n{}",
-        problems.join("\n")
     );
 }
 

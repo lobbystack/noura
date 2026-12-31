@@ -375,6 +375,7 @@ fn rows(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
         };
         let items = grouped.unwrap_or(row);
         let start = edit::CHIP_INSET - inset(&items[0]);
+        // kit-ok: popover row horizontal alignment inset
         Frame::new()
             .inner_margin(margin_xy(start, 0.0))
             .show(ui, |ui| {

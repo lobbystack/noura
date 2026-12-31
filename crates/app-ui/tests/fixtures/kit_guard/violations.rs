@@ -15,6 +15,11 @@ fn sample(ui: &mut egui::Ui, flag: &mut bool, text: &mut String, pick: &mut u8) 
     let _ = egui::Frame::new().show(ui, |_| {}); // flagged
     let _ = Frame::group(ui.style()).show(ui, |_| {}); // flagged
     ui.separator(); // flagged
+    let _ = egui::Modal::new(egui::Id::unique("m")); // flagged
+    let _ = Modal::new(egui::Id::unique("m2")); // flagged
+    let _ = egui::Popup::menu(&response); // flagged
+    let _ = Popup::from_response(&response); // flagged
+    let _ = egui::accesskit::HasPopup::Menu;
     ui.horizontal(|_| {}); // flagged
     ui.horizontal_centered(|_| {}); // flagged
     ui.horizontal_wrapped(|_| {}); // flagged

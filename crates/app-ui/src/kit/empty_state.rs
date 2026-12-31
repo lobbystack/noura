@@ -112,15 +112,6 @@ impl<'a> EmptyState<'a> {
     }
 }
 
-/// Centered empty state helper.
-pub(crate) fn empty_state(ui: &mut Ui, icon: Option<Icon>, title: &str, text: Option<&str>) {
-    let mut state = EmptyState::new(title).icon(icon);
-    if let Some(text) = text {
-        state = state.description(text);
-    }
-    state.show(ui);
-}
-
 /// Centered empty state with optional controls under the copy.
 pub(crate) fn empty_state_with(
     ui: &mut Ui,

@@ -42,20 +42,14 @@ pub(crate) enum Size {
     Default,
     /// 40 px high, for the one button a whole dialog leads to.
     Lg,
-    /// 32 px square icon button.
-    Icon,
-    /// 28 px square icon button.
-    IconSm,
-    /// 24 px square icon button.
-    IconXs,
 }
 
 impl Size {
     pub(crate) fn height(self) -> f32 {
         match self {
-            Self::Xs | Self::IconXs => 24.0,
-            Self::Sm | Self::IconSm => ROW_HEIGHT,
-            Self::Default | Self::Icon => CONTROL_HEIGHT,
+            Self::Xs => 24.0,
+            Self::Sm => ROW_HEIGHT,
+            Self::Default => CONTROL_HEIGHT,
             Self::Lg => 40.0,
         }
     }
@@ -64,16 +58,16 @@ impl Size {
     /// between icon and text.
     pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
-            Self::Xs | Self::IconXs => (SPACE_8, SPACE_6, SPACE_4), // half-step: a small card's padding
-            Self::Sm | Self::IconSm => (SPACE_12, SPACE_8, SPACE_4),
-            Self::Default | Self::Lg | Self::Icon => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
+            Self::Xs => (SPACE_8, SPACE_6, SPACE_4), // half-step: a small card's padding
+            Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
+            Self::Default | Self::Lg => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
     fn text_size(self) -> f32 {
         match self {
-            Self::Xs | Self::IconXs => SUPPORTING_SIZE,
-            Self::Sm | Self::Default | Self::Lg | Self::Icon | Self::IconSm => BODY_SIZE,
+            Self::Xs => SUPPORTING_SIZE,
+            Self::Sm | Self::Default | Self::Lg => BODY_SIZE,
         }
     }
 
@@ -82,7 +76,7 @@ impl Size {
     }
 
     fn is_compact_corner(self) -> bool {
-        matches!(self, Self::Xs | Self::Sm | Self::IconXs | Self::IconSm)
+        matches!(self, Self::Xs | Self::Sm)
     }
 }
 

@@ -25,11 +25,18 @@ enum PopoverKind {
     Menu,
     ContextMenu,
     FromResponse,
+    AtAnchor {
+        id: Id,
+        ctx: egui::Context,
+        anchor: Rect,
+        layer_id: egui::LayerId,
+    },
+    Tooltip,
 }
 
 /// Anchored popover menu using Noura's popover surface and spacing.
 pub(crate) struct Popover<'a> {
-    trigger: &'a Response,
+    trigger: Option<&'a Response>,
     source: PopoverKind,
     id: Option<Id>,
     width: Option<f32>,
@@ -40,6 +47,7 @@ pub(crate) struct Popover<'a> {
     close_behavior: Option<egui::PopupCloseBehavior>,
     kind: Option<PopupKind>,
     layout: Option<Layout>,
+    style: Option<fn(&mut egui::Style)>,
     at_position: Option<Pos2>,
     open_bool: Option<&'a mut bool>,
     open: Option<bool>,
@@ -49,7 +57,7 @@ pub(crate) struct Popover<'a> {
 impl<'a> Popover<'a> {
     pub(crate) fn menu(trigger: &'a Response) -> Self {
         Self {
-            trigger,
+            trigger: Some(trigger),
             source: PopoverKind::Menu,
             id: None,
             width: None,
@@ -60,6 +68,7 @@ impl<'a> Popover<'a> {
             close_behavior: None,
             kind: None,
             layout: None,
+            style: None,
             at_position: None,
             open_bool: None,
             open: None,
@@ -69,7 +78,7 @@ impl<'a> Popover<'a> {
 
     pub(crate) fn context_menu(trigger: &'a Response) -> Self {
         Self {
-            trigger,
+            trigger: Some(trigger),
             source: PopoverKind::ContextMenu,
             id: None,
             width: None,
@@ -80,6 +89,7 @@ impl<'a> Popover<'a> {
             close_behavior: None,
             kind: None,
             layout: None,
+            style: None,
             at_position: None,
             open_bool: None,
             open: None,
@@ -89,7 +99,7 @@ impl<'a> Popover<'a> {
 
     pub(crate) fn from_response(trigger: &'a Response) -> Self {
         Self {
-            trigger,
+            trigger: Some(trigger),
             source: PopoverKind::FromResponse,
             id: None,
             width: None,
@@ -100,6 +110,59 @@ impl<'a> Popover<'a> {
             close_behavior: None,
             kind: None,
             layout: None,
+            style: None,
+            at_position: None,
+            open_bool: None,
+            open: None,
+            accessible_name: None,
+        }
+    }
+
+    pub(crate) fn at_anchor(
+        id: Id,
+        ctx: egui::Context,
+        anchor: Rect,
+        layer_id: egui::LayerId,
+    ) -> Self {
+        Self {
+            trigger: None,
+            source: PopoverKind::AtAnchor {
+                id,
+                ctx,
+                anchor,
+                layer_id,
+            },
+            id: None,
+            width: None,
+            min_width: None,
+            align: None,
+            align_alternatives: None,
+            gap: None,
+            close_behavior: None,
+            kind: None,
+            layout: None,
+            style: None,
+            at_position: None,
+            open_bool: None,
+            open: None,
+            accessible_name: None,
+        }
+    }
+
+    pub(crate) fn tooltip(trigger: &'a Response) -> Self {
+        Self {
+            trigger: Some(trigger),
+            source: PopoverKind::Tooltip,
+            id: None,
+            width: None,
+            min_width: None,
+            align: None,
+            align_alternatives: None,
+            gap: None,
+            close_behavior: None,
+            kind: Some(PopupKind::Tooltip),
+            layout: None,
+            style: None,
             at_position: None,
             open_bool: None,
             open: None,
@@ -152,6 +215,11 @@ impl<'a> Popover<'a> {
         self
     }
 
+    pub(crate) fn style(mut self, style: fn(&mut egui::Style)) -> Self {
+        self.style = Some(style);
+        self
+    }
+
     pub(crate) fn at_position(mut self, pos: Pos2) -> Self {
         self.at_position = Some(pos);
         self
@@ -189,12 +257,43 @@ impl<'a> Popover<'a> {
     }
 
     pub(crate) fn show<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+        self.show_response(add).map(|res| res.inner)
+    }
+
+    pub(crate) fn show_response<R>(
+        self,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> Option<egui::InnerResponse<R>> {
+        let is_tooltip = matches!(self.source, PopoverKind::Tooltip);
         let mut popup = match self.source {
-            PopoverKind::Menu => egui::Popup::menu(self.trigger),
-            PopoverKind::ContextMenu => egui::Popup::context_menu(self.trigger),
-            PopoverKind::FromResponse => egui::Popup::from_response(self.trigger),
-        }
-        .frame(menu_frame(&self.trigger.ctx));
+            PopoverKind::Menu => {
+                let trigger = self.trigger.expect("menu popover requires a trigger");
+                egui::Popup::menu(trigger).frame(menu_frame(&trigger.ctx))
+            }
+            PopoverKind::ContextMenu => {
+                let trigger = self
+                    .trigger
+                    .expect("context menu popover requires a trigger");
+                egui::Popup::context_menu(trigger).frame(menu_frame(&trigger.ctx))
+            }
+            PopoverKind::FromResponse => {
+                let trigger = self.trigger.expect("response popover requires a trigger");
+                egui::Popup::from_response(trigger).frame(menu_frame(&trigger.ctx))
+            }
+            PopoverKind::AtAnchor {
+                id,
+                ctx,
+                anchor,
+                layer_id,
+            } => {
+                let frame = menu_frame(&ctx);
+                egui::Popup::new(id, ctx, anchor, layer_id).frame(frame)
+            }
+            PopoverKind::Tooltip => {
+                let trigger = self.trigger.expect("tooltip popover requires a trigger");
+                egui::Popup::from_response(trigger)
+            }
+        };
         if let Some(align) = self.align {
             popup = popup.align(align);
         }
@@ -212,6 +311,9 @@ impl<'a> Popover<'a> {
         }
         if let Some(layout) = self.layout {
             popup = popup.layout(layout);
+        }
+        if let Some(style) = self.style {
+            popup = popup.style(style);
         }
         if let Some(pos) = self.at_position {
             popup = popup.at_position(pos);
@@ -232,17 +334,17 @@ impl<'a> Popover<'a> {
         }
         let inner_width = self.width.map(|width| (width - SPACE_8).max(120.0));
         let min_width = self.min_width;
-        popup
-            .show(|ui| {
+        popup.show(|ui| {
+            if !is_tooltip {
                 if let Some(inner_width) = inner_width {
                     ui.set_width(inner_width);
                 } else if let Some(min_width) = min_width {
                     ui.set_min_width(min_width);
                 }
                 ui.spacing_mut().item_spacing.y = SPACE_0;
-                add(ui)
-            })
-            .map(|res| res.inner)
+            }
+            add(ui)
+        })
     }
 }
 

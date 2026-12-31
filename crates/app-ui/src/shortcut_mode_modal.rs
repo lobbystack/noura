@@ -381,7 +381,6 @@ fn viz_state(mode: ModeKind, t: f32, reduced: bool) -> VizState {
 }
 
 /// Paint Noura's keycap + 7-capsule brand waveform cluster inside `rect`.
-// kit-ok: custom shortcut mode animation painter
 fn paint_mode_viz(
     ui: &Ui,
     rect: Rect,

@@ -13,8 +13,9 @@ use egui::{
 
 use super::{at_menu::of_kind, pictures::Picture, written::shortened};
 use crate::{
-    common::{Btn, NodeBounds, Size, mix},
+    common::{NodeBounds, mix},
     icons,
+    kit::{Button, Size},
     plugin_view::grouped_picker::line,
     theme::{
         BODY_SIZE, CONTROL_HEIGHT, HAIRLINE, ICON_SMALL, Palette, ROW_HEIGHT, SPACE_4, SPACE_8,
@@ -151,7 +152,7 @@ fn chip(ui: &mut Ui, file: &ChatAttachment, lang: Lang, picture: Option<&Picture
         Lang::Es => format!("Quitar {}", file.name),
     };
     let mut slot = ui.new_child(UiBuilder::new().id_salt(&file.id).max_rect(end));
-    Btn::icon_only(icons::CLOSE, &label)
+    Button::icon_only(icons::CLOSE, &label)
         .quiet()
         .size(Size::Sm)
         .show(&mut slot)

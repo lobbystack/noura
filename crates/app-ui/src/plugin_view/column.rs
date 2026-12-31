@@ -68,7 +68,7 @@ pub(super) fn section(
         ui.bounded_scope(builder, |ui| {
             ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
             if kit.side {
-                crate::common::section_card(ui.ctx())
+                crate::kit::section_card(ui.ctx())
                     .inner_margin(margin(SPACE_12))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -295,7 +295,7 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             let square =
                 Rect::from_center_size(pos2(left + 8.0, first_line), vec2(ICON_SMALL, ICON_SMALL));
             if state == ActivityState::Running {
-                crate::common::paint_spinner(ui, square, color);
+                crate::kit::paint_spinner(ui, square, color);
             } else {
                 icons::paint(ui.painter(), icon, square, color, false);
             }

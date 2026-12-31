@@ -37,11 +37,13 @@ use super::{
 };
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
-    margin, margin_xy, modal_radius, popover_frame, surface_shadow,
+    margin, margin_xy, modal_radius, surface_shadow,
 };
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, mix},
-    icons, markdown, selection,
+    common::{NodeBounds, mix},
+    icons,
+    kit::{Button, Popover, Size, Variant, menu_item, menu_label, menu_separator},
+    markdown, selection,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
@@ -1022,6 +1024,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
+        // kit-ok: custom chat composer card with highlight tint
         let frame = Frame::new()
             .fill(mix(palette.surface, palette.brand, 0.08 * draft.highlight))
             .stroke(Stroke::new(HAIRLINE, stroke))
@@ -1038,6 +1041,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         let mut layouter = draft.layouter();
                         let starts = draft.starts_a_chat();
                         let keys = draft.keys(parts.stop.is_some());
+                        // kit-ok: custom multiline chat composer with mention layouter and key filter
                         let drawn = TextEdit::multiline(draft.text())
                             .id(text_id)
                             .align(Align2::LEFT_TOP)
@@ -1110,7 +1114,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match parts.stop {
                             Some(label) if !sends_along => {
-                                let button = Btn::icon_only(icons::STOP, label)
+                                let button = Button::icon_only(icons::STOP, label)
                                     .solid()
                                     .variant(Variant::Default)
                                     .show(ui);
@@ -1120,14 +1124,15 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                             }
                             quiet => {
                                 let ready = draft.ready();
-                                let pressed = Btn::icon_only(icons::SEND, parts.send)
+                                let pressed = Button::icon_only(icons::SEND, parts.send)
                                     .variant(Variant::Default)
                                     .enabled(ready)
                                     .show(ui)
                                     .clicked();
                                 send = ready && (pressed || entered);
                                 if let Some(label) = quiet {
-                                    let button = Btn::icon_only(icons::STOP, label).solid().quiet();
+                                    let button =
+                                        Button::icon_only(icons::STOP, label).solid().quiet();
                                     stop |= button.show(ui).clicked();
                                 }
                             }
@@ -1250,7 +1255,7 @@ const FOLD_ROOM: f32 = 400.0;
 /// each button's menu under its name, and each other button as an item.
 fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let lang = crate::common::lang(ui.ctx());
-    let trigger = Btn::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
+    let trigger = Button::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .show(ui);
@@ -1258,17 +1263,15 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         builder.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     let mut events = Vec::new();
-    egui::Popup::menu(&trigger)
-        .frame(popover_frame(ui.ctx()))
+    Popover::menu(&trigger)
         .align(egui::RectAlign::TOP_START)
+        .min_width(220.0)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_min_width(220.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
             let children = node.children.iter().filter(|child| !stands(child));
             for (index, child) in children.enumerate() {
                 if index > 0 {
-                    crate::common::menu_separator(ui);
+                    menu_separator(ui);
                 }
                 ui.push_id(&child.id, |ui| match &child.kind {
                     ViewKind::Input {
@@ -1276,21 +1279,14 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         value,
                         choices,
                     } => {
-                        crate::common::menu_label(ui, label);
+                        menu_label(ui, label);
                         let chosen = match value {
                             InputValue::Choice(chosen) => chosen.as_deref(),
                             _ => None,
                         };
                         for choice in choices {
                             let checked = chosen == Some(choice.id.as_str());
-                            let item = crate::common::menu_item(
-                                ui,
-                                None,
-                                &choice.label,
-                                None,
-                                checked,
-                                true,
-                            );
+                            let item = menu_item(ui, None, &choice.label, None, checked, true);
                             if item.clicked() {
                                 if !checked {
                                     events.push(PluginEvent::Changed(Field {
@@ -1305,10 +1301,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ViewKind::Host(app_core::HostKind::ComposerLocation) => {
                         let menu = kit.app.composer_move_menu();
                         let platform = kit.app.platform();
-                        crate::common::menu_label(
-                            ui,
-                            lang.pick("Run on", "Exécuter sur", "Ejecutar en"),
-                        );
+                        menu_label(ui, lang.pick("Run on", "Exécuter sur", "Ejecutar en"));
                         for place in &menu.places {
                             let checked = place.current;
                             let enabled = match place.unavailable {
@@ -1318,9 +1311,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             };
                             let detail = place.unavailable.map(|reason| reason.label_in(lang));
                             let label = place.location.name_in(platform, lang);
-                            let item = crate::common::menu_item(
-                                ui, None, &label, detail, checked, enabled,
-                            );
+                            let item = menu_item(ui, None, &label, detail, checked, enabled);
                             if item.clicked() {
                                 if place.unavailable == Some(app_core::PlaceUnavailable::NeedsPlan)
                                 {
@@ -1339,26 +1330,24 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .first()
                             .filter(|menu| matches!(menu.kind, ViewKind::Menu { .. }));
                         let Some(menu) = menu else {
-                            let item = crate::common::menu_item(ui, None, label, None, false, true);
+                            let item = menu_item(ui, None, label, None, false, true);
                             if item.clicked() {
                                 events.push(PluginEvent::Pressed(child.id.clone()));
                                 ui.close();
                             }
                             return;
                         };
-                        crate::common::menu_label(ui, label);
+                        menu_label(ui, label);
                         for entry in &menu.children {
                             match &entry.kind {
                                 ViewKind::MenuItem { label, enabled } => {
-                                    let item = crate::common::menu_item(
-                                        ui, None, label, None, false, *enabled,
-                                    );
+                                    let item = menu_item(ui, None, label, None, false, *enabled);
                                     if item.clicked() {
                                         events.push(PluginEvent::Chosen(entry.id.clone()));
                                         ui.close();
                                     }
                                 }
-                                ViewKind::Separator => crate::common::menu_separator(ui),
+                                ViewKind::Separator => menu_separator(ui),
                                 _ => {}
                             }
                         }
@@ -1373,7 +1362,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// A button in a composer's row, such as one that attaches a file: small,
 /// with no fill until you point at it.
 fn tool_button(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
-    let pressed = Btn::new(label)
+    let pressed = Button::new(label)
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .show(ui)

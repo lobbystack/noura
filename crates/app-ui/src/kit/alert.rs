@@ -13,9 +13,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AlertTone {
     Info,
-    Warning,
     Destructive,
-    Success,
 }
 
 impl AlertTone {
@@ -29,19 +27,6 @@ impl AlertTone {
                 palette.foreground,
                 Role::Status,
             ),
-            Self::Warning => {
-                let amber = if dark {
-                    Color32::from_rgb(245, 190, 80)
-                } else {
-                    Color32::from_rgb(161, 98, 7)
-                };
-                (
-                    amber.gamma_multiply(if dark { 0.14 } else { 0.08 }),
-                    amber.gamma_multiply(if dark { 0.36 } else { 0.24 }),
-                    amber,
-                    Role::Alert,
-                )
-            }
             Self::Destructive => (
                 palette
                     .destructive
@@ -52,19 +37,6 @@ impl AlertTone {
                 palette.destructive,
                 Role::Alert,
             ),
-            Self::Success => {
-                let green = if dark {
-                    Color32::from_rgb(74, 222, 128)
-                } else {
-                    Color32::from_rgb(21, 128, 61)
-                };
-                (
-                    green.gamma_multiply(if dark { 0.14 } else { 0.08 }),
-                    green.gamma_multiply(if dark { 0.36 } else { 0.24 }),
-                    green,
-                    Role::Status,
-                )
-            }
         }
     }
 }

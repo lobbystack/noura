@@ -9,18 +9,12 @@ use crate::theme::{
 /// Visual tone for [`Badge`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BadgeVariant {
-    /// Ink pill (`palette.primary`).
-    Default,
     /// Calm muted pill without border (`palette.muted`, `muted_foreground`).
     Secondary,
     /// Muted pill with hairline border (`palette.muted`, `palette.border`).
     Outline,
     /// Soft brand tint (`palette.brand_soft`, `palette.brand`).
     Brand,
-    /// Soft destructive tint.
-    Destructive,
-    /// Soft green tint.
-    Success,
 }
 
 /// A compact inline badge (20 px pill by default, or 22 px rounded rectangle).
@@ -61,31 +55,10 @@ impl<'a> Badge<'a> {
 
     pub(crate) fn show(self, ui: &mut Ui) -> Response {
         let palette = Palette::of(ui.ctx());
-        let dark = ui.visuals().dark_mode;
         let (fill, ink, stroke): (Color32, Color32, Option<Color32>) = match self.variant {
-            BadgeVariant::Default => (palette.primary, palette.primary_foreground, None),
             BadgeVariant::Secondary => (palette.muted, palette.muted_foreground, None),
             BadgeVariant::Outline => (palette.muted, palette.foreground, Some(palette.border)),
             BadgeVariant::Brand => (palette.brand_soft, palette.brand, None),
-            BadgeVariant::Destructive => (
-                palette
-                    .destructive
-                    .gamma_multiply(if dark { 0.16 } else { 0.10 }),
-                palette.destructive,
-                None,
-            ),
-            BadgeVariant::Success => {
-                let green = if dark {
-                    Color32::from_rgb(74, 222, 128)
-                } else {
-                    Color32::from_rgb(21, 128, 61)
-                };
-                (
-                    green.gamma_multiply(if dark { 0.16 } else { 0.10 }),
-                    green,
-                    None,
-                )
-            }
         };
         let (ink, stroke) = if self.rounded && self.variant == BadgeVariant::Outline {
             (palette.muted_foreground, Some(palette.border))

@@ -102,7 +102,6 @@ pub(crate) struct ProgressBar<'a> {
     height: f32,
     width: Option<f32>,
     label: Option<&'a str>,
-    color: Option<Color32>,
 }
 
 impl<'a> ProgressBar<'a> {
@@ -113,7 +112,6 @@ impl<'a> ProgressBar<'a> {
             height: 3.0,
             width: None,
             label: None,
-            color: None,
         }
     }
 
@@ -124,7 +122,6 @@ impl<'a> ProgressBar<'a> {
             height: 3.0,
             width: None,
             label: None,
-            color: None,
         }
     }
 
@@ -143,11 +140,6 @@ impl<'a> ProgressBar<'a> {
         self
     }
 
-    pub(crate) fn color(mut self, color: Color32) -> Self {
-        self.color = Some(color);
-        self
-    }
-
     pub(crate) fn show(self, ui: &mut Ui) -> egui::Response {
         let palette = Palette::of(ui.ctx());
         let width = self.width.unwrap_or_else(|| ui.available_width());
@@ -156,7 +148,7 @@ impl<'a> ProgressBar<'a> {
             response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, label));
         }
         let radius = self.height / 2.0;
-        let fill = self.color.unwrap_or(palette.primary);
+        let fill = palette.primary;
         ui.painter().rect_filled(bar, radius, palette.border);
         let (start, end) = match self.fraction {
             Some(fraction) => {

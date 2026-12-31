@@ -6,10 +6,7 @@ use egui::{Align2, Color32, Frame, Id, Rect, Response, Ui, UiBuilder, Vec2, acce
 use crate::{
     common::NodeBounds,
     kit::button::Button,
-    theme::{
-        SPACE_0, SPACE_4, SPACE_8, SPACE_24, SPACE_48, TITLE_SIZE, Weight, font, margin,
-        modal_frame,
-    },
+    theme::{SPACE_0, SPACE_8, SPACE_24, SPACE_48, TITLE_SIZE, Weight, font, margin, modal_frame},
     toasts,
 };
 
@@ -157,34 +154,6 @@ impl<'a> Dialog<'a> {
             crate::escape::keep(ctx, modal.response.layer_id);
         }
         modal
-    }
-}
-
-/// A dialog's header: title and optional description.
-pub(crate) struct DialogHeader<'a> {
-    title: &'a str,
-    description: Option<&'a str>,
-}
-
-impl<'a> DialogHeader<'a> {
-    pub(crate) fn new(title: &'a str) -> Self {
-        Self {
-            title,
-            description: None,
-        }
-    }
-
-    pub(crate) fn description(mut self, text: &'a str) -> Self {
-        self.description = Some(text);
-        self
-    }
-
-    pub(crate) fn show(self, ui: &mut Ui) {
-        dialog_title(ui, self.title);
-        if let Some(text) = self.description {
-            ui.add_space(SPACE_4);
-            super::description(ui, text);
-        }
     }
 }
 

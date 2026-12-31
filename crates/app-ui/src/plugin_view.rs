@@ -56,7 +56,8 @@ use crate::theme::{
     margin_xy,
 };
 use crate::{
-    common::{self, Btn, NodeBounds, Size, Variant, muted},
+    common::NodeBounds,
+    kit::{self, Button, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
@@ -171,6 +172,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
             .id_salt((&node.id, index))
             .auto_shrink(false)
             .show(&mut pane_ui, |ui| {
+                // kit-ok: split pane scroll content padding
                 Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let builder = UiBuilder::new().accessibility_role(Role::Group);
@@ -821,26 +823,25 @@ impl Redraws {
 /// words can say anything. Returns whether to open it, once you chose.
 fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
     let mut chosen = None;
-    let modal = common::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
+    let modal = kit::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
         let title = lang.pick("Open this link?", "Ouvrir ce lien ?", "¿Abrir este enlace?");
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(420.0);
-            common::dialog_title(ui, title);
+            kit::dialog_title(ui, title);
             ui.add_space(SPACE_8);
             egui::ScrollArea::vertical()
                 .max_height(160.0)
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(RichText::new(url).monospace()).wrap());
                 });
-            let pressed = common::dialog_footer(
+            let pressed = kit::dialog_footer(
                 ui,
                 vec![
-                    common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                    common::Btn::new(lang.pick("Open", "Ouvrir", "Abrir"))
-                        .variant(common::Variant::Default),
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick("Open", "Ouvrir", "Abrir")).variant(Variant::Default),
                 ],
             );
             if pressed[0].clicked() {
@@ -851,7 +852,7 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
         });
     });
     crate::escape::keep(ui.ctx(), modal.response.layer_id);
-    if chosen.is_none() && common::clicked_outside(&modal) {
+    if chosen.is_none() && kit::clicked_outside(&modal) {
         chosen = Some(false);
     }
     chosen
@@ -1011,7 +1012,7 @@ fn problem(ui: &mut Ui, app: &mut App, place: Place, reason: &str) {
                 if let Some(plugin) = plugin.filter(|plugin| app.can_fix_plugin(plugin)) {
                     ui.add_space(SPACE_8);
                     let label = lang.pick("Fix it", "Corriger", "Corregir");
-                    if common::Btn::new(label).show(ui).clicked() {
+                    if Button::new(label).show(ui).clicked() {
                         app.fix_plugin(plugin, error);
                     }
                 }
@@ -1114,7 +1115,7 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 continue;
             }
             if drew_visible {
-                common::settings_divider(ui);
+                kit::separator::hline(ui);
             }
             drew_visible = true;
             let is_row = matches!(
@@ -1129,10 +1130,11 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             kit.settings_list = false;
             kit.in_settings_row = is_row;
             if is_row {
-                common::settings_row(ui, |ui| {
+                kit::ListRow::show(ui, |ui| {
                     self::node(ui, child, kit);
                 });
             } else {
+                // kit-ok: settings list custom row padding
                 Frame::new()
                     .inner_margin(margin_xy(SPACE_16, SPACE_12))
                     .show(ui, |ui| {
@@ -1334,7 +1336,7 @@ fn back(ui: &mut Ui, node: &ViewNode, to: &str, kit: &mut Kit) {
         .id_salt("back")
         .max_rect(egui::Rect::from_min_max(row.min - inset, row.max));
     let mut line = ui.new_child(builder);
-    let button = Btn::new(to)
+    let button = Button::new(to)
         .icon(crate::icons::BACK)
         .variant(Variant::Ghost)
         .size(Size::Sm)

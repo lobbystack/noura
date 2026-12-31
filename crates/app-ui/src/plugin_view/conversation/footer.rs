@@ -8,7 +8,7 @@
 //! a chat shifts nothing.
 
 use app_core::{ViewKind, ViewNode};
-use egui::{Popup, PopupKind, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
+use egui::{Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{
     motion::{Footing, now, smooth},
@@ -18,6 +18,7 @@ use super::{
 use crate::{
     common::{focus_ring, mix},
     icons,
+    kit::Popover,
     plugin_view::Kit,
     theme::{
         Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, Weight, font, prefers_reduced_motion, radius,
@@ -251,8 +252,7 @@ pub(super) fn show(
         // The details describe the button, so the tooltip only shows.
         if copied {
             // A press closes the tooltip, and this one says it worked.
-            Popup::from_response(&response)
-                .kind(PopupKind::Tooltip)
+            Popover::tooltip(&response)
                 .gap(SPACE_4)
                 .show(|ui| ui.label(label));
         } else {
