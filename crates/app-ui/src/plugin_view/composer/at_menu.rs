@@ -19,18 +19,19 @@ use std::{
 
 use app_core::{App, ChatMention, FileKind};
 use egui::{
-    Align2, Context, Event, Id, Key, Popup, PopupCloseBehavior, PopupKind, Rect, RectAlign,
-    ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align2, Context, Event, Id, Key, PopupCloseBehavior, PopupKind, Rect, RectAlign, ScrollArea,
+    Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
     common::NodeBounds,
     escape,
     icons::{self, Icon},
+    kit::Popover,
     plugin_view::grouped_picker::line,
     theme::{
         BODY_SIZE, ICON_SMALL, MENU_ROW, Palette, SPACE_4, SPACE_8, SPACE_16, SUPPORTING_SIZE,
-        Weight, control_radius, font, popover_frame,
+        Weight, control_radius, font,
     },
 };
 
@@ -408,18 +409,15 @@ impl AtMenu {
         let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
         let scroll = std::mem::take(&mut self.scroll);
         let mut clicked = None;
-        let shown = Popup::new(id.with("files"), ui.ctx().clone(), anchor, ui.layer_id())
+        let shown = Popover::at_anchor(id.with("files"), ui.ctx().clone(), anchor, ui.layer_id())
             .kind(PopupKind::Popup)
             .open(true)
             .close_behavior(PopupCloseBehavior::IgnoreClicks)
-            .frame(popover_frame(ui.ctx()))
             .align(side)
             .align_alternatives(&[])
             .gap(SPACE_4)
             .width(width)
-            .show(|ui| {
-                ui.set_width(width - SPACE_8);
-                ui.spacing_mut().item_spacing.y = 0.0;
+            .show_response(|ui| {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::ListBox)
                     .accessibility_label(name);

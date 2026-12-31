@@ -933,6 +933,35 @@ fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
             .iter()
             .any(|menu| menu.plugin == "dictation")
     });
+    let tray = app.tray_menu();
+    assert_eq!(
+        tray.iter()
+            .map(|menu| menu.plugin.as_str())
+            .collect::<Vec<_>>(),
+        ["transcription", "dictation"]
+    );
+    assert_eq!(
+        tray[0]
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Record Meeting"]
+    );
+    assert_eq!(
+        tray[1]
+            .entries
+            .iter()
+            .filter(|entry| entry.parent.is_none())
+            .map(|entry| entry.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Paste Last", "Speech Model"]
+    );
+    assert!(
+        tray.iter()
+            .flat_map(|menu| menu.entries.iter())
+            .all(|entry| !entry.label.starts_with("Language"))
+    );
 
     for id in ["dictation", "transcription"] {
         assert!(app.act_on_plugin(id, PluginAction::SetEnabled(false)));
@@ -1237,13 +1266,22 @@ fn a_failing_refresh_pass_records_one_failure_and_three_passes_stop_the_plugin()
 
     // Refresh #1 (on enable): despite holding six capabilities, the pass
     // aborts after the first store failure instead of burning all three
-    // strikes immediately.
+    // strikes immediately — and still surfaces a retryable problem instead
+    // of leaving the plugin stuck on an empty spinner.
     plugins::install_and_enable(&mut app, folder.path(), "traps");
     settle(&mut app);
     let after_first = row(&app);
     assert!(
         after_first.running && !after_first.failed,
         "first refresh pass should not stop the plugin: {after_first:?}"
+    );
+    assert!(
+        after_first.problem.is_some() && !after_first.needs_newer_noura,
+        "first failing refresh pass must report a retryable problem: {after_first:?}"
+    );
+    assert!(
+        app.plugin_frame().pages().is_empty(),
+        "trapping plugin should not register pages"
     );
 
     // Refresh #2 (locale change triggers Job::Refresh): second strike,

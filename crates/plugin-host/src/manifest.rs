@@ -1736,14 +1736,23 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
-/// Whether `keys` names a shortcut: zero or more modifiers among `Ctrl`,
-/// `Alt`, `Shift` and `Cmd`, each once, joined by `+`, then one key, a
-/// letter, a digit, `F1` to `F24` or a named key such as `Space`.
+/// Whether `keys` names a single bare modifier (`Ctrl`, `Alt`, `Shift`, `Cmd`).
+pub fn is_bare_modifier(keys: &str) -> bool {
+    MODIFIERS.contains(&keys)
+}
+
+/// Whether `keys` names a shortcut: a single bare modifier among `Ctrl`,
+/// `Alt`, `Shift` and `Cmd`, or zero or more modifiers, each once, joined by
+/// `+`, then one key, a letter, a digit, `F1` to `F24` or a named key such
+/// as `Space`.
 pub fn valid_keys(keys: &str) -> bool {
     let parts: Vec<&str> = keys.split('+').collect();
     let Some((key, modifiers)) = parts.split_last() else {
         return false;
     };
+    if modifiers.is_empty() && MODIFIERS.contains(key) {
+        return true;
+    }
     let mut seen = Vec::new();
     for modifier in modifiers {
         if !MODIFIERS.contains(modifier) || seen.contains(modifier) {
@@ -1802,13 +1811,18 @@ pub fn keys_label(keys: &str) -> String {
 }
 
 /// `keys` as macOS menus write them when `macos` holds, with `⌃`, `⌥`,
-/// `⇧` and `⌘` in that order before the key, and as written otherwise.
-/// Keys that aren't valid stay as written.
+/// `⇧` and `⌘` in that order before the key (or alone for a bare modifier),
+/// and as written otherwise. Keys that aren't valid stay as written.
 pub fn keys_label_on(keys: &str, macos: bool) -> String {
     let parts: Vec<&str> = keys.split('+').collect();
     let Some((key, modifiers)) = parts.split_last().filter(|_| macos && valid_keys(keys)) else {
         return keys.to_owned();
     };
+    if modifiers.is_empty()
+        && let Some((_, symbol)) = MACOS_MODIFIERS.iter().find(|(name, _)| name == key)
+    {
+        return symbol.to_string();
+    }
     let mut label: String = MACOS_MODIFIERS
         .iter()
         .filter(|(name, _)| modifiers.contains(name))
@@ -1819,8 +1833,9 @@ pub fn keys_label_on(keys: &str, macos: bool) -> String {
 }
 
 /// Keys you typed, as the manifest writes them: `Alt+Space` from
-/// `Alt+Space`, `Option+Space` or `⌥Space`, with the modifiers in
-/// [`MODIFIERS`] order. `None` when they aren't valid keys.
+/// `Alt+Space`, `Option+Space` or `⌥Space`, and `Alt` from `Alt`, `Option`
+/// or `⌥`, with the modifiers in [`MODIFIERS`] order. `None` when they
+/// aren't valid keys.
 pub fn keys_from_label(text: &str) -> Option<String> {
     let mut rest = text.trim();
     let mut modifiers: Vec<&str> = Vec::new();
@@ -1834,8 +1849,11 @@ pub fn keys_from_label(text: &str) -> Option<String> {
         modifiers.push(name);
         rest = rest[symbol.len_utf8()..].trim_start_matches('+');
     }
+    if rest.is_empty() {
+        return (modifiers.len() == 1).then(|| modifiers[0].to_owned());
+    }
     let parts: Vec<&str> = rest.split('+').map(str::trim).collect();
-    let (key, named) = parts.split_last()?;
+    let (raw_key, named) = parts.split_last()?;
     for modifier in named {
         let modifier = MODIFIER_ALIASES
             .iter()
@@ -1846,6 +1864,14 @@ pub fn keys_from_label(text: &str) -> Option<String> {
         }
         modifiers.push(modifier);
     }
+    let key = if modifiers.is_empty() {
+        MODIFIER_ALIASES
+            .iter()
+            .find(|(alias, _)| alias == raw_key)
+            .map_or(*raw_key, |(_, name)| *name)
+    } else {
+        *raw_key
+    };
     let mut keys: Vec<&str> = MODIFIERS
         .iter()
         .copied()

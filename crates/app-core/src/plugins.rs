@@ -194,6 +194,9 @@ pub struct PluginRow {
     /// for one that needs a newer version of Noura, which another start
     /// doesn't help.
     pub failed: bool,
+    /// True when the plugin stopped because it requires a newer version of
+    /// Noura, so retrying won't help.
+    pub needs_newer_noura: bool,
     /// Why it isn't running or its last reload failed.
     pub problem: Option<String>,
     /// What a new build adds, which waits for your approval before the
@@ -599,6 +602,11 @@ struct Running {
     misnamed: Option<String>,
     /// It failed too often and stopped for this session.
     failed: bool,
+    /// The last registration refresh aborted before finishing, so the plugin
+    /// needs another `Job::Refresh` pass.
+    needs_refresh: bool,
+    /// Earliest time to auto-retry a failed `Job::Refresh` during `poll()`.
+    retry_refresh_at: Option<Instant>,
     /// The properties panels it drew, by object ID.
     panels: BTreeMap<String, Panel>,
     /// The rows of each virtual list fetched since the views were drawn,
@@ -1320,6 +1328,8 @@ impl Plugins {
                     failed: running.is_some_and(|running| {
                         running.failed && !running.plugin.health().needs_newer_noura
                     }),
+                    needs_newer_noura: running
+                        .is_some_and(|running| running.plugin.health().needs_newer_noura),
                     problem: self
                         .problems
                         .get(id)
@@ -1558,6 +1568,8 @@ impl Plugins {
                 views,
                 misnamed: None,
                 failed: false,
+                needs_refresh: false,
+                retry_refresh_at: None,
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
                 drew: false,
@@ -2090,6 +2102,8 @@ impl Plugins {
         };
         running.plugin.restart();
         running.failed = false;
+        running.needs_refresh = false;
+        running.retry_refresh_at = None;
         self.router.insert(running.plugin.clone());
         self.problems.remove(id);
         self.send(id, Job::Refresh);
@@ -2150,6 +2164,25 @@ impl Plugins {
         self.take_settings_changes();
         while let Ok(outcome) = self.outcomes.1.try_recv() {
             self.take(outcome);
+        }
+        let now = Instant::now();
+        let retry_ids: Vec<String> = self
+            .running
+            .iter()
+            .filter(|(_, running)| {
+                !running.failed
+                    && running.needs_refresh
+                    && running
+                        .retry_refresh_at
+                        .is_some_and(|retry_at| now >= retry_at)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in retry_ids {
+            if let Some(running) = self.running.get_mut(&id) {
+                running.retry_refresh_at = None;
+            }
+            self.send(&id, Job::Refresh);
         }
         let queued = self
             .speech
@@ -2407,6 +2440,14 @@ impl Plugins {
             } else {
                 drawn.revision.map_or(Drawn::AfterPress, Drawn::Revision)
             };
+        }
+        if outcome.refresh_failed {
+            running.needs_refresh = true;
+            running.retry_refresh_at = Some(Instant::now() + Duration::from_secs(15));
+        } else if started {
+            running.needs_refresh = false;
+            running.retry_refresh_at = None;
+            self.problems.remove(&outcome.id);
         }
         if let Some(refused) = outcome.refused_types
             && !refused.is_empty()
@@ -2794,7 +2835,18 @@ impl Plugins {
         );
         let ids: Vec<String> = self.running.keys().cloned().collect();
         for id in ids {
-            self.send(&id, Job::FilesChanged);
+            let needs_refresh = self
+                .running
+                .get(&id)
+                .is_some_and(|running| !running.failed && running.needs_refresh);
+            if needs_refresh {
+                if let Some(running) = self.running.get_mut(&id) {
+                    running.retry_refresh_at = None;
+                }
+                self.send(&id, Job::Refresh);
+            } else {
+                self.send(&id, Job::FilesChanged);
+            }
         }
     }
 

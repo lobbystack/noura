@@ -6,6 +6,7 @@
 mod account;
 mod ai;
 mod browser_pane;
+mod calendar_settings;
 mod common;
 mod connected_tools;
 mod dates;
@@ -22,8 +23,10 @@ mod image_decoders;
 mod image_view;
 mod inbox;
 mod keys;
+pub(crate) mod kit;
 mod location;
 mod markdown;
+mod math;
 mod members;
 mod note;
 mod note_images;
@@ -44,6 +47,7 @@ pub mod recording_pill;
 mod selection;
 mod settings;
 mod share;
+mod shortcut_mode_modal;
 mod shortcuts;
 mod side_panel;
 mod speech;
@@ -491,7 +495,7 @@ impl NouraUi {
         self.plugin_frame = self.app.plugin_frame();
         let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
-            Screen::Loading => common::loading(ui),
+            Screen::Loading => kit::loading(ui),
             Screen::Chooser { .. } => onboarding::flow::show(self, ui),
             Screen::Workspace => {
                 workspace::show(self, ui);
@@ -715,6 +719,9 @@ impl NouraUi {
             }
             Purpose::ExportKit => account::export_kit(&mut self.app, &folder),
             Purpose::RecoveryKit => self.settings.account().choose_kit(folder),
+            Purpose::ImportCalendar => {
+                let _ = self.app.import_calendar_ics(&folder, None);
+            }
             Purpose::Attach(_) => {}
         }
     }

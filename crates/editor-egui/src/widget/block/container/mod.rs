@@ -182,29 +182,39 @@ impl<'ast> MdRender {
             return;
         };
         let indent = self.layout.indent;
-        let mut levels: Vec<_> = deepest
+        // Walk from innermost gutter level outward so nested RTL and LTR
+        // containers each claim their own side of the content box.
+        let levels: Vec<_> = deepest
             .ancestors()
             .filter(|n| self.is_gutter_level(n))
             .collect();
-        levels.reverse();
-        let base_x = content_top_left.x - indent * levels.len() as f32;
+        let mut inner_left = content_top_left.x;
+        let mut inner_right = content_top_left.x + (self.width(deepest) - indent).max(0.0);
 
         let line_inflated = self.row_height_inflated_at_line(node, line);
         let line_row_height = line_inflated.unwrap_or(row_height);
 
-        for (k, level) in levels.iter().enumerate() {
+        for level in levels.iter() {
+            let level_rtl = self.block_direction(level).is_rtl();
+            let left = if level_rtl {
+                let x = inner_right;
+                inner_right += indent;
+                x
+            } else {
+                inner_left -= indent;
+                inner_left
+            };
             let range = self.line_own_prefix(level, line);
             if range.is_empty() {
                 continue;
             }
-            let left = base_x + indent * k as f32;
 
             // Revealed: the cursor is in this level's syntax, so render its
             // prefix bytes as monospace source, sized and baseline-aligned to
-            // match the gutter annotation (e.g. an ordered marker). Right-
-            // aligned to the column's content edge so the marker sits about
-            // where its decoration was; a marker wider than the column
-            // overflows left (into the gutter) rather than over the content.
+            // match the gutter annotation (e.g. an ordered marker). Aligned to
+            // the column's content edge so the marker sits about where its
+            // decoration was; a marker wider than the column overflows away
+            // from the content rather than over it.
             if self.reveal_gutter_column(level, line) {
                 let afs = self.layout.annotation_font_size;
                 let result = self.compute_section_layout_new(
@@ -225,7 +235,11 @@ impl<'ast> MdRender {
                     .iter()
                     .flat_map(|row| &row.fragments)
                     .fold(0.0_f32, |w, frag| w.max(frag.rect.right()));
-                let marker_left = left + indent - marker_width;
+                let marker_left = if level_rtl {
+                    left
+                } else {
+                    left + indent - marker_width
+                };
                 let top = Pos2::new(marker_left, content_top_left.y + baseline_shift);
                 let first = self.fragments.len();
                 self.show_wrap_layout(ui, top, &result);
@@ -257,6 +271,7 @@ impl<'ast> MdRender {
                 atomic: false,
                 interaction: None,
                 far: false,
+                is_rtl_row: level_rtl,
             });
         }
     }

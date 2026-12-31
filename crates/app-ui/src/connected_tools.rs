@@ -8,20 +8,21 @@ use app_core::{
     McpState, i18n::Lang,
 };
 use egui::{
-    Align, Frame, Id, Key, Label, Layout, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    UiBuilder, accesskit::Role, pos2, vec2,
+    Align, Id, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder,
+    accesskit::Role, pos2, vec2,
 };
 
 use crate::{
-    ai::{alert, section_title},
-    common::{
-        self, Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
-        field_label, muted, section_card, switch,
-    },
+    common::{self, NodeBounds},
     icons,
+    kit::{
+        self, Button, Card, Dialog, DialogFooter, DialogSize, Input, ListCard, ListRow, Size,
+        Variant, alert, description, dialog_title, muted, row_label, section_title, segmented,
+        switch,
+    },
     theme::{
-        BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_0, SPACE_2, SPACE_4, SPACE_8, SPACE_12,
-        SPACE_16, SPACE_48, SUPPORTING_SIZE, Weight, control_sm_radius, font, margin, margin_xy,
+        BODY_SIZE, ICON_SMALL, Palette, SPACE_2, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_48,
+        SUPPORTING_SIZE, Weight, control_sm_radius, font,
     },
 };
 
@@ -184,18 +185,17 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView
         .accessibility_role(Role::Group)
         .accessibility_label(heading(lang));
     ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_8;
+        ui.spacing_mut().item_spacing.y = 0.0;
         section_title(ui, heading(lang));
         if let Some(problem) = &view.problem {
             alert(ui, problem);
+            ui.add_space(SPACE_8);
         }
         let mut add = false;
-        section_card(ui.ctx()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_0;
+        ListCard::show(ui, |ui| {
             for (index, row) in rows.iter().enumerate() {
                 if index > 0 {
-                    line(ui);
+                    kit::separator::hline(ui);
                 }
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Group)
@@ -205,30 +205,26 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView
                 });
             }
             if !rows.is_empty() {
-                line(ui);
+                kit::separator::hline(ui);
             }
-            Frame::new()
-                .inner_margin(margin_xy(SPACE_16, SPACE_12))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if rows.is_empty() {
-                            muted(
-                                ui,
-                                lang.pick(
-                                    "No connected tools",
-                                    "Aucun outil connecté",
-                                    "Sin herramientas conectadas",
-                                ),
-                            );
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            add = Btn::new(connect_words(lang))
-                                .size(Size::Sm)
-                                .show(ui)
-                                .clicked();
-                        });
-                    });
+            ListRow::show(ui, |ui| {
+                if rows.is_empty() {
+                    muted(
+                        ui,
+                        lang.pick(
+                            "No connected tools",
+                            "Aucun outil connecté",
+                            "Sin herramientas conectadas",
+                        ),
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    add = Button::new(connect_words(lang))
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked();
                 });
+            });
         });
         if add {
             app.end_mcp_saving();
@@ -247,17 +243,6 @@ fn connect_words(lang: Lang) -> &'static str {
     )
 }
 
-/// A divider between two rows of the card.
-fn line(ui: &mut Ui) {
-    let palette = Palette::of(ui.ctx());
-    let y = ui.cursor().top();
-    ui.painter().hline(
-        ui.max_rect().x_range(),
-        y,
-        Stroke::new(HAIRLINE, palette.border),
-    );
-}
-
 /// One server: its name and how it stands, which open what it offers, and
 /// its switch.
 fn server(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpServerRow) {
@@ -267,6 +252,7 @@ fn server(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpSe
     let mut on = row.state != Some(McpState::Off);
     let mut toggled = false;
     let (words, wrong) = status(row, lang);
+    // kit-ok: accordion server button paired with trailing switch
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_8;
         let width = (ui.available_width() - 32.0 - SPACE_16 - SPACE_8).max(0.0);
@@ -342,15 +328,15 @@ fn server(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpSe
 fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpServerRow) {
     let lang = app.lang();
     let palette = Palette::of(ui.ctx());
-    Frame::new()
-        .inner_margin(egui::Margin {
+    ListRow::inset(
+        ui,
+        Margin {
             left: 16,
             right: 16,
             top: 0,
             bottom: 12,
-        })
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        },
+        |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_8;
             let problem = match row.state {
                 Some(McpState::Problem(problem)) => Some(problem),
@@ -406,11 +392,12 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                         });
                     }
                 });
+            // kit-ok: server action button bar
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let sign_in = problem == Some(McpProblem::NeedsSignIn);
                 if sign_in
-                    && Btn::new(sign_in_words(lang))
+                    && Button::new(sign_in_words(lang))
                         .variant(Variant::Default)
                         .size(Size::Sm)
                         .show(ui)
@@ -422,7 +409,7 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                     form.save(app, McpSave::SignIn);
                     view.form = Some(form);
                 }
-                let edit = Btn::new(lang.pick("Edit", "Modifier", "Editar")).size(Size::Sm);
+                let edit = Button::new(lang.pick("Edit", "Modifier", "Editar")).size(Size::Sm);
                 if edit.show(ui).clicked()
                     && let Some(draft) = app.mcp_draft(&row.id)
                 {
@@ -431,14 +418,14 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                 }
                 if problem.is_some()
                     && !sign_in
-                    && Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                    && Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                         .size(Size::Sm)
                         .show(ui)
                         .clicked()
                 {
                     app.check_mcp_servers(Some(&row.id));
                 }
-                if Btn::new(lang.pick("Remove", "Retirer", "Quitar"))
+                if Button::new(lang.pick("Remove", "Retirer", "Quitar"))
                     .variant(Variant::Ghost)
                     .size(Size::Sm)
                     .show(ui)
@@ -453,7 +440,8 @@ fn details(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView, row: &McpS
                     .err()
                     .map(|error| error.message);
             }
-        });
+        },
+    );
 }
 
 /// Asks before a server and its keys go.
@@ -468,18 +456,17 @@ fn remove_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
         Lang::Es => format!("¿Quitar {name}?"),
     };
     let mut close = false;
-    let modal = dialog(ui.ctx(), Id::unique("connected-tools-remove")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(&title);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(380.0);
+    let modal = Dialog::new(Id::unique("connected-tools-remove"))
+        .label(&title)
+        .size(DialogSize::Sm)
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
             dialog_title(ui, &title);
-            let pressed = dialog_footer(
+            let pressed = DialogFooter::show(
                 ui,
                 vec![
-                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                    Btn::new(lang.pick("Remove", "Retirer", "Quitar"))
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick("Remove", "Retirer", "Quitar"))
                         .variant(Variant::Destructive),
                 ],
             );
@@ -492,8 +479,6 @@ fn remove_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
             }
             close = pressed.iter().any(egui::Response::clicked);
         });
-    });
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if close || modal.should_close() {
         view.removing = None;
     }
@@ -565,12 +550,11 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
         form.waiting = (form.draft.clone(), app.orbs_awaiting_mcp(&form.draft));
     }
     let mut did = Did::default();
-    let modal = dialog(ui.ctx(), Id::unique("connected-tools-form")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(title);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(DIALOG_WIDTH);
+    let modal = Dialog::new(Id::unique("connected-tools-form"))
+        .label(title)
+        .size(DialogSize::Default)
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_8;
             dialog_title(ui, title);
             ui.add_space(SPACE_4);
@@ -603,9 +587,6 @@ fn form_dialog(ui: &mut Ui, app: &mut App, view: &mut ConnectedToolsView) {
             }
             footer(ui, form, busy, lang, &mut did);
         });
-    });
-    // Escape closes this dialog rather than Settings underneath.
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if did.close || modal.should_close() {
         app.end_mcp_saving();
         view.form = None;
@@ -635,7 +616,7 @@ fn fields(ui: &mut Ui, form: &mut Form, lang: Lang, did: &mut Did) {
     let palette = Palette::of(ui.ctx());
     if form.draft.id.is_none() {
         let was = form.draft.local;
-        common::segmented(
+        segmented(
             ui,
             &[
                 (
@@ -728,7 +709,7 @@ fn fields(ui: &mut Ui, form: &mut Form, lang: Lang, did: &mut Did) {
     if let Some(index) = dropped {
         form.draft.keys.remove(index);
     }
-    if Btn::new(lang.pick("Add key", "Ajouter une clé", "Agregar clave"))
+    if Button::new(lang.pick("Add key", "Ajouter une clé", "Agregar clave"))
         .icon(icons::PLUS)
         .variant(Variant::Ghost)
         .size(Size::Sm)
@@ -781,24 +762,18 @@ fn starts(ui: &mut Ui, parts: &[String], lang: Lang) {
         .accessibility_role(Role::Group)
         .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.muted)
-            .corner_radius(control_sm_radius())
-            .inner_margin(margin(SPACE_12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_4;
-                ui.label(
-                    RichText::new(label)
-                        .size(SUPPORTING_SIZE)
-                        .color(palette.muted_foreground),
-                );
-                ui.add(
-                    Label::new(RichText::new(command).monospace().size(SUPPORTING_SIZE))
-                        .selectable(true)
-                        .wrap(),
-                );
-            });
+        Card::muted().show(ui, |ui| {
+            ui.label(
+                RichText::new(label)
+                    .size(SUPPORTING_SIZE)
+                    .color(palette.muted_foreground),
+            );
+            ui.add(
+                Label::new(RichText::new(command).monospace().size(SUPPORTING_SIZE))
+                    .selectable(true)
+                    .wrap(),
+            );
+        });
     });
 }
 
@@ -812,16 +787,14 @@ fn field(
     secret: bool,
     did: &mut Did,
 ) -> egui::Response {
-    field_label(ui, label);
-    let response = ui
-        .add(
-            TextEdit::singleline(text)
-                .id_salt(id)
-                .password(secret)
-                .hint_text(hint)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
+    row_label(ui, label);
+    let response = Input::new(text)
+        .id_salt(id)
+        .password(secret)
+        .hint(hint)
+        .fill_width()
+        .accessible_name(label)
+        .show(ui);
     did.save |= response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     response
 }
@@ -840,8 +813,9 @@ fn key_fields(ui: &mut Ui, key: &mut McpDraftKey, local: bool, lang: Lang, did: 
     } else {
         ""
     };
-    field_label(ui, key_words);
+    row_label(ui, key_words);
     let mut removed = false;
+    // kit-ok: inline key name, value, and remove button row
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_8;
         let label = if usual {
@@ -854,28 +828,25 @@ fn key_fields(ui: &mut Ui, key: &mut McpDraftKey, local: bool, lang: Lang, did: 
                 Lang::Es => format!("Quitar clave {}", key.name),
             }
         };
-        let remove = Btn::icon_only(icons::CLOSE, label.trim_end()).variant(Variant::Ghost);
+        let remove = Button::icon_only(icons::CLOSE, label.trim_end()).variant(Variant::Ghost);
         let room = remove.room_before(ui);
         if !usual {
             let name = lang.pick("Key name", "Nom de la clé", "Nombre de la clave");
-            ui.add(
-                TextEdit::singleline(&mut key.name)
-                    .id_salt("key-name")
-                    .hint_text(if local { "API_KEY" } else { "X-Api-Key" })
-                    .desired_width((room - SPACE_8) * 0.4),
-            )
-            .accessible_name(name);
+            Input::new(&mut key.name)
+                .id_salt("key-name")
+                .hint(if local { "API_KEY" } else { "X-Api-Key" })
+                .width((room - SPACE_8) * 0.4)
+                .accessible_name(name)
+                .show(ui);
         }
         let width = if usual { room } else { (room - SPACE_8) * 0.6 };
-        let value = ui
-            .add(
-                TextEdit::singleline(&mut *key.value)
-                    .id_salt("key-value")
-                    .password(true)
-                    .hint_text(hint)
-                    .desired_width(width),
-            )
-            .accessible_name(key_words);
+        let value = Input::new(&mut key.value)
+            .id_salt("key-value")
+            .password(true)
+            .hint(hint)
+            .width(width)
+            .accessible_name(key_words)
+            .show(ui);
         did.save |= value.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         removed = remove.show(ui).clicked();
     });
@@ -903,17 +874,17 @@ fn footer(ui: &mut Ui, form: &Form, busy: Busy, lang: Lang, did: &mut Did) {
         &form.draft.address
     };
     let ready = idle && !place.trim().is_empty();
-    let mut buttons = vec![Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))];
+    let mut buttons = vec![Button::new(lang.pick("Cancel", "Annuler", "Cancelar"))];
     let keep = form.can_keep && idle;
     if keep {
-        buttons.push(Btn::new(lang.pick(
+        buttons.push(Button::new(lang.pick(
             "Save anyway",
             "Enregistrer quand même",
             "Guardar de todos modos",
         )));
     }
-    buttons.push(Btn::new(save).variant(Variant::Default).enabled(ready));
-    let pressed = dialog_footer(ui, buttons);
+    buttons.push(Button::new(save).variant(Variant::Default).enabled(ready));
+    let pressed = DialogFooter::show(ui, buttons);
     did.close = pressed[0].clicked();
     did.keep = keep && pressed[1].clicked();
     did.save |= pressed.last().is_some_and(egui::Response::clicked);

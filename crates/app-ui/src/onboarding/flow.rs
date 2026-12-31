@@ -7,9 +7,10 @@ use egui::{Area, Frame, Id, Order, Pos2, Sense, Ui};
 use super::{Action, OFFERS, Place, Step, View, backdrop, default_name, dialog, forget};
 use crate::{
     NouraUi,
-    common::{self, BoundedModal},
     dialogs::Purpose,
-    escape, preview,
+    escape,
+    kit::{BACKDROP, BoundedModal},
+    preview,
     theme::prefers_reduced_motion,
 };
 
@@ -143,7 +144,7 @@ pub(crate) fn show_over_workspace(state: &mut NouraUi, ui: &mut Ui) {
         }
         let window = ctx.content_rect();
         let id = Id::unique("new-workspace");
-        let modal = BoundedModal::new(id, Frame::NONE, common::BACKDROP).show(&ctx, |ui| {
+        let modal = BoundedModal::new(id, Frame::NONE, BACKDROP).show(&ctx, |ui| {
             ui.allocate_exact_size(window.size(), Sense::hover());
             if preview::is_open(ui.ctx()) {
                 escape::keep(ui.ctx(), ui.layer_id());

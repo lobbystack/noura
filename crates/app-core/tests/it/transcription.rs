@@ -366,7 +366,7 @@ fn kit_on(
     let tasks = support::tasks::with_tasks(&mut app)?;
     let transcription = transcription_folder()?;
     plugins::install_and_enable(&mut app, transcription.path(), "transcription");
-    wait_until(&mut app, "the menu shows Start Transcription", |app| {
+    wait_until(&mut app, "the menu shows Record Meeting", |app| {
         app.tray_menu()
             .iter()
             .any(|items| items.plugin == "transcription")
@@ -462,7 +462,7 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     wait_until(&mut kit.app, "both channels record", |_| {
         kit.audio.open_count() == 2
     });
-    assert_eq!(menu(&kit.app), ["Stop Transcription"]);
+    assert_eq!(menu(&kit.app), ["Stop Recording"]);
     let tab = open(&mut kit.app, NOTE);
     let live = panel(&mut kit.app, tab, "stop");
     assert!(live.contains(&"[Stop]".to_owned()), "{live:?}");
@@ -611,7 +611,7 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     support::settle(&mut kit.app);
     assert_eq!(kit.body(&moved), before);
     assert_eq!(tasks(&kit.fixture).len(), 2);
-    assert!(menu(&kit.app).contains(&"Start Transcription".to_owned()));
+    assert!(menu(&kit.app).contains(&"Record Meeting".to_owned()));
 }
 
 #[test]
@@ -895,7 +895,7 @@ fn a_microphone_in_use_offers_a_recording_and_never_starts_one() {
     let Some(mut kit) = kit(&[], false, Some(Duration::from_millis(20))) else {
         return;
     };
-    assert_eq!(menu(&kit.app), ["Start Transcription"]);
+    assert_eq!(menu(&kit.app), ["Record Meeting"]);
     *kit.audio.in_use.lock() = Some(true);
     wait_until(
         &mut kit.app,
@@ -915,16 +915,16 @@ fn a_microphone_in_use_offers_a_recording_and_never_starts_one() {
     // Choosing it records.
     kit.app.choose_menu_item("transcription", "offer");
     kit.wait_for(NOTE, "start:");
-    wait_until(&mut kit.app, "the microphone records", |_| {
-        kit.audio.open_count() == 1
+    wait_until(&mut kit.app, "both channels record", |_| {
+        kit.audio.open_count() == 2
     });
-    assert_eq!(menu(&kit.app), ["Stop Transcription"]);
+    assert_eq!(menu(&kit.app), ["Stop Recording"]);
 
     // Once the other app lets go, the offer goes too.
     *kit.audio.in_use.lock() = Some(false);
     kit.app.choose_menu_item("transcription", "stop");
     wait_until(&mut kit.app, "the menu goes back", |app| {
-        menu(app) == ["Start Transcription"]
+        menu(app) == ["Record Meeting"]
     });
 }
 
@@ -957,13 +957,13 @@ fn the_notification_for_a_call_records_and_opens_the_transcription() {
             .and_then(|tab| app.note(tab.id()))
             .is_some_and(|note| note.relative_path() == NOTE)
     });
-    assert_eq!(kit.audio.open_count(), 1);
+    assert_eq!(kit.audio.open_count(), 2);
     assert!(kit.notifier.shown().is_empty());
 
     *kit.audio.in_use.lock() = Some(false);
     kit.app.choose_menu_item("transcription", "stop");
     wait_until(&mut kit.app, "the menu goes back", |app| {
-        menu(app) == ["Start Transcription"]
+        menu(app) == ["Record Meeting"]
     });
 }
 
@@ -1020,7 +1020,7 @@ fn the_panel_starts_a_transcription_you_made_and_the_menu_starts_a_new_one() {
     );
     assert_eq!(kit.body("Meetings/Standup/Standup.md"), "Agenda.\n");
 
-    // The menu bar's Start Transcription makes a new one.
+    // The menu bar's Record Meeting makes a new one.
     kit.app.choose_menu_item("transcription", "start");
     kit.wait_for(NOTE, "start:");
     assert!(kit.fixture.exists(TRANSCRIPT));

@@ -984,7 +984,7 @@ mod tests {
     fn an_unchecked_box_and_a_switch_that_s_off_stand_out_on_every_surface() {
         for palette in [Palette::light(), Palette::dark()] {
             let edge = relative_luminance(palette.box_edge);
-            let off = relative_luminance(crate::common::switch_off(&palette));
+            let off = relative_luminance(crate::kit::switch_off(&palette));
             let thumb = 1.05 / (off + 0.05);
             assert!(thumb >= 3.0, "the thumb on a switch that's off: {thumb}");
             // A row's fill mixes in up to this much of the text's color

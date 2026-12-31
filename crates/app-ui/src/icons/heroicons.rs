@@ -15,6 +15,17 @@ pub(super) const CIRCLE: Glyph = Glyph {
     solid: &[r#"<circle cx="12" cy="12" r="9"/>"#],
 };
 
+// Geometric circle with a downward arrow for app updates in the rail.
+pub(super) const CIRCLE_ARROW_DOWN: Glyph = Glyph {
+    outline: &[
+        r#"<circle cx="12" cy="12" r="9"/>"#,
+        r#"<path d="M12 8.25v7.5m-3.25-3.25L12 15.75l3.25-3.25"/>"#,
+    ],
+    solid: &[
+        r#"<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25Zm.75 6a.75.75 0 0 0-1.5 0v5.69l-1.97-1.97a.75.75 0 1 0-1.06 1.06l3.25 3.25a.75.75 0 0 0 1.06 0l3.25-3.25a.75.75 0 1 0-1.06-1.06l-1.97 1.97V8.25Z"/>"#,
+    ],
+};
+
 // Custom Specular Orb icon for AI / Orbs (outline with curved highlight and
 // glint dot; solid sphere with curved highlight carved out via evenodd).
 pub(super) const ORB: Glyph = Glyph {

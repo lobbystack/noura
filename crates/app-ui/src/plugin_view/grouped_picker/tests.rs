@@ -171,6 +171,8 @@ pub(in super::super) fn harness(
                     panel_name: String::new(),
                     in_row: false,
                     leading: None,
+                    settings_list: false,
+                    in_settings_row: false,
                 };
                 let page = crate::theme::Palette::of(ui.ctx()).background;
                 ui.painter().rect_filled(ui.clip_rect(), 0.0, page);

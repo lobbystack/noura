@@ -39,6 +39,7 @@ mod account;
 mod ai;
 mod attachments;
 mod browser_pane;
+mod calendar;
 mod commands;
 mod drops;
 mod file_actions;
@@ -1270,6 +1271,7 @@ impl App {
         let departing = self.poll_departure();
         let plugins = self.poll_plugins();
         let speech_notices = self.poll_speech_notices();
+        let caldav_notices = self.poll_caldav_notices();
         let ai = self.poll_ai();
         let viewed = self.poll_viewers();
         let tested = self.poll_mcp_test();
@@ -1287,9 +1289,30 @@ impl App {
             | departing
             | plugins
             | speech_notices
+            | caldav_notices
             | ai
             | viewed
             | tested
+    }
+
+    /// Surface CalDAV conflict notices emitted by the background sync worker.
+    fn poll_caldav_notices(&mut self) -> bool {
+        let notices = self.session.caldav().take_notices();
+        if notices.is_empty() {
+            return false;
+        }
+        for (title, message) in notices {
+            self.put_notice(Notice {
+                title,
+                message,
+                remove_recent: None,
+                create_note: None,
+                settings_page: None,
+                kind: NoticeKind::Waiting,
+                stays: true,
+            });
+        }
+        true
     }
 
     /// Surface any plugin/timer notifications that the OS notification center

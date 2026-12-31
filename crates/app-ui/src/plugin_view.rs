@@ -31,7 +31,6 @@ mod popover;
 mod rows;
 mod text_links;
 
-pub(crate) use form::checkbox;
 pub(crate) use grouped_picker::line;
 pub(crate) use panel::area as panel_area;
 pub(crate) use popover::{Drawn as DrawnPopover, close_left as close_left_popovers};
@@ -52,9 +51,13 @@ use app_core::{
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, margin};
+use crate::theme::{
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, margin,
+    margin_xy,
+};
 use crate::{
-    common::{self, Btn, NodeBounds, Size, Variant, muted},
+    common::NodeBounds,
+    kit::{self, Button, Size, Variant, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
@@ -169,6 +172,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
             .id_salt((&node.id, index))
             .auto_shrink(false)
             .show(&mut pane_ui, |ui| {
+                // kit-ok: split pane scroll content padding
                 Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let builder = UiBuilder::new().accessibility_role(Role::Group);
@@ -353,6 +357,10 @@ struct Kit<'a> {
     in_row: bool,
     /// The properties panel's first node.
     leading: Option<String>,
+    /// Whether the current panel's children lay out as flush Settings rows.
+    settings_list: bool,
+    /// Whether the current node is a top-level Settings row control.
+    in_settings_row: bool,
 }
 
 impl Kit<'_> {
@@ -623,16 +631,47 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
     );
 }
 
+/// Draw a slice of a plugin's Settings view, keeping the original `View`
+/// identity for redraw tracking and event routing. When `as_rows` is true,
+/// top-level inputs render as flush 52 px Settings rows with hairline dividers.
+pub(crate) fn show_settings_slice(
+    ui: &mut Ui,
+    app: &mut App,
+    pass: Pass,
+    section_id: &str,
+    nodes: &[ViewNode],
+    as_rows: bool,
+) {
+    let Some(Ok(view)) = pass.frame.settings(section_id) else {
+        return;
+    };
+    let place = Place::Settings(section_id);
+    let happened = draw_slice(ui, app, pass.window, place, view, nodes, as_rows);
+    finish_view(ui, app, pass.window, place, Ok(view), happened);
+}
+
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
 /// what you typed first, and show the address of a link clicked that needs
 /// your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: Result<&View, &String>) {
+    let happened = draw(ui, app, window, place, view);
+    finish_view(ui, app, window, place, view, happened);
+}
+
+fn finish_view(
+    ui: &mut Ui,
+    app: &mut App,
+    window: Id,
+    place: Place,
+    view: Result<&View, &String>,
+    happened: Happened,
+) {
     let Happened {
         events,
         overs,
         moves,
         link,
-    } = draw(ui, app, window, place, view);
+    } = happened;
     let shown = place.plugin_place();
     // A click leaves the field you typed in before it does anything else, so
     // text goes now and the rest in `end_pass`: the click may show another
@@ -784,26 +823,25 @@ impl Redraws {
 /// words can say anything. Returns whether to open it, once you chose.
 fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
     let mut chosen = None;
-    let modal = common::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
+    let modal = kit::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
         let title = lang.pick("Open this link?", "Ouvrir ce lien ?", "¿Abrir este enlace?");
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(420.0);
-            common::dialog_title(ui, title);
+            kit::dialog_title(ui, title);
             ui.add_space(SPACE_8);
             egui::ScrollArea::vertical()
                 .max_height(160.0)
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(RichText::new(url).monospace()).wrap());
                 });
-            let pressed = common::dialog_footer(
+            let pressed = kit::dialog_footer(
                 ui,
                 vec![
-                    common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                    common::Btn::new(lang.pick("Open", "Ouvrir", "Abrir"))
-                        .variant(common::Variant::Default),
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick("Open", "Ouvrir", "Abrir")).variant(Variant::Default),
                 ],
             );
             if pressed[0].clicked() {
@@ -814,7 +852,7 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
         });
     });
     crate::escape::keep(ui.ctx(), modal.response.layer_id);
-    if chosen.is_none() && common::clicked_outside(&modal) {
+    if chosen.is_none() && kit::clicked_outside(&modal) {
         chosen = Some(false);
     }
     chosen
@@ -850,6 +888,28 @@ fn draw(
         }
         Ok(view) => view,
     };
+    let as_rows = matches!(place, Place::Settings(_));
+    draw_slice(
+        ui,
+        app,
+        window,
+        place,
+        view,
+        &[view.root().clone()],
+        as_rows,
+    )
+}
+
+fn draw_slice(
+    ui: &mut Ui,
+    app: &mut App,
+    window: Id,
+    place: Place,
+    view: &View,
+    nodes: &[ViewNode],
+    as_rows: bool,
+) -> Happened {
+    let is_root = nodes.len() == 1 && nodes[0].id == view.root().id;
     let mut kit = Kit {
         window,
         place,
@@ -863,7 +923,7 @@ fn draw(
         moves: Vec::new(),
         link_to_confirm: None,
         entered: false,
-        depth: 0,
+        depth: usize::from(!is_root),
         inline: false,
         page_heading: false,
         page_period: false,
@@ -882,9 +942,13 @@ fn draw(
         },
         in_row: false,
         leading: view.root().children.first().map(|node| node.id.clone()),
+        settings_list: as_rows && !is_root,
+        in_settings_row: false,
     };
     let mut popovers = Vec::new();
-    popover::find(view.root(), &mut popovers);
+    for entry in nodes {
+        popover::find(entry, &mut popovers);
+    }
     kit.anchors = popovers
         .iter()
         .filter_map(|popover| match &popover.kind {
@@ -893,7 +957,16 @@ fn draw(
         })
         .collect();
     ui.push_id(("plugin-view", window, place), |ui| {
-        node(ui, view.root(), &mut kit);
+        if is_root {
+            node(ui, &nodes[0], &mut kit);
+        } else {
+            ui.push_id(&view.root().id, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width());
+                    children(ui, nodes, &mut kit);
+                });
+            });
+        }
         // Popovers float over the rest, so they draw after it.
         for popover in popovers {
             popover::popover(ui, popover, &mut kit);
@@ -939,7 +1012,7 @@ fn problem(ui: &mut Ui, app: &mut App, place: Place, reason: &str) {
                 if let Some(plugin) = plugin.filter(|plugin| app.can_fix_plugin(plugin)) {
                     ui.add_space(SPACE_8);
                     let label = lang.pick("Fix it", "Corriger", "Corregir");
-                    if common::Btn::new(label).show(ui).clicked() {
+                    if Button::new(label).show(ui).clicked() {
                         app.fix_plugin(plugin, error);
                     }
                 }
@@ -1022,12 +1095,64 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
     let sidebar = kit.in_sidebar();
     let panel = matches!(kit.place, Place::Panel(_));
+    let ends = kit.ends;
+    if kit.settings_list {
+        ui.spacing_mut().item_spacing.y = SPACE_0;
+        let mut drew_visible = false;
+        for (index, child) in nodes.iter().enumerate() {
+            kit.ends = ends
+                && nodes[index + 1..]
+                    .iter()
+                    .all(|node| matches!(node.kind, ViewKind::Popover { .. }));
+            if kit
+                .view
+                .is_some_and(|view| view.is_attached_panel(&child.id))
+            {
+                continue;
+            }
+            if matches!(child.kind, ViewKind::Popover { .. }) {
+                self::node(ui, child, kit);
+                continue;
+            }
+            if drew_visible {
+                kit::separator::hline(ui);
+            }
+            drew_visible = true;
+            let is_row = matches!(
+                &child.kind,
+                ViewKind::Input {
+                    value: InputValue::Checkbox(_) | InputValue::Choice(_),
+                    ..
+                } | ViewKind::Text(_)
+            );
+            let prev_list = kit.settings_list;
+            let prev_row = kit.in_settings_row;
+            kit.settings_list = false;
+            kit.in_settings_row = is_row;
+            if is_row {
+                kit::ListRow::show(ui, |ui| {
+                    self::node(ui, child, kit);
+                });
+            } else {
+                // kit-ok: settings list custom row padding
+                Frame::new()
+                    .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = SPACE_12;
+                        self::node(ui, child, kit);
+                    });
+            }
+            kit.settings_list = prev_list;
+            kit.in_settings_row = prev_row;
+        }
+        return;
+    }
     if settings {
-        ui.spacing_mut().item_spacing.y = SPACE_16;
+        ui.spacing_mut().item_spacing.y = SPACE_12;
     } else if sidebar {
         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
-    let ends = kit.ends;
     let mut index = 0;
     while index < nodes.len() {
         // A popover floats, so it takes no room under what it follows.
@@ -1211,7 +1336,7 @@ fn back(ui: &mut Ui, node: &ViewNode, to: &str, kit: &mut Kit) {
         .id_salt("back")
         .max_rect(egui::Rect::from_min_max(row.min - inset, row.max));
     let mut line = ui.new_child(builder);
-    let button = Btn::new(to)
+    let button = Button::new(to)
         .icon(crate::icons::BACK)
         .variant(Variant::Ghost)
         .size(Size::Sm)
@@ -1285,7 +1410,12 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             avatar::page_with_side_panel(ui, rest, side, (label, width), kit);
                         }
                         None => {
+                            let prev_list = kit.settings_list;
+                            if matches!(kit.place, Place::Settings(_)) {
+                                kit.settings_list = true;
+                            }
                             ui.vertical(|ui| page_children(ui, &node.children, kit));
+                            kit.settings_list = prev_list;
                         }
                     }
                 });

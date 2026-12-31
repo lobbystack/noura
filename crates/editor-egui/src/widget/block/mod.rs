@@ -16,6 +16,70 @@ pub(crate) mod leaf;
 pub(crate) mod spacing;
 
 impl<'ast> MdRender {
+    /// Base writing direction for `node`: explicit document override (`dir:`
+    /// frontmatter or host override) wins, otherwise UAX #9 first-strong
+    /// detection on the block's first content line with strong characters,
+    /// falling back to LTR. Code and HTML blocks stay LTR unless overridden
+    /// explicitly by code content shaping.
+    pub fn block_direction(&self, node: &'ast AstNode<'ast>) -> editor_core::bidi::Direction {
+        use editor_core::bidi::{Direction, detect_paragraph_direction};
+
+        let value = &node.data.borrow().value;
+        if matches!(
+            value,
+            NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_) | NodeValue::ThematicBreak
+        ) {
+            return Direction::Ltr;
+        }
+        if let Some(dir) = self.effective_doc_direction() {
+            return dir;
+        }
+        // Inspect the node's own source lines (stripping leading `# `, `- `,
+        // `- [ ] `, `1. `, `> ` markers) so containers (quotes, list items,
+        // task items) mirror consistently with their opening line.
+        if let NodeValue::Table(_) = value {
+            let mut saw_any = false;
+            if let Some(header_row) = node.children().next() {
+                for cell in header_row.children() {
+                    if let Some(dir) =
+                        detect_paragraph_direction(&self.buffer[self.node_range(cell)])
+                    {
+                        if dir.is_rtl() {
+                            return Direction::Rtl;
+                        }
+                        saw_any = true;
+                    }
+                }
+            }
+            if saw_any {
+                return Direction::Ltr;
+            }
+            return Direction::Ltr;
+        }
+        if let NodeValue::TableCell = value {
+            let range = self.node_range(node);
+            if let Some(dir) = detect_paragraph_direction(&self.buffer[range]) {
+                return dir;
+            }
+            // Neutral-only cells (numbers, symbols) inherit their table's direction.
+            return node
+                .parent()
+                .and_then(|row| row.parent())
+                .map_or(Direction::Ltr, |table| self.block_direction(table));
+        }
+        let lines = self.node_lines(node);
+        for line_idx in lines.0..lines.1 {
+            let Some(&line) = self.bounds.source_lines.get(line_idx) else {
+                break;
+            };
+            let node_line = self.node_line(node, line);
+            if let Some(dir) = detect_paragraph_direction(&self.buffer[node_line]) {
+                return dir;
+            }
+        }
+        Direction::Ltr
+    }
+
     pub fn width(&self, node: &'ast AstNode<'ast>) -> f32 {
         let parent = || node.parent().unwrap();
         let parent_width = || self.width(parent());
@@ -571,7 +635,9 @@ impl<'ast> MdRender {
     /// block's size: an image finishing loading, or an embedded note
     /// changing or appearing.
     pub fn content_seq(&self) -> u64 {
-        self.embeds.seq() ^ self.link_resolver.seq().rotate_left(32)
+        self.embeds.seq()
+            ^ self.link_resolver.seq().rotate_left(32)
+            ^ self.math.seq().wrapping_mul(0x9E37_79B9_7F4A_7C15)
     }
 
     /// An estimate counts characters rather than laying text out, so the

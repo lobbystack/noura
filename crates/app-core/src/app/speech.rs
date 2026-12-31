@@ -583,6 +583,20 @@ impl App {
             .send(PluginInput::Kernel { plugin, event });
     }
 
+    /// Cancel an in-progress shortcut press for `plugin`'s shortcut `id`
+    /// when another key or modifier turned a bare-modifier hold into a
+    /// chord. Uses the existing `menu-bar-items` channel so plugin WIT
+    /// `0.1.3` stays unchanged.
+    pub fn cancel_shortcut(&mut self, plugin: &str, _id: &str) {
+        if plugin != crate::DICTATION_PLUGIN {
+            return;
+        }
+        let event = KernelEvent::MenuItemChosen("cancel-shortcut".to_owned());
+        self.session
+            .plugins()
+            .send(PluginInput::Kernel { plugin, event });
+    }
+
     /// Hand the running plugins what the kernel queued for them, such as a
     /// recording that finished. [`App::poll`] does this too, but only a
     /// window that draws polls, and a window under the app you dictate
@@ -621,13 +635,17 @@ fn invalid_keys(platform: Platform) -> AppError {
     AppError::new("invalid_keys", hint)
 }
 
-/// Whether `keys`, as manifests write them, hold a modifier other than
-/// Shift or end in a function key, so typing never presses them.
+/// Whether `keys`, as manifests write them, are a bare modifier, hold a
+/// modifier other than Shift, or end in a function key, so normal typing
+/// never presses them.
 fn holds_a_modifier(keys: &str) -> bool {
     let parts: Vec<&str> = keys.split('+').collect();
     let Some((key, modifiers)) = parts.split_last() else {
         return false;
     };
+    if modifiers.is_empty() && plugin_host::is_bare_modifier(key) {
+        return true;
+    }
     let function = key
         .strip_prefix('F')
         .is_some_and(|number| number.parse::<u8>().is_ok());

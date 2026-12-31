@@ -5,15 +5,13 @@
 
 use app_core::{App, SearchHit, SearchState};
 use egui::{
-    Align2, Color32, Frame, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
-    WidgetInfo, accesskit::Role, vec2,
+    Align2, Color32, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, accesskit::Role, vec2,
 };
 
-use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight, control_sm_radius, font, margin_xy, pill,
-};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_6, SPACE_8, Weight, font, pill};
 use crate::{
-    common::{self, NodeBounds, mix},
+    common::{self, mix},
+    kit::{Alert, Input},
     palette::Row,
     theme::{Palette as Theme, SUPPORTING_SIZE},
 };
@@ -64,21 +62,17 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     let mut tag_changed = false;
     ui.horizontal(|ui| {
         let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-        folder_changed = ui
-            .add(
-                TextEdit::singleline(&mut folder)
-                    .hint_text(lang.pick("Any folder", "Tous les dossiers", "Cualquier carpeta"))
-                    .desired_width(width),
-            )
+        folder_changed = Input::new(&mut folder)
+            .hint(lang.pick("Any folder", "Tous les dossiers", "Cualquier carpeta"))
+            .width(width)
             .accessible_name(lang.pick("Folder", "Dossier", "Carpeta"))
+            .show(ui)
             .changed();
-        tag_changed = ui
-            .add(
-                TextEdit::singleline(&mut tag)
-                    .hint_text(lang.pick("Any tag", "Toutes les étiquettes", "Cualquier etiqueta"))
-                    .desired_width(width),
-            )
+        tag_changed = Input::new(&mut tag)
+            .hint(lang.pick("Any tag", "Toutes les étiquettes", "Cualquier etiqueta"))
+            .width(width)
             .accessible_name(lang.pick("Tag", "Étiquette", "Etiqueta"))
+            .show(ui)
             .changed();
     });
     if chosen_type != before {
@@ -150,29 +144,12 @@ fn type_label(object_type: &str) -> String {
 }
 
 /// Why the index couldn't answer, as an alert under the rows.
-pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
+pub(crate) fn failure(ui: &mut Ui, app: &App, _theme: &Theme) {
     let Some(SearchState::Failed(error)) = app.palette().map(|palette| &palette.state) else {
         return;
     };
     let message = crate::common::message(ui.ctx(), &error.message);
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(message.as_ref());
-    ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(theme.destructive.gamma_multiply(0.08))
-            .stroke(Stroke::new(HAIRLINE, theme.destructive.gamma_multiply(0.3)))
-            .corner_radius(control_sm_radius())
-            .inner_margin(margin_xy(SPACE_12, SPACE_8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new(message.as_ref())
-                        .size(SUPPORTING_SIZE)
-                        .color(theme.destructive),
-                );
-            });
-    });
+    Alert::destructive(message.as_ref()).show(ui);
 }
 
 /// A file found by its text: the title and type, then the folder and

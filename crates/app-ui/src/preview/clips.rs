@@ -765,13 +765,10 @@ mod dictation {
     /// The shortcut's keys, pressed by `down`.
     fn keys(stage: &Stage<'_>, lang: Lang, down: f32) {
         let palette = &stage.palette;
-        let keys = if cfg!(target_os = "macos") {
-            [
-                lang.pick("Option", "Option", "Opción"),
-                lang.pick("Space", "Espace", "Espacio"),
-            ]
+        let keys: &[&str] = if cfg!(target_os = "macos") {
+            &[lang.pick("Option", "Option", "Opción")]
         } else {
-            ["Ctrl", lang.pick("Space", "Espace", "Espacio")]
+            &["Ctrl", lang.pick("Space", "Espace", "Espacio")]
         };
         let mut x = 20.0;
         for key in keys {

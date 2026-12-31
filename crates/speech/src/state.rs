@@ -17,14 +17,28 @@ use crate::{Result, SpeechError};
 const VERSION: u32 = 1;
 
 /// One plugin's speech choices on this device.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PluginSpeech {
     pub model: Option<String>,
     pub microphone: Option<String>,
+    /// Whether a recording also captures the sound other apps play. On
+    /// until you turn it off: a call's other voices come only from there.
     pub system_audio: bool,
     pub language: Option<String>,
     pub last_dictation: Option<String>,
+}
+
+impl Default for PluginSpeech {
+    fn default() -> Self {
+        Self {
+            model: None,
+            microphone: None,
+            system_audio: true,
+            language: None,
+            last_dictation: None,
+        }
+    }
 }
 
 /// A recording's audio a plugin kept, and when Noura deletes it.
@@ -126,6 +140,15 @@ impl StateFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_records_system_audio_until_you_turn_it_off() {
+        assert!(PluginSpeech::default().system_audio);
+        let read: PluginSpeech = serde_json::from_str("{}").unwrap();
+        assert!(read.system_audio);
+        let off: PluginSpeech = serde_json::from_str(r#"{"systemAudio":false}"#).unwrap();
+        assert!(!off.system_audio);
+    }
 
     #[test]
     fn choices_round_trip_and_an_unreadable_file_moves_aside() {

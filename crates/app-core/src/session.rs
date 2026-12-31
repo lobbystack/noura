@@ -102,6 +102,7 @@ struct Services {
     plugins: PluginService,
     speech: Arc<SpeechKernel>,
     ai: Arc<Ai>,
+    caldav: Arc<crate::caldav::CalDavService>,
     profile_keys: Arc<local_core::ProfileKeys>,
     language: Arc<std::sync::RwLock<LanguageChoice>>,
 }
@@ -150,6 +151,8 @@ pub(crate) struct Session {
     /// Speech, shortcuts, paste and the menu bar, which the plugins that
     /// hold them reach and Settings shows.
     pub(crate) speech: Arc<SpeechKernel>,
+    /// Two-way CalDAV sync background service.
+    caldav: Arc<crate::caldav::CalDavService>,
     /// The sync account every window's account screens show.
     account: Mutex<Arc<dyn crate::account::AccountBackend>>,
     /// The open workspace's sync, which Settings shows.
@@ -420,12 +423,25 @@ impl Session {
             plugins.set_speech(speech.clone());
             let plugin_service = PluginService::new(plugins);
             ai.set_plugins(plugin_service.downgrade());
+            let caldav = Arc::new(crate::caldav::CalDavService::new(
+                app_data,
+                profile_keys.clone(),
+                system.clone(),
+                language.clone(),
+            ));
+            let woken = session.clone();
+            caldav.set_wake(Arc::new(move || {
+                if let Some(session) = woken.upgrade() {
+                    session.wake_all();
+                }
+            }));
             let services = Services {
                 writes,
                 updates,
                 plugins: plugin_service,
                 speech,
                 ai,
+                caldav,
                 profile_keys,
                 language,
             };
@@ -453,6 +469,7 @@ impl Session {
             plugins,
             speech,
             ai,
+            caldav,
             profile_keys,
             language,
         } = services;
@@ -495,6 +512,7 @@ impl Session {
             }),
             plugins,
             speech,
+            caldav,
             account: Mutex::new(Arc::new(crate::account::NoAccount::default())),
             folder_sync: Mutex::new(Arc::new(crate::folder_sync::NoFolderSync::default())),
             shares: Mutex::new(Arc::new(crate::shares::NoShares::default())),
@@ -638,6 +656,11 @@ impl Session {
         &self.plugins
     }
 
+    /// The session's CalDAV background sync service.
+    pub(crate) fn caldav(&self) -> &crate::caldav::CalDavService {
+        &self.caldav
+    }
+
     /// Wake every open window to apply a change, such as a plugin's new
     /// build.
     pub(crate) fn wake_all(&self) {
@@ -697,6 +720,7 @@ impl Session {
             watch.finish();
         }
         self.gallery_previews.finish();
+        self.caldav.finish_background();
         self.ai.finish_background();
     }
 
@@ -802,7 +826,8 @@ impl Session {
         if let Some(previous) = previous {
             previous.finish();
         }
-        self.folder_sync().attach(Some(engine));
+        self.folder_sync().attach(Some(engine.clone()));
+        self.caldav.attach(Some(engine));
         for listeners in closing {
             listeners.emit(Change::Screen);
         }

@@ -6,20 +6,17 @@
 //! its page here, never in a Settings section of their own.
 
 use app_core::{App, SkillRow};
-use egui::{
-    Align, Id, Layout, RichText, Sense, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
-};
+use egui::{Align, Id, Layout, RichText, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role};
 
 use crate::theme::{
-    BODY_SIZE, SPACE_2, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE, control_sm_radius, margin,
+    BODY_SIZE, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_12, SUPPORTING_SIZE, control_sm_radius,
 };
 use crate::{
-    ai::alert,
-    common::{
-        Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
-        field_label, section_card, switch,
+    common::{self, NodeBounds},
+    kit::{
+        self, Button, Dialog, DialogFooter, DialogSize, EmptyState, Input, ListCard, ListRow, Size,
+        Variant, alert, description, dialog_title, row_label, status_badge, switch,
     },
-    plugins::status_badge,
     theme::Palette,
 };
 
@@ -129,68 +126,72 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
-    crate::settings::card_group(
+    ListCard::group(
         ui,
         lang.pick("Skills", "Compétences", "Habilidades"),
         |ui| {
             if let Some(problem) = &view.problem {
-                alert(ui, problem);
+                ListRow::padded(ui, |ui| {
+                    alert(ui, problem);
+                });
+                kit::separator::hline(ui);
             }
             if skills.is_empty() {
-                field_label(
-                    ui,
-                    lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
-                );
-                description(
-                    ui,
-                    lang.pick(
+                EmptyState::new(lang.pick("No skills", "Aucune compétence", "Sin habilidades"))
+                    .description(lang.pick(
                         "Add skills to .agents/skills.",
                         "Ajoutez des compétences dans .agents/skills.",
                         "Agrega habilidades en .agents/skills.",
-                    ),
-                );
+                    ))
+                    .compact(ui);
                 return;
             }
             for (index, skill) in skills.iter().enumerate() {
                 if index > 0 {
-                    ui.separator();
+                    kit::separator::hline(ui);
                 }
-                row(ui, skill, lang, &mut flipped, &mut opened);
+                ListRow::show(ui, |ui| {
+                    row(ui, skill, lang, &mut flipped, &mut opened);
+                });
             }
         },
     );
     let mut stop = false;
     let mut suggestions = snapshot.suggestions;
     let mut suggestions_changed = false;
-    section_card(ui.ctx())
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_12;
-            if let Some(problem) = &view.stop_problem {
+    ListCard::show(ui, |ui| {
+        if let Some(problem) = &view.stop_problem {
+            ListRow::padded(ui, |ui| {
                 alert(ui, problem);
-            }
-            ui.horizontal(|ui| {
-                let suggestions_label = lang.pick("Suggestions", "Suggestions", "Sugerencias");
-                field_label(ui, suggestions_label);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if switch(ui, &mut suggestions, suggestions_label, true).changed() {
-                        suggestions_changed = true;
-                        if let Err(error) = app.set_ai_suggestions(suggestions) {
-                            view.stop_problem = Some(error.message);
-                        }
-                    }
-                });
             });
-            stop = Btn::new(lang.pick(
+            kit::separator::hline(ui);
+        }
+        ListRow::labeled(
+            ui,
+            lang.pick("Suggestions", "Suggestions", "Sugerencias"),
+            |ui| {
+                let suggestions_label = lang.pick("Suggestions", "Suggestions", "Sugerencias");
+                if switch(ui, &mut suggestions, suggestions_label, true).changed() {
+                    suggestions_changed = true;
+                    if let Err(error) = app.set_ai_suggestions(suggestions) {
+                        view.stop_problem = Some(error.message);
+                    }
+                }
+            },
+        );
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
+            stop = Button::new(lang.pick(
                 "Stop all Orbs",
                 "Arrêter tous les Orbs",
                 "Detener todos los Orbs",
             ))
             .variant(Variant::Destructive)
+            .size(Size::Sm)
             .show(ui)
             .clicked();
         });
+    });
     invalidated |= suggestions_changed;
     if let Some((name, on)) = flipped {
         view.problem = app.set_skill_on(&name, on).err().map(|error| error.message);
@@ -243,22 +244,18 @@ fn keep_running(
     let see_plans_label = lang.pick("See plans", "Voir les forfaits", "Ver planes");
     let runners_label = lang.pick("Runners", "Exécuteurs", "Ejecutores");
     let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
-    crate::settings::card_group(ui, keep_group, |ui| {
+    ListCard::group(ui, keep_group, |ui| {
         let palette = Palette::of(ui.ctx());
-        crate::common::centered_row(ui, 28.0, |ui| {
+        ListRow::show(ui, |ui| {
             let trailing_width = if paid {
-                32.0
+                kit::SWITCH.x
             } else {
-                Btn::new(see_plans_label).size(Size::Sm).measure(ui)
+                Button::new(see_plans_label).size(Size::Sm).measure(ui)
             };
             let width = (ui.available_width() - trailing_width - SPACE_12).max(0.0);
-            crate::common::row_text(ui, width, |ui| {
+            common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
-                ui.label(
-                    RichText::new(keep_label)
-                        .size(BODY_SIZE)
-                        .color(palette.foreground),
-                );
+                row_label(ui, keep_label);
                 ui.label(
                     RichText::new(keep_line)
                         .size(SUPPORTING_SIZE)
@@ -274,21 +271,23 @@ fn keep_running(
                             .err()
                             .map(|error| error.message);
                     }
-                } else if Btn::new(see_plans_label).size(Size::Sm).show(ui).clicked() {
+                } else if Button::new(see_plans_label)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked()
+                {
                     see_plans = true;
                 }
             });
         });
         if let Some(problem) = &problem {
-            alert(ui, problem);
+            ListRow::padded(ui, |ui| {
+                alert(ui, problem);
+            });
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(runners_label)
-                    .size(BODY_SIZE)
-                    .color(palette.foreground),
-            );
+        kit::separator::hline(ui);
+        ListRow::show(ui, |ui| {
+            row_label(ui, runners_label);
             if !runners.is_empty() {
                 ui.label(
                     RichText::new(runners.join(", "))
@@ -297,7 +296,11 @@ fn keep_running(
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::new(add_runner_label).size(Size::Sm).show(ui).clicked() {
+                if Button::new(add_runner_label)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked()
+                {
                     add_runner = true;
                 }
             });
@@ -327,21 +330,19 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     );
     let mut close = false;
     let mut approved = false;
-    let modal = dialog(ui.ctx(), Id::unique("add-runner")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Dialog)
-            .accessibility_label(title);
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(420.0);
+    let modal = Dialog::new(Id::unique("add-runner"))
+        .label(title)
+        .size(DialogSize::Custom(420.0))
+        .keep_escape()
+        .show(ui.ctx(), |ui| {
             dialog_title(ui, title);
             ui.add_space(SPACE_12);
-            field_label(ui, link_label);
-            ui.add(
-                TextEdit::singleline(&mut flow_state.link)
-                    .hint_text("https://")
-                    .desired_width(f32::INFINITY),
-            )
-            .accessible_name(link_label);
+            row_label(ui, link_label);
+            Input::new(&mut flow_state.link)
+                .hint("https://")
+                .fill_width()
+                .accessible_name(link_label)
+                .show(ui);
             if !flow_state.link.trim().is_empty() {
                 ui.add_space(SPACE_12);
                 ui.label(lang.pick(
@@ -352,11 +353,11 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                 description(ui, &pairing_code(&flow_state.link));
             }
             let ready = !flow_state.link.trim().is_empty();
-            let pressed = dialog_footer(
+            let pressed = DialogFooter::show(
                 ui,
                 vec![
-                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                    Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick("Approve", "Approuver", "Aprobar"))
                         .variant(Variant::Default)
                         .enabled(ready),
                 ],
@@ -369,9 +370,6 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                 close = true;
             }
         });
-    });
-    // Escape closes this dialog rather than Settings underneath.
-    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     // No app-core runner pairing API exists yet; Approve closes the preview flow.
     let _ = app;
     if close || modal.should_close() {
@@ -407,10 +405,11 @@ fn row(
         .accessibility_role(Role::Group)
         .accessibility_label(&skill.name);
     ui.bounded_scope(builder, |ui| {
-        crate::common::centered_row(ui, 28.0, |ui| {
+        common::centered_row(ui, ROW_HEIGHT, |ui| {
             let width = (ui.available_width() - 120.0).max(0.0);
             crate::common::row_text(ui, width, |ui| {
                 ui.spacing_mut().item_spacing.y = SPACE_4;
+                // kit-ok: skill name link paired inline with status badge
                 ui.horizontal(|ui| {
                     let bg = ui.painter().add(egui::Shape::Noop);
                     let name = ui.add(

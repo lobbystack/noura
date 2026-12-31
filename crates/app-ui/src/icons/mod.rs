@@ -131,6 +131,7 @@ icons! {
     CHECK => CHECK;
     WARNING => EXCLAMATION_TRIANGLE;
     CIRCLE => CIRCLE, true;
+    CIRCLE_ARROW_DOWN => CIRCLE_ARROW_DOWN;
     FILE => DOCUMENT;
     SEND => PAPER_AIRPLANE;
     MORE => ELLIPSIS_HORIZONTAL;
@@ -295,6 +296,7 @@ mod tests {
             CHECK,
             WARNING,
             CIRCLE,
+            CIRCLE_ARROW_DOWN,
             FILE,
             SEND,
             MORE,

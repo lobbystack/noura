@@ -7,12 +7,16 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+default = ["ui"]
+ui = ["dep:plugin-sdk"]
+
 [dependencies]
 # The dates the rrule crate takes and gives.
 chrono = { version = "0.4", default-features = false }
 # Days, instants and time zones, as the plugins use them.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
-plugin-sdk = { version = "0.8.3", path = "../../plugin-sdk" }
+plugin-sdk = { version = "0.8.3", path = "../../plugin-sdk", optional = true }
 # RFC 5545 recurrence rules. MIT OR Apache-2.0. It sees plain dates only;
 # jiff handles the time zones. Its text parser stays unused, so the regex
 # crate it needs isn't linked into the plugins.

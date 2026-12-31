@@ -36,6 +36,14 @@ const ORBS: &str = "tray:orbs:";
 pub enum Heard {
     /// A hotkey's keys went down, or up, at that moment.
     Hotkey(u32, bool, Instant),
+    /// A bare modifier shortcut changed state on macOS.
+    #[cfg(target_os = "macos")]
+    Modifier {
+        plugin: String,
+        shortcut: String,
+        event: crate::macos_modifier::ModifierEvent,
+        at: Instant,
+    },
     /// The GlobalShortcuts portal heard something.
     #[cfg(target_os = "linux")]
     Portal(crate::linux_portal::Heard),
@@ -51,6 +59,8 @@ pub struct Asked {
 
 pub struct SpeechShell {
     hotkeys: Option<GlobalHotKeyManager>,
+    #[cfg(target_os = "macos")]
+    modifiers: crate::macos_modifier::MacosModifierMonitor,
     /// The registered keys, by the hotkey's ID: whose shortcut and the
     /// hotkey itself.
     registered: BTreeMap<u32, (String, String, HotKey)>,
@@ -120,17 +130,40 @@ impl SpeechShell {
             }
         };
         let tell = sender.clone();
+        let wake_hotkey = wake.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
             let pressed = event.state() == HotKeyState::Pressed;
             if tell
                 .send(Heard::Hotkey(event.id(), pressed, Instant::now()))
                 .is_ok()
             {
-                wake();
+                wake_hotkey();
             }
         }));
+        #[cfg(target_os = "macos")]
+        let modifiers = {
+            let tell = sender.clone();
+            let wake_mod = wake.clone();
+            crate::macos_modifier::MacosModifierMonitor::new(std::sync::Arc::new(
+                move |plugin, shortcut, event, at| {
+                    if tell
+                        .send(Heard::Modifier {
+                            plugin,
+                            shortcut,
+                            event,
+                            at,
+                        })
+                        .is_ok()
+                    {
+                        wake_mod();
+                    }
+                },
+            ))
+        };
         Self {
             hotkeys,
+            #[cfg(target_os = "macos")]
+            modifiers,
             registered: BTreeMap::new(),
             shortcuts: Vec::new(),
             paused: false,
@@ -188,6 +221,23 @@ impl SpeechShell {
                         app.press_shortcut(plugin, shortcut, pressed, at);
                     }
                 }
+                #[cfg(target_os = "macos")]
+                Heard::Modifier {
+                    plugin,
+                    shortcut,
+                    event,
+                    at,
+                } => match event {
+                    crate::macos_modifier::ModifierEvent::Press => {
+                        app.press_shortcut(&plugin, &shortcut, true, at);
+                    }
+                    crate::macos_modifier::ModifierEvent::Release => {
+                        app.press_shortcut(&plugin, &shortcut, false, at);
+                    }
+                    crate::macos_modifier::ModifierEvent::Cancel => {
+                        app.cancel_shortcut(&plugin, &shortcut);
+                    }
+                },
                 #[cfg(target_os = "linux")]
                 Heard::Portal(crate::linux_portal::Heard::Shortcut { id, pressed, at }) => {
                     if let Some((plugin, shortcut)) = id.split_once('/') {
@@ -250,6 +300,10 @@ impl SpeechShell {
                     let _ = manager.unregister(hotkey);
                 }
             }
+            #[cfg(target_os = "macos")]
+            {
+                self.modifiers.set_bindings(Vec::new());
+            }
             // Registers again once the pause ends.
             self.shortcuts.clear();
         }
@@ -273,14 +327,23 @@ impl SpeechShell {
             self.shortcuts = wanted;
             return;
         }
-        let Some(manager) = &self.hotkeys else {
-            self.shortcuts = wanted;
-            return;
-        };
-        for (_, (_, _, hotkey)) in std::mem::take(&mut self.registered) {
-            let _ = manager.unregister(hotkey);
+        if let Some(manager) = &self.hotkeys {
+            for (_, (_, _, hotkey)) in std::mem::take(&mut self.registered) {
+                let _ = manager.unregister(hotkey);
+            }
         }
+        #[cfg(target_os = "macos")]
+        let mut modifier_bindings = Vec::new();
         for shortcut in &wanted {
+            #[cfg(target_os = "macos")]
+            if let Some(modifier) = crate::macos_modifier::ModifierKey::from_keys(&shortcut.keys) {
+                modifier_bindings.push((modifier, (shortcut.plugin.clone(), shortcut.id.clone())));
+                continue;
+            }
+            let Some(manager) = &self.hotkeys else {
+                app.shortcut_registered(&shortcut.plugin, &shortcut.id, false);
+                continue;
+            };
             let parsed = shortcut.keys.parse::<HotKey>();
             let registered = match parsed {
                 Ok(hotkey) => match manager.register(hotkey) {
@@ -302,6 +365,13 @@ impl SpeechShell {
                 }
             };
             app.shortcut_registered(&shortcut.plugin, &shortcut.id, registered);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let active = self.modifiers.set_bindings(modifier_bindings.clone());
+            for (_, (plugin, id)) in modifier_bindings {
+                app.shortcut_registered(&plugin, &id, active);
+            }
         }
         self.shortcuts = wanted;
     }
@@ -413,6 +483,9 @@ fn build_menu(
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     for items in menus {
+        if items.entries.is_empty() {
+            continue;
+        }
         let mut submenus: BTreeMap<String, Submenu> = BTreeMap::new();
         for entry in &items.entries {
             let id = entry_id(&items.plugin, &entry.id);

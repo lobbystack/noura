@@ -19,8 +19,9 @@ use egui::{
 };
 
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, mix},
+    common::{NodeBounds, mix},
     icons,
+    kit::{Button, Size, Variant, divider, empty_state_with},
     plugin_view::{self, Pass},
     theme::{
         BODY_SIZE, HAIRLINE, ICON_XS, LARGE_TITLE_SIZE, Palette, SIDEBAR_SIZE, SPACE_0, SPACE_4,
@@ -224,7 +225,7 @@ fn page(
         has_previous = true;
     }
     if inbox.recent_groups.is_empty() {
-        crate::common::empty_state_with(
+        empty_state_with(
             ui,
             Some(icons::FILES),
             lang.pick(
@@ -285,7 +286,7 @@ fn page_header(ui: &mut Ui, lang: app_core::i18n::Lang) -> bool {
                     .max_rect(row)
                     .layout(Layout::right_to_left(Align::Center)),
             );
-            create = Btn::new(lang.pick("New note", "Nouvelle note", "Nueva nota"))
+            create = Button::new(lang.pick("New note", "Nouvelle note", "Nueva nota"))
                 .variant(Variant::Default)
                 .size(Size::Sm)
                 .icon(icons::PLUS)
@@ -363,7 +364,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox, lang: app_core::i18n::Lang) -> Op
         rows(ui, |ui| {
             for (index, item) in inbox.needs_attention.iter().enumerate() {
                 if index > 0 {
-                    ui.separator();
+                    divider(ui);
                 }
                 let message = lang.message(&item.message);
                 let row = UiBuilder::new()

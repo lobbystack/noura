@@ -176,6 +176,9 @@ struct State {
     /// Results from the background thread, while one runs.
     events: Option<Receiver<Event>>,
     offer_hidden: bool,
+    /// Whether the most recent check or restart was started by you rather
+    /// than a quiet scheduled check.
+    user_initiated: bool,
     /// The status or the offer changed, and the windows haven't heard yet.
     changed: bool,
     /// When the last check found Noura up to date.
@@ -209,6 +212,7 @@ impl Updates {
                 installed: false,
                 events: None,
                 offer_hidden: false,
+                user_initiated: false,
                 changed: false,
                 checked_at: None,
                 clock,
@@ -272,6 +276,23 @@ impl Updates {
         self.read(|state| matches!(state.status, UpdateStatus::Ready { .. }) && !state.offer_hidden)
     }
 
+    /// Whether the slim rail shows the update button: an update is ready,
+    /// installing, restarting, or failed after an action you started. Quiet
+    /// background checks and downloads stay hidden.
+    pub fn show_in_rail(&self) -> bool {
+        self.read(|state| match state.status {
+            UpdateStatus::Ready { .. }
+            | UpdateStatus::Installing { .. }
+            | UpdateStatus::Restarting { .. } => true,
+            UpdateStatus::Failed { .. } => state.user_initiated,
+            UpdateStatus::Unavailable { .. }
+            | UpdateStatus::Idle
+            | UpdateStatus::Checking
+            | UpdateStatus::UpToDate
+            | UpdateStatus::Downloading { .. } => false,
+        })
+    }
+
     pub(crate) fn enable(
         &self,
         current_version: &str,
@@ -311,10 +332,10 @@ impl Updates {
     /// Start a check now. Does nothing while one runs or an update waits
     /// for a restart.
     pub(crate) fn check(&self) {
-        self.change(|state| self.start_check(state));
+        self.change(|state| self.start_check(state, true));
     }
 
-    fn start_check(&self, state: &mut State) {
+    fn start_check(&self, state: &mut State, user_initiated: bool) {
         let checkable = matches!(
             state.status,
             UpdateStatus::Idle | UpdateStatus::UpToDate | UpdateStatus::Failed { .. }
@@ -343,6 +364,7 @@ impl Updates {
             Err(error) => send(Event::Failed(error)),
         });
         if started {
+            state.user_initiated = user_initiated;
             state.set(UpdateStatus::Checking);
         }
     }
@@ -414,8 +436,10 @@ impl Updates {
             }
         });
         if started {
+            state.user_initiated = true;
             state.set(UpdateStatus::Installing { version });
         } else {
+            state.user_initiated = true;
             state.set(UpdateStatus::Failed {
                 message: "Couldn't start installing. Quit Noura and open it again.".to_owned(),
             });
@@ -433,7 +457,7 @@ impl Updates {
             {
                 state.next_check = Some(now + UPDATE_CHECK_INTERVAL);
                 let before = state.status.clone();
-                self.start_check(state);
+                self.start_check(state, false);
                 changed |= state.status != before;
             }
             changed | state.apply_events()
@@ -530,6 +554,7 @@ impl State {
             Event::Downloading(version) => self.set(UpdateStatus::Downloading { version }),
             Event::UpToDate => {
                 self.checked_at = Some((self.clock)());
+                self.user_initiated = false;
                 self.set(UpdateStatus::UpToDate);
             }
             Event::Ready(update) => {
@@ -541,6 +566,7 @@ impl State {
                 self.ready = Some(update);
                 self.installed = false;
                 self.offer_hidden = false;
+                self.user_initiated = false;
                 self.set(status);
             }
             Event::NotRestarted {

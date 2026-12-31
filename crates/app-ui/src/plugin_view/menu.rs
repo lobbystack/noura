@@ -4,19 +4,19 @@
 
 use app_core::{ButtonIcon, PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align, Align2, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Rect, Response, Sense,
-    Stroke, Ui, WidgetInfo,
+    Align, Align2, Event, Key, Layout, Modifiers, PopupKind, Pos2, Rect, Response, Sense, Stroke,
+    Ui, WidgetInfo,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
 
 use super::Kit;
 use crate::{
-    common::{Btn, Size, Variant},
     icons,
+    kit::{Button, Popover, Size, Variant, menu_item, menu_separator},
     theme::{
         HAIRLINE, ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_8, SUPPORTING_SIZE, Weight,
-        control_sm_radius, font, popover_frame,
+        control_sm_radius, font,
     },
 };
 
@@ -63,26 +63,23 @@ pub(super) fn show(
     let popup_width = inner_width + SPACE_8;
     let mut open = true;
     let mut chosen = None;
-    let mut popup = Popup::from_response(response)
+    let mut popup = Popover::from_response(response)
         .id(response.id.with("menu"))
         .kind(PopupKind::Menu)
         .width(popup_width)
         .layout(Layout::top_down_justified(Align::Min))
         .style(crate::theme::menu_style)
-        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.clone());
     if let Some(at) = at {
         popup = popup.at_position(at);
     }
     popup.show(|ui| {
-        ui.set_width(inner_width);
-        ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = true;
         for item in &menu.children {
             match &item.kind {
                 ViewKind::MenuItem { label, enabled } => {
-                    let response = crate::common::menu_item(ui, None, label, None, false, *enabled);
+                    let response = menu_item(ui, None, label, None, false, *enabled);
                     if first && *enabled && *focus_first {
                         response.request_focus();
                         *focus_first = false;
@@ -95,7 +92,7 @@ pub(super) fn show(
                     }
                 }
                 ViewKind::Separator => {
-                    crate::common::menu_separator(ui);
+                    menu_separator(ui);
                 }
                 _ => {}
             }
@@ -241,36 +238,36 @@ pub(super) fn measure_button(ui: &Ui, node: &ViewNode, label: &str, look: Look) 
     let purpose = purpose(node, label);
     let creates = purpose == ButtonIcon::Create;
     match look {
-        Look::PrimaryShort | Look::GhostShort if creates => Btn::icon_only(icons::PLUS, label)
+        Look::PrimaryShort | Look::GhostShort if creates => Button::icon_only(icons::PLUS, label)
             .size(Size::Sm)
             .measure(ui),
         Look::Primary | Look::PrimaryShort => {
-            let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
+            let button = Button::new(label).variant(Variant::Default).size(Size::Sm);
             if creates {
                 button.icon(icons::PLUS).measure(ui)
             } else {
                 button.measure(ui)
             }
         }
-        Look::Secondary | Look::Small => Btn::new(label)
+        Look::Secondary | Look::Small => Button::new(label)
             .variant(Variant::Secondary)
             .size(Size::Sm)
             .measure(ui),
         Look::Ghost | Look::GhostShort => match step(purpose) {
-            Some(icon) => Btn::icon_only(icon, label).size(Size::Sm).measure(ui),
-            None => Btn::new(label)
+            Some(icon) => Button::icon_only(icon, label).size(Size::Sm).measure(ui),
+            None => Button::new(label)
                 .variant(Variant::Ghost)
                 .size(Size::Sm)
                 .measure(ui),
         },
-        _ => Btn::new(label).measure(ui),
+        _ => Button::new(label).measure(ui),
     }
 }
 
 /// How wide a page heading draws the button `node`, named `label`.
 pub(super) fn measure_heading_button(ui: &Ui, node: &ViewNode, label: &str, look: Look) -> f32 {
     if matches!(purpose(node, label), ButtonIcon::More | ButtonIcon::Repeat) {
-        return Btn::icon_only(icons::MORE, label)
+        return Button::icon_only(icons::MORE, label)
             .size(Size::Sm)
             .measure(ui);
     }
@@ -301,36 +298,38 @@ pub(super) fn styled_button_with_width(
     // loop of arrows.
     let more = purpose == ButtonIcon::More;
     let repeat = purpose == ButtonIcon::Repeat;
-    fn sized<'a>(button: Btn<'a>, width: Option<f32>) -> Btn<'a> {
+    fn sized<'a>(button: Button<'a>, width: Option<f32>) -> Button<'a> {
         match width {
             Some(width) => button.width(width).centered(),
             None => button,
         }
     }
     let draw = |ui: &mut Ui| match (look, step) {
-        _ if more => Btn::icon_only(icons::MORE, label).size(Size::Sm).show(ui),
-        _ if repeat => Btn::icon_only(icons::ARROWS_CLOCKWISE, label)
+        _ if more => Button::icon_only(icons::MORE, label)
+            .size(Size::Sm)
+            .show(ui),
+        _ if repeat => Button::icon_only(icons::ARROWS_CLOCKWISE, label)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui),
         // Its name shows on hover, for two may stand in one row.
-        (Look::PrimaryShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+        (Look::PrimaryShort, _) if creates => Button::icon_only(icons::PLUS, label)
             .variant(Variant::Default)
             .size(Size::Sm)
             .show(ui)
             .on_hover_text(label),
-        (Look::GhostShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+        (Look::GhostShort, _) if creates => Button::icon_only(icons::PLUS, label)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui)
             .on_hover_text(label),
         (Look::Ghost | Look::GhostShort, Some(icon)) => {
-            Btn::icon_only(icon, label).size(Size::Sm).show(ui)
+            Button::icon_only(icon, label).size(Size::Sm).show(ui)
         }
-        (Look::Plain, _) => sized(Btn::new(label), width).show(ui),
+        (Look::Plain, _) => sized(Button::new(label), width).show(ui),
         (Look::Primary | Look::PrimaryShort, _) => {
             let button = sized(
-                Btn::new(label).variant(Variant::Default).size(Size::Sm),
+                Button::new(label).variant(Variant::Default).size(Size::Sm),
                 width,
             );
             if creates {
@@ -340,17 +339,19 @@ pub(super) fn styled_button_with_width(
             }
         }
         (Look::Secondary, _) => sized(
-            Btn::new(label).variant(Variant::Secondary).size(Size::Sm),
+            Button::new(label)
+                .variant(Variant::Secondary)
+                .size(Size::Sm),
             width,
         )
         .show(ui),
         (Look::Ghost | Look::GhostShort, None) => sized(
-            Btn::new(label).variant(Variant::Ghost).size(Size::Sm),
+            Button::new(label).variant(Variant::Ghost).size(Size::Sm),
             width,
         )
         .show(ui),
         (Look::Quiet, _) => quiet_link(ui, label),
-        (Look::Small, _) => sized(Btn::new(label).size(Size::Sm), width).show(ui),
+        (Look::Small, _) => sized(Button::new(label).size(Size::Sm), width).show(ui),
         (Look::Sidebar, _) => sidebar_action_button(ui, label, creates),
     };
     let menu = node

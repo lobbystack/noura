@@ -15,8 +15,8 @@ use std::{collections::HashMap, time::Instant};
 use app_core::{App, ClipboardImage, ImageState, ImageZoom, TabId};
 use egui::{
     Align, Color32, ColorImage, CornerRadius, CursorIcon, Frame, Id, Layout, PointerButton, Rect,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder,
-    Vec2, WidgetInfo,
+    ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    WidgetInfo,
     accesskit::Role,
     emath::GuiRounding as _,
     load::{SizeHint, SizedTexture, TexturePoll},
@@ -24,12 +24,13 @@ use egui::{
 };
 
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, muted, paint_spinner, status_callout},
+    common::NodeBounds,
     icons,
+    kit::{Alert, Button, MenuItem, Popover, Size, Variant, muted, paint_spinner},
     pdf_view::{ToolbarGlyph, toolbar_icon_btn, zoom_readout},
     theme::{
-        BODY_SIZE, HAIRLINE, ICON, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_16, margin_xy,
-        pill, popup_shadow, surface_shadow,
+        HAIRLINE, ICON, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_16, margin_xy, pill,
+        popup_shadow, surface_shadow,
     },
 };
 
@@ -140,6 +141,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
     let pixels_per_point = ui.ctx().pixels_per_point();
     let platform = app.platform();
     let path = image.path().to_owned();
+    // kit-ok: image viewer canvas background
     Frame::new().fill(palette.muted).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         // The interface zoom leaves the image's size on the screen alone, as
@@ -222,24 +224,42 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
             if copy_keys {
                 view.copying = true;
             }
-            egui::Popup::context_menu(&response)
-                .style(crate::theme::menu_style)
+            let copy_image_label = lang.pick("Copy image", "Copier l'image", "Copiar imagen");
+            let copy_path_label = lang.pick("Copy path", "Copier le chemin", "Copiar ruta");
+            let reveal_label = platform.reveal_label_in(lang);
+            let menu_width = [
+                MenuItem::new(copy_image_label).measure(ui),
+                MenuItem::new(copy_path_label).measure(ui),
+                MenuItem::new(reveal_label).measure(ui),
+            ]
+            .into_iter()
+            .fold(160.0_f32, f32::max)
+            .ceil()
+                + SPACE_8;
+            Popover::context_menu(&response)
+                .width(menu_width)
                 .show(|ui| {
-                    if ui
-                        .button(lang.pick("Copy image", "Copier l'image", "Copiar imagen"))
+                    if MenuItem::new(copy_image_label)
+                        .role(Role::Button)
+                        .show(ui)
                         .clicked()
                     {
                         view.copying = true;
                         ui.close();
                     }
-                    if ui
-                        .button(lang.pick("Copy path", "Copier le chemin", "Copiar ruta"))
+                    if MenuItem::new(copy_path_label)
+                        .role(Role::Button)
+                        .show(ui)
                         .clicked()
                     {
                         menu_choice = Some(MenuChoice::CopyPath);
                         ui.close();
                     }
-                    if ui.button(platform.reveal_label_in(lang)).clicked() {
+                    if MenuItem::new(reveal_label)
+                        .role(Role::Button)
+                        .show(ui)
+                        .clicked()
+                    {
                         menu_choice = Some(MenuChoice::Reveal);
                         ui.close();
                     }
@@ -372,7 +392,7 @@ fn show_zoom_pill(
         (lang.pick("Fit", "Ajuster", "Ajustar"), true)
     };
     // Its label keeps its whole width in every language.
-    let mode_width = Btn::new(mode_label)
+    let mode_width = Button::new(mode_label)
         .size(Size::Sm)
         .measure(ui)
         .ceil()
@@ -397,6 +417,7 @@ fn show_zoom_pill(
     let fill = palette
         .popover
         .gamma_multiply(if dark { 0.86 } else { 0.88 });
+    // kit-ok: translucent floating zoom pill
     let frame = Frame::new()
         .fill(fill)
         .stroke(Stroke::new(HAIRLINE, palette.border))
@@ -447,7 +468,7 @@ fn show_zoom_pill(
                     sep.y_range(),
                     Stroke::new(HAIRLINE, palette.border),
                 );
-                let button = Btn::new(mode_label)
+                let button = Button::new(mode_label)
                     .variant(Variant::Ghost)
                     .size(Size::Sm)
                     .width(mode_width)
@@ -551,6 +572,7 @@ fn delayed_waiting(ui: &mut Ui, waiting_since: &mut Option<Instant>, palette: &P
     let lang = crate::common::lang(ui.ctx());
     let since = *waiting_since.get_or_insert_with(Instant::now);
     let waited = since.elapsed();
+    // kit-ok: image viewer canvas background
     Frame::new().fill(palette.muted).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         if waited < crate::pdf_view::SHOW_WAITING_AFTER {
@@ -583,22 +605,14 @@ fn delayed_waiting(ui: &mut Ui, waiting_since: &mut Option<Instant>, palette: &P
 }
 
 fn failed(ui: &mut Ui, palette: &Palette, message: &str) {
+    // kit-ok: image viewer canvas background
     Frame::new().fill(palette.muted).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() / 3.0);
             ui.scope(|ui| {
                 ui.set_max_width(ERROR_MAX_WIDTH);
-                status_callout(ui.ctx(), true).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(message)
-                                .size(BODY_SIZE)
-                                .color(palette.destructive),
-                        )
-                        .wrap(),
-                    );
-                });
+                Alert::destructive(message).show(ui);
             });
         });
     });

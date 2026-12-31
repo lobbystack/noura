@@ -145,6 +145,7 @@ fn migration_claims_named_items() {
         let (old_service, new_service) = match kind {
             ServiceKind::Sync => ("org.noura.sync.v2", new_sync.as_str()),
             ServiceKind::Ai => ("org.noura.ai", new_ai.as_str()),
+            ServiceKind::CalDav => continue,
         };
         assert_eq!(vault.get(old_service, name), None, "old {name} deleted");
         assert_eq!(
@@ -159,6 +160,7 @@ fn migration_claims_named_items() {
                 .unwrap()
                 .map(|value| value.to_string()),
             ServiceKind::Ai => keys.credentials().get_optional(name).unwrap(),
+            ServiceKind::CalDav => continue,
         };
         assert_eq!(got.as_deref(), Some(value.as_str()), "read back {name}");
     }
@@ -207,6 +209,7 @@ fn assert_migrated(app_data: &Path, vault: &MemoryVault, old: &OldItems) {
         let (old_service, new_service) = match kind {
             ServiceKind::Sync => ("org.noura.sync.v2", new_sync.as_str()),
             ServiceKind::Ai => ("org.noura.ai", new_ai.as_str()),
+            ServiceKind::CalDav => continue,
         };
         assert_eq!(vault.get(old_service, name), None);
         assert_eq!(
@@ -480,6 +483,7 @@ fn concurrent_migration_claims_once() {
         let (a_service, b_service) = match kind {
             ServiceKind::Sync => (new_a_sync.as_str(), new_b_sync.as_str()),
             ServiceKind::Ai => (new_a_ai.as_str(), new_b_ai.as_str()),
+            ServiceKind::CalDav => continue,
         };
         let in_a = entries
             .get(&(a_service.to_owned(), name.clone()))

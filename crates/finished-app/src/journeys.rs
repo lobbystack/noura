@@ -26,7 +26,7 @@ pub const ALL: [(&str, Journey); 9] = [
 
 /// How each platform's accessibility layer reports AccessKit's `Switch`.
 #[cfg(target_os = "windows")]
-const SWITCH: &str = "check_box";
+const SWITCH: &str = "button";
 #[cfg(not(target_os = "windows"))]
 const SWITCH: &str = "switch";
 
@@ -46,10 +46,10 @@ const LIST_OPTION: &str = "list_item";
 
 /// How each platform's accessibility layer reports AccessKit's
 /// `MenuItemRadio`.
-#[cfg(target_os = "linux")]
-const RADIO_MENU_ITEM: &str = "radio_menu_item";
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 const RADIO_MENU_ITEM: &str = "menu_item";
+#[cfg(not(target_os = "macos"))]
+const RADIO_MENU_ITEM: &str = "radio_button";
 
 /// From the first launch to a note that's still there after a restart, with
 /// every page the chosen plugins add opened once on the way.

@@ -23,7 +23,6 @@ use app_core::{App, AppError, ChatAttachment, DEFAULT_ORB_ID, i18n::Lang};
 use egui::{
     Context, Event, EventFilter, FontSelection, Galley, Id, ImeEvent, Key, Rect, TextBuffer,
     TextFormat, Ui,
-    accesskit::Role,
     text::{CCursor, CCursorRange, CharIndex, LayoutJob},
     text_edit::{TextEditOutput, TextEditState},
 };
@@ -34,10 +33,10 @@ use self::{
 };
 use super::{Kit, Place};
 use crate::{
-    common::{Btn, NodeBounds},
     dialogs::{Dialogs, Purpose},
     icons,
-    theme::{Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE, anim_time, margin_xy},
+    kit::{Alert, Button},
+    theme::{Palette, SPACE_4, SPACE_12, anim_time, margin_xy},
 };
 
 /// How many problems show at once.
@@ -575,7 +574,9 @@ impl Draft {
         let problems: Vec<String> =
             ui.data(|data| data.get_temp(problems_id(self.id)).unwrap_or_default());
         for problem in &problems {
-            alert(ui, problem);
+            Alert::destructive(problem)
+                .margin(margin_xy(SPACE_12, SPACE_4))
+                .show(ui);
         }
     }
 
@@ -584,7 +585,7 @@ impl Draft {
         let Some(target) = &self.target else {
             return;
         };
-        let pressed = Btn::icon_only(icons::PLUS, attach_label(kit.app.lang()))
+        let pressed = Button::icon_only(icons::PLUS, attach_label(kit.app.lang()))
             .quiet()
             .show(ui)
             .clicked();
@@ -875,20 +876,4 @@ fn problem(error: &AppError, name: &str, lang: Lang) -> String {
             "«{}» no se adjuntó. Inténtalo de nuevo.",
         ),
     }
-}
-
-/// A problem, in one line that wraps.
-fn alert(ui: &mut Ui, problem: &str) {
-    let color = Palette::of(ui.ctx()).destructive;
-    let builder = egui::UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(problem);
-    ui.bounded_scope(builder, |ui| {
-        let text = egui::RichText::new(problem)
-            .size(SUPPORTING_SIZE)
-            .color(color);
-        egui::Frame::NONE
-            .inner_margin(margin_xy(SPACE_12, SPACE_4))
-            .show(ui, |ui| ui.add(egui::Label::new(text).wrap()));
-    });
 }

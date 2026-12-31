@@ -130,7 +130,10 @@ fn this_computer_device_row_is_vertically_centered_in_its_card() {
         match shape {
             Shape::Vec(shapes) => shapes.iter().for_each(|s| collect_rects(s, out)),
             Shape::Rect(r)
-                if r.rect.height() > 20.0 && r.rect.height() < 200.0 && r.rect.width() > 200.0 =>
+                if r.fill != egui::Color32::TRANSPARENT
+                    && r.rect.height() > 20.0
+                    && r.rect.height() < 200.0
+                    && r.rect.width() > 200.0 =>
             {
                 out.push(r.rect);
             }

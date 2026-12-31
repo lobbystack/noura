@@ -19,9 +19,9 @@ use app_core::{
     ViewNode,
 };
 use egui::{
-    Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
-    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
-    WidgetInfo, WidgetText,
+    Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, PopupCloseBehavior, PopupKind,
+    Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2, WidgetInfo,
+    WidgetText,
     accesskit::{HasPopup, Role},
     pos2,
     text::CCursorRange,
@@ -35,12 +35,13 @@ use super::{
     text_links::{self, TextLinks},
 };
 use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_6, control_radius, control_sm_radius, margin_xy, pill, popover_frame,
+    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, control_radius, control_sm_radius, margin_xy, pill,
 };
 use crate::{
-    common::{self, Btn, Size, Variant, mix},
+    common::{self, mix},
     dates::DateNames,
     icons,
+    kit::{Button, Popover, Size, Variant},
     theme::{
         BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUBHEADING_SIZE, SUPPORTING_SIZE, Weight, font,
         plugin_color,
@@ -173,6 +174,7 @@ pub(super) fn editable(
     };
     let (field, margin) = match style {
         EditableStyle::Title => {
+            // kit-ok: custom inline editor with layouter and link hit-testing
             let edit = TextEdit::singleline(&mut draft.text).font(font(
                 ui.ctx(),
                 SUBHEADING_SIZE,
@@ -189,6 +191,7 @@ pub(super) fn editable(
             )
         }
         EditableStyle::Line => (
+            // kit-ok: custom inline editor with layouter and link hit-testing
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
             // Its icon sits where a chip's mark does, and its text where a
             // chip's text starts.
@@ -200,6 +203,7 @@ pub(super) fn editable(
             },
         ),
         EditableStyle::Body => (
+            // kit-ok: custom inline editor with layouter and link hit-testing
             TextEdit::multiline(&mut draft.text)
                 .align(Align2::LEFT_TOP)
                 .font(FontId::proportional(BODY_SIZE))
@@ -208,6 +212,7 @@ pub(super) fn editable(
             margin_xy(TEXT_INSET, SPACE_6), // half-step: a body field's padding
         ),
         EditableStyle::Add => (
+            // kit-ok: custom inline editor with layouter and link hit-testing
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
             Margin {
                 left: 32,
@@ -904,14 +909,13 @@ fn date_control_with(
         7.0 * CELL.x
     };
     let mut close_requested = false;
-    let shown_popup = Popup::from_response(&response)
+    let shown_popup = Popover::from_response(&response)
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
         .close_behavior(close_behavior)
-        .frame(popover_frame(ui.ctx()))
+        .width(popup_width + SPACE_8)
         .open_bool(&mut open)
-        .show(|ui| {
-            ui.set_width(popup_width);
+        .show_response(|ui| {
             ui.spacing_mut().item_spacing = vec2(SPACE_4, SPACE_4);
             ui.horizontal(|ui| {
                 for (words, day) in [
@@ -925,14 +929,14 @@ fn date_control_with(
                         today.checked_add(7.days()).unwrap_or(today),
                     ),
                 ] {
-                    let button = Btn::new(words).variant(Variant::Ghost).size(Size::Sm);
+                    let button = Button::new(words).variant(Variant::Ghost).size(Size::Sm);
                     if button.show(ui).clicked() {
                         picked = Some(Some(day));
                     }
                 }
             });
             ui.horizontal(|ui| {
-                let back = Btn::icon_only(
+                let back = Button::icon_only(
                     icons::CARET_LEFT,
                     lang.pick("Previous month", "Mois précédent", "Mes anterior"),
                 )
@@ -951,7 +955,7 @@ fn date_control_with(
                         )));
                     });
                 });
-                let next = Btn::icon_only(
+                let next = Button::icon_only(
                     icons::CARET_RIGHT,
                     lang.pick("Next month", "Mois suivant", "Mes siguiente"),
                 )
@@ -987,7 +991,7 @@ fn date_control_with(
                 ui.add_space(SPACE_4);
                 ui.horizontal(|ui| {
                     if chosen.is_some() {
-                        let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
+                        let clear = Button::new(lang.pick("Clear", "Effacer", "Borrar"))
                             .variant(Variant::Ghost)
                             .size(Size::Sm);
                         if clear.show(ui).clicked() {
@@ -996,7 +1000,7 @@ fn date_control_with(
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let done = Btn::new(lang.pick("Done", "Terminé", "Listo"))
+                        let done = Button::new(lang.pick("Done", "Terminé", "Listo"))
                             .variant(Variant::Secondary)
                             .size(Size::Sm);
                         if done.show(ui).clicked() {
@@ -1005,7 +1009,7 @@ fn date_control_with(
                     });
                 });
             } else if chosen.is_some() {
-                let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
+                let clear = Button::new(lang.pick("Clear", "Effacer", "Borrar"))
                     .variant(Variant::Ghost)
                     .size(Size::Sm);
                 if clear.show(ui).clicked() {
@@ -1294,16 +1298,14 @@ pub(super) fn time_control(
         times.sort();
     }
     let mut picked = None;
-    Popup::from_response(&response)
+    Popover::from_response(&response)
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .style(crate::theme::menu_style)
-        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
-        .width(120.0)
+        .width(120.0 + SPACE_8)
         .show(|ui| {
-            ui.set_width(120.0);
             egui::ScrollArea::vertical()
                 .max_height(MENU_HEIGHT)
                 .show(ui, |ui| {
@@ -1564,7 +1566,7 @@ fn draw_picker_inner(
         PopupCloseBehavior::CloseOnClickOutside
     };
     let mut close_requested = false;
-    let shown_popup = Popup::from_response(&response)
+    let shown_popup = Popover::from_response(&response)
         .id(id.with("menu"))
         .kind(if has_attached {
             PopupKind::Popup
@@ -1573,12 +1575,10 @@ fn draw_picker_inner(
         })
         .close_behavior(close_behavior)
         .style(crate::theme::menu_style)
-        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
-        .width(width)
-        .show(|ui| {
-            ui.set_width(width);
+        .width(width + SPACE_8)
+        .show_response(|ui| {
             // A long menu, such as the times of a day, scrolls, and opens
             // on the chosen option.
             egui::ScrollArea::vertical()
@@ -1619,7 +1619,7 @@ fn draw_picker_inner(
                 ui.add_space(SPACE_4);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let lang = kit.app.lang();
-                    let done = Btn::new(lang.pick("Done", "Terminé", "Listo"))
+                    let done = Button::new(lang.pick("Done", "Terminé", "Listo"))
                         .variant(Variant::Secondary)
                         .size(Size::Sm);
                     if done.show(ui).clicked() {

@@ -1,49 +1,56 @@
 //! How the dictation shortcut's presses and releases start and stop a
-//! recording, in Handy's three activation modes. A port of Handy's
-//! `CoordinatorState` (`src-tauri/src/transcription_coordinator.rs`, see
-//! `docs/provenance/handy.md`) for one shortcut, without the release grace
-//! that absorbs X11 key repeat: a plugin has no timer to end the grace.
+//! recording, in four activation modes:
 //!
-//! A recording starts on the press in every mode. What ends it differs:
+//! - hold or double-tap (default): a release after a hold of at least
+//!   [`HOLD_THRESHOLD_MS`] stops and pastes; a quick double-tap within
+//!   [`DOUBLE_TAP_WINDOW_MS`] locks hands-free until the next press; a
+//!   single short tap cancels quietly so brushing the key never dictates
+//! - hold (`push-to-talk`): every release stops and pastes
+//! - tap (`toggle`): releases do nothing, and the next press stops and pastes
+//! - double-tap: two quick taps lock hands-free until the next press; a
+//!   single tap or hold does nothing
 //!
-//! - push-to-talk: every release stops it
-//! - toggle: releases do nothing, and the next press stops it
-//! - hold or toggle: a release after a hold of at least
-//!   [`HOLD_THRESHOLD_MS`] stops it, while a shorter tap keeps it
-//!   recording until the next press
-//!
-//! A press while the last recording is still being transcribed is
-//! remembered and starts a recording once that one is pasted, as Handy
-//! does, so a toggle never loses track of which press stops.
+//! A chord cancellation (for example typing `⌥+e` while holding bare Option)
+//! cancels any in-progress press or unlocked recording and clears tap state
+//! so chorded typing never dictates or triggers a double-tap.
 
 /// How the shortcut starts and stops a recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Mode {
-    /// Hold to record and release to stop, or tap to record until the
-    /// next press. Handy's default.
+    /// Hold to talk, or double-tap to talk hands-free. New default.
     #[default]
-    HoldOrToggle,
-    /// Record while the shortcut is held.
+    HoldOrDoubleTap,
+    /// Hold to talk, let go to paste.
     PushToTalk,
-    /// Press to start, press again to stop.
+    /// Tap to talk hands-free, tap again to paste.
     Toggle,
+    /// Double-tap to talk hands-free, tap again to paste.
+    DoubleTap,
 }
 
 impl Mode {
     /// Each mode, its value in the settings file and its label.
-    pub(crate) const ALL: [(Self, &'static str, &'static str); 3] = [
-        (Self::HoldOrToggle, "hold-or-toggle", "Hold or tap"),
+    pub(crate) const ALL: [(Self, &'static str, &'static str); 4] = [
+        (
+            Self::HoldOrDoubleTap,
+            "hold-or-double-tap",
+            "Hold or double-tap",
+        ),
         (Self::PushToTalk, "push-to-talk", "Hold"),
-        (Self::Toggle, "toggle", "Toggle"),
+        (Self::Toggle, "toggle", "Tap"),
+        (Self::DoubleTap, "double-tap", "Double-tap"),
     ];
 
     pub(crate) fn label(self, lang: plugin_sdk::locale::Lang) -> &'static str {
         match self {
-            Self::HoldOrToggle => {
-                lang.pick("Hold or tap", "Maintenir ou appuyer", "Mantener o tocar")
-            }
+            Self::HoldOrDoubleTap => lang.pick(
+                "Hold or double-tap",
+                "Maintenir ou double appui",
+                "Mantener o doble toque",
+            ),
             Self::PushToTalk => lang.pick("Hold", "Maintenir", "Mantener"),
-            Self::Toggle => lang.pick("Toggle", "Basculer", "Alternar"),
+            Self::Toggle => lang.pick("Tap", "Appui", "Toque"),
+            Self::DoubleTap => lang.pick("Double-tap", "Double appui", "Doble toque"),
         }
     }
 
@@ -51,10 +58,14 @@ impl Mode {
         Self::ALL
             .iter()
             .find(|(mode, ..)| *mode == self)
-            .map_or("hold-or-toggle", |(_, value, _)| value)
+            .map_or("hold-or-double-tap", |(_, value, _)| value)
     }
 
     pub(crate) fn from_value(value: &str) -> Option<Self> {
+        // Keep reading the pre-0.9 value as the new default mode.
+        if value == "hold-or-toggle" {
+            return Some(Self::HoldOrDoubleTap);
+        }
         Self::ALL
             .iter()
             .find(|(_, known, _)| *known == value)
@@ -64,23 +75,28 @@ impl Mode {
     /// The shortest hold, in milliseconds, whose release stops recording.
     fn hold_threshold(self) -> i64 {
         match self {
-            Self::HoldOrToggle => HOLD_THRESHOLD_MS,
+            Self::HoldOrDoubleTap | Self::DoubleTap => HOLD_THRESHOLD_MS,
             Self::PushToTalk | Self::Toggle => 0,
         }
     }
 }
 
-/// Handy's default `hold_threshold_ms`: a shorter press is a tap.
+/// The shortest hold, in milliseconds, that counts as hold-to-talk.
 pub(crate) const HOLD_THRESHOLD_MS: i64 = 300;
+
+/// The widest gap, in milliseconds, between a tap's release and the next
+/// press for the pair to count as a double-tap.
+pub(crate) const DOUBLE_TAP_WINDOW_MS: i64 = 350;
 
 /// Presses closer together than this are one press, as from key repeat.
 const DEBOUNCE_MS: i64 = 30;
 
-/// What the plugin should do after a press or a release.
+/// What the plugin should do after a press, release or chord cancel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
     Start,
     Stop,
+    Cancel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,14 +113,15 @@ struct Hold {
     pressed_at: i64,
     /// The recording outlives the key: the next press stops it.
     locked: bool,
+    /// The key press that started this recording is still held down.
+    key_down: bool,
 }
 
 /// A press that came while the last recording was being transcribed.
 #[derive(Debug, Clone, Copy)]
 struct Pending {
     pressed_at: i64,
-    /// It starts a recording that outlives the key: a toggle press, or a
-    /// tap.
+    /// It starts a recording that outlives the key: a tap or double-tap.
     locked: bool,
 }
 
@@ -116,6 +133,10 @@ pub(crate) struct Activation {
     hold: Option<Hold>,
     last_press: Option<i64>,
     pending: Option<Pending>,
+    /// When the last short tap came up, to detect a double-tap.
+    last_tap_up_at: Option<i64>,
+    /// When an idle press began in `DoubleTap` mode.
+    tap_started_at: Option<i64>,
 }
 
 impl Activation {
@@ -125,6 +146,8 @@ impl Activation {
             hold: None,
             last_press: None,
             pending: None,
+            last_tap_up_at: None,
+            tap_started_at: None,
         }
     }
 
@@ -152,6 +175,11 @@ impl Activation {
         self.hold.is_some_and(|hold| hold.locked) || self.pending.is_some_and(|press| press.locked)
     }
 
+    fn within_double_tap(&self, now: i64) -> bool {
+        self.last_tap_up_at
+            .is_some_and(|up| now.saturating_sub(up) <= DOUBLE_TAP_WINDOW_MS)
+    }
+
     /// The shortcut went down at `now`.
     pub(crate) fn press(&mut self, mode: Mode, now: i64) -> Option<Effect> {
         if self
@@ -163,27 +191,95 @@ impl Activation {
         self.last_press = Some(now);
         match self.stage {
             Stage::Processing => {
-                match (mode, self.pending) {
-                    // Toggle presses alternate, so two net to nothing.
-                    (Mode::Toggle, Some(_)) => self.pending = None,
-                    (_, None) => {
-                        self.pending = Some(Pending {
-                            pressed_at: now,
-                            locked: mode == Mode::Toggle,
-                        });
+                match mode {
+                    Mode::Toggle => {
+                        if self.pending.is_some() {
+                            self.pending = None;
+                        } else {
+                            self.pending = Some(Pending {
+                                pressed_at: now,
+                                locked: true,
+                            });
+                        }
                     }
-                    // A press on a remembered tap stops it.
-                    (_, Some(Pending { locked: true, .. })) => self.pending = None,
-                    // The key is already down.
-                    (_, Some(Pending { locked: false, .. })) => {}
+                    Mode::DoubleTap => {
+                        if self.pending.is_some() {
+                            self.pending = None;
+                            self.last_tap_up_at = None;
+                            self.tap_started_at = None;
+                        } else if self.within_double_tap(now) {
+                            self.last_tap_up_at = None;
+                            self.tap_started_at = None;
+                            self.pending = Some(Pending {
+                                pressed_at: now,
+                                locked: true,
+                            });
+                        } else {
+                            self.last_tap_up_at = None;
+                            self.tap_started_at = Some(now);
+                        }
+                    }
+                    Mode::HoldOrDoubleTap => {
+                        if matches!(self.pending, Some(Pending { locked: true, .. })) {
+                            self.pending = None;
+                            self.last_tap_up_at = None;
+                        } else if self.pending.is_none() {
+                            let locked = self.within_double_tap(now);
+                            self.last_tap_up_at = None;
+                            self.pending = Some(Pending {
+                                pressed_at: now,
+                                locked,
+                            });
+                        }
+                    }
+                    Mode::PushToTalk => {
+                        if matches!(self.pending, Some(Pending { locked: true, .. })) {
+                            self.pending = None;
+                        } else if self.pending.is_none() {
+                            self.pending = Some(Pending {
+                                pressed_at: now,
+                                locked: false,
+                            });
+                        }
+                    }
                 }
                 None
             }
-            Stage::Idle => Some(self.begin_recording(now, mode == Mode::Toggle)),
+            Stage::Idle => match mode {
+                Mode::Toggle => {
+                    self.last_tap_up_at = None;
+                    self.tap_started_at = None;
+                    Some(self.begin_recording(now, true))
+                }
+                Mode::PushToTalk => {
+                    self.last_tap_up_at = None;
+                    self.tap_started_at = None;
+                    Some(self.begin_recording(now, false))
+                }
+                Mode::HoldOrDoubleTap => {
+                    let locked = self.within_double_tap(now);
+                    self.last_tap_up_at = None;
+                    self.tap_started_at = None;
+                    Some(self.begin_recording(now, locked))
+                }
+                Mode::DoubleTap => {
+                    if self.within_double_tap(now) {
+                        self.last_tap_up_at = None;
+                        self.tap_started_at = None;
+                        Some(self.begin_recording(now, true))
+                    } else {
+                        self.last_tap_up_at = None;
+                        self.tap_started_at = Some(now);
+                        None
+                    }
+                }
+            },
             Stage::Recording => {
                 // In toggle mode every press stops, even a recording that
                 // began under a hold mode before you changed the setting.
                 if self.is_locked() || mode == Mode::Toggle {
+                    self.last_tap_up_at = None;
+                    self.tap_started_at = None;
                     Some(self.begin_processing())
                 } else {
                     // The key is still held: its release decides.
@@ -195,38 +291,87 @@ impl Activation {
 
     /// The shortcut came up at `now`.
     pub(crate) fn release(&mut self, mode: Mode, now: i64) -> Option<Effect> {
-        let hold_to_talk = mode != Mode::Toggle && !self.is_locked();
-        if !hold_to_talk {
-            return None;
-        }
-        let threshold = mode.hold_threshold();
         match self.stage {
             Stage::Recording => {
+                if self.is_locked() || mode == Mode::Toggle {
+                    if let Some(hold) = &mut self.hold {
+                        hold.key_down = false;
+                    }
+                    return None;
+                }
+                let threshold = mode.hold_threshold();
                 let held = self
                     .hold
                     .map_or(i64::MAX, |hold| now.saturating_sub(hold.pressed_at));
                 if held >= threshold {
-                    return Some(self.begin_processing());
+                    self.last_tap_up_at = None;
+                    Some(self.begin_processing())
+                } else {
+                    // A single short tap cancels quietly and arms the double-tap window.
+                    self.stage = Stage::Idle;
+                    self.hold = None;
+                    self.last_tap_up_at = Some(now);
+                    Some(Effect::Cancel)
                 }
-                if let Some(hold) = &mut self.hold {
-                    hold.locked = true;
-                }
-                None
             }
             Stage::Processing => {
-                if let Some(pending) = &mut self.pending {
-                    if now.saturating_sub(pending.pressed_at) < threshold {
-                        // A tap while busy starts a locked recording later.
-                        pending.locked = true;
-                    } else {
+                if mode == Mode::DoubleTap {
+                    if let Some(started) = self.tap_started_at.take() {
+                        if now.saturating_sub(started) < HOLD_THRESHOLD_MS {
+                            self.last_tap_up_at = Some(now);
+                        } else {
+                            self.last_tap_up_at = None;
+                        }
+                    }
+                    return None;
+                }
+                if let Some(pending) = self.pending
+                    && !pending.locked
+                    && mode != Mode::Toggle
+                {
+                    let held = now.saturating_sub(pending.pressed_at);
+                    if mode == Mode::HoldOrDoubleTap {
+                        if held < HOLD_THRESHOLD_MS {
+                            self.last_tap_up_at = Some(now);
+                        } else {
+                            self.last_tap_up_at = None;
+                        }
+                        self.pending = None;
+                    } else if held >= mode.hold_threshold() {
                         // A whole hold while busy has nothing left to say.
                         self.pending = None;
                     }
                 }
                 None
             }
-            Stage::Idle => None,
+            Stage::Idle => {
+                if let Some(started) = self.tap_started_at.take() {
+                    if now.saturating_sub(started) < HOLD_THRESHOLD_MS {
+                        self.last_tap_up_at = Some(now);
+                    } else {
+                        self.last_tap_up_at = None;
+                    }
+                }
+                None
+            }
         }
+    }
+
+    /// Another key or modifier turned the current press into a chord (such
+    /// as `⌥+e`). Cancels any recording started by this press and clears tap
+    /// state so chorded typing never dictates or triggers a double-tap.
+    pub(crate) fn chord_cancelled(&mut self) -> Option<Effect> {
+        self.last_tap_up_at = None;
+        self.tap_started_at = None;
+        if self.stage == Stage::Recording && self.hold.is_some_and(|hold| hold.key_down) {
+            self.stage = Stage::Idle;
+            self.hold = None;
+            return Some(Effect::Cancel);
+        }
+        if self.stage == Stage::Processing && self.pending.is_some_and(|pending| !pending.locked) {
+            self.pending = None;
+        }
+        None
     }
 
     /// The recording couldn't start, as when no model is downloaded.
@@ -234,6 +379,8 @@ impl Activation {
         if self.stage == Stage::Recording {
             self.stage = Stage::Idle;
             self.hold = None;
+            self.last_tap_up_at = None;
+            self.tap_started_at = None;
         }
     }
 
@@ -251,11 +398,17 @@ impl Activation {
         self.stage = Stage::Idle;
         self.hold = None;
         self.pending = None;
+        self.last_tap_up_at = None;
+        self.tap_started_at = None;
     }
 
     fn begin_recording(&mut self, pressed_at: i64, locked: bool) -> Effect {
         self.stage = Stage::Recording;
-        self.hold = Some(Hold { pressed_at, locked });
+        self.hold = Some(Hold {
+            pressed_at,
+            locked,
+            key_down: true,
+        });
         Effect::Start
     }
 
@@ -268,51 +421,98 @@ impl Activation {
 
 #[cfg(test)]
 mod tests {
-    use super::{Activation, Effect, HOLD_THRESHOLD_MS, Mode};
+    use super::{Activation, DOUBLE_TAP_WINDOW_MS, Effect, HOLD_THRESHOLD_MS, Mode};
 
     #[test]
-    fn hold_or_toggle_stops_on_the_release_of_a_long_hold() {
+    fn hold_or_double_tap_stops_on_the_release_of_a_long_hold() {
         let mut state = Activation::new();
-        assert_eq!(state.press(Mode::HoldOrToggle, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_000), Some(Effect::Stop));
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, 1_000),
+            Some(Effect::Stop)
+        );
         assert!(state.is_busy());
         assert!(!state.is_recording());
     }
 
     #[test]
-    fn hold_or_toggle_keeps_recording_after_a_tap_until_the_next_press() {
+    fn hold_or_double_tap_cancels_a_single_short_tap_quietly() {
         let mut state = Activation::new();
-        assert_eq!(state.press(Mode::HoldOrToggle, 0), Some(Effect::Start));
-        assert_eq!(state.release(Mode::HoldOrToggle, 120), None);
-        assert!(state.is_recording());
-        // A locked recording ignores its release.
-        assert_eq!(state.press(Mode::HoldOrToggle, 4_000), Some(Effect::Stop));
-        assert_eq!(state.release(Mode::HoldOrToggle, 4_100), None);
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, 120),
+            Some(Effect::Cancel)
+        );
+        assert!(!state.is_busy());
+        assert!(!state.is_recording());
     }
 
     #[test]
-    fn the_hold_threshold_is_handys_300_ms() {
-        let mut held = Activation::new();
-        held.press(Mode::HoldOrToggle, 0);
+    fn hold_or_double_tap_locks_hands_free_on_double_tap() {
+        let mut state = Activation::new();
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
         assert_eq!(
-            held.release(Mode::HoldOrToggle, HOLD_THRESHOLD_MS),
+            state.release(Mode::HoldOrDoubleTap, 100),
+            Some(Effect::Cancel)
+        );
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 250), Some(Effect::Start));
+        assert!(state.is_hands_free());
+        assert_eq!(state.release(Mode::HoldOrDoubleTap, 340), None);
+        assert!(state.is_recording());
+        assert_eq!(
+            state.press(Mode::HoldOrDoubleTap, 4_000),
+            Some(Effect::Stop)
+        );
+        assert_eq!(state.release(Mode::HoldOrDoubleTap, 4_100), None);
+    }
+
+    #[test]
+    fn hold_or_double_tap_ignores_second_tap_outside_window() {
+        let mut state = Activation::new();
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, 100),
+            Some(Effect::Cancel)
+        );
+        // Past the 350 ms window: starts unlocked, so a short release cancels again.
+        let later = 100 + DOUBLE_TAP_WINDOW_MS + 1;
+        assert_eq!(
+            state.press(Mode::HoldOrDoubleTap, later),
+            Some(Effect::Start)
+        );
+        assert!(!state.is_hands_free());
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, later + 100),
+            Some(Effect::Cancel)
+        );
+    }
+
+    #[test]
+    fn the_hold_threshold_is_300_ms() {
+        let mut held = Activation::new();
+        held.press(Mode::HoldOrDoubleTap, 0);
+        assert_eq!(
+            held.release(Mode::HoldOrDoubleTap, HOLD_THRESHOLD_MS),
             Some(Effect::Stop)
         );
         let mut tapped = Activation::new();
-        tapped.press(Mode::HoldOrToggle, 0);
+        tapped.press(Mode::HoldOrDoubleTap, 0);
         assert_eq!(
-            tapped.release(Mode::HoldOrToggle, HOLD_THRESHOLD_MS - 1),
-            None
+            tapped.release(Mode::HoldOrDoubleTap, HOLD_THRESHOLD_MS - 1),
+            Some(Effect::Cancel)
         );
-        assert!(tapped.is_recording());
+        assert!(!tapped.is_recording());
     }
 
     #[test]
     fn a_press_while_the_key_is_held_does_nothing() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        assert_eq!(state.press(Mode::HoldOrToggle, 500), None);
-        assert_eq!(state.release(Mode::HoldOrToggle, 900), Some(Effect::Stop));
+        state.press(Mode::HoldOrDoubleTap, 0);
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 500), None);
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, 900),
+            Some(Effect::Stop)
+        );
     }
 
     #[test]
@@ -332,9 +532,84 @@ mod tests {
     }
 
     #[test]
+    fn double_tap_ignores_single_tap_and_single_hold_and_locks_on_two_taps() {
+        let mut state = Activation::new();
+        assert_eq!(state.press(Mode::DoubleTap, 0), None);
+        assert_eq!(state.release(Mode::DoubleTap, 100), None);
+        assert!(!state.is_busy());
+        // Second tap within 350 ms starts locked hands-free.
+        assert_eq!(
+            state.press(Mode::DoubleTap, 100 + DOUBLE_TAP_WINDOW_MS),
+            Some(Effect::Start)
+        );
+        assert!(state.is_hands_free());
+        assert_eq!(state.release(Mode::DoubleTap, 550), None);
+        assert_eq!(state.press(Mode::DoubleTap, 3_000), Some(Effect::Stop));
+        assert_eq!(state.finished(), None);
+
+        // A long hold does not arm double-tap.
+        assert_eq!(state.press(Mode::DoubleTap, 5_000), None);
+        assert_eq!(state.release(Mode::DoubleTap, 5_400), None);
+        assert_eq!(state.press(Mode::DoubleTap, 5_500), None);
+        assert!(!state.is_busy());
+    }
+
+    #[test]
+    fn chord_cancellation_aborts_active_press_and_clears_double_tap_window() {
+        // HoldOrDoubleTap mid-hold chord.
+        let mut state = Activation::new();
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
+        assert_eq!(state.chord_cancelled(), Some(Effect::Cancel));
+        assert!(!state.is_busy());
+        // Subsequent release or quick tap does not trigger double-tap.
+        assert_eq!(state.release(Mode::HoldOrDoubleTap, 80), None);
+        assert_eq!(state.press(Mode::HoldOrDoubleTap, 200), Some(Effect::Start));
+        assert!(!state.is_hands_free());
+
+        // Chord right after a single tap clears the pending tap window.
+        let mut tapped = Activation::new();
+        assert_eq!(tapped.press(Mode::HoldOrDoubleTap, 0), Some(Effect::Start));
+        assert_eq!(
+            tapped.release(Mode::HoldOrDoubleTap, 90),
+            Some(Effect::Cancel)
+        );
+        assert_eq!(tapped.chord_cancelled(), None);
+        assert_eq!(
+            tapped.press(Mode::HoldOrDoubleTap, 200),
+            Some(Effect::Start)
+        );
+        assert!(!tapped.is_hands_free());
+
+        // Chord on the press that started a Toggle recording cancels it.
+        let mut toggle = Activation::new();
+        assert_eq!(toggle.press(Mode::Toggle, 0), Some(Effect::Start));
+        assert_eq!(toggle.chord_cancelled(), Some(Effect::Cancel));
+        assert!(!toggle.is_busy());
+
+        // Once Toggle is hands-free (key released), a later chord leaves it alone.
+        assert_eq!(toggle.press(Mode::Toggle, 500), Some(Effect::Start));
+        assert_eq!(toggle.release(Mode::Toggle, 600), None);
+        assert_eq!(toggle.chord_cancelled(), None);
+        assert!(toggle.is_recording());
+
+        // Chord in DoubleTap cancels tap-1 window and cancels tap-2 while held.
+        let mut dbl = Activation::new();
+        assert_eq!(dbl.press(Mode::DoubleTap, 0), None);
+        assert_eq!(dbl.release(Mode::DoubleTap, 90), None);
+        assert_eq!(dbl.chord_cancelled(), None);
+        assert_eq!(dbl.press(Mode::DoubleTap, 200), None);
+        assert!(!dbl.is_busy());
+
+        assert_eq!(dbl.release(Mode::DoubleTap, 280), None);
+        assert_eq!(dbl.press(Mode::DoubleTap, 400), Some(Effect::Start));
+        assert_eq!(dbl.chord_cancelled(), Some(Effect::Cancel));
+        assert!(!dbl.is_busy());
+    }
+
+    #[test]
     fn a_toggle_press_stops_a_recording_that_started_as_a_hold() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
+        state.press(Mode::HoldOrDoubleTap, 0);
         assert_eq!(state.press(Mode::Toggle, 1_000), Some(Effect::Stop));
     }
 
@@ -370,37 +645,53 @@ mod tests {
     }
 
     #[test]
-    fn hold_or_toggle_a_tap_while_busy_queues_a_locked_recording() {
-        let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
-        state.release(Mode::HoldOrToggle, 1_300);
-        assert_eq!(state.finished(), Some(Effect::Start));
-        // Locked: the next press stops it.
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_400), None);
-        assert_eq!(state.press(Mode::HoldOrToggle, 3_000), Some(Effect::Stop));
+    fn hold_or_double_tap_while_busy_queues_only_on_double_tap_or_hold() {
+        // Single short tap while busy does not queue.
+        let mut tapped = Activation::new();
+        tapped.press(Mode::HoldOrDoubleTap, 0);
+        tapped.release(Mode::HoldOrDoubleTap, 1_000);
+        tapped.press(Mode::HoldOrDoubleTap, 1_200);
+        tapped.release(Mode::HoldOrDoubleTap, 1_300);
+        assert_eq!(tapped.finished(), None);
+
+        // Double-tap while busy queues a locked recording.
+        let mut double = Activation::new();
+        double.press(Mode::HoldOrDoubleTap, 0);
+        double.release(Mode::HoldOrDoubleTap, 1_000);
+        double.press(Mode::HoldOrDoubleTap, 1_200);
+        double.release(Mode::HoldOrDoubleTap, 1_300);
+        double.press(Mode::HoldOrDoubleTap, 1_450);
+        double.release(Mode::HoldOrDoubleTap, 1_520);
+        assert_eq!(double.finished(), Some(Effect::Start));
+        assert_eq!(double.release(Mode::HoldOrDoubleTap, 1_600), None);
+        assert_eq!(
+            double.press(Mode::HoldOrDoubleTap, 3_000),
+            Some(Effect::Stop)
+        );
     }
 
     #[test]
-    fn hold_or_toggle_a_whole_hold_while_busy_nets_to_nothing() {
+    fn hold_or_double_tap_a_whole_hold_while_busy_nets_to_nothing() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
-        state.release(Mode::HoldOrToggle, 2_000);
+        state.press(Mode::HoldOrDoubleTap, 0);
+        state.release(Mode::HoldOrDoubleTap, 1_000);
+        state.press(Mode::HoldOrDoubleTap, 1_200);
+        state.release(Mode::HoldOrDoubleTap, 2_000);
         assert_eq!(state.finished(), None);
     }
 
     #[test]
     fn a_held_key_while_busy_starts_recording_unlocked_when_the_text_is_pasted() {
         let mut state = Activation::new();
-        state.press(Mode::HoldOrToggle, 0);
-        state.release(Mode::HoldOrToggle, 1_000);
-        state.press(Mode::HoldOrToggle, 1_200);
+        state.press(Mode::HoldOrDoubleTap, 0);
+        state.release(Mode::HoldOrDoubleTap, 1_000);
+        state.press(Mode::HoldOrDoubleTap, 1_200);
         assert_eq!(state.finished(), Some(Effect::Start));
         // The hold counts from the real key-down.
-        assert_eq!(state.release(Mode::HoldOrToggle, 1_600), Some(Effect::Stop));
+        assert_eq!(
+            state.release(Mode::HoldOrDoubleTap, 1_600),
+            Some(Effect::Stop)
+        );
     }
 
     #[test]
@@ -413,22 +704,32 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_drops_a_remembered_press() {
+    fn cancelling_drops_a_remembered_press_and_tap_window() {
         let mut state = Activation::new();
         state.press(Mode::Toggle, 0);
         state.press(Mode::Toggle, 1_000);
         state.press(Mode::Toggle, 1_500);
         state.cancelled();
         assert_eq!(state.finished(), None);
+
+        state.press(Mode::HoldOrDoubleTap, 2_000);
+        state.release(Mode::HoldOrDoubleTap, 2_080);
+        state.cancelled();
+        state.press(Mode::HoldOrDoubleTap, 2_200);
+        assert!(!state.is_hands_free());
     }
 
     #[test]
-    fn modes_read_back_from_their_values() {
+    fn modes_read_back_from_their_values_including_legacy_default() {
         for (mode, value, _) in Mode::ALL {
             assert_eq!(Mode::from_value(value), Some(mode));
             assert_eq!(mode.value(), value);
         }
+        assert_eq!(
+            Mode::from_value("hold-or-toggle"),
+            Some(Mode::HoldOrDoubleTap)
+        );
         assert_eq!(Mode::from_value("sometimes"), None);
-        assert_eq!(Mode::default(), Mode::HoldOrToggle);
+        assert_eq!(Mode::default(), Mode::HoldOrDoubleTap);
     }
 }

@@ -454,6 +454,7 @@ impl System for FakeSystem {
         Arc::new(FakeVault {
             ai: self.credentials.clone(),
             sync,
+            caldav: Arc::new(local_core::MemoryVault::new()),
         })
     }
 
@@ -930,6 +931,7 @@ pub fn note(id_suffix: &str, body: &str) -> Vec<u8> {
 struct FakeVault {
     ai: Arc<local_core::MemoryCredentials>,
     sync: Arc<dyn local_core::CredentialVault>,
+    caldav: Arc<local_core::MemoryVault>,
 }
 
 impl local_core::CredentialVault for FakeVault {
@@ -942,6 +944,7 @@ impl local_core::CredentialVault for FakeVault {
         match kind {
             local_core::ServiceKind::Ai => self.ai.read(kind, service, reference),
             local_core::ServiceKind::Sync => self.sync.read(kind, service, reference),
+            local_core::ServiceKind::CalDav => self.caldav.read(kind, service, reference),
         }
     }
 
@@ -955,6 +958,7 @@ impl local_core::CredentialVault for FakeVault {
         match kind {
             local_core::ServiceKind::Ai => self.ai.write(kind, service, reference, value),
             local_core::ServiceKind::Sync => self.sync.write(kind, service, reference, value),
+            local_core::ServiceKind::CalDav => self.caldav.write(kind, service, reference, value),
         }
     }
 
@@ -967,6 +971,7 @@ impl local_core::CredentialVault for FakeVault {
         match kind {
             local_core::ServiceKind::Ai => self.ai.delete(kind, service, reference),
             local_core::ServiceKind::Sync => self.sync.delete(kind, service, reference),
+            local_core::ServiceKind::CalDav => self.caldav.delete(kind, service, reference),
         }
     }
 }

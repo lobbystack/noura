@@ -332,6 +332,7 @@ pub(super) fn page_with_side_panel(
         .id_salt((&side.id, "side-panel"))
         .auto_shrink(false)
         .show(&mut panel_ui, |ui| {
+            // kit-ok: side panel scroll content padding
             Frame::new()
                 .inner_margin(crate::theme::margin(SIDE_MARGIN))
                 .show(ui, |ui| {
@@ -530,7 +531,7 @@ const BODY_HEIGHT: f32 = 220.0;
 
 /// A body you edit in place, in a card of its own.
 fn body_card(ui: &mut Ui, body: &ViewNode, kit: &mut Kit) {
-    crate::common::section_card(ui.ctx())
+    crate::kit::section_card(ui.ctx())
         .inner_margin(margin_xy(SPACE_8, SPACE_8))
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -693,7 +694,7 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
         }
         // Activity runs list inside a card.
         if nodes[index].id == "orb-runs" && matches!(nodes[index].kind, ViewKind::List { .. }) {
-            crate::common::section_card(ui.ctx())
+            crate::kit::section_card(ui.ctx())
                 .inner_margin(margin(SPACE_12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -722,7 +723,7 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             while end < nodes.len() && is_side_setting(&nodes[end]) {
                 end += 1;
             }
-            crate::common::section_card(ui.ctx())
+            crate::kit::section_card(ui.ctx())
                 .inner_margin(margin_xy(SPACE_16, SPACE_12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -769,7 +770,7 @@ fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 ui.spacing_mut().item_spacing.y = SPACE_8;
                 super::node(ui, &nodes[index], kit);
                 if index + 1 < end {
-                    crate::common::section_card(ui.ctx())
+                    crate::kit::section_card(ui.ctx())
                         .inner_margin(margin(SPACE_12))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());

@@ -369,7 +369,7 @@ fn dictation_plugin_switches_locale_live() {
     };
 
     for (tag, settings_title, custom_words) in [
-        ("en", "Dictation", "Custom Words"),
+        ("en", "Dictation", "Custom words"),
         ("fr", "Dictée", "Mots personnalisés"),
         ("es", "Dictado", "Palabras personalizadas"),
     ] {

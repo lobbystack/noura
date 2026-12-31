@@ -9,9 +9,9 @@ use app_core::{
     TreeRow,
 };
 use egui::{
-    Align, Align2, Event, EventFilter, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Popup,
-    PopupKind, Pos2, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextWrapMode,
-    Ui, UiBuilder, WidgetInfo, WidgetText,
+    Align, Align2, Event, EventFilter, FontId, Id, Key, LayerId, Layout, Modifiers, Order,
+    PopupKind, Pos2, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, TextWrapMode, Ui,
+    UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, Role},
     pos2,
     text::{CCursor, CCursorRange},
@@ -22,9 +22,10 @@ use egui::{
 use crate::{
     common::NodeBounds,
     icons,
+    kit::{Input as KitInput, MenuItem, MenuSeparator, Popover},
     theme::{
-        HAIRLINE, ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12,
-        SUPPORTING_SIZE, control_radius, control_sm_radius,
+        HAIRLINE, ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_6, SPACE_8, SPACE_12,
+        SUPPORTING_SIZE, control_radius, control_sm_radius, margin_xy,
     },
 };
 
@@ -871,11 +872,73 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
         .at
         .unwrap_or_else(|| response.rect.left_bottom() + vec2(24.0, 0.0));
     let path = row.relative_path.clone();
-    Popup::from_response(response)
+    let measure = |label: &str, shortcut: Option<&str>| {
+        let font = crate::theme::font(
+            &response.ctx,
+            crate::theme::BODY_SIZE,
+            crate::theme::Weight::Regular,
+        );
+        let painter = response.ctx.layer_painter(LayerId::background());
+        let label_w = painter
+            .layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER)
+            .size()
+            .x;
+        let shortcut_w = shortcut.map_or(0.0, |keys| {
+            SPACE_12
+                + painter
+                    .layout_no_wrap(
+                        keys.to_owned(),
+                        crate::theme::font(
+                            &response.ctx,
+                            SUPPORTING_SIZE,
+                            crate::theme::Weight::Regular,
+                        ),
+                        egui::Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x
+        });
+        crate::theme::spacing(&response.ctx).inset_row * 2.0 + label_w + shortcut_w + SPACE_8
+    };
+    let open_tab_label = lang.pick(
+        "Open in new tab",
+        "Ouvrir dans un nouvel onglet",
+        "Abrir en pestaña nueva",
+    );
+    let open_side_label = lang.pick(
+        "Open in side panel",
+        "Ouvrir dans le panneau latéral",
+        "Abrir en el panel lateral",
+    );
+    let new_note_label = lang.pick("New note", "Nouvelle note", "Nueva nota");
+    let new_folder_label = lang.pick("New folder", "Nouveau dossier", "Nueva carpeta");
+    let rename_label = lang.pick("Rename\u{2026}", "Renommer\u{2026}", "Renombrar\u{2026}");
+    let duplicate_label = lang.pick("Duplicate", "Dupliquer", "Duplicar");
+    let copy_path_label = lang.pick("Copy path", "Copier le chemin", "Copiar ruta");
+    let trash_label = lang.pick(
+        "Move to Trash",
+        "Mettre à la corbeille",
+        "Mover a la papelera",
+    );
+    let menu_width = [
+        measure(open_tab_label, None),
+        measure(open_side_label, None),
+        measure(new_note_label, None),
+        measure(new_folder_label, None),
+        measure(rename_label, rename_keys.as_deref()),
+        measure(duplicate_label, None),
+        measure(reveal_label, None),
+        measure(copy_path_label, None),
+        measure(trash_label, trash_keys.as_deref()),
+    ]
+    .into_iter()
+    .fold(180.0_f32, f32::max)
+    .ceil()
+        + SPACE_8;
+    Popover::from_response(response)
         .id(response.id.with("menu"))
         .kind(PopupKind::Menu)
         .layout(Layout::top_down_justified(Align::Min))
-        .style(crate::theme::menu_style)
         .at_position(at)
         .open_bool(&mut open)
         .accessible_name(app_core::format_in!(
@@ -885,21 +948,14 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
             "Acciones para {}",
             row.name
         ))
+        .width(menu_width)
         .show(|ui| {
-            ui.set_min_width(180.0);
             let mut first = true;
             let mut item = |ui: &mut Ui, label: &str, shortcut: Option<&str>| {
-                let mut button = egui::Button::new(label);
-                if let Some(shortcut) = shortcut {
-                    button = button.shortcut_text(shortcut);
-                }
-                let response = ui.add(button).accessible_name(label);
-                if let Some(shortcut) = shortcut {
-                    let shortcut = shortcut.to_owned();
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.set_keyboard_shortcut(shortcut);
-                    });
-                }
+                let response = MenuItem::new(label)
+                    .shortcut(shortcut)
+                    .role(Role::Button)
+                    .show(ui);
                 if first && menu.focus_first && !response.has_focus() {
                     response.request_focus();
                 }
@@ -909,82 +965,40 @@ fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platfo
             // A click on the row already opens it, so the menu offers only
             // a tab of its own.
             if row.kind == EntryKind::File {
-                if item(
-                    ui,
-                    lang.pick(
-                        "Open in new tab",
-                        "Ouvrir dans un nouvel onglet",
-                        "Abrir en pestaña nueva",
-                    ),
-                    None,
-                ) {
+                if item(ui, open_tab_label, None) {
                     chosen = Some(Command::OpenInNewTab(path.clone()));
                 }
-                if item(
-                    ui,
-                    lang.pick(
-                        "Open in side panel",
-                        "Ouvrir dans le panneau latéral",
-                        "Abrir en el panel lateral",
-                    ),
-                    None,
-                ) {
+                if item(ui, open_side_label, None) {
                     chosen = Some(Command::OpenInSidePanel(path.clone()));
                 }
-                crate::common::menu_separator(ui);
+                MenuSeparator.show(ui);
             }
             if row.kind == EntryKind::Folder {
-                if item(
-                    ui,
-                    lang.pick("New note", "Nouvelle note", "Nueva nota"),
-                    None,
-                ) {
+                if item(ui, new_note_label, None) {
                     chosen = Some(Command::NewNote(path.clone()));
                 }
-                if item(
-                    ui,
-                    lang.pick("New folder", "Nouveau dossier", "Nueva carpeta"),
-                    None,
-                ) {
+                if item(ui, new_folder_label, None) {
                     chosen = Some(Command::NewFolder(path.clone()));
                 }
-                crate::common::menu_separator(ui);
+                MenuSeparator.show(ui);
             }
-            if item(
-                ui,
-                lang.pick("Rename\u{2026}", "Renommer\u{2026}", "Renombrar\u{2026}"),
-                rename_keys.as_deref(),
-            ) {
+            if item(ui, rename_label, rename_keys.as_deref()) {
                 chosen = Some(Command::Rename(path.clone()));
             }
             // A file that isn't downloaded has nothing on this device to copy.
-            if row.kind == EntryKind::File
-                && !row.not_downloaded
-                && item(ui, lang.pick("Duplicate", "Dupliquer", "Duplicar"), None)
+            if row.kind == EntryKind::File && !row.not_downloaded && item(ui, duplicate_label, None)
             {
                 chosen = Some(Command::Duplicate(path.clone()));
             }
-            crate::common::menu_separator(ui);
+            MenuSeparator.show(ui);
             if item(ui, reveal_label, None) {
                 chosen = Some(Command::Reveal(path.clone()));
             }
-            if item(
-                ui,
-                lang.pick("Copy path", "Copier le chemin", "Copiar ruta"),
-                None,
-            ) {
+            if item(ui, copy_path_label, None) {
                 chosen = Some(Command::CopyPath(path.clone()));
             }
-            crate::common::menu_separator(ui);
-            if item(
-                ui,
-                lang.pick(
-                    "Move to Trash",
-                    "Mettre à la corbeille",
-                    "Mover a la papelera",
-                ),
-                trash_keys.as_deref(),
-            ) {
+            MenuSeparator.show(ui);
+            if item(ui, trash_label, trash_keys.as_deref()) {
                 chosen = Some(Command::Trash(path.clone()));
             }
         });
@@ -1034,28 +1048,26 @@ fn rename_field(
         pos2(left, rect.center().y - 12.0),
         pos2(rect.right() - 8.0, rect.center().y + 12.0),
     );
-    let response = ui
-        .put(
-            text_rect,
-            TextEdit::singleline(&mut field.text)
-                .id(id)
-                .font(FontId::proportional(SIDEBAR_SIZE))
-                .margin(vec2(6.0, 4.0))
-                .min_size(vec2(0.0, 24.0))
-                .desired_width(text_rect.width()),
-        )
-        .accessible_name(app_core::format_in!(
-            lang,
-            "New name for {}",
-            "Nouveau nom de {0}",
-            "Nuevo nombre de {0}",
-            row.name
-        ));
+    let rename_label = app_core::format_in!(
+        lang,
+        "New name for {}",
+        "Nouveau nom de {0}",
+        "Nuevo nombre de {0}",
+        row.name
+    );
+    let response = KitInput::new(&mut field.text)
+        .id(id)
+        .font(FontId::proportional(SIDEBAR_SIZE))
+        .margin(margin_xy(SPACE_6, SPACE_4)) // half-step: rename field inset
+        .min_size(vec2(0.0, 24.0))
+        .width(text_rect.width())
+        .accessible_name(&rename_label)
+        .show_in(ui, text_rect);
     if let Some(problem) = problem {
         let problem = problem.to_owned();
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_description(problem.clone()));
-        Popup::from_response(&response)
+        Popover::from_response(&response)
             .id(id.with("problem"))
             .open(true)
             .show(|ui| {

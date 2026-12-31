@@ -391,14 +391,17 @@ impl SpeechKernel {
     }
 
     pub(crate) fn menus(&self) -> Vec<MenuBarItems> {
-        self.menus
+        let mut menus: Vec<MenuBarItems> = self
+            .menus
             .lock()
             .iter()
             .map(|(plugin, entries)| MenuBarItems {
                 plugin: plugin.clone(),
                 entries: entries.clone(),
             })
-            .collect()
+            .collect();
+        menus.sort_by(|a, b| tray_plugin_order(&a.plugin).cmp(&tray_plugin_order(&b.plugin)));
+        menus
     }
 
     pub(crate) fn set_registered(&self, plugin: &str, id: &str, registered: bool) {
@@ -945,6 +948,16 @@ impl SpeechKernel {
     }
 }
 
+/// Tray menu ordering: Transcription first (Record Meeting), then Dictation
+/// (Paste Last, Speech Model), then any other plugins alphabetically.
+fn tray_plugin_order(plugin: &str) -> (u8, &str) {
+    match plugin {
+        "transcription" => (0, plugin),
+        "dictation" => (1, plugin),
+        _ => (2, plugin),
+    }
+}
+
 /// Whether an older Dictation plugin settings file on this device had
 /// `sounds: false`, used once to carry that choice into `speech/state.json`.
 fn legacy_dictation_sounds_disabled(app_data: &std::path::Path) -> bool {
@@ -960,4 +973,16 @@ fn legacy_dictation_sounds_disabled(app_data: &std::path::Path) -> bool {
         return false;
     };
     value.get("sounds").and_then(serde_json::Value::as_bool) == Some(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tray_plugin_order;
+
+    #[test]
+    fn tray_menu_orders_transcription_before_dictation_and_others() {
+        let mut plugins = ["zebra", "dictation", "alpha", "transcription"];
+        plugins.sort_by(|a, b| tray_plugin_order(a).cmp(&tray_plugin_order(b)));
+        assert_eq!(plugins, ["transcription", "dictation", "alpha", "zebra"]);
+    }
 }

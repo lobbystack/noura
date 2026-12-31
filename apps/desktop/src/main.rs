@@ -27,6 +27,7 @@ mod licenses;
 #[cfg(target_os = "linux")]
 mod linux_portal;
 mod login;
+mod macos_modifier;
 mod mcp;
 #[cfg_attr(
     not(any(target_os = "macos", target_os = "windows")),

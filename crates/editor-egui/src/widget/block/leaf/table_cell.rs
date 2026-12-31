@@ -8,6 +8,7 @@ impl<'ast> MdRender {
     fn layout_table_cell(&self, node: &'ast AstNode<'ast>) -> Layout {
         let node_line = self.node_range(node); // table cells are always single-line
         let mut layout = Layout::new(node_line);
+        layout.set_direction(self.block_direction(node));
         self.layout_inline_children(&mut layout, node, node_line);
         layout
     }

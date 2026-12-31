@@ -1,6 +1,5 @@
-//! The cards in the window's bottom right corner: the current notice, and
-//! above it the restart an update waits for. They float over the page and
-//! take no room in it.
+//! The card in the window's bottom right corner: the current notice. It
+//! floats over the page and takes no room in it.
 //!
 //! A card covers nothing you need while you write in a small field or
 //! answer a dialog: it sits above the field when it would cover one, and a
@@ -17,7 +16,8 @@ use egui::{
 
 use crate::{
     NouraUi,
-    common::{Btn, NodeBounds, Size, TITLE_BAR_HEIGHT, Variant, mix},
+    common::{NodeBounds, TITLE_BAR_HEIGHT, mix},
+    kit::{Button, Size, Variant},
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_2, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24,
         SPACE_48, SUPPORTING_SIZE, Weight, font, toast_frame,
@@ -127,7 +127,6 @@ pub(crate) fn show(state: &mut NouraUi, ui: &Ui) {
     let before = held(ctx);
     let mut corner = Corner::new(ctx, &before);
     notice(state, ui, &mut corner);
-    crate::updates::restart_offer(ui, &mut state.app, &mut corner);
     let cards = corner.cards;
     let layered = cards.is_some() && (before.layered || corner.over_dialog);
     let id = held_id(ctx);
@@ -247,7 +246,7 @@ impl Corner {
         &mut self,
         ui: &Ui,
         toast: &Toast<'_>,
-        buttons: Vec<Btn<'_>>,
+        buttons: Vec<Button<'_>>,
     ) -> Option<(Response, Vec<Response>)> {
         let ctx = ui.ctx();
         let palette = Palette::of(ctx);
@@ -351,8 +350,8 @@ impl Corner {
 }
 
 /// A card's button: small, and quiet unless it's the `main` one.
-pub(crate) fn button<'a>(ctx: &Context, label: &'a str, main: bool) -> Btn<'a> {
-    let button = Btn::new(label).size(Size::Xs);
+pub(crate) fn button<'a>(ctx: &Context, label: &'a str, main: bool) -> Button<'a> {
+    let button = Button::new(label).size(Size::Xs);
     if main {
         return button.variant(Variant::Default);
     }

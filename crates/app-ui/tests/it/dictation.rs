@@ -122,18 +122,30 @@ fn add_word(harness: &mut Ui, word: &str) {
 }
 
 #[test]
-fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
+fn the_page_holds_the_shortcut_mode_the_indicator_language_sounds_and_custom_words() {
     let Some(mut opened) = opened() else {
         return;
     };
     let harness = &mut opened.harness;
 
-    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
-    let modes: Vec<String> = shortcut
-        .query_all(By::new().role(Role::RadioButton))
-        .filter_map(|button| button.accesskit_node().label())
-        .collect();
-    assert_eq!(modes, ["Hold or tap", "Hold", "Toggle"]);
+    let shortcut_mode = page(harness).get_by_role_and_label(Role::Button, "Shortcut mode");
+    assert_eq!(
+        shortcut_mode.accesskit_node().value().as_deref(),
+        Some("Hold or double-tap")
+    );
+    // Indicator, Language, and Sound render as single-line right-aligned dropdowns.
+    let language = page(harness).get_by_role_and_label(Role::ComboBox, "Language");
+    assert_eq!(
+        language.accesskit_node().value().as_deref(),
+        Some("Default")
+    );
+    // Only one Language dropdown exists on Dictation's page (inside the card, not beside Models).
+    assert_eq!(
+        page(harness)
+            .query_all_by_role_and_label(Role::ComboBox, "Language")
+            .count(),
+        1
+    );
     // This headless desktop shows no indicator, so the page says so where
     // its positions go.
     page(harness).get_by_label("The indicator can't show on this desktop.");
@@ -152,12 +164,8 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
         "the page writes nothing until you change something"
     );
 
-    let sound = page(harness).get_by_role_and_label(Role::RadioGroup, "Sound");
-    let voices: Vec<String> = sound
-        .query_all(By::new().role(Role::RadioButton))
-        .filter_map(|button| button.accesskit_node().label())
-        .collect();
-    assert_eq!(voices, ["Glass", "Felt", "Hum", "Off"]);
+    let sound = page(harness).get_by_role_and_label(Role::ComboBox, "Sound");
+    assert_eq!(sound.accesskit_node().value().as_deref(), Some("Glass"));
     assert!(
         page(harness)
             .query_by_role_and_label(Role::CheckBox, "Sounds")
@@ -166,13 +174,46 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
     );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
-    page(harness)
-        .get_by_role_and_label(Role::RadioButton, "Toggle")
+    // Open the Shortcut mode modal, verify all 4 modes, pick Tap, close on Done.
+    shortcut_mode.click();
+    harness.run_steps(3);
+    let modal = harness.get_by_role_and_label(Role::Dialog, "Shortcut mode");
+    let mode_group = modal.get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    let modes: Vec<String> = mode_group
+        .query_all(By::new().role(Role::RadioButton))
+        .filter_map(|button| button.accesskit_node().label())
+        .collect();
+    assert_eq!(modes, ["Hold or double-tap", "Hold", "Tap", "Double-tap"]);
+    mode_group
+        .get_by_role_and_label(Role::RadioButton, "Tap")
+        .click();
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Shortcut mode")
+        .get_by_role_and_label(Role::Button, "Done")
         .click();
     settle(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Shortcut mode")
+            .is_none()
+    );
+    assert_eq!(
+        page(harness)
+            .get_by_role_and_label(Role::Button, "Shortcut mode")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Tap")
+    );
+
+    // Sound dropdown lists all voices and previews Felt, plays nothing for Off.
     page(harness)
-        .get_by_role_and_label(Role::RadioGroup, "Sound")
-        .get_by_role_and_label(Role::RadioButton, "Felt")
+        .get_by_role_and_label(Role::ComboBox, "Sound")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Felt")
         .click();
     settle(harness);
     assert_eq!(
@@ -181,9 +222,10 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
         "picking Felt previews its start sound"
     );
     page(harness)
-        .get_by_role_and_label(Role::RadioGroup, "Sound")
-        .get_by_role_and_label(Role::RadioButton, "Off")
+        .get_by_role_and_label(Role::ComboBox, "Sound")
         .click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::MenuItem, "Off").click();
     settle(harness);
     assert_eq!(
         opened.system.signals.played(),
@@ -223,6 +265,86 @@ fn the_page_holds_the_shortcut_mode_the_indicator_sounds_and_custom_words() {
     );
 }
 
+#[test]
+fn shortcut_mode_modal_closes_on_escape_respects_reduced_motion_and_localizes() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    // Enable reduced motion so opening the modal settles without repaint loops.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+
+    page(harness)
+        .get_by_role_and_label(Role::Button, "Shortcut mode")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Shortcut mode")
+        .get_by_role_and_label(Role::RadioButton, "Double-tap")
+        .click();
+    settle(harness);
+    press(harness, Key::Escape);
+    settle(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Shortcut mode")
+            .is_none(),
+        "Escape closes the Shortcut mode modal"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Settings")
+            .is_some(),
+        "Escape leaves Settings open"
+    );
+    assert!(file(&opened).contains("activation: double-tap"));
+    let harness = &mut opened.harness;
+
+    for (choice, dialog_label, mode_label, done_label, modes) in [
+        (
+            LanguageChoice::Fr,
+            "Réglages",
+            "Mode du raccourci",
+            "Terminé",
+            [
+                "Maintenir ou double appui",
+                "Maintenir",
+                "Appui",
+                "Double appui",
+            ],
+        ),
+        (
+            LanguageChoice::Es,
+            "Ajustes",
+            "Modo del atajo",
+            "Listo",
+            ["Mantener o doble toque", "Mantener", "Toque", "Doble toque"],
+        ),
+    ] {
+        harness.state_mut().app_mut().set_language(choice);
+        settle(harness);
+        harness
+            .get_by_role_and_label(Role::Dialog, dialog_label)
+            .get_by_role_and_label(Role::Button, mode_label)
+            .click();
+        settle(harness);
+        let modal = harness.get_by_role_and_label(Role::Dialog, mode_label);
+        let shown: Vec<String> = modal
+            .get_by_role_and_label(Role::RadioGroup, mode_label)
+            .query_all(By::new().role(Role::RadioButton))
+            .filter_map(|button| button.accesskit_node().label())
+            .collect();
+        assert_eq!(shown, modes, "{choice:?}");
+        modal
+            .get_by_role_and_label(Role::Button, done_label)
+            .click();
+        settle(harness);
+        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    }
+}
+
 /// A version before 0.8.2 may have saved how the text goes in. Noura says
 /// nothing about it and leaves it in the file; the shortcut mode is kept.
 #[test]
@@ -233,8 +355,9 @@ fn an_old_paste_choice_stays_in_the_file_unused() {
     };
     let harness = &mut opened.harness;
     assert!(page(harness).query_by_role(Role::Alert).is_none());
-    let shortcut = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    let shortcut = page(harness).get_by_role_and_label(Role::Button, "Shortcut mode");
     assert!(shortcut.rect().height() > 0.0);
+    assert_eq!(shortcut.accesskit_node().value().as_deref(), Some("Tap"));
     assert!(page(harness).query_by_label("Paste with").is_none());
     add_word(harness, "Noura");
     assert_eq!(
@@ -310,7 +433,7 @@ fn change_keys_shows_the_keys_and_records_new_ones_where_you_press_it() {
     assert_eq!(keys(harness), [declared]);
 
     let change = page(harness).get_by_role_and_label(Role::Button, "Change keys");
-    let mode = page(harness).get_by_role_and_label(Role::RadioGroup, "Shortcut mode");
+    let mode = page(harness).get_by_role_and_label(Role::Button, "Shortcut mode");
     assert!(
         change.rect().bottom() <= mode.rect().top(),
         "the keys come first on the page"
@@ -334,6 +457,19 @@ fn change_keys_shows_the_keys_and_records_new_ones_where_you_press_it() {
             .count(),
         1
     );
+
+    // Pressing and releasing a bare modifier (Alt / Option) records it.
+    page(harness)
+        .get_by_role_and_label(Role::Button, "Change keys")
+        .click();
+    settle(harness);
+    harness.event(egui::Event::ModifiersChanged(Modifiers::ALT));
+    harness.run();
+    harness.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    settle(harness);
+    let app = harness.state().app();
+    assert_eq!(app.global_shortcuts()[0].keys, "Alt");
+    assert_eq!(keys(harness), [app.keys_label("Alt")]);
 }
 
 #[test]
@@ -401,19 +537,26 @@ fn indicator_position_and_sound_voices_preview_persist_and_localize() {
     let harness = &mut opened.harness;
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
-    // Indicator radio group switches between Top, Bottom, and Off, persisting
+    // Indicator dropdown switches between Top, Bottom, and Off, persisting
     // to this device's dictation.yaml and previewing the pill at that edge.
-    let indicator = page(harness).get_by_role_and_label(Role::RadioGroup, "Indicator");
-    let positions: Vec<String> = indicator
-        .query_all(By::new().role(Role::RadioButton))
-        .filter_map(|button| button.accesskit_node().label())
-        .collect();
-    assert_eq!(positions, ["Top", "Bottom", "Off"]);
+    let pick_combo = |harness: &mut Ui, combo: &str, item: &str| {
+        page(harness)
+            .get_by_role_and_label(Role::ComboBox, combo)
+            .click();
+        settle(harness);
+        harness.get_by_role_and_label(Role::MenuItem, item).click();
+        settle(harness);
+    };
+    assert_eq!(
+        page(harness)
+            .get_by_role_and_label(Role::ComboBox, "Indicator")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Top")
+    );
 
-    indicator
-        .get_by_role_and_label(Role::RadioButton, "Bottom")
-        .click();
-    settle(harness);
+    pick_combo(harness, "Indicator", "Bottom");
     assert!(
         std::fs::read_to_string(&opened.settings)
             .unwrap_or_default()
@@ -429,11 +572,7 @@ fn indicator_position_and_sound_voices_preview_persist_and_localize() {
         Some((Position::Bottom, true))
     );
 
-    page(harness)
-        .get_by_role_and_label(Role::RadioGroup, "Indicator")
-        .get_by_role_and_label(Role::RadioButton, "Top")
-        .click();
-    settle(harness);
+    pick_combo(harness, "Indicator", "Top");
     assert!(
         std::fs::read_to_string(&opened.settings)
             .unwrap_or_default()
@@ -450,18 +589,11 @@ fn indicator_position_and_sound_voices_preview_persist_and_localize() {
     );
 
     // Sound voices preview on selection and when re-clicking the active voice.
-    let click_sound = |harness: &mut Ui, label: &str| {
-        page(harness)
-            .get_by_role_and_label(Role::RadioGroup, "Sound")
-            .get_by_role_and_label(Role::RadioButton, label)
-            .click();
-        settle(harness);
-    };
-    click_sound(harness, "Hum");
-    click_sound(harness, "Hum");
-    click_sound(harness, "Glass");
-    click_sound(harness, "Off");
-    click_sound(harness, "Off");
+    pick_combo(harness, "Sound", "Hum");
+    pick_combo(harness, "Sound", "Hum");
+    pick_combo(harness, "Sound", "Glass");
+    pick_combo(harness, "Sound", "Off");
+    pick_combo(harness, "Sound", "Off");
     assert_eq!(
         opened.system.signals.played(),
         [
@@ -492,13 +624,18 @@ fn indicator_position_and_sound_voices_preview_persist_and_localize() {
         harness.state_mut().app_mut().set_language(choice);
         settle(harness);
         let dialog = harness.get_by_role_and_label(Role::Dialog, dialog_label);
-        dialog.get_by_role_and_label(Role::RadioGroup, indicator_label);
-        let group = dialog.get_by_role_and_label(Role::RadioGroup, sound_label);
-        let shown: Vec<String> = group
-            .query_all(By::new().role(Role::RadioButton))
-            .filter_map(|button| button.accesskit_node().label())
+        dialog.get_by_role_and_label(Role::ComboBox, indicator_label);
+        dialog
+            .get_by_role_and_label(Role::ComboBox, sound_label)
+            .click();
+        settle(harness);
+        let shown: Vec<String> = harness
+            .query_all(By::new().role(Role::MenuItem))
+            .filter_map(|item| item.accesskit_node().label())
             .collect();
         assert_eq!(shown, voices, "{choice:?}");
+        press(harness, Key::Escape);
+        settle(harness);
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     }
 }

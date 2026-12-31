@@ -40,18 +40,23 @@ pub struct SystemFolderPicker;
 
 impl FolderPicker for SystemFolderPicker {
     fn pick_folder(&mut self, title: &str, answer: Answer) {
-        open(title, Kind::Folder, answer);
+        open(title, Kind::Folder, None, answer);
     }
 
     fn pick_files(&mut self, title: &str, answer: Answer) {
-        open(title, Kind::Files, answer);
+        open(title, Kind::Files, None, answer);
+    }
+
+    fn pick_files_filtered(&mut self, title: &str, extensions: &[&str], answer: Answer) {
+        let filter: Vec<String> = extensions.iter().map(|ext| (*ext).to_owned()).collect();
+        open(title, Kind::Files, Some(filter), answer);
     }
 }
 
-fn open(title: &str, kind: Kind, answer: Answer) {
+fn open(title: &str, kind: Kind, extensions: Option<Vec<String>>, answer: Answer) {
     // Without a turn, `answer` drops, which cancels.
     if let Some(turn) = Turn::take() {
-        native::open(title.to_owned(), kind, move |paths| {
+        native::open(title.to_owned(), kind, extensions, move |paths| {
             drop(turn);
             answer.send(paths);
         });
@@ -66,11 +71,22 @@ mod native {
 
     use super::{Kind, PathBuf};
 
-    pub fn open(title: String, kind: Kind, chosen: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+    pub fn open(
+        title: String,
+        kind: Kind,
+        extensions: Option<Vec<String>>,
+        chosen: impl FnOnce(Vec<PathBuf>) + Send + 'static,
+    ) {
         // The main queue runs this between events: the window says it lost
         // the keyboard as the sheet opens, which winit must be free to take.
         DispatchQueue::main().exec_async(move || {
-            let dialog = AsyncFileDialog::new().set_title(title);
+            let mut dialog = AsyncFileDialog::new().set_title(title);
+            if let Some(exts) = &extensions {
+                let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+                if !refs.is_empty() {
+                    dialog = dialog.add_filter("Calendar", &refs);
+                }
+            }
             let wait: Box<dyn FnOnce() -> Vec<FileHandle> + Send> = match kind {
                 Kind::Folder => {
                     let folder = dialog.pick_folder();
@@ -94,8 +110,19 @@ mod native {
 
     use super::{Kind, PathBuf};
 
-    pub fn open(title: String, kind: Kind, chosen: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
-        let dialog = FileDialog::new().set_title(title);
+    pub fn open(
+        title: String,
+        kind: Kind,
+        extensions: Option<Vec<String>>,
+        chosen: impl FnOnce(Vec<PathBuf>) + Send + 'static,
+    ) {
+        let mut dialog = FileDialog::new().set_title(title);
+        if let Some(exts) = &extensions {
+            let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+            if !refs.is_empty() {
+                dialog = dialog.add_filter("Calendar", &refs);
+            }
+        }
         #[cfg(target_os = "windows")]
         let dialog = match owner::Owner::find() {
             Some(owner) => dialog.set_parent(&owner),

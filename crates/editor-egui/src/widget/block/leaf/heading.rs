@@ -41,6 +41,7 @@ impl<'ast> MdRender {
         reveal: bool,
     ) -> Layout {
         let mut layout = Layout::new(node_line);
+        layout.set_direction(self.block_direction(node));
         let Some((indentation, prefix, _, postfix_whitespace, _)) =
             self.split_range(node, node_line)
         else {
@@ -127,6 +128,7 @@ impl<'ast> MdRender {
         reveal: bool,
     ) -> Layout {
         let mut layout = Layout::new(node_line);
+        layout.set_direction(self.block_direction(node));
         if let Some((indentation, prefix_range, _, postfix_range, _)) =
             self.split_range(node, node_line)
         {

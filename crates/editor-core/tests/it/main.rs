@@ -3,6 +3,7 @@
 
 mod corpus;
 
+mod bidi;
 mod buffer;
 mod callouts;
 mod caret_walk;

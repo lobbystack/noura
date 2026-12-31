@@ -379,6 +379,15 @@ impl NoteSession {
         self.whole_file
     }
 
+    /// Explicit `dir:` base direction from a managed note's frontmatter, which
+    /// lives outside the text handed to the editor.
+    pub fn text_direction(&self) -> Option<editor_core::bidi::Direction> {
+        if self.whole_file {
+            return None;
+        }
+        editor_core::bidi::parse_frontmatter_direction(&self.base[..self.body_start])
+    }
+
     /// `range`, bytes of the file's whole text as Noura last read it, as
     /// bytes of the editor's text: after a managed note's frontmatter,
     /// where a range inside the frontmatter shows the start of the text.

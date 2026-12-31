@@ -28,11 +28,24 @@ impl<'ast> MdRender {
             .first_content_row_height_inflated(node)
             .unwrap_or(row_height);
 
+        let dir = self.block_direction(node);
+        let rtl = dir.is_rtl();
+        let content_width = (self.width(node) - self.layout.indent).max(0.0);
         let annotation_size = Vec2 {
             x: self.layout.indent,
             y: annotation_row_height,
         };
-        let annotation_space = Rect::from_min_size(top_left, annotation_size);
+        let annotation_origin = if rtl {
+            Pos2::new(top_left.x + content_width, top_left.y)
+        } else {
+            top_left
+        };
+        let annotation_space = Rect::from_min_size(annotation_origin, annotation_size);
+        let content_top_left = if rtl {
+            top_left
+        } else {
+            top_left + self.layout.indent * Vec2::X
+        };
         // when revealed, the raw `- [ ]` marker occupies this column instead
         if !self.reveal_line(node, first_line) {
             let mut checkbox_space = Rect::from_center_size(
@@ -135,25 +148,20 @@ impl<'ast> MdRender {
 
         let any_children = node.children().next().is_some();
         if any_children {
-            self.show_block_children(ui, node, top_left + self.layout.indent * Vec2::X);
+            self.show_block_children(ui, node, content_top_left);
         } else {
             let line = self.node_first_line(node);
             let line_content = self.line_content(node, line);
-            let width = self.width(node);
-            let result = self.compute_section_layout_new(
+            let mut layout = crate::widget::utils::wrap_layout::Layout::new(line_content);
+            layout.set_direction(dir);
+            layout.push_source(
                 line_content,
-                width,
-                self.layout.row_height,
+                &self.buffer[line_content],
                 self.text_format_document(),
             );
-            self.show_wrap_layout(ui, top_left + self.layout.indent * Vec2::X, &result);
-            self.show_block_line_prefixes(
-                ui,
-                node,
-                line,
-                top_left + self.layout.indent * Vec2::X,
-                row_height,
-            );
+            let result = self.compute_layout_from(layout, content_width, self.layout.row_height);
+            self.show_wrap_layout(ui, content_top_left, &result);
+            self.show_block_line_prefixes(ui, node, line, content_top_left, row_height);
         }
     }
 }

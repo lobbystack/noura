@@ -43,6 +43,7 @@ mod tests;
 
 pub use input::Event;
 pub use palette::{EditorTheme, set_theme};
+pub use resolvers::{MathMetrics, MathRenderer};
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
     GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
@@ -187,6 +188,8 @@ pub struct MdRender {
 
     // capabilities
     pub embeds: Box<dyn EmbedResolver>,
+    /// Measures and paints rendered LaTeX formulas when unrevealed.
+    pub math: Box<dyn MathRenderer>,
     /// Marks misspelled words, when the app hands the editor a spell
     /// checker.
     pub(crate) spelling: spelling::Spelling,
@@ -358,6 +361,10 @@ pub struct MdConfig {
     /// `false` when the app already holds a managed note's frontmatter
     /// separately.
     pub frontmatter: bool,
+    /// Explicit base writing direction (for managed notes whose frontmatter
+    /// holds `dir: rtl` / `dir: ltr`). Overrides frontmatter inside the text
+    /// and per-paragraph auto detection when `Some`.
+    pub direction: Option<editor_core::bidi::Direction>,
 }
 
 impl Default for MdConfig {
@@ -369,6 +376,7 @@ impl Default for MdConfig {
             label: "Note text".into(),
             mac_keys: None,
             frontmatter: true,
+            direction: None,
         }
     }
 }
@@ -510,6 +518,7 @@ impl MdRender {
             single_line: false,
             search_range: None,
             embeds: Box::new(()),
+            math: Box::new(()),
             spelling: Default::default(),
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
@@ -632,11 +641,13 @@ impl Editor {
             label,
             mac_keys,
             frontmatter,
+            direction,
         } = config;
         let mut renderer = MdRender::new(ctx.clone(), md, &ext, readonly);
         renderer.interactive = true;
         renderer.mac_keys = mac_keys;
         renderer.doc.frontmatter = frontmatter;
+        renderer.doc.dir_override = direction;
         let phone_mode = false;
         let id_salt = Id::unique("noura_editor");
 
@@ -696,6 +707,12 @@ impl Editor {
         self.edit.renderer.embeds = resolver;
     }
 
+    /// Replaces the math renderer used for unrevealed `$...$` and `$$...$$` formulas.
+    pub fn set_math_renderer(&mut self, renderer: Box<dyn MathRenderer>) {
+        self.edit.renderer.math = renderer;
+        self.edit.renderer.layout_cache.clear();
+    }
+
     pub fn id(&self) -> Id {
         Id::unique("md_editor").with(self.id_salt)
     }
@@ -721,6 +738,17 @@ impl Editor {
         if renderer.body_font != family {
             renderer.body_font = family;
             renderer.layout_cache.clear();
+        }
+    }
+
+    /// Overrides the document's base writing direction, or clears the override
+    /// with `None` so frontmatter `dir:` or per-paragraph detection applies.
+    pub fn set_direction(&mut self, direction: Option<editor_core::bidi::Direction>) {
+        let renderer = &mut self.edit.renderer;
+        if renderer.doc.dir_override != direction {
+            renderer.doc.dir_override = direction;
+            renderer.layout_cache.clear();
+            renderer.bump_reveal_seq();
         }
     }
 
@@ -774,12 +802,19 @@ impl Editor {
                             (text, color)
                         })
                         .unwrap_or_default(),
+                    FragmentContent::BiDiRun { text, .. } => {
+                        let color = fragment.style_stack.last().map(|style| style.format.color);
+                        (text.clone(), color)
+                    }
                     _ => (String::new(), None),
                 };
                 PaintedSpan {
                     source_range: fragment.source_range,
                     rect: fragment.rect,
-                    glyphs: matches!(fragment.content, FragmentContent::Glyphs { .. }),
+                    glyphs: matches!(
+                        fragment.content,
+                        FragmentContent::Glyphs { .. } | FragmentContent::BiDiRun { .. }
+                    ),
                     shown_as_written: !fragment.atomic,
                     text,
                     underlined: fragment

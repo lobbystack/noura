@@ -311,6 +311,9 @@ pub(super) struct Outcome {
     /// The plugin's panels draw again though it didn't act, as when its
     /// recording's text changed.
     pub(super) panels_again: bool,
+    /// Whether a [`Job::Refresh`] registration pass aborted due to a failure,
+    /// leaving registrations incomplete until a later refresh or restart.
+    pub(super) refresh_failed: bool,
     pub(super) health: Health,
     /// Why the job's event or command failed: the view the event happened
     /// in, or none for a command, and the reason in words.
@@ -426,6 +429,7 @@ impl Worker {
             let mut updated_commands = None;
             let mut refused_types = None;
             let mut failed = None;
+            let mut refresh_failed = false;
             let mut page = None;
             let mut panel = None;
             let mut rows = None;
@@ -446,18 +450,22 @@ impl Worker {
                 Job::Refresh => {
                     acted = false;
                     panels_again = true;
-                    let (refused, failed_types) = register_object_types(&self.plugin);
+                    let (refused, failed_types, types_error) = register_object_types(&self.plugin);
                     refused_types = Some(refused);
                     if failed_types {
                         draws = false;
                         views_failed = true;
+                        refresh_failed = true;
+                        failed = types_error.map(|message| (None, message));
                     } else {
-                        let (reg, failed_register) = register(&self.plugin);
+                        let (reg, failed_register, register_error) = register(&self.plugin);
                         registrations = reg;
                         registered = Some(registrations.clone());
                         if failed_register {
                             draws = false;
                             views_failed = true;
+                            refresh_failed = true;
+                            failed = register_error.map(|message| (None, message));
                         }
                     }
                 }
@@ -786,7 +794,9 @@ impl Worker {
                 && plugin_host::Capability::holds(&self.plugin.granted(), "commands")
             {
                 let mut commands_failed = false;
-                let latest = registered_commands(&self.plugin, &mut commands_failed);
+                let mut ignored_error = None;
+                let latest =
+                    registered_commands(&self.plugin, &mut commands_failed, &mut ignored_error);
                 if !commands_failed && latest != registrations.commands {
                     registrations.commands = latest.clone();
                     updated_commands = Some(latest);
@@ -811,6 +821,7 @@ impl Worker {
                 rows,
                 acted,
                 panels_again,
+                refresh_failed,
                 health: self.plugin.health(),
                 failed,
             };
@@ -1207,6 +1218,7 @@ impl Worker {
             rows: None,
             acted: false,
             panels_again: false,
+            refresh_failed: false,
             health: self.plugin.health(),
             failed: None,
         })
@@ -1262,17 +1274,20 @@ impl Worker {
 /// element is `true` when the call hit a store failure or stopped plugin, so
 /// the caller can abort the rest of the refresh pass instead of burning
 /// additional failure strikes immediately.
-fn register_object_types(plugin: &RunningPlugin) -> (Vec<String>, bool) {
+fn register_object_types(plugin: &RunningPlugin) -> (Vec<String>, bool, Option<String>) {
     let registered = match plugin.register_object_types() {
         Ok(registered) => registered,
         Err(PluginError::CapabilityNotDeclared { .. } | PluginError::NotExported { .. }) => {
-            return (Vec::new(), false);
+            return (Vec::new(), false, None);
         }
         Err(error) => {
             tracing::warn!(%error, "a plugin didn't list its object types");
+            let abort = aborts_pass(&error);
+            let message = failure_message(&error, Doing::Running);
             return (
                 vec!["It failed while listing its object types.".to_owned()],
-                aborts_pass(&error),
+                abort,
+                abort.then_some(message),
             );
         }
     };
@@ -1285,7 +1300,7 @@ fn register_object_types(plugin: &RunningPlugin) -> (Vec<String>, bool) {
             })
         })
         .collect();
-    (refused, false)
+    (refused, false, None)
 }
 
 /// The view `drawn` makes, or why it can't be drawn. Only a page has the
@@ -1302,8 +1317,12 @@ fn checked(drawn: plugin_host::Drawn, elsewhere: &str) -> PluginView {
     }
 }
 
-fn registered_commands(plugin: &RunningPlugin, failed: &mut bool) -> Vec<Command> {
-    let mut commands = listed(plugin.commands(), failed);
+fn registered_commands(
+    plugin: &RunningPlugin,
+    failed: &mut bool,
+    first_error: &mut Option<String>,
+) -> Vec<Command> {
+    let mut commands = listed(plugin.commands(), failed, first_error);
     commands.retain(|command| command.palette && valid_command(command));
     dedup_by(&mut commands, |command| command.id.clone());
     commands
@@ -1312,10 +1331,12 @@ fn registered_commands(plugin: &RunningPlugin, failed: &mut bool) -> Vec<Command
 /// What the plugin registers under each capability it holds. A list the
 /// plugin can't give, because it lacks the capability or failed, is
 /// empty. Stops early if a call hits a store failure so one refresh pass
-/// records at most one strike.
-fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
+/// records at most one strike. Returns the first aborting error message so
+/// callers never drop registration failures silently.
+fn register(plugin: &RunningPlugin) -> (Registrations, bool, Option<String>) {
     let mut failed = false;
-    let mut pages = listed(plugin.pages(), &mut failed);
+    let mut first_error = None;
+    let mut pages = listed(plugin.pages(), &mut failed, &mut first_error);
     pages.retain(valid_page);
     dedup_by(&mut pages, |page| page.id.clone());
     if failed {
@@ -1325,9 +1346,10 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
                 ..Registrations::default()
             },
             true,
+            first_error,
         );
     }
-    let commands = registered_commands(plugin, &mut failed);
+    let commands = registered_commands(plugin, &mut failed, &mut first_error);
     if failed {
         return (
             Registrations {
@@ -1336,9 +1358,10 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
                 ..Registrations::default()
             },
             true,
+            first_error,
         );
     }
-    let mut sections = listed(plugin.inbox_sections(), &mut failed);
+    let mut sections = listed(plugin.inbox_sections(), &mut failed, &mut first_error);
     sections.retain(|section| valid_id(&section.id) && valid_title(&section.title));
     dedup_by(&mut sections, |section| section.id.clone());
     if failed {
@@ -1350,6 +1373,7 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
                 ..Registrations::default()
             },
             true,
+            first_error,
         );
     }
     let settings = match plugin.settings_page() {
@@ -1358,6 +1382,9 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
             warn_unless_declined(&error);
             if aborts_pass(&error) {
                 failed = true;
+                if first_error.is_none() {
+                    first_error = Some(failure_message(&error, Doing::Running));
+                }
             }
             None
         }
@@ -1372,12 +1399,13 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
                 ..Registrations::default()
             },
             true,
+            first_error,
         );
     }
     // Only the read-only tools you approved run without asking: a claim
     // the manifest makes that you never saw asks like any other tool.
     let read_only = plugin_host::Capability::read_only_tools(&plugin.granted());
-    let mut tools: Vec<ToolEntry> = listed(plugin.tools(), &mut failed)
+    let mut tools: Vec<ToolEntry> = listed(plugin.tools(), &mut failed, &mut first_error)
         .into_iter()
         .filter_map(|tool| {
             if !valid_tool_name(&tool.name) || tool.description.trim().is_empty() {
@@ -1412,6 +1440,7 @@ fn register(plugin: &RunningPlugin) -> (Registrations, bool) {
             tools,
         },
         failed,
+        first_error,
     )
 }
 
@@ -1419,11 +1448,18 @@ fn aborts_pass(error: &PluginError) -> bool {
     error.is_failure() || matches!(error, PluginError::Stopped)
 }
 
-fn listed<T>(result: Result<Vec<T>, PluginError>, failed: &mut bool) -> Vec<T> {
+fn listed<T>(
+    result: Result<Vec<T>, PluginError>,
+    failed: &mut bool,
+    first_error: &mut Option<String>,
+) -> Vec<T> {
     result.unwrap_or_else(|error| {
         warn_unless_declined(&error);
         if aborts_pass(&error) {
             *failed = true;
+            if first_error.is_none() {
+                *first_error = Some(failure_message(&error, Doing::Running));
+            }
         }
         Vec::new()
     })

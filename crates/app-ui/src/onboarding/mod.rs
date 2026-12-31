@@ -16,14 +16,15 @@ pub(crate) mod flow;
 use app_core::{RecentWorkspace, i18n::Lang};
 use egui::{
     Align, CentralPanel, Color32, Frame, Id, Key, Layout, Rect, Response, RichText, ScrollArea,
-    Sense, Stroke, TextEdit, TextureHandle, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+    Sense, Stroke, TextureHandle, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 pub(crate) use copy::{OFFERS, default_name, offer_of};
 
 use crate::{
-    common::{Btn, NodeBounds, SWITCH, Size, Variant, focus_ring, mix, paint_switch},
+    common::{NodeBounds, focus_ring, mix},
     icons::{self, Icon},
+    kit::{Button, Input, SWITCH, Size, Variant, paint_switch},
     preview,
     theme::{
         BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SPACE_0, SPACE_4,
@@ -378,7 +379,7 @@ impl Screen {
         }
         ui.add_space(if self.roomy { SPACE_16 } else { SPACE_8 });
         ui.vertical_centered(|ui| {
-            let synced = Btn::new(lang.pick(
+            let synced = Button::new(lang.pick(
                 "Open a synced workspace",
                 "Ouvrir un espace synchronisé",
                 "Abrir un espacio sincronizado",
@@ -423,7 +424,7 @@ impl Screen {
                 ui.add_space(SPACE_8);
                 centered_text(ui, why);
                 ui.add_space(SPACE_16);
-                let again = Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                let again = Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                     .variant(Variant::Default)
                     .size(Size::Lg)
                     .width(ui.available_width())
@@ -464,7 +465,7 @@ impl Screen {
                 (icons::NEW_FOLDER, new_label(lang), Action::New),
                 (icons::FOLDER_OPEN, open_label(lang), Action::OpenFolder),
             ] {
-                let button = Btn::new(label)
+                let button = Button::new(label)
                     .icon(icon)
                     .size(Size::Lg)
                     .width(width)
@@ -494,19 +495,18 @@ impl Screen {
         ui.add_space(self.gap());
         let label = small_label(ui, lang.pick("Name", "Nom", "Nombre"));
         ui.add_space(SPACE_8);
-        let field = ui
-            .add_enabled(
-                !self.busy,
-                TextEdit::singleline(name)
-                    .desired_width(f32::INFINITY)
-                    .min_size(vec2(0.0, 40.0))
-                    .align(egui::Align2::LEFT_CENTER),
-            )
-            .labelled_by(label.id);
+        let field = Input::new(name)
+            .fill_width()
+            .min_size(vec2(0.0, 40.0))
+            .align(egui::Align2::LEFT_CENTER)
+            .labelled_by(label.id)
+            .enabled(!self.busy)
+            .show(ui);
         if self.focus {
             field.request_focus();
             self.focus = false;
-            let mut state = TextEdit::load_state(ui.ctx(), field.id).unwrap_or_default();
+            let mut state =
+                egui::text_edit::TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
             let end = egui::text::CCursor::new(name.chars().count());
             let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), end);
             state.cursor.set_char_range(Some(all));
@@ -614,7 +614,7 @@ impl Screen {
         // Back sits by the dialog's corner, its icon in line with the
         // content below.
         let place = row.translate(vec2(-SPACE_8, 0.0));
-        let back = Btn::icon_only(icons::BACK, label)
+        let back = Button::icon_only(icons::BACK, label)
             .quiet()
             .enabled(!self.busy)
             .show(&mut ui.new_child(UiBuilder::new().max_rect(place)))
@@ -633,7 +633,7 @@ impl Screen {
 
     /// The dialog's one main button, across its width.
     fn main_button(&self, ui: &mut Ui, label: &str, ready: bool) -> Response {
-        let button = Btn::new(label)
+        let button = Button::new(label)
             .variant(Variant::Default)
             .size(Size::Lg)
             .width(ui.available_width())
@@ -976,7 +976,7 @@ fn place_row(ui: &mut Ui, path: &str, lang: Lang, enabled: bool) -> bool {
         Stroke::new(HAIRLINE, palette.border),
         egui::StrokeKind::Inside,
     );
-    let button = Btn::new(lang.pick("Change\u{2026}", "Modifier\u{2026}", "Cambiar\u{2026}"))
+    let button = Button::new(lang.pick("Change\u{2026}", "Modifier\u{2026}", "Cambiar\u{2026}"))
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .enabled(enabled);
@@ -1013,7 +1013,7 @@ fn message(ui: &mut Ui, text: &str, ink: Color32, open: Option<&str>) -> bool {
     let mut pressed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_8;
-        let button = open.map(|label| Btn::new(label).size(Size::Sm));
+        let button = open.map(|label| Button::new(label).size(Size::Sm));
         let wide = button
             .as_ref()
             .map_or(0.0, |button| button.measure(ui) + SPACE_8);

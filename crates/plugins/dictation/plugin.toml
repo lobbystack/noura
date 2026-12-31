@@ -10,17 +10,17 @@ platforms = ["desktop"]
 [[capabilities]]
 name = "speech"
 
-# The dictation shortcut, in any app: Alt+Space on macOS, Ctrl+Space on
+# The dictation shortcut, in any app: Option (Alt) on macOS, Ctrl+Space on
 # Windows and Linux.
 [[capabilities]]
 name = "global-shortcuts"
-shortcuts = [{ id = "dictation", title = "Dictation", keys = "Ctrl+Space", macos-keys = "Alt+Space" }]
+shortcuts = [{ id = "dictation", title = "Dictation", keys = "Ctrl+Space", macos-keys = "Alt" }]
 
-# Pastes the text into the app you're typing in, and Copy Last Dictation.
+# Pastes the text into the app you're typing in, and Paste Last.
 [[capabilities]]
 name = "paste"
 
-# Copy Last Dictation and the model and language submenus.
+# Paste Last and the Speech Model submenu.
 [[capabilities]]
 name = "menu-bar-items"
 

@@ -67,8 +67,9 @@ pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
     MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, PageIcon, Platform, PluginManifest,
-    ShortcutDeclaration, TitleEntry, ToolLocale, ToolWord, keys_from_label, keys_label,
-    keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id, valid_tool_name,
+    ShortcutDeclaration, TitleEntry, ToolLocale, ToolWord, is_bare_modifier, keys_from_label,
+    keys_label, keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id,
+    valid_tool_name,
 };
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};

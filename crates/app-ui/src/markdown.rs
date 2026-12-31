@@ -26,10 +26,11 @@ use egui::{
 };
 
 use crate::common::NodeBounds as _;
+use crate::kit::{Card, divider};
 use crate::selection;
 use crate::theme::{
     BODY_SIZE, HAIRLINE, LARGE_TITLE_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24,
-    SUBHEADING_SIZE, TITLE_SIZE, card_radius, control_sm_radius, margin, margin_xy, tracking,
+    SUBHEADING_SIZE, TITLE_SIZE, control_sm_radius, margin, margin_xy, tracking,
 };
 
 /// The deepest that quotes and lists nest before their content shows as
@@ -307,10 +308,9 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
         }
         Block::Paragraph(runs) => draw_runs(ui, runs, BODY_SIZE, false, false, clicked),
         Block::Code(code) => {
-            Frame::new()
-                .fill(palette.muted)
+            Card::muted()
+                .frame(ui.ctx())
                 .stroke(Stroke::new(HAIRLINE, palette.border))
-                .corner_radius(control_sm_radius())
                 .inner_margin(margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -324,6 +324,7 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
                 });
         }
         Block::Quote(blocks) => {
+            // kit-ok: markdown blockquote left-bar inset
             let inner = Frame::new()
                 .inner_margin(Margin {
                     left: SPACE_12 as i8,
@@ -364,7 +365,7 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
             }
         }
         Block::Rule => {
-            ui.separator();
+            divider(ui);
         }
         Block::Table(rows) => draw_table(ui, rows, &palette, clicked),
     }
@@ -404,10 +405,9 @@ fn draw_table(
     palette: &Palette,
     clicked: &mut Option<String>,
 ) {
-    Frame::new()
-        .fill(palette.surface)
-        .stroke(Stroke::new(HAIRLINE, palette.border))
-        .corner_radius(card_radius())
+    Card::new()
+        .frame(ui.ctx())
+        .shadow(egui::Shadow::NONE)
         .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
             egui::ScrollArea::horizontal()

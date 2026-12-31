@@ -81,6 +81,10 @@ pub struct MdDoc {
     pub readonly: bool,    // disables task checkboxes and saving
     pub plaintext: bool,   // render as source text, not parsed markdown
     pub frontmatter: bool, // parse a leading YAML frontmatter block
+    /// Explicit base direction passed by the host (for managed notes whose
+    /// frontmatter lives outside the editor's buffer). Overrides
+    /// `bounds.doc_direction` and per-paragraph detection when `Some`.
+    pub dir_override: Option<crate::bidi::Direction>,
     pub disable_images: bool,
 
     // editing
@@ -179,6 +183,7 @@ impl MdDoc {
             readonly: false,
             plaintext: false,
             frontmatter: true,
+            dir_override: None,
             disable_images: false,
             cursor: Default::default(),
             link_resolver: Box::new(NotFound),
@@ -200,6 +205,20 @@ impl MdDoc {
     /// The note's text.
     pub fn text(&self) -> &str {
         self.buffer.current.text()
+    }
+
+    /// Document-level direction override, from the host or leading YAML
+    /// frontmatter `dir:`.
+    pub fn effective_doc_direction(&self) -> Option<crate::bidi::Direction> {
+        self.dir_override.or(self.bounds.doc_direction)
+    }
+
+    /// Resolves a block's base direction from the document override, falling
+    /// back to UAX #9 first-strong detection on `text`, then LTR.
+    pub fn block_direction_for_text(&self, text: &str) -> crate::bidi::Direction {
+        self.effective_doc_direction()
+            .or_else(|| crate::bidi::detect_paragraph_direction(text))
+            .unwrap_or(crate::bidi::Direction::Ltr)
     }
 
     /// The selection as `(anchor, caret)`.
@@ -471,6 +490,10 @@ impl MdDoc {
             self.calc_atom_bounds(root);
             self.calc_inline_spans(root);
             self.bounds.frontmatter = self.frontmatter_range();
+            self.bounds.doc_direction = self
+                .bounds
+                .frontmatter
+                .and_then(|fm| crate::bidi::parse_frontmatter_direction(&self.buffer[fm]));
             self.compute_bounds(root);
             self.bounds.inline_paragraphs.sort();
             self.calc_words();

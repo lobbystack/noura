@@ -12,6 +12,7 @@ egui.workspace = true
 egui-wgpu.workspace = true
 glyphon.workspace = true
 tracing.workspace = true
+unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
 

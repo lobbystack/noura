@@ -30,7 +30,7 @@ fn the_manifest_declares_speech_the_shortcut_paste_the_menu_and_settings() {
                     id: "dictation".into(),
                     title: "Dictation".into(),
                     keys: "Ctrl+Space".into(),
-                    macos_keys: Some("Alt+Space".into()),
+                    macos_keys: Some("Alt".into()),
                     windows_keys: None,
                     linux_keys: None,
                 }],

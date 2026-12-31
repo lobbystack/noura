@@ -383,6 +383,9 @@ const SAME_EVERYWHERE: &[&str] = &[
     // A line in apt's own file, which says whether the system updates Noura.
     "URIs: https://noura.app/linux/",
     "{kept}\n\n[Noura cut the rest.]",
+    // LaTeX commands blocked before math rendering.
+    "DeclareMathOperator",
+    "DeclareRobustCommand",
 ];
 
 /// Whole texts that need no translation: Noura's name and the keys a

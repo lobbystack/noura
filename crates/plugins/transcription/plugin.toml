@@ -34,7 +34,7 @@ name = "speech"
 name = "global-shortcuts"
 shortcuts = [{ id = "transcription", title = "Transcription", keys = "Ctrl+Alt+T" }]
 
-# Start Transcription and Stop Transcription in the menu bar.
+# Record Meeting and Stop Recording in the menu bar.
 [[capabilities]]
 name = "menu-bar-items"
 

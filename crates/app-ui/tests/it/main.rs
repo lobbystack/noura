@@ -34,6 +34,7 @@ mod i18n;
 mod ignored_files;
 mod image_tab;
 mod inbox;
+mod kit_guard;
 mod location;
 mod members;
 mod note;

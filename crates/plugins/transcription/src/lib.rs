@@ -190,7 +190,7 @@ struct Transcription;
 impl Plugin for Transcription {
     fn object_types() -> Vec<ObjectType> {
         // Noura calls this first, when the plugin starts, so the menu
-        // bar's Start Transcription shows from then on.
+        // bar's Record Meeting shows from then on.
         record::refresh_menu();
         [
             (TRANSCRIPTION, TRANSCRIPTION_SCHEMA),

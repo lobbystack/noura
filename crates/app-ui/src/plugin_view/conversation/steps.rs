@@ -305,6 +305,7 @@ fn routine_milestone(
 /// What a step holds, set in from its line.
 fn details(ui: &mut Ui, node: &ViewNode, id: Id, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
+    // kit-ok: indented step details with vertical guideline
     let inner = egui::Frame::new()
         .inner_margin(egui::Margin {
             left: SPACE_16 as i8,

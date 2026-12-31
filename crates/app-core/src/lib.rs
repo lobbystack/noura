@@ -26,7 +26,9 @@ mod app;
 mod authorship;
 pub use authorship::Author;
 pub mod approvals;
+mod caldav;
 mod calendar_grid;
+mod calendar_import;
 mod commands;
 mod diagnostics;
 mod error;
@@ -272,6 +274,8 @@ pub mod note_save {
 }
 pub use ai::ExecutorRole;
 pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
+pub use caldav::{CalDavCalendarRow, CalDavStatus};
+pub use calendar_import::{CalendarImportSummary, import_ics_into};
 pub use local_core::DEFAULT_PLUGINS;
 pub use objects::ObjectRef;
 pub use onboarding::{FolderKind, NewPlace, Onboarding, OnboardingStep};
@@ -302,7 +306,7 @@ pub use plugin_host::{
     HeadingLevel, HostKind, Icon as PluginIcon, ItemIcon, ItemStatus, MessageAuthor,
     Move as PluginMove, Naming as PluginNaming, PageIcon, PickerOption, PickerSection, Reminder,
     ReminderAction, SortOrder, Submission, Target, Value as InputValue, View, ViewControls,
-    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    ViewKind, ViewNode, VirtualRow, is_bare_modifier, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{
@@ -323,11 +327,11 @@ pub use rail::{CHAT_PAGE, FILES_PAGE, ORBS_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
-pub use settings::DICTATION_PLUGIN;
 pub use settings::{
     ABOUT_LINKS, AI_SETTINGS_PLUGINS, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
     THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
+pub use settings::{CALENDAR_PLUGIN, DICTATION_PLUGIN};
 pub use side_files::SideFileRow;
 pub use speech::signals::{DictationSound, SoundVoice};
 pub use system::{
