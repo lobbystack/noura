@@ -270,7 +270,7 @@ pub(crate) fn rail_button(ui: &mut Ui, app: &mut App) {
             palette.brand
         };
         let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
-        icons::paint(painter, icons::CIRCLE_ARROW_DOWN, square, color, false);
+        icons::paint(painter, icons::CIRCLE_ARROW_DOWN, square, color, true);
         if working && anim_time(ui.ctx(), 1.0) > 0.0 {
             paint_progress_arc(
                 ui.ctx(),
