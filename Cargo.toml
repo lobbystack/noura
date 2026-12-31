@@ -12,6 +12,7 @@ members = [
     "crates/live-tests",
     "crates/local-core",
     "crates/mcp-server",
+    "crates/notion-import",
     "crates/orb-runtime",
     "crates/plugin-host",
     "crates/plugin-host/test-plugins/kit",
@@ -51,6 +52,7 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 aho-corasick = "1"
+percent-encoding = "2"
 # The account pages of the sync server, as templates with plain forms (ADR
 # 0003). MIT OR Apache-2.0.
 askama = "0.16.1"
