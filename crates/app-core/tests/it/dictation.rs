@@ -137,7 +137,7 @@ fn a_held_shortcut_pastes_what_you_said_with_your_custom_words() {
 }
 
 #[test]
-fn a_tap_records_until_the_next_press_and_an_empty_result_pastes_nothing() {
+fn a_double_tap_records_until_the_next_press_and_an_empty_result_pastes_nothing() {
     let fixture = Fixture::new(&[]);
     downloaded(&fixture);
     let system = FakeSystem::new();
@@ -148,12 +148,18 @@ fn a_tap_records_until_the_next_press_and_an_empty_result_pastes_nothing() {
     };
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
 
+    // A single short tap cancels quietly without recording.
     press(&mut app, true, 0);
+    press(&mut app, false, 100);
+    support::settle(&mut app);
+    assert!(!showing(&app, "Cancel Dictation"), "single tap cancels");
+
+    // A double-tap within 350 ms locks hands-free until the next press.
+    press(&mut app, true, 240);
     wait_until(&mut app, "the recording starts", |app| {
         showing(app, "Cancel Dictation")
     });
-    // A tap, under the 300 ms hold threshold.
-    press(&mut app, false, 100);
+    press(&mut app, false, 320);
     speak(&system);
     support::settle(&mut app);
     assert!(showing(&app, "Cancel Dictation"), "still recording");
@@ -213,9 +219,11 @@ fn dictation_pastes_while_you_type_in_another_app_and_no_window_draws() {
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
     wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
 
-    // A tap starts, a second tap stops, as with ⌥Space twice.
+    // A double-tap starts hands-free, and the next tap stops.
     press(&mut app, true, 0);
     press(&mut app, false, 100);
+    press(&mut app, true, 240);
+    press(&mut app, false, 320);
     wait_undrawn(&mut app, "the recording starts", |app| {
         showing(app, "Cancel Dictation")
     });
@@ -342,14 +350,16 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
     assert_eq!(app.dictation_sound(), DictationSound::Glass);
     press(&mut app, true, 0);
+    press(&mut app, false, 100);
+    press(&mut app, true, 240);
     wait_until(&mut app, "the recording starts", |app| {
         showing(app, "Cancel Dictation")
     });
     let sight = system.signals.sight().expect("the indicator shows");
     assert_eq!(sight.position, Position::Top);
     assert_eq!(sight.phase, Phase::Starting, "no sound arrived yet");
-    // A tap goes on with the keys up.
-    press(&mut app, false, 100);
+    // A double-tap goes on with the keys up.
+    press(&mut app, false, 320);
     wait_until(&mut app, "the time shows", |_| {
         system
             .signals
@@ -362,9 +372,10 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         Phase::Listening { .. }
     ));
     assert_eq!(
-        system.signals.played_voices(),
-        [(SoundVoice::Glass, Sound::Start)]
+        system.signals.played_voices().last().copied(),
+        Some((SoundVoice::Glass, Sound::Start))
     );
+    let sounds_before_stop = system.signals.played_voices().len();
     press(&mut app, true, 5_000);
     wait_until(&mut app, "the text is pasted", |_| {
         !pasted(&system).is_empty()
@@ -373,11 +384,9 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         system.signals.sight().is_none()
     });
     wait_until(&mut app, "the stop sound plays", |_| {
-        system.signals.played_voices()
-            == [
-                (SoundVoice::Glass, Sound::Start),
-                (SoundVoice::Glass, Sound::Stop),
-            ]
+        let voices = system.signals.played_voices();
+        voices.len() == sounds_before_stop + 1
+            && voices.last().copied() == Some((SoundVoice::Glass, Sound::Stop))
     });
 
     // A choice in Settings applies at once, previews itself, and stays on
@@ -456,6 +465,32 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     );
     drop(app);
     system.signals.wait_until_gone();
+}
+
+#[test]
+fn chord_cancellation_stops_an_in_progress_hold_without_pasting() {
+    let fixture = Fixture::new(&[]);
+    downloaded(&fixture);
+    let system = FakeSystem::new();
+    system.engine.texts.lock().push("should not paste".into());
+    let mut app = fixture.app_with(system.clone());
+    let Some(folder) = dictation() else {
+        return;
+    };
+    plugins::install_and_enable(&mut app, folder.path(), "dictation");
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
+
+    press(&mut app, true, 0);
+    wait_until(&mut app, "the recording starts", |app| {
+        showing(app, "Cancel Dictation")
+    });
+    app.cancel_shortcut("dictation", "dictation");
+    wait_until(&mut app, "chord cancel ends the recording", |app| {
+        showing(app, "Paste Last") && !showing(app, "Cancel Dictation")
+    });
+    press(&mut app, false, 120);
+    support::settle(&mut app);
+    assert!(pasted(&system).is_empty(), "{:?}", pasted(&system));
 }
 
 #[test]

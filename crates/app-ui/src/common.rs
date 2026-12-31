@@ -1164,6 +1164,107 @@ pub(crate) fn dropdown(ui: &mut Ui, choice: &str, label: &str) -> Response {
     trigger
 }
 
+/// A single-line Settings row with `label` on the left and a right-aligned
+/// dropdown trigger showing the active option. Returns the clicked option
+/// (including when the user clicks the currently selected one, so callers
+/// like Sound can preview it).
+pub(crate) fn setting_dropdown<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    options: &[(T, &str, Option<Icon>)],
+    current: &T,
+) -> Option<T> {
+    let current_label = options
+        .iter()
+        .find(|(value, _, _)| value == current)
+        .or_else(|| options.first())
+        .map_or("", |(_, text, _)| *text);
+    let label_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+    let has_icon = options.iter().any(|(_, _, icon)| icon.is_some());
+    let widest = options
+        .iter()
+        .map(|(_, text, _)| {
+            ui.painter()
+                .layout_no_wrap((*text).to_owned(), label_font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    let icon_room = if has_icon {
+        ICON_SMALL + crate::theme::spacing(ui.ctx()).gap_icon
+    } else {
+        SPACE_0
+    };
+    let inner_width = (widest + icon_room + 44.0).ceil().clamp(180.0, 280.0);
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let trigger = dropdown(ui, current_label, label);
+            egui::Popup::menu(&trigger)
+                .width(inner_width + SPACE_8)
+                .frame(menu_frame(ui.ctx()))
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(SPACE_4)
+                .show(|ui| {
+                    ui.set_width(inner_width);
+                    ui.spacing_mut().item_spacing.y = SPACE_0;
+                    let mut draw_items = |ui: &mut Ui| {
+                        for (value, text, icon) in options {
+                            if menu_item(ui, *icon, text, None, value == current, true).clicked() {
+                                picked = Some(value.clone());
+                                ui.close();
+                            }
+                        }
+                    };
+                    if options.len() > 8 {
+                        egui::ScrollArea::vertical()
+                            .max_height(300.0)
+                            .show(ui, draw_items);
+                    } else {
+                        draw_items(ui);
+                    }
+                });
+        });
+    });
+    picked
+}
+
+/// A single-line Settings row with `label` on the left and a right-aligned
+/// value button ending in a right chevron (`›`) that opens a dialog.
+pub(crate) fn setting_chevron_row(ui: &mut Ui, label: &str, value: &str) -> Response {
+    let mut trigger = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let button = Btn::new(value).size(Size::Sm);
+            let width = dropdown_width(ui, value).min(ui.available_width());
+            let response = button.width(width).show(ui);
+            let caret = egui::Rect::from_center_size(
+                egui::pos2(response.rect.right() - SPACE_16, response.rect.center().y),
+                vec2(ICON_XS, ICON_XS),
+            );
+            icons::paint(
+                ui.painter(),
+                icons::CARET_RIGHT,
+                caret,
+                Palette::of(ui.ctx()).muted_foreground,
+                false,
+            );
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_role(Role::Button);
+                node.set_label(label);
+                node.set_value(value);
+                node.set_has_popup(egui::accesskit::HasPopup::Dialog);
+            });
+            trigger = Some(response);
+        });
+    });
+    trigger.expect("setting_chevron_row drew its button")
+}
+
 /// A subtle inline callout frame with soft brand tint and a hairline border.
 pub(crate) fn callout_frame(ctx: &egui::Context) -> Frame {
     status_callout(ctx, false)

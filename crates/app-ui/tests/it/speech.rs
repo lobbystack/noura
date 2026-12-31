@@ -508,8 +508,8 @@ const STEP: &str = "Download a speech model";
 #[test]
 fn a_speech_plugin_without_a_model_starts_with_its_download() {
     for (shipped, role, setting) in [
-        (plugins::DICTATION, Role::RadioGroup, "Sound"),
-        (plugins::TRANSCRIPTION, Role::RadioGroup, "Folder"),
+        (plugins::DICTATION, Role::ComboBox, "Sound"),
+        (plugins::TRANSCRIPTION, Role::ComboBox, "Folder"),
     ] {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();

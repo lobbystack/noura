@@ -84,9 +84,18 @@ fn new_keys_need_a_modifier_and_keys_nothing_else_uses() {
     );
     assert_eq!(app.global_shortcuts()[0].keys, "Alt+Space");
 
-    // A function key alone, and a modifier with any key, go in.
+    // A function key alone, a bare modifier, and a modifier with any key go in.
     app.set_shortcut_keys("probe", "paste", Some("F13"))
         .unwrap();
+    app.set_shortcut_keys("probe", "paste", Some("Alt"))
+        .unwrap();
+    assert_eq!(app.global_shortcuts()[0].keys, "Alt");
+    app.set_shortcut_keys("probe", "paste", Some("Option"))
+        .unwrap();
+    assert_eq!(app.global_shortcuts()[0].keys, "Alt");
+    app.set_shortcut_keys("probe", "paste", Some("\u{2325}"))
+        .unwrap();
+    assert_eq!(app.global_shortcuts()[0].keys, "Alt");
     app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+D"))
         .unwrap();
     let keys: Vec<String> = app

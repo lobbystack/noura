@@ -394,14 +394,14 @@ fn spanish_settings_show_pequeno_and_unclipped_system_language_label() {
     );
     harness.run();
 
-    // Open Language dropdown and verify the System option reads "Según el sistema".
+    // Open Appearance dropdown and verify the System option reads "Según el sistema".
     harness
-        .get_by_role_and_label(Role::ComboBox, "Idioma")
+        .get_by_role_and_label(Role::ComboBox, "Apariencia")
         .click();
     harness.run();
     assert!(
         harness
-            .query_by_role_and_label(Role::RadioButton, "Según el sistema")
+            .query_by_role_and_label(Role::MenuItem, "Según el sistema")
             .is_some()
     );
     assert!(
@@ -410,12 +410,18 @@ fn spanish_settings_show_pequeno_and_unclipped_system_language_label() {
             .next()
             .is_none()
     );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
 
     // Open Editor section and verify Small reads "Pequeño", not "Pequeña".
     harness
         .state_mut()
         .app_mut()
         .select_settings_section(app_core::settings_section::EDITOR);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Tamaño del texto")
+        .click();
     harness.run();
     assert!(harness.query_by_label("Pequeño").is_some());
     assert!(harness.query_by_label("Pequeña").is_none());

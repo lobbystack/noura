@@ -168,7 +168,7 @@ pub(super) fn about(clip: Clip, lang: Lang) -> String {
 /// The dictation shortcut's default keys, as the keyboard names them.
 fn dictation_keys(lang: Lang) -> &'static str {
     if cfg!(target_os = "macos") {
-        lang.pick("Option+Space", "Option+Espace", "Opción+Espacio")
+        lang.pick("Option", "Option", "Opción")
     } else {
         lang.pick("Ctrl+Space", "Ctrl+Espace", "Ctrl+Espacio")
     }

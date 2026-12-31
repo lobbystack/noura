@@ -164,7 +164,7 @@ mod tests {
     fn no_settings_are_the_defaults() {
         let defaults = Settings::from_properties("{}");
         assert_eq!(defaults, Settings::default());
-        assert_eq!(defaults.activation, Mode::HoldOrToggle);
+        assert_eq!(defaults.activation, Mode::HoldOrDoubleTap);
         assert_eq!(defaults.indicator, Indicator::Top);
     }
 
@@ -187,6 +187,20 @@ mod tests {
         assert_eq!(
             Settings::from_properties(&settings.to_properties()),
             settings
+        );
+    }
+
+    #[test]
+    fn legacy_hold_or_toggle_reads_as_hold_or_double_tap() {
+        let legacy = json!({ "activation": "hold-or-toggle" }).to_string();
+        assert_eq!(
+            Settings::from_properties(&legacy).activation,
+            Mode::HoldOrDoubleTap
+        );
+        let double_tap = json!({ "activation": "double-tap" }).to_string();
+        assert_eq!(
+            Settings::from_properties(&double_tap).activation,
+            Mode::DoubleTap
         );
     }
     /// Versions before 0.8.2 let you choose how the text goes in, and
@@ -219,7 +233,7 @@ mod tests {
             .to_string(),
         );
         assert_eq!(settings.words, ["Noura", "b"]);
-        assert_eq!(settings.activation, Mode::HoldOrToggle);
+        assert_eq!(settings.activation, Mode::HoldOrDoubleTap);
         assert_eq!(settings.indicator, Indicator::Top);
         assert_eq!(Settings::from_properties("not json"), Settings::default());
     }

@@ -23,8 +23,8 @@ use app_core::{
     date_time_fields, date_time_value,
 };
 use egui::{
-    Align2, Color32, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
-    WidgetInfo, accesskit::Role, pos2, text_edit::TextEditState, vec2,
+    Align2, Color32, Id, Key, Modifiers, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
+    accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
@@ -240,14 +240,9 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Input { label, .. } = &node.kind else {
         return;
     };
-    let palette = crate::theme::Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
-        ui.label(
-            RichText::new(label)
-                .size(crate::theme::BODY_SIZE)
-                .color(palette.foreground),
-        );
+        common::field_label(ui, label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker_at(
                 ui,
@@ -407,7 +402,22 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         }
         InputValue::Choice(_) => {
-            if choices.len() > 6 {
+            if matches!(
+                kit.place,
+                super::Place::Settings("plugin-settings:dictation")
+            ) && node.id == "activation"
+            {
+                if let Some(id) =
+                    crate::shortcut_mode_modal::row(ui, kit.app, label, value, choices)
+                {
+                    kit.events.push(PluginEvent::Changed(Field {
+                        node: node.id.clone(),
+                        value: InputValue::Choice(Some(id)),
+                    }));
+                }
+                return;
+            }
+            if matches!(kit.place, super::Place::Settings(_)) || choices.len() > 6 {
                 setting(ui, node, kit);
                 return;
             }

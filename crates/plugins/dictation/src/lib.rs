@@ -1,4 +1,4 @@
-//! The Dictation plugin. Hold or tap its shortcut, Alt+Space on macOS
+//! The Dictation plugin. Hold or double-tap its shortcut, Option on macOS
 //! and Ctrl+Space on Windows and Linux to start with, speak, and it pastes what you said into the app you're typing
 //! in, as Handy does. Noura records and transcribes on this device with
 //! the model you pick; the plugin applies your custom words and pastes

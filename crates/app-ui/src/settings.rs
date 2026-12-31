@@ -233,6 +233,7 @@ pub(crate) fn show(
         });
     });
     if close || crate::common::clicked_outside(&modal) {
+        crate::shortcut_mode_modal::clear_state(ui.ctx());
         app.close_settings();
     }
 }
@@ -508,18 +509,6 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     ui.add_space(SPACE_16);
 }
 
-/// A titled group of controls inside a card or page.
-fn field(ui: &mut Ui, title: &str, role: Role, add: impl FnOnce(&mut Ui)) {
-    let builder = UiBuilder::new()
-        .accessibility_role(role)
-        .accessibility_label(title);
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = SPACE_8;
-        field_label(ui, title);
-        add(ui);
-    });
-}
-
 /// A field with its label and optional detail on the left and a switch on
 /// the right, such as Open at login.
 fn switch_field(
@@ -560,28 +549,26 @@ fn switch_field(
 fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     let lang = app.lang();
     let preferences = *app.preferences();
-    let mut appearance = preferences.appearance;
     let appearance_title = lang.pick("Appearance", "Apparence", "Apariencia");
+    let mut chosen_appearance = None;
     card_group(ui, appearance_title, |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::RadioGroup)
-            .accessibility_label(appearance_title);
-        ui.bounded_scope(builder, |ui| {
-            let options: Vec<_> = Appearance::ALL
-                .into_iter()
-                .map(|choice| {
-                    let icon = match choice {
-                        Appearance::Light => icons::SUN,
-                        Appearance::Dark => icons::MOON,
-                        Appearance::MatchSystem => icons::DESKTOP,
-                    };
-                    (choice, choice.title_in(lang), Some(icon))
-                })
-                .collect();
-            common::segmented_with_icons(ui, &options, &mut appearance);
-        });
+        let options: Vec<_> = Appearance::ALL
+            .into_iter()
+            .map(|choice| {
+                let icon = match choice {
+                    Appearance::Light => icons::SUN,
+                    Appearance::Dark => icons::MOON,
+                    Appearance::MatchSystem => icons::DESKTOP,
+                };
+                (choice, choice.title_in(lang), Some(icon))
+            })
+            .collect();
+        chosen_appearance =
+            common::setting_dropdown(ui, appearance_title, &options, &preferences.appearance);
     });
-    if appearance != preferences.appearance {
+    if let Some(appearance) = chosen_appearance
+        && appearance != preferences.appearance
+    {
         app.set_appearance(appearance);
     }
 
@@ -589,39 +576,15 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     let language_title = lang.pick("Language", "Langue", "Idioma");
     let mut chosen_language = None;
     card_group(ui, language_title, |ui| {
-        ui.horizontal(|ui| {
-            field_label(ui, language_title);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let current_label = current_language.title_in(lang);
-                let trigger = common::dropdown(ui, current_label, language_title);
-                egui::Popup::menu(&trigger)
-                    .width(236.0)
-                    .frame(common::menu_frame(ui.ctx()))
-                    .align(egui::RectAlign::BOTTOM_END)
-                    .gap(SPACE_4)
-                    .show(|ui| {
-                        ui.set_width(228.0);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        for choice in LanguageChoice::ALL {
-                            if common::menu_item(
-                                ui,
-                                None,
-                                choice.title_in(lang),
-                                None,
-                                choice == current_language,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                chosen_language = Some(choice);
-                                ui.close();
-                            }
-                        }
-                    });
-            });
-        });
+        let options: Vec<_> = LanguageChoice::ALL
+            .into_iter()
+            .map(|choice| (choice, choice.title_in(lang), None))
+            .collect();
+        chosen_language = common::setting_dropdown(ui, language_title, &options, &current_language);
     });
-    if let Some(choice) = chosen_language {
+    if let Some(choice) = chosen_language
+        && choice != current_language
+    {
         app.set_language(choice);
     }
 
@@ -826,50 +789,57 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     let mut spell_check = current.spell_check;
     let mut spelling_changed = false;
 
+    let mut chosen_font = None;
+    let mut chosen_size = None;
+    let mut chosen_width = None;
     card_group(
         ui,
         lang.pick("Typography", "Typographie", "Tipografía"),
         |ui| {
-            field(
+            let font_options: Vec<_> = EditorFont::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title_in(lang), None))
+                .collect();
+            chosen_font = common::setting_dropdown(
                 ui,
                 lang.pick("Font", "Police", "Fuente"),
-                Role::RadioGroup,
-                |ui| {
-                    let options: Vec<_> = EditorFont::ALL
-                        .into_iter()
-                        .map(|choice| (choice, choice.title_in(lang)))
-                        .collect();
-                    common::segmented(ui, &options, &mut editor_font);
-                },
+                &font_options,
+                &current.editor_font,
             );
             ui.separator();
-            field(
+            let size_options: Vec<_> = TextSize::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title_in(lang), None))
+                .collect();
+            chosen_size = common::setting_dropdown(
                 ui,
                 lang.pick("Text size", "Taille du texte", "Tamaño del texto"),
-                Role::RadioGroup,
-                |ui| {
-                    let options: Vec<_> = TextSize::ALL
-                        .into_iter()
-                        .map(|choice| (choice, choice.title_in(lang)))
-                        .collect();
-                    common::segmented(ui, &options, &mut text_size);
-                },
+                &size_options,
+                &current.text_size,
             );
             ui.separator();
-            field(
+            let width_options: Vec<_> = LineWidth::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title_in(lang), None))
+                .collect();
+            chosen_width = common::setting_dropdown(
                 ui,
                 lang.pick("Line width", "Largeur des lignes", "Ancho de línea"),
-                Role::RadioGroup,
-                |ui| {
-                    let options: Vec<_> = LineWidth::ALL
-                        .into_iter()
-                        .map(|choice| (choice, choice.title_in(lang)))
-                        .collect();
-                    common::segmented(ui, &options, &mut line_width);
-                },
+                &width_options,
+                &current.line_width,
             );
         },
     );
+
+    if let Some(font) = chosen_font {
+        editor_font = font;
+    }
+    if let Some(size) = chosen_size {
+        text_size = size;
+    }
+    if let Some(width) = chosen_width {
+        line_width = width;
+    }
 
     if editor_font != current.editor_font {
         app.set_editor_font(editor_font);

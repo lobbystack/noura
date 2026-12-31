@@ -11,6 +11,9 @@ use plugin_sdk::{
 
 pub(crate) const PASTE_LAST: &str = "paste-last";
 pub(crate) const CANCEL: &str = "cancel";
+/// Internal menu-event channel used to cancel an in-progress press when a
+/// bare-modifier hold turns into a chord, without changing WIT `0.1.3`.
+pub(crate) const CANCEL_SHORTCUT: &str = "cancel-shortcut";
 pub(crate) const MODEL_PREFIX: &str = "model:";
 
 const MODEL_MENU: &str = "model";

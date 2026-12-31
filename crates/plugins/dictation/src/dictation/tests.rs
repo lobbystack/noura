@@ -344,17 +344,60 @@ fn a_hold_pastes_what_you_said_when_you_let_go() {
 }
 
 #[test]
-fn a_tap_records_until_the_next_press() {
+fn a_single_short_tap_cancels_quietly_and_a_double_tap_records_hands_free() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     dictate(&mut dictation, &fake, 0, 100);
-    assert_eq!(fake.calls(), ["start recording_1"]);
-    assert_eq!(fake.state("recording_1"), Some(RecordingState::Recording));
+    assert_eq!(
+        fake.calls(),
+        ["start recording_1", "cancel recording_1", "forget recording_1"]
+    );
+    assert!(fake.pasted().is_empty());
+
+    // A second tap within 350 ms locks hands-free until the next press.
+    dictate(&mut dictation, &fake, 240, 80);
+    assert_eq!(fake.calls(), ["start recording_2"]);
+    assert_eq!(fake.state("recording_2"), Some(RecordingState::Recording));
     fake.hears(&["Hello"]);
     dictate(&mut dictation, &fake, 5_000, 80);
-    assert_eq!(fake.calls(), ["stop recording_1"]);
+    assert_eq!(fake.calls(), ["stop recording_2"]);
     finish_last(&mut dictation, &fake);
     assert_eq!(fake.pasted(), ["paste Hello"]);
+}
+
+#[test]
+fn double_tap_mode_ignores_single_tap_and_locks_on_double_tap() {
+    let fake = mode(Mode::DoubleTap);
+    let mut dictation = Dictation::new();
+    dictate(&mut dictation, &fake, 0, 100);
+    assert!(fake.calls().is_empty());
+    dictate(&mut dictation, &fake, 250, 80);
+    assert_eq!(fake.calls(), ["start recording_1"]);
+    fake.hears(&["Hands free"]);
+    dictation.shortcut(&fake, true, 4_000);
+    assert_eq!(fake.calls(), ["stop recording_1"]);
+    finish_last(&mut dictation, &fake);
+    assert_eq!(fake.pasted(), ["paste Hands free"]);
+}
+
+#[test]
+fn chord_cancellation_drops_recording_without_pasting_or_arming_double_tap() {
+    let fake = Fake::new();
+    let mut dictation = Dictation::new();
+    dictation.shortcut(&fake, true, 0);
+    assert_eq!(fake.calls(), ["start recording_1"]);
+    dictation.menu_chosen(&fake, "cancel-shortcut");
+    assert_eq!(fake.calls(), ["cancel recording_1", "forget recording_1"]);
+    assert!(fake.pasted().is_empty());
+    // Releasing after a chord does nothing, and a quick press starts unlocked.
+    dictation.shortcut(&fake, false, 80);
+    assert!(fake.calls().is_empty());
+    dictation.shortcut(&fake, true, 200);
+    dictation.shortcut(&fake, false, 280);
+    assert_eq!(
+        fake.calls(),
+        ["start recording_2", "cancel recording_2", "forget recording_2"]
+    );
 }
 
 #[test]
@@ -497,12 +540,13 @@ fn paste_last_pastes_and_falls_back_to_copy_when_paste_fails() {
 }
 
 #[test]
-fn a_press_while_the_text_is_on_its_way_starts_the_next_dictation_after_the_paste() {
+fn a_double_tap_while_the_text_is_on_its_way_starts_the_next_dictation_after_the_paste() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
-    for tap in [0, 1_000, 1_200] {
-        dictate(&mut dictation, &fake, tap, 80);
-    }
+    dictate(&mut dictation, &fake, 0, 1_000);
+    // Double-tap while transcribing queues the next recording.
+    dictate(&mut dictation, &fake, 1_100, 80);
+    dictate(&mut dictation, &fake, 1_300, 80);
     assert_eq!(fake.calls(), ["start recording_1", "stop recording_1"]);
     fake.hears(&["First"]);
     finish_last(&mut dictation, &fake);
@@ -781,11 +825,16 @@ fn the_indicator_and_sounds_follow_the_settings_and_the_recording() {
         ..Settings::default()
     });
     let mut dictation = Dictation::new();
-    // A tap goes on with the keys up, and says so once.
+    // A double-tap goes on with the keys up, and says so once.
     dictate(&mut dictation, &fake, 0, 100);
+    dictate(&mut dictation, &fake, 240, 80);
     assert_eq!(
         fake.signals(),
-        ["start bottom with sounds", "hands free recording_1"]
+        [
+            "start bottom with sounds",
+            "start bottom with sounds",
+            "hands free recording_2"
+        ]
     );
     fake.hears(&["Hello"]);
     dictate(&mut dictation, &fake, 2_000, 100);
@@ -795,34 +844,38 @@ fn the_indicator_and_sounds_follow_the_settings_and_the_recording() {
     dictation.shortcut(&fake, false, 4_000);
     dictation.shortcut(&fake, true, 5_000);
     dictation.shortcut(&fake, false, 5_100);
+    dictation.shortcut(&fake, true, 5_240);
+    dictation.shortcut(&fake, false, 5_320);
     assert_eq!(
         fake.signals(),
         [
-            "next waits for recording_1: true",
-            "next waits for recording_1: false",
-            "next waits for recording_1: true"
+            "next waits for recording_2: true",
+            "next waits for recording_2: false",
+            "next waits for recording_2: true",
+            "next waits for recording_2: false",
+            "next waits for recording_2: true"
         ]
     );
     finish_last(&mut dictation, &fake);
     assert_eq!(
         fake.signals(),
         [
-            "recording_1 Outcome::Done",
+            "recording_2 Outcome::Done",
             "start bottom with sounds",
-            "hands free recording_2"
+            "hands free recording_3"
         ]
     );
     // Nothing said, then a paste that fails.
     dictation.shortcut(&fake, true, 9_000);
     finish_last(&mut dictation, &fake);
-    assert_eq!(fake.signals(), ["recording_2 Outcome::NothingHeard"]);
+    assert_eq!(fake.signals(), ["recording_3 Outcome::NothingHeard"]);
     fake.hears(&["Lost"]);
     *fake.refuse_paste.borrow_mut() = Some("No.".into());
     dictate(&mut dictation, &fake, 12_000, 1_000);
     finish_last(&mut dictation, &fake);
     assert_eq!(
         fake.signals(),
-        ["start bottom with sounds", "recording_3 Outcome::NotPasted"]
+        ["start bottom with sounds", "recording_4 Outcome::NotPasted"]
     );
 }
 

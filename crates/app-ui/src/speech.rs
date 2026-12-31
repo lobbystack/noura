@@ -678,9 +678,19 @@ fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter, lang: Lang) {
         });
 }
 
-/// The title and, across from it, the language the grades are for.
-fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError>> {
+/// The title and, when `show_language` holds, the language the grades are for.
+fn title_row(
+    ui: &mut Ui,
+    app: &mut App,
+    show_language: bool,
+) -> Option<Result<(), app_core::AppError>> {
     let lang = app.lang();
+    if !show_language {
+        ui.horizontal(|ui| {
+            field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
+        });
+        return None;
+    }
     let language = app.speech_languages().swap_remove(0);
     let mut chosen = None;
     ui.horizontal(|ui| {
@@ -822,6 +832,17 @@ pub(crate) fn first_model(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsV
 
 /// The speech models: in use, on this computer and to download.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    models_settings(ui, app, view, true);
+}
+
+/// The speech models section, optionally showing the language picker in
+/// its header when the enclosing page does not have a `Language` row.
+pub(crate) fn models_settings(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut SpeechSettingsView,
+    show_language: bool,
+) {
     let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     if app.take_to_speech_models() {
@@ -834,7 +855,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
         alert(ui, problem);
     }
     let mut action = None;
-    let mut changed = title_row(ui, app);
+    let mut changed = title_row(ui, app, show_language);
     ui.add_space(SPACE_8);
 
     let built = models_page(app, view.page.take(), &view.filter);
@@ -1031,6 +1052,61 @@ pub(crate) fn divider(ui: &mut Ui) {
     ui.add_space(SPACE_4);
 }
 
+/// The speech language selector (`Default` or one of [`SPEECH_LANGUAGES`])
+/// as a single-line row inside Dictation's settings card.
+pub(crate) fn language_row(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    let lang = app.lang();
+    let title = lang.pick("Language", "Langue", "Idioma");
+    let default_label = lang.pick("Default", "Par défaut", "Predeterminado");
+    let current = app.speech_language();
+    let current_label = current
+        .as_deref()
+        .map(|code| lang.message(speech_language_name(code)).into_owned())
+        .unwrap_or_else(|| default_label.to_owned());
+    let mut chosen: Option<Option<&'static str>> = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        field_label(ui, title);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let trigger = common::dropdown(ui, &current_label, title);
+            egui::Popup::menu(&trigger)
+                .frame(common::menu_frame(ui.ctx()))
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(SPACE_4)
+                .width(200.0)
+                .show(|ui| {
+                    ui.set_width(192.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if common::menu_item(ui, None, default_label, None, current.is_none(), true)
+                        .clicked()
+                    {
+                        chosen = Some(None);
+                        ui.close();
+                    }
+                    common::menu_separator(ui);
+                    egui::ScrollArea::vertical()
+                        .max_height(300.0)
+                        .show(ui, |ui| {
+                            for (code, name) in SPEECH_LANGUAGES {
+                                let on = current.as_deref() == Some(code);
+                                let name = lang.message(name);
+                                if common::menu_item(ui, None, &name, None, on, true).clicked() {
+                                    chosen = Some(Some(code));
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+        });
+    });
+    if let Some(language) = chosen {
+        match app.set_speech_language(language) {
+            Ok(()) => view.problem = None,
+            Err(error) => view.problem = Some(error.message),
+        }
+    }
+}
+
 /// The dictation sound selector (`Glass`, `Felt`, `Hum`, `Off`) on
 /// Dictation's page in Settings. Choosing a voice plays a short preview;
 /// choosing `Off` plays nothing.
@@ -1038,7 +1114,6 @@ pub(crate) fn sound_row(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsVie
     let lang = app.lang();
     let title = lang.pick("Sound", "Son", "Sonido");
     let current = app.dictation_sound();
-    let mut chosen = current;
     let options = [
         (
             DictationSound::Glass,
@@ -1061,29 +1136,16 @@ pub(crate) fn sound_row(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsVie
             None,
         ),
     ];
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::RadioGroup)
-        .accessibility_label(title);
-    let (changed, responses) = ui
-        .bounded_scope(builder, |ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_8;
-            field_label(ui, title);
-            common::segmented_responses(ui, &options, &mut chosen)
-        })
-        .inner;
-    if changed {
-        if let Err(error) = app.set_dictation_sound(chosen) {
-            view.problem = Some(error.message);
-        } else {
-            view.problem = None;
+    if let Some(chosen) = common::setting_dropdown(ui, title, &options, &current) {
+        if chosen != current {
+            if let Err(error) = app.set_dictation_sound(chosen) {
+                view.problem = Some(error.message);
+            } else {
+                view.problem = None;
+            }
+        } else if let Some(voice) = current.voice() {
+            app.preview_dictation_sound(voice);
         }
-    } else if let Some(voice) = current.voice()
-        && options
-            .iter()
-            .zip(&responses)
-            .any(|((value, _, _), response)| *value == current && response.clicked())
-    {
-        app.preview_dictation_sound(voice);
     }
 }
 
@@ -1178,11 +1240,13 @@ fn shortcut_row(
     }
 
     if reset {
+        clear_bare_modifier_state(ui);
         let reset = app.set_shortcut_keys(&shortcut.plugin, &shortcut.id, None);
         view.shortcut_problem = reset.err().map(|error| (key.to_owned(), error.message));
         return;
     }
     if record {
+        clear_bare_modifier_state(ui);
         if recording {
             app.stop_recording_shortcut();
         } else {
@@ -1192,17 +1256,23 @@ fn shortcut_row(
         return;
     }
     if !recording {
+        clear_bare_modifier_state(ui);
         return;
     }
     if outside {
+        clear_bare_modifier_state(ui);
         app.stop_recording_shortcut();
         return;
     }
     let platform = app.platform();
     match take_recorded_keys(ui, platform) {
         None => {}
-        Some(Recorded::Cancel) => app.stop_recording_shortcut(),
+        Some(Recorded::Cancel) => {
+            clear_bare_modifier_state(ui);
+            app.stop_recording_shortcut();
+        }
         Some(Recorded::Keys(keys)) => {
+            clear_bare_modifier_state(ui);
             let saved = app.set_shortcut_keys(&shortcut.plugin, &shortcut.id, Some(&keys));
             app.stop_recording_shortcut();
             view.shortcut_problem = saved.err().map(|error| (key.to_owned(), error.message));
@@ -1248,10 +1318,27 @@ enum Recorded {
     Keys(String),
 }
 
+#[derive(Clone, Copy, Default)]
+struct BareModifierState {
+    candidate: Option<&'static str>,
+    chorded: bool,
+}
+
+fn bare_modifier_id() -> egui::Id {
+    egui::Id::unique("shortcut-recorder-bare-modifier")
+}
+
+fn clear_bare_modifier_state(ui: &mut Ui) {
+    ui.data_mut(|data| data.remove::<BareModifierState>(bare_modifier_id()));
+}
+
 /// Take this frame's key presses out of `ui`'s input, so nothing else
-/// runs them, and return what the first one stands for.
+/// runs them, and return what the first one stands for. A lone modifier
+/// pressed and released without another key or modifier records that bare
+/// modifier (for example `Alt` / `⌥`).
 fn take_recorded_keys(ui: &mut Ui, platform: Platform) -> Option<Recorded> {
     let mut recorded = None;
+    let mut saw_key_down = false;
     ui.input_mut(|input| {
         input.events.retain(|event| match event {
             Event::Key {
@@ -1261,6 +1348,7 @@ fn take_recorded_keys(ui: &mut Ui, platform: Platform) -> Option<Recorded> {
                 modifiers,
                 ..
             } => {
+                saw_key_down = true;
                 if recorded.is_none() {
                     recorded = recorded_keys(*key, *physical_key, *modifiers, platform);
                 }
@@ -1270,7 +1358,64 @@ fn take_recorded_keys(ui: &mut Ui, platform: Platform) -> Option<Recorded> {
             _ => true,
         });
     });
+    let id = bare_modifier_id();
+    let mut state = ui.data(|data| data.get_temp::<BareModifierState>(id).unwrap_or_default());
+    if saw_key_down {
+        state.candidate = None;
+        state.chorded = true;
+        ui.data_mut(|data| data.insert_temp(id, state));
+        return recorded;
+    }
+    let modifiers = ui.input(|input| input.modifiers);
+    if let Some(bare) = update_bare_modifier(&mut state, modifiers, platform) {
+        ui.data_mut(|data| data.remove::<BareModifierState>(id));
+        return Some(Recorded::Keys(bare.to_owned()));
+    }
+    ui.data_mut(|data| data.insert_temp(id, state));
     recorded
+}
+
+/// Advance the bare-modifier recorder state for `modifiers` on `platform`.
+/// Returns the canonical modifier name once a lone modifier is released.
+fn update_bare_modifier(
+    state: &mut BareModifierState,
+    modifiers: Modifiers,
+    platform: Platform,
+) -> Option<&'static str> {
+    let mac = platform == Platform::MacOs;
+    let (cmd, ctrl) = if mac {
+        (modifiers.mac_cmd || modifiers.command, modifiers.ctrl)
+    } else {
+        (modifiers.mac_cmd, modifiers.ctrl || modifiers.command)
+    };
+    let count =
+        usize::from(ctrl) + usize::from(modifiers.alt) + usize::from(modifiers.shift) + usize::from(cmd);
+    let single = match (ctrl, modifiers.alt, modifiers.shift, cmd) {
+        (true, false, false, false) => Some("Ctrl"),
+        (false, true, false, false) => Some("Alt"),
+        (false, false, true, false) => Some("Shift"),
+        (false, false, false, true) => Some("Cmd"),
+        _ => None,
+    };
+    if count > 1 {
+        state.chorded = true;
+        state.candidate = None;
+        None
+    } else if count == 1 {
+        if !state.chorded {
+            state.candidate = single;
+        }
+        None
+    } else {
+        let recorded = if state.chorded {
+            None
+        } else {
+            state.candidate.take()
+        };
+        state.chorded = false;
+        state.candidate = None;
+        recorded
+    }
 }
 
 /// A key press as the keys a shortcut takes on `platform`, or `None` for
@@ -1403,6 +1548,41 @@ mod tests {
         );
         assert_eq!(
             keys(Key::Comma, None, Modifiers::ALT, Platform::MacOs),
+            None
+        );
+    }
+
+    #[test]
+    fn recording_a_lone_modifier_saves_it_and_chords_do_not() {
+        let mut state = BareModifierState::default();
+        assert_eq!(
+            update_bare_modifier(&mut state, Modifiers::ALT, Platform::MacOs),
+            None
+        );
+        assert_eq!(
+            update_bare_modifier(&mut state, Modifiers::NONE, Platform::MacOs),
+            Some("Alt")
+        );
+
+        let mut chorded = BareModifierState::default();
+        assert_eq!(
+            update_bare_modifier(&mut chorded, Modifiers::ALT, Platform::MacOs),
+            None
+        );
+        assert_eq!(
+            update_bare_modifier(
+                &mut chorded,
+                Modifiers::ALT | Modifiers::SHIFT,
+                Platform::MacOs
+            ),
+            None
+        );
+        assert_eq!(
+            update_bare_modifier(&mut chorded, Modifiers::ALT, Platform::MacOs),
+            None
+        );
+        assert_eq!(
+            update_bare_modifier(&mut chorded, Modifiers::NONE, Platform::MacOs),
             None
         );
     }

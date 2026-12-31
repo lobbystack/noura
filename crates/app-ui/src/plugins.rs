@@ -520,8 +520,8 @@ fn details_page(
     let plugin_section = format!("plugin-settings:{}", row.id);
     let declared = pages.pass.frame.settings(&plugin_section).is_some();
     let shortcuts = crate::speech::has_shortcuts(app, &row.id);
-    let dictation_sound = row.id == app_core::DICTATION_PLUGIN;
-    if row.enabled && (declared || shortcuts || dictation_sound) {
+    let dictation = row.id == app_core::DICTATION_PLUGIN;
+    if row.enabled && (declared || shortcuts || dictation) {
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
             .show(ui, |ui| {
@@ -533,10 +533,12 @@ fn details_page(
                     }
                     crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
                 }
-                if dictation_sound {
+                if dictation {
                     if shortcuts || declared {
                         crate::speech::divider(ui);
                     }
+                    crate::speech::language_row(ui, app, pages.speech);
+                    crate::speech::divider(ui);
                     crate::speech::sound_row(ui, app, pages.speech);
                 }
             });
@@ -544,8 +546,9 @@ fn details_page(
     }
 
     // Speech models live on each plugin that uses speech, once it's on.
+    // On Dictation, Language sits in the card above instead of beside Models.
     if row.enabled && row.uses_speech() {
-        crate::speech::settings(ui, app, pages.speech);
+        crate::speech::models_settings(ui, app, pages.speech, !dictation);
         ui.add_space(SPACE_24);
     }
 

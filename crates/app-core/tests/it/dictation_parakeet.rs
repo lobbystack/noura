@@ -96,10 +96,12 @@ fn dictation_pastes_parakeet_s_text_while_no_window_draws() {
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
     wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
 
-    // Tap ⌥Space, speak, tap it again; from here on no window polls.
+    // Double-tap ⌥, speak, tap it again; from here on no window polls.
     let start = Instant::now();
     press(&mut app, true, start);
     press(&mut app, false, start + Duration::from_millis(100));
+    press(&mut app, true, start + Duration::from_millis(240));
+    press(&mut app, false, start + Duration::from_millis(320));
     let deadline = Instant::now() + Duration::from_secs(60);
     while !showing(&app, "Cancel Dictation") {
         assert!(Instant::now() < deadline, "the recording never started");

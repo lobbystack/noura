@@ -152,6 +152,14 @@ impl Dictation {
                     self.end(host);
                 }
             }
+            Some(Effect::Cancel) => {
+                if let Some(recording) = self.recording.take() {
+                    host.cancel(&recording);
+                    host.forget(&recording);
+                }
+                self.told_hands_free = false;
+                self.told_next = false;
+            }
             None => {}
         }
     }
@@ -270,7 +278,12 @@ impl Dictation {
                 host.cancel(&recording);
                 host.forget(&recording);
             }
+            self.told_hands_free = false;
+            self.told_next = false;
             self.activation.cancelled();
+        } else if id == menu::CANCEL_SHORTCUT {
+            let effect = self.activation.chord_cancelled();
+            self.run(host, effect);
         } else if let Some(model) = id.strip_prefix(menu::MODEL_PREFIX)
             && let Some(mut preferences) = host.preferences()
         {

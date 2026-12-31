@@ -548,10 +548,25 @@ fn the_manifest_declares_shortcuts_with_keys_and_refuses_bad_ones() {
     ] {
         assert!(manifest(bad).is_err(), "{bad}");
     }
-    for good in ["Ctrl+Shift+D", "F24", "Cmd+Alt+Space", "Space"] {
+    for good in [
+        "Ctrl+Shift+D",
+        "F24",
+        "Cmd+Alt+Space",
+        "Space",
+        "Alt",
+        "Ctrl",
+        "Shift",
+        "Cmd",
+    ] {
         assert!(plugin_host::valid_keys(good), "{good}");
     }
-    for bad in ["", "Ctrl+", "ctrl+d", "F25", "Ctrl+DD"] {
+    assert!(plugin_host::is_bare_modifier("Alt"));
+    assert!(plugin_host::is_bare_modifier("Ctrl"));
+    assert!(plugin_host::is_bare_modifier("Shift"));
+    assert!(plugin_host::is_bare_modifier("Cmd"));
+    assert!(!plugin_host::is_bare_modifier("Alt+Space"));
+    assert!(!plugin_host::is_bare_modifier("Space"));
+    for bad in ["", "Ctrl+", "ctrl+d", "F25", "Ctrl+DD", "Alt+Shift"] {
         assert!(!plugin_host::valid_keys(bad), "{bad}");
     }
     // An update that adds a shortcut waits for your approval.
@@ -601,6 +616,10 @@ fn keys_read_as_macos_menus_write_them_on_macos_and_as_written_elsewhere() {
             "Ctrl+Alt+Shift+Cmd+F5",
             "\u{2303}\u{2325}\u{21e7}\u{2318}F5",
         ),
+        ("Alt", "\u{2325}"),
+        ("Ctrl", "\u{2303}"),
+        ("Shift", "\u{21e7}"),
+        ("Cmd", "\u{2318}"),
         ("Space", "Space"),
     ] {
         assert_eq!(keys_label_on(keys, true), macos);
@@ -614,6 +633,9 @@ fn keys_read_as_macos_menus_write_them_on_macos_and_as_written_elsewhere() {
 
     for (typed, keys) in [
         ("Option+Space", "Alt+Space"),
+        ("Option", "Alt"),
+        ("Control", "Ctrl"),
+        ("Command", "Cmd"),
         ("Command+Control+D", "Ctrl+Cmd+D"),
         ("\u{2325}+Space", "Alt+Space"),
         (" Alt+Ctrl+D ", "Ctrl+Alt+D"),
@@ -622,7 +644,7 @@ fn keys_read_as_macos_menus_write_them_on_macos_and_as_written_elsewhere() {
     }
     for bad in [
         "",
-        "\u{2325}",
+        "\u{2303}\u{2325}",
         "\u{2325}\u{2325}Space",
         "Alt+\u{2325}Space",
         "ctrl+d",

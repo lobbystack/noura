@@ -261,10 +261,14 @@ fn settings_works_from_the_keyboard() {
     harness.key_press(Key::Space);
     harness.run();
     harness
-        .get_by_role_and_label(Role::RadioButton, "Large")
+        .get_by_role_and_label(Role::ComboBox, "Text size")
         .focus();
     harness.run();
     harness.key_press(Key::Space);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Large")
+        .click();
     harness.run();
     assert_eq!(
         harness.state().app().preferences().text_size,
@@ -275,12 +279,22 @@ fn settings_works_from_the_keyboard() {
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
-    for (label, role) in [("Dark", Role::RadioButton), ("Open at login", Role::Switch)] {
-        harness.get_by_role_and_label(role, label).focus();
-        harness.run();
-        harness.key_press(Key::Space);
-        harness.run();
-    }
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Appearance")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Space);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Dark")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Switch, "Open at login")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Space);
+    harness.run();
     let preferences = *harness.state().app().preferences();
     assert_eq!(preferences.appearance, app_core::Appearance::Dark);
     assert!(*login.0.lock().unwrap());
@@ -307,14 +321,17 @@ fn the_editor_section_sets_the_line_width_of_every_open_note() {
 
     open_settings(&mut harness);
     choose_section(&mut harness, "Editor");
-    let group = dialog(&harness).get_by_role_and_label(Role::RadioGroup, "Line width");
-    let choices: Vec<String> = group
-        .get_all_by_role(Role::RadioButton)
+    dialog(&harness)
+        .get_by_role_and_label(Role::ComboBox, "Line width")
+        .click();
+    harness.run();
+    let choices: Vec<String> = harness
+        .get_all_by_role(Role::MenuItem)
         .filter_map(|choice| choice.accesskit_node().label())
         .collect();
     assert_eq!(choices, ["Narrow", "Default", "Full width"]);
-    group
-        .get_by_role_and_label(Role::RadioButton, "Narrow")
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Narrow")
         .click();
     harness.run();
     assert_eq!(
@@ -346,23 +363,25 @@ fn appearance_applies_at_once_and_match_system_follows_the_system() {
     harness.run();
     open_settings(&mut harness);
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Dark")
-        .click();
-    harness.run();
+    let pick_appearance = |harness: &mut Ui, label: &str| {
+        dialog(harness)
+            .get_by_role_and_label(Role::ComboBox, "Appearance")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MenuItem, label)
+            .click();
+        harness.run();
+    };
+
+    pick_appearance(&mut harness, "Dark");
     assert_eq!(drawn(&harness), (Theme::Dark, Palette::dark().background));
 
     harness.input_mut().system_theme = Some(Theme::Dark);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Light")
-        .click();
-    harness.run();
+    pick_appearance(&mut harness, "Light");
     assert_eq!(drawn(&harness), (Theme::Light, Palette::light().background));
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Match system")
-        .click();
-    harness.run();
+    pick_appearance(&mut harness, "Match system");
     assert_eq!(drawn(&harness), (Theme::Dark, Palette::dark().background));
     for system in [Theme::Light, Theme::Dark, Theme::Light] {
         harness.input_mut().system_theme = Some(system);
@@ -1082,8 +1101,11 @@ fn editor_font_and_interface_settings_update_tree_and_new_note_location() {
     open_settings(&mut harness);
     choose_section(&mut harness, "Editor");
     dialog(&harness)
-        .get_by_role_and_label(Role::RadioGroup, "Font")
-        .get_by_role_and_label(Role::RadioButton, "Serif")
+        .get_by_role_and_label(Role::ComboBox, "Font")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Serif")
         .click();
     settle(&mut harness);
     assert_eq!(
@@ -1091,8 +1113,11 @@ fn editor_font_and_interface_settings_update_tree_and_new_note_location() {
         app_core::EditorFont::Serif
     );
     dialog(&harness)
-        .get_by_role_and_label(Role::RadioGroup, "Font")
-        .get_by_role_and_label(Role::RadioButton, "Monospace")
+        .get_by_role_and_label(Role::ComboBox, "Font")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Monospace")
         .click();
     settle(&mut harness);
     assert_eq!(

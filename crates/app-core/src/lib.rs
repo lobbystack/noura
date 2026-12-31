@@ -306,7 +306,7 @@ pub use plugin_host::{
     HeadingLevel, HostKind, Icon as PluginIcon, ItemIcon, ItemStatus, MessageAuthor,
     Move as PluginMove, Naming as PluginNaming, PageIcon, PickerOption, PickerSection, Reminder,
     ReminderAction, SortOrder, Submission, Target, Value as InputValue, View, ViewControls,
-    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    ViewKind, ViewNode, VirtualRow, is_bare_modifier, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{

@@ -46,6 +46,7 @@ pub mod recording_pill;
 mod selection;
 mod settings;
 mod share;
+mod shortcut_mode_modal;
 mod shortcuts;
 mod side_panel;
 mod speech;
