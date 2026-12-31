@@ -350,7 +350,11 @@ fn a_single_short_tap_cancels_quietly_and_a_double_tap_records_hands_free() {
     dictate(&mut dictation, &fake, 0, 100);
     assert_eq!(
         fake.calls(),
-        ["start recording_1", "cancel recording_1", "forget recording_1"]
+        [
+            "start recording_1",
+            "cancel recording_1",
+            "forget recording_1"
+        ]
     );
     assert!(fake.pasted().is_empty());
 
@@ -396,7 +400,11 @@ fn chord_cancellation_drops_recording_without_pasting_or_arming_double_tap() {
     dictation.shortcut(&fake, false, 280);
     assert_eq!(
         fake.calls(),
-        ["start recording_2", "cancel recording_2", "forget recording_2"]
+        [
+            "start recording_2",
+            "cancel recording_2",
+            "forget recording_2"
+        ]
     );
 }
 

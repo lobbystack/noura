@@ -368,9 +368,7 @@ fn appearance_applies_at_once_and_match_system_follows_the_system() {
             .get_by_role_and_label(Role::ComboBox, "Appearance")
             .click();
         harness.run();
-        harness
-            .get_by_role_and_label(Role::MenuItem, label)
-            .click();
+        harness.get_by_role_and_label(Role::MenuItem, label).click();
         harness.run();
     };
 

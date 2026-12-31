@@ -1388,8 +1388,10 @@ fn update_bare_modifier(
     } else {
         (modifiers.mac_cmd, modifiers.ctrl || modifiers.command)
     };
-    let count =
-        usize::from(ctrl) + usize::from(modifiers.alt) + usize::from(modifiers.shift) + usize::from(cmd);
+    let count = usize::from(ctrl)
+        + usize::from(modifiers.alt)
+        + usize::from(modifiers.shift)
+        + usize::from(cmd);
     let single = match (ctrl, modifiers.alt, modifiers.shift, cmd) {
         (true, false, false, false) => Some("Ctrl"),
         (false, true, false, false) => Some("Alt"),
