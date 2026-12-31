@@ -87,11 +87,17 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+fn normalize_rel(raw: &str) -> String {
+    raw.replace('\\', "/")
+}
+
 fn relative(path: &Path) -> String {
-    path.strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+    let raw = path
+        .strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
         .unwrap_or(path)
         .display()
-        .to_string()
+        .to_string();
+    normalize_rel(&raw)
 }
 
 fn has_kit_ok_reason(line: &str) -> bool {
@@ -226,4 +232,15 @@ fn the_kit_guard_fixture_catches_every_rule_and_respects_kit_ok() {
     let mut lines: Vec<usize> = found.into_iter().map(|(line, _)| line).collect();
     lines.sort_unstable();
     assert_eq!(lines, expected);
+}
+
+#[test]
+fn relative_paths_normalize_windows_separators() {
+    let kit_file = normalize_rel(r"kit\alert.rs");
+    assert_eq!(kit_file, "kit/alert.rs");
+    assert!(kit_file.starts_with(EXEMPT_PREFIX));
+
+    let settings_file = normalize_rel(r"plugins\permissions.rs");
+    assert_eq!(settings_file, "plugins/permissions.rs");
+    assert!(SETTINGS_FILES.contains(&settings_file.as_str()));
 }
