@@ -192,6 +192,16 @@ jobs:
           github-token: ${{ github.token }}
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      # Openbox moves the keyboard to the window, and resizes and closes it.
+      # libfaketime gives the pictures their fixed day, and libxkbcommon-dev
+      # provides the linker library xa11y-linux needs when building the tests.
+      - name: Install Noura and a desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
+            mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 libxkbcommon-dev
+          sudo apt-get install -y ./packages/*.deb
+          scripts/prepare-credential-store.sh
       - name: Build the tests
         run: cargo build --locked --manifest-path crates/finished-app/Cargo.toml
       - name: Test on macOS
@@ -213,22 +223,18 @@ jobs:
           crates/finished-app/target/debug/finished-app.exe run journeys `
             --app "$env:ProgramFiles/Noura/noura.exe" --plugins packages/plugins --version $env:VERSION
           exit $LASTEXITCODE
-      # Openbox moves the keyboard to the window, and resizes and closes it.
-      # libfaketime gives the pictures their fixed day.
-      - name: Install Noura and a desktop on Linux
-        if: runner.os == 'Linux'
-        run: |
-          scripts/apt-install.sh xvfb openbox at-spi2-core libglib2.0-bin libfaketime \
-            mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
-          sudo apt-get install -y ./packages/*.deb
-          scripts/prepare-credential-store.sh
       - name: Test on Linux and compare the pictures
         if: runner.os == 'Linux'
         run: |
           # Programs describe their windows only once a screen reader asks.
-          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-            --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
-          xvfb-run -a -s '-screen 0 1400x1000x24' sh -c 'openbox & exec "$@"' sh \
+          # Enable AT-SPI inside xvfb-run so at-spi-bus-launcher sees DISPLAY.
+          xvfb-run -a -s '-screen 0 1400x1000x24' sh -c '
+            set -e
+            gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+              --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>"
+            openbox &
+            exec "$@"
+          ' sh \
             crates/finished-app/target/debug/finished-app run \
             --app /usr/bin/noura --plugins packages/plugins --version "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
