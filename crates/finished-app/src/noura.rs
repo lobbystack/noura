@@ -249,24 +249,33 @@ impl Noura {
         #[cfg(target_os = "linux")]
         if resized.is_err() {
             let pid = self.running().pid.to_string();
+            let search = Command::new("xdotool")
+                .args(["search", "--sync", "--onlyvisible", "--pid", &pid])
+                .output()
+                .map_err(|error| format!("xdotool search failed: {error}"))?;
+            if !search.status.success() {
+                return Err(format!("xdotool search exited with {}", search.status));
+            }
+            let stdout = String::from_utf8_lossy(&search.stdout);
+            let window_id = stdout
+                .lines()
+                .map(str::trim)
+                .rfind(|line| !line.is_empty())
+                .ok_or_else(|| format!("xdotool search found no visible window for pid {pid}"))?;
             let status = Command::new("xdotool")
                 .args([
-                    "search",
-                    "--sync",
-                    "--pid",
-                    &pid,
-                    "--onlyvisible",
                     "windowsize",
                     "--sync",
+                    window_id,
                     &width.to_string(),
                     &height.to_string(),
                 ])
                 .status()
-                .map_err(|error| format!("xdotool failed: {error}"))?;
+                .map_err(|error| format!("xdotool windowsize failed: {error}"))?;
             if status.success() {
                 return Ok(());
             }
-            return Err(format!("xdotool exited with {status}"));
+            return Err(format!("xdotool windowsize exited with {status}"));
         }
         resized.map_err(said)
     }
