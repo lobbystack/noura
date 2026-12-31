@@ -29,6 +29,8 @@ pub(crate) enum DialogSize {
     Sheet,
     /// Explicit width for special layouts.
     Custom(f32),
+    /// Let the dialog contents control their own width dynamically.
+    Auto,
 }
 
 impl DialogSize {
@@ -39,6 +41,7 @@ impl DialogSize {
             Self::Lg => 480.0,
             Self::Sheet => 1040.0,
             Self::Custom(width) => width,
+            Self::Auto => 440.0,
         };
         let min = match self {
             Self::Sheet => 320.0,
@@ -72,6 +75,8 @@ pub(crate) struct Dialog<'a> {
     label: Option<&'a str>,
     role: Role,
     size: DialogSize,
+    frame: Option<Frame>,
+    anchor: Option<(Align2, Vec2)>,
     keep_escape: bool,
 }
 
@@ -82,6 +87,8 @@ impl<'a> Dialog<'a> {
             label: None,
             role: Role::Dialog,
             size: DialogSize::Default,
+            frame: None,
+            anchor: None,
             keep_escape: false,
         }
     }
@@ -101,6 +108,16 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    pub(crate) fn frame(mut self, frame: Frame) -> Self {
+        self.frame = Some(frame);
+        self
+    }
+
+    pub(crate) fn anchor(mut self, align: Align2, offset: Vec2) -> Self {
+        self.anchor = Some((align, offset));
+        self
+    }
+
     /// Prevent Escape from also closing a parent sheet (e.g. Settings).
     pub(crate) fn keep_escape(mut self) -> Self {
         self.keep_escape = true;
@@ -112,18 +129,24 @@ impl<'a> Dialog<'a> {
         ctx: &egui::Context,
         add: impl FnOnce(&mut Ui) -> R,
     ) -> egui::ModalResponse<R> {
-        let frame = if self.size == DialogSize::Sheet {
-            modal_frame(ctx)
-        } else {
-            dialog_frame(ctx)
-        };
-        let modal = BoundedModal::new(self.id, frame, BACKDROP).show(ctx, |ui| {
+        let frame = self.frame.unwrap_or_else(|| {
+            if self.size == DialogSize::Sheet {
+                modal_frame(ctx)
+            } else {
+                dialog_frame(ctx)
+            }
+        });
+        let mut modal = BoundedModal::new(self.id, frame, BACKDROP);
+        if let Some((align, offset)) = self.anchor {
+            modal = modal.anchor(align, offset);
+        }
+        let modal = modal.show(ctx, |ui| {
             let mut builder = UiBuilder::new().accessibility_role(self.role);
             if let Some(label) = self.label {
                 builder = builder.accessibility_label(label);
             }
             ui.bounded_scope(builder, |ui| {
-                if self.size != DialogSize::Sheet {
+                if !matches!(self.size, DialogSize::Sheet | DialogSize::Auto) {
                     ui.set_width(self.size.width(ui.ctx()));
                 }
                 add(ui)

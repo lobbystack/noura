@@ -7,18 +7,15 @@ use app_core::App;
 use app_core::shares::{
     DEFAULT_SHARE_DAYS, Digest, NoteLinkEntry, ShareAction, WorkspaceLinkEntry,
 };
-use egui::{
-    Align, Frame, Id, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, UiBuilder,
-    accesskit::Role, pos2, vec2,
-};
+use egui::{Align, Id, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::common::{
-    self, Btn, NodeBounds, Size, Variant, callout_frame, description, dialog_footer, dialog_title,
-    field_label, muted, section_card,
+use crate::common;
+use crate::kit::{
+    Alert, Button, Dialog, DialogFooter, DialogSize, ListCard, ListRow, Size, Variant, alert,
+    clicked_outside, description, dialog_title, hline, muted, row_label,
 };
 use crate::theme::{
-    HAIRLINE, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE, margin_xy,
-    spacing,
+    HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE, margin_xy, spacing,
 };
 
 /// Draws the share dialog while it's open, and copies a new link once.
@@ -34,69 +31,76 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         ui.ctx().copy_text(link.0.to_string());
         app.share_action(ShareAction::Copied);
     }
-    let palette = Palette::of(ui.ctx());
     let mut actions = Vec::new();
     let prev_confirm = ui.data(|data| data.get_temp::<Digest>(confirm_id));
     let mut confirm_revoke = prev_confirm;
-    let modal = common::dialog(ui.ctx(), Id::unique("share-link")).show(ui.ctx(), |ui| {
-        ui.set_width(420.0);
-        ui.spacing_mut().item_spacing.y = SPACE_8;
-        dialog_title(ui, &app_core::format_in!(lang, "Share \u{201c}{}\u{201d}", "Partager « {0} »", "Compartir «{0}»", screen.note));
-        if let Some(why) = &screen.unavailable {
-            description(ui, &lang.message(why));
-            let pressed = dialog_footer(ui, vec![Btn::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)]);
-            if pressed[0].clicked() {
-                actions.push(ShareAction::Close);
+    let modal = Dialog::new(Id::unique("share-link"))
+        .size(DialogSize::Custom(420.0))
+        .show(ui.ctx(), |ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_8;
+            dialog_title(
+                ui,
+                &app_core::format_in!(
+                    lang,
+                    "Share \u{201c}{}\u{201d}",
+                    "Partager « {0} »",
+                    "Compartir «{0}»",
+                    screen.note
+                ),
+            );
+            if let Some(why) = &screen.unavailable {
+                description(ui, &lang.message(why));
+                let pressed = DialogFooter::show(
+                    ui,
+                    vec![Button::new(lang.pick("Done", "Terminé", "Listo")).variant(Variant::Default)],
+                );
+                if pressed[0].clicked() {
+                    actions.push(ShareAction::Close);
+                }
+                return;
             }
-            return;
-        }
-        description(
-            ui,
-            lang.pick("Anyone with the link can read this snapshot without an account. Images aren\u{2019}t shared.", "Toute personne ayant le lien peut lire cette version sans compte. Les images ne sont pas partagées.", "Cualquiera con el enlace puede leer esta versión sin una cuenta. Las imágenes no se comparten."),
-        );
-        ui.add_space(SPACE_8);
-        let mut days = screen.days.clamp(1, DEFAULT_SHARE_DAYS);
-        field_label(ui, &expiry_label(days, lang));
-        if expiry_slider(ui, &mut days) {
-            actions.push(ShareAction::SetDays(days));
-        }
-        ui.add_space(SPACE_8);
-        if Btn::new(lang.pick("Copy link", "Copier le lien", "Copiar enlace"))
-            .variant(Variant::Default)
-            .enabled(!screen.busy)
-            .show(ui)
-            .clicked()
-        {
-            actions.push(ShareAction::Create);
-        }
-        if let Some(notice) = &screen.notice {
-            callout_frame(ui.ctx()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                crate::common::message_label(ui, notice);
-            });
-        }
-        if let Some(problem) = &screen.problem {
-            crate::settings::alert_box(ui, problem);
-        }
-        if !screen.links.is_empty() {
+            description(
+                ui,
+                lang.pick(
+                    "Anyone with the link can read this snapshot without an account. Images aren\u{2019}t shared.",
+                    "Toute personne ayant le lien peut lire cette version sans compte. Les images ne sont pas partagées.",
+                    "Cualquiera con el enlace puede leer esta versión sin una cuenta. Las imágenes no se comparten.",
+                ),
+            );
             ui.add_space(SPACE_8);
-            field_label(ui, lang.pick("This note\u{2019}s links", "Liens de cette note", "Enlaces de esta nota"));
-            section_card(ui.ctx()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_0;
-                for (index, link) in screen.links.iter().enumerate() {
-                    if index > 0 {
-                        let y = ui.cursor().top();
-                        ui.painter().hline(
-                            ui.max_rect().x_range(),
-                            y,
-                            Stroke::new(HAIRLINE, palette.border),
-                        );
-                    }
-                    Frame::new()
-                        .inner_margin(margin_xy(SPACE_12, SPACE_8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
+            let mut days = screen.days.clamp(1, DEFAULT_SHARE_DAYS);
+            row_label(ui, &expiry_label(days, lang));
+            if expiry_slider(ui, &mut days) {
+                actions.push(ShareAction::SetDays(days));
+            }
+            ui.add_space(SPACE_8);
+            if Button::new(lang.pick("Copy link", "Copier le lien", "Copiar enlace"))
+                .variant(Variant::Default)
+                .enabled(!screen.busy)
+                .show(ui)
+                .clicked()
+            {
+                actions.push(ShareAction::Create);
+            }
+            if let Some(notice) = &screen.notice {
+                let text = common::message(ui.ctx(), notice);
+                Alert::new(text.as_ref()).show(ui);
+            }
+            if let Some(problem) = &screen.problem {
+                alert(ui, problem);
+            }
+            if !screen.links.is_empty() {
+                ui.add_space(SPACE_8);
+                row_label(
+                    ui,
+                    lang.pick("This note\u{2019}s links", "Liens de cette note", "Enlaces de esta nota"),
+                );
+                ListCard::show(ui, |ui| {
+                    for (index, link) in screen.links.iter().enumerate() {
+                        if index > 0 {
+                            hline(ui);
+                        }
+                        ListRow::inset(ui, margin_xy(SPACE_12, SPACE_8), |ui| {
                             if let Some(action) = note_link_row(ui, link, !screen.busy) {
                                 match action {
                                     LinkAction::Copy => {
@@ -109,51 +113,43 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                                 }
                             }
                         });
-                }
-            });
-        }
-        if !screen.workspace_links.is_empty() {
-            ui.add_space(SPACE_8);
-            field_label(ui, lang.pick("All links in this workspace", "Tous les liens de cet espace", "Todos los enlaces de este espacio"));
-            section_card(ui.ctx()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = SPACE_0;
-                for (index, link) in screen.workspace_links.iter().enumerate() {
-                    if index > 0 {
-                        let y = ui.cursor().top();
-                        ui.painter().hline(
-                            ui.max_rect().x_range(),
-                            y,
-                            Stroke::new(HAIRLINE, palette.border),
-                        );
                     }
-                    Frame::new()
-                        .inner_margin(margin_xy(SPACE_12, SPACE_8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
+                });
+            }
+            if !screen.workspace_links.is_empty() {
+                ui.add_space(SPACE_8);
+                row_label(
+                    ui,
+                    lang.pick(
+                        "All links in this workspace",
+                        "Tous les liens de cet espace",
+                        "Todos los enlaces de este espacio",
+                    ),
+                );
+                ListCard::show(ui, |ui| {
+                    for (index, link) in screen.workspace_links.iter().enumerate() {
+                        if index > 0 {
+                            hline(ui);
+                        }
+                        ListRow::inset(ui, margin_xy(SPACE_12, SPACE_8), |ui| {
                             if workspace_link_row(ui, link, !screen.busy) {
                                 confirm_revoke = Some(link.token_hash);
                             }
                         });
-                }
-            });
-        }
-        let pressed = dialog_footer(ui, vec![Btn::new(lang.pick("Done", "Terminé", "Listo"))]);
-        if pressed[0].clicked() {
-            actions.push(ShareAction::Close);
-        }
-    });
+                    }
+                });
+            }
+            let pressed = DialogFooter::show(ui, vec![Button::new(lang.pick("Done", "Terminé", "Listo"))]);
+            if pressed[0].clicked() {
+                actions.push(ShareAction::Close);
+            }
+        });
     if let Some(hash) = confirm_revoke {
-        let confirm = common::dialog(ui.ctx(), Id::unique("share-revoke")).show(ui.ctx(), |ui| {
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label(lang.pick(
-                    "Revoke link",
-                    "Révoquer le lien",
-                    "Revocar enlace",
-                ));
-            ui.bounded_scope(builder, |ui| {
-                ui.set_width(380.0);
+        let confirm = Dialog::new(Id::unique("share-revoke"))
+            .size(DialogSize::Sm)
+            .label(lang.pick("Revoke link", "Révoquer le lien", "Revocar enlace"))
+            .keep_escape()
+            .show(ui.ctx(), |ui| {
                 dialog_title(
                     ui,
                     lang.pick("Revoke link?", "Révoquer le lien ?", "¿Revocar el enlace?"),
@@ -166,11 +162,11 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                         "Quienes tengan el enlace ya no podrán leer la nota.",
                     ),
                 );
-                let pressed = dialog_footer(
+                let pressed = DialogFooter::show(
                     ui,
                     vec![
-                        Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                        Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
+                        Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                        Button::new(lang.pick("Revoke", "Révoquer", "Revocar"))
                             .variant(Variant::Destructive),
                     ],
                 );
@@ -185,16 +181,11 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                     confirm_revoke = None;
                 }
             });
-        });
-        // Escape closes this question, not the share dialog under it.
-        crate::escape::keep(ui.ctx(), confirm.response.layer_id);
         if confirm.should_close() {
             confirm_revoke = None;
         }
     }
-    if crate::common::clicked_outside(&modal)
-        && confirm_revoke.is_none()
-        && !actions.contains(&ShareAction::Close)
+    if clicked_outside(&modal) && confirm_revoke.is_none() && !actions.contains(&ShareAction::Close)
     {
         actions.push(ShareAction::Close);
     }
@@ -399,7 +390,7 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_4;
-            if Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
+            if Button::new(lang.pick("Revoke", "Révoquer", "Revocar"))
                 .variant(Variant::Destructive)
                 .size(Size::Sm)
                 .enabled(idle)
@@ -408,7 +399,7 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
             {
                 action = Some(LinkAction::Revoke);
             }
-            if Btn::new(lang.pick("Update", "Mettre à jour", "Actualizar"))
+            if Button::new(lang.pick("Update", "Mettre à jour", "Actualizar"))
                 .size(Size::Sm)
                 .enabled(idle)
                 .show(ui)
@@ -416,7 +407,7 @@ fn note_link_row(ui: &mut Ui, link: &NoteLinkEntry, idle: bool) -> Option<LinkAc
             {
                 action = Some(LinkAction::Update);
             }
-            if Btn::new(lang.pick("Copy", "Copier", "Copiar"))
+            if Button::new(lang.pick("Copy", "Copier", "Copiar"))
                 .size(Size::Sm)
                 .enabled(idle)
                 .show(ui)
@@ -480,7 +471,7 @@ fn workspace_link_row(ui: &mut Ui, link: &WorkspaceLinkEntry, idle: bool) -> boo
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::new(lang.pick("Revoke", "Révoquer", "Revocar"))
+            if Button::new(lang.pick("Revoke", "Révoquer", "Revocar"))
                 .variant(Variant::Destructive)
                 .size(Size::Sm)
                 .enabled(idle)

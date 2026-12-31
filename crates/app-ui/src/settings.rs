@@ -368,18 +368,6 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     }
 }
 
-/// A titled group of stacked Settings rows inside a flush card,
-/// preserving `Role::Group` and the section title.
-pub(crate) fn card_list_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    ListCard::group(ui, title, add);
-}
-
-/// An inline error banner with destructive tint and `control_sm_radius()`,
-/// announcing `text` as an alert.
-pub(crate) fn alert_box(ui: &mut Ui, text: &str) {
-    kit::alert(ui, text);
-}
-
 /// The chosen section's title, its description, its notice and its
 /// controls.
 fn content(
@@ -577,7 +565,7 @@ fn interface(ui: &mut Ui, app: &mut App) {
     let mut extensions = preferences.show_file_extensions;
     let mut files_changed = false;
     let mut extensions_changed = false;
-    card_list_group(
+    ListCard::group(
         ui,
         lang.pick("Sidebar", "Barre latérale", "Barra lateral"),
         |ui| {
@@ -692,7 +680,7 @@ fn interface(ui: &mut Ui, app: &mut App) {
             .filter(|action| app.is_create_action_visible(&action.command_id))
             .count();
         let mut toggled = None;
-        card_list_group(
+        ListCard::group(
             ui,
             lang.pick("New menu", "Menu Nouveau", "Menú Nuevo"),
             |ui| {
@@ -961,7 +949,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     if let Some(location) = chosen_location {
         app.set_new_note_location(location);
     }
-    card_list_group(
+    ListCard::group(
         ui,
         lang.pick("Ignored files", "Fichiers ignorés", "Archivos ignorados"),
         |ui| {

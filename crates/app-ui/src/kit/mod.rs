@@ -33,7 +33,7 @@ pub(crate) use dialog::{
     dialog, dialog_footer, dialog_frame, dialog_title,
 };
 pub(crate) use empty_state::{EmptyState, empty_state, empty_state_with};
-pub(crate) use input::{Field, Input, SearchInput, Textarea};
+pub(crate) use input::{Field, Input, SearchInput, Textarea, readonly_textarea};
 pub(crate) use popover::{
     Leading, MenuAction, MenuItem, MenuSeparator, Popover, destructive_menu_item, menu_frame,
     menu_item, menu_item_with, menu_item_with_action, menu_label, menu_separator, paint_mark,

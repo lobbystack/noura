@@ -30,6 +30,7 @@ use egui::{
 };
 
 use crate::common::NodeBounds;
+use crate::kit::{MenuItem, Popover, menu_label};
 use crate::theme::{
     BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_0, SPACE_2, SPACE_4,
     SPACE_6, SPACE_12, Spacing, control_radius, control_sm_radius,
@@ -349,22 +350,34 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                                 keep = Some(tab.id);
                             }
                         }
-                        egui::Popup::context_menu(&drawn.tab)
-                            .style(crate::theme::menu_style)
+                        let open_side_label = lang.pick(
+                            "Open in side panel",
+                            "Ouvrir dans le panneau latéral",
+                            "Abrir en el panel lateral",
+                        );
+                        let close_label = lang.pick("Close", "Fermer", "Cerrar");
+                        let menu_width = MenuItem::new(open_side_label)
+                            .measure(ui)
+                            .max(MenuItem::new(close_label).measure(ui))
+                            .max(160.0)
+                            .ceil()
+                            + crate::theme::SPACE_8;
+                        Popover::context_menu(&drawn.tab)
+                            .width(menu_width)
                             .show(|ui| {
-                                if ui
-                                    .button(lang.pick(
-                                        "Open in side panel",
-                                        "Ouvrir dans le panneau latéral",
-                                        "Abrir en el panel lateral",
-                                    ))
+                                if MenuItem::new(open_side_label)
+                                    .role(Role::Button)
+                                    .show(ui)
                                     .clicked()
                                 {
                                     open_side = Some(tab.id);
                                     ui.close();
                                 }
                                 if closable
-                                    && ui.button(lang.pick("Close", "Fermer", "Cerrar")).clicked()
+                                    && MenuItem::new(close_label)
+                                        .role(Role::Button)
+                                        .show(ui)
+                                        .clicked()
                                 {
                                     close = Some((index, false));
                                     ui.close();
@@ -617,7 +630,7 @@ fn new_tab_button(
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let open = Popover::is_trigger_open(&response);
     let visual = target.shrink(SPACE_2); // half-step: 24 px visual box inside 28 px target
     let painter = ui.painter();
     let corner = control_sm_radius();
@@ -644,18 +657,15 @@ fn new_tab_button(
     let response = response.on_hover_text(lang.pick("New tab", "Nouvel onglet", "Nueva pestaña"));
 
     let mut picked = None;
-    egui::Popup::menu(&response)
+    Popover::menu(&response)
         .width(220.0)
-        .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_width(212.0);
-            ui.spacing_mut().item_spacing.y = SPACE_0;
-            crate::common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
+            menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in pages {
                 let icon = crate::side_panel::page_icon(app, id);
-                if crate::common::menu_item(ui, Some(icon), title, None, false, true).clicked() {
+                if MenuItem::new(title).icon(Some(icon)).show(ui).clicked() {
                     picked = Some(id.clone());
                     ui.close();
                 }
@@ -689,7 +699,7 @@ fn list_button(
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let open = Popover::is_trigger_open(&response);
     let visual = target.shrink(SPACE_2); // half-step: 24 px visual box inside 28 px target
     let painter = ui.painter();
     let corner = control_sm_radius();
@@ -717,14 +727,11 @@ fn list_button(
         response.on_hover_text(lang.pick("All tabs", "Tous les onglets", "Todas las pestañas"));
 
     let mut picked = None;
-    egui::Popup::menu(&response)
+    Popover::menu(&response)
         .width(280.0)
-        .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_width(272.0);
-            ui.spacing_mut().item_spacing.y = SPACE_0;
             // A long list scrolls inside the window.
             let max_height = (ui.ctx().viewport_rect().height() - 120.0).max(160.0);
             ScrollArea::vertical()
@@ -732,8 +739,7 @@ fn list_button(
                 .show(ui, |ui| {
                     for tab in tabs {
                         let is_active = Some(tab.id) == active;
-                        let item =
-                            crate::common::menu_item(ui, None, &tab.title, None, is_active, true);
+                        let item = MenuItem::new(&tab.title).checked(is_active).show(ui);
                         if item.clicked() {
                             picked = Some(tab.id);
                             ui.close();

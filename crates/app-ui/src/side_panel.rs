@@ -8,9 +8,9 @@ use app_core::{
     App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent,
 };
 use egui::{
-    CornerRadius, FontId, Frame, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
-    containers::scroll_area::ScrollBarVisibility, pos2, vec2,
+    CornerRadius, FontId, Frame, Panel, Rect, Response, RichText, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, accesskit::Role, containers::scroll_area::ScrollBarVisibility, pos2,
+    vec2,
 };
 
 use crate::theme::{
@@ -18,8 +18,12 @@ use crate::theme::{
 };
 use crate::{
     NouraUi,
-    common::{self, Btn, NodeBounds, Size, Variant, muted},
+    common::{self, NodeBounds},
     icons,
+    kit::{
+        Button, Input, ListRow, MenuItem, MenuSeparator, Popover, Size, Variant, empty_state_with,
+        menu_label, muted,
+    },
     tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
     theme::{ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, Weight, font},
     workspace,
@@ -222,6 +226,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32, left_width:
         .default_size(width.min(max_width))
         .size_range(SIDE_PANEL_MIN_WIDTH..=max_width)
         .show_separator_line(false)
+        // kit-ok: docked side panel background frame
         .frame(Frame::new().fill(palette.background))
         .show(ui, |ui| {
             ui.set_panel_bounds();
@@ -341,21 +346,34 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
                         } else if tab_resp.clicked() {
                             activate = Some(*id);
                         }
-                        Popup::context_menu(&tab_resp)
-                            .style(crate::theme::menu_style)
+                        let move_label = lang.pick(
+                            "Move to main",
+                            "Déplacer vers la zone principale",
+                            "Mover al área principal",
+                        );
+                        let close_label = lang.pick("Close", "Fermer", "Cerrar");
+                        let menu_width = MenuItem::new(move_label)
+                            .measure(ui)
+                            .max(MenuItem::new(close_label).measure(ui))
+                            .max(160.0)
+                            .ceil()
+                            + SPACE_8;
+                        Popover::context_menu(&tab_resp)
+                            .width(menu_width)
                             .show(|ui| {
-                                if ui
-                                    .button(lang.pick(
-                                        "Move to main",
-                                        "Déplacer vers la zone principale",
-                                        "Mover al área principal",
-                                    ))
+                                if MenuItem::new(move_label)
+                                    .role(Role::Button)
+                                    .show(ui)
                                     .clicked()
                                 {
                                     move_to_main = Some(*id);
                                     ui.close();
                                 }
-                                if ui.button(lang.pick("Close", "Fermer", "Cerrar")).clicked() {
+                                if MenuItem::new(close_label)
+                                    .role(Role::Button)
+                                    .show(ui)
+                                    .clicked()
+                                {
                                     close = Some(*id);
                                     ui.close();
                                 }
@@ -464,17 +482,16 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         .collect();
     let mut open_page = None;
     let mut open_file = None;
-    Popup::menu(&response)
+    Popover::menu(&response)
         .width(220.0)
-        .frame(common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_width(212.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
+            menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in &pages {
-                if common::menu_item(ui, Some(page_icon(app, id)), title, None, false, true)
+                if MenuItem::new(title)
+                    .icon(Some(page_icon(app, id)))
+                    .show(ui)
                     .clicked()
                 {
                     open_page = Some(id.clone());
@@ -482,13 +499,17 @@ fn add_button(ui: &mut Ui, app: &mut App) {
                 }
             }
             if !files.is_empty() {
-                common::menu_separator(ui);
-                common::menu_label(
+                MenuSeparator.show(ui);
+                menu_label(
                     ui,
                     lang.pick("Open tabs", "Onglets ouverts", "Pestañas abiertas"),
                 );
                 for (path, name) in &files {
-                    if common::menu_item(ui, Some(icons::NOTE), name, None, false, true).clicked() {
+                    if MenuItem::new(name)
+                        .icon(Some(icons::NOTE))
+                        .show(ui)
+                        .clicked()
+                    {
                         open_file = Some(path.clone());
                         ui.close();
                     }
@@ -554,11 +575,9 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
     };
     let page = matches!(content, TabContent::Page { .. });
     let content_margin = if page { SPACE_0 } else { SPACE_16 };
-    Frame::new()
-        .inner_margin(margin(content_margin))
-        .show(&mut content_ui, |ui| {
-            workspace::render_tab_content(state, ui, id, &content, &place, true);
-        });
+    ListRow::inset(&mut content_ui, margin(content_margin), |ui| {
+        workspace::render_tab_content(state, ui, id, &content, &place, true);
+    });
 }
 
 /// The collapsible inner drawer inside the side panel: shows the active
@@ -591,7 +610,7 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
                 .id_salt(("side-panel-plugin-menu", page_id))
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
+                    ListRow::inset(ui, margin(SPACE_8), |ui| {
                         crate::plugin_view::show_sidebar(ui, &mut state.app, pass, page_id);
                     });
                 });
@@ -615,24 +634,19 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
         .workspace()
         .map(|ws| ws.name())
         .unwrap_or_else(|| lang.pick("Files", "Fichiers", "Archivos").to_owned());
-    Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
+    ListRow::inset(ui, margin(SPACE_8), |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: the side panel's stacked rows
         ui.label(
             RichText::new(&workspace_name)
                 .font(font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold))
                 .color(palette.foreground),
         );
-        let filter = ui
-            .add(
-                TextEdit::singleline(&mut state.side_panel.file_filter)
-                    .hint_text(lang.pick(
-                        "Filter files",
-                        "Filtrer les fichiers",
-                        "Filtrar archivos",
-                    ))
-                    .desired_width(ui.available_width()),
-            )
-            .accessible_name(lang.pick("Filter files", "Filtrer les fichiers", "Filtrar archivos"));
+        let filter_label = lang.pick("Filter files", "Filtrer les fichiers", "Filtrar archivos");
+        let filter = Input::new(&mut state.side_panel.file_filter)
+            .hint(filter_label)
+            .fill_width()
+            .accessible_name(filter_label)
+            .show(ui);
         if filter.changed() {
             state
                 .app
@@ -807,8 +821,8 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
         })
         .collect();
     let mut open_page = None;
-    Frame::new().inner_margin(margin(SPACE_24)).show(ui, |ui| {
-        common::empty_state_with(
+    ListRow::inset(ui, margin(SPACE_24), |ui| {
+        empty_state_with(
             ui,
             Some(icons::FILES),
             lang.pick("Open a page", "Ouvrir une page", "Abrir una página"),
@@ -818,7 +832,7 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
                 let max_row_width = ui.available_width().max(0.0);
                 let mut rows: Vec<(Vec<(&str, &str)>, f32)> = Vec::new();
                 for (id, title) in &pages {
-                    let width = Btn::new(title)
+                    let width = Button::new(title)
                         .icon(page_icon(&state.app, id))
                         .variant(Variant::Outline)
                         .size(Size::Sm)
@@ -839,7 +853,7 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
                         |ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             for (id, title) in items {
-                                if Btn::new(title)
+                                if Button::new(title)
                                     .icon(page_icon(&state.app, id))
                                     .variant(Variant::Outline)
                                     .size(Size::Sm)

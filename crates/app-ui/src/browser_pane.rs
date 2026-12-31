@@ -11,15 +11,15 @@ use app_core::{
     App, BrowserControl, BrowserPane, PaneButton, PaneInput, PaneKey, PaneMouse, PluginAvatar,
 };
 use egui::{
-    Color32, ColorImage, Frame, Id, Label, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Color32, ColorImage, Id, Label, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle,
+    TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
-    common::{Btn, Size, Variant},
+    kit::{Button, Card, Size, Variant},
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, TITLE_SIZE, Weight,
-        card_radius, control_sm_radius, font, margin, pill, surface_shadow,
+        card_radius, control_sm_radius, font, margin, pill,
     },
 };
 
@@ -132,7 +132,7 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let done_label = actions;
-                    if Btn::new(done_label)
+                    if Button::new(done_label)
                         .variant(if taking_over {
                             Variant::Default
                         } else {
@@ -148,7 +148,7 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                             take_over = true;
                         }
                     }
-                    if Btn::new(lang.pick("Expand", "Agrandir", "Ampliar"))
+                    if Button::new(lang.pick("Expand", "Agrandir", "Ampliar"))
                         .variant(Variant::Ghost)
                         .size(Size::Sm)
                         .show(ui)
@@ -167,13 +167,9 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
             .available_width()
             .min(if large { 960.0 } else { f32::INFINITY });
         ui.set_max_width(width);
-        let dark = ui.visuals().dark_mode;
-        let card = Frame::new()
-            .fill(palette.surface)
-            .stroke(Stroke::new(HAIRLINE, palette.border))
-            .corner_radius(card_radius())
+        let card = Card::new()
+            .frame(ui.ctx())
             .inner_margin(margin(SPACE_8))
-            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * SPACE_8);
                 // The page's address above the page.
@@ -288,7 +284,7 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                     );
                     child.add_space(SPACE_8);
                     let _ = center;
-                    if Btn::new(&lang.action(action))
+                    if Button::new(&lang.action(action))
                         .variant(Variant::Default)
                         .size(Size::Sm)
                         .show(&mut child)

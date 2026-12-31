@@ -1,8 +1,8 @@
 //! Popover menu container, rows, labels, and separators.
 
 use egui::{
-    Color32, CornerRadius, Frame, Id, Rect, RectAlign, Response, RichText, Sense, Stroke, Ui,
-    UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+    Color32, CornerRadius, Frame, Id, Layout, PopupKind, Pos2, Rect, RectAlign, Response, RichText,
+    Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
@@ -11,8 +11,8 @@ use crate::{
     kit::button::{Button, Size, Variant},
     theme::{
         BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, MENU_ROW, Palette, ROW_HEIGHT, SPACE_0, SPACE_4,
-        SPACE_6, SPACE_8, SUPPORTING_SIZE, Weight, control_radius, control_sm_radius, font,
-        popover_frame, radius,
+        SPACE_6, SPACE_8, SPACE_12, SUPPORTING_SIZE, Weight, control_radius, control_sm_radius,
+        font, popover_frame, radius,
     },
 };
 
@@ -21,21 +21,89 @@ pub(crate) fn menu_frame(ctx: &egui::Context) -> Frame {
     popover_frame(ctx)
 }
 
+enum PopoverKind {
+    Menu,
+    ContextMenu,
+    FromResponse,
+}
+
 /// Anchored popover menu using Noura's popover surface and spacing.
 pub(crate) struct Popover<'a> {
     trigger: &'a Response,
+    source: PopoverKind,
     id: Option<Id>,
     width: Option<f32>,
-    align: RectAlign,
+    min_width: Option<f32>,
+    align: Option<RectAlign>,
+    align_alternatives: Option<&'a [RectAlign]>,
+    gap: Option<f32>,
+    close_behavior: Option<egui::PopupCloseBehavior>,
+    kind: Option<PopupKind>,
+    layout: Option<Layout>,
+    at_position: Option<Pos2>,
+    open_bool: Option<&'a mut bool>,
+    open: Option<bool>,
+    accessible_name: Option<String>,
 }
 
 impl<'a> Popover<'a> {
     pub(crate) fn menu(trigger: &'a Response) -> Self {
         Self {
             trigger,
+            source: PopoverKind::Menu,
             id: None,
             width: None,
-            align: RectAlign::BOTTOM_END,
+            min_width: None,
+            align: Some(RectAlign::BOTTOM_END),
+            align_alternatives: None,
+            gap: Some(SPACE_4),
+            close_behavior: None,
+            kind: None,
+            layout: None,
+            at_position: None,
+            open_bool: None,
+            open: None,
+            accessible_name: None,
+        }
+    }
+
+    pub(crate) fn context_menu(trigger: &'a Response) -> Self {
+        Self {
+            trigger,
+            source: PopoverKind::ContextMenu,
+            id: None,
+            width: None,
+            min_width: None,
+            align: None,
+            align_alternatives: None,
+            gap: None,
+            close_behavior: None,
+            kind: None,
+            layout: None,
+            at_position: None,
+            open_bool: None,
+            open: None,
+            accessible_name: None,
+        }
+    }
+
+    pub(crate) fn from_response(trigger: &'a Response) -> Self {
+        Self {
+            trigger,
+            source: PopoverKind::FromResponse,
+            id: None,
+            width: None,
+            min_width: None,
+            align: None,
+            align_alternatives: None,
+            gap: None,
+            close_behavior: None,
+            kind: None,
+            layout: None,
+            at_position: None,
+            open_bool: None,
+            open: None,
+            accessible_name: None,
         }
     }
 
@@ -49,9 +117,63 @@ impl<'a> Popover<'a> {
         self
     }
 
-    pub(crate) fn align(mut self, align: RectAlign) -> Self {
-        self.align = align;
+    pub(crate) fn min_width(mut self, min_width: f32) -> Self {
+        self.min_width = Some(min_width);
         self
+    }
+
+    pub(crate) fn align(mut self, align: RectAlign) -> Self {
+        self.align = Some(align);
+        self
+    }
+
+    pub(crate) fn align_alternatives(mut self, alternatives: &'a [RectAlign]) -> Self {
+        self.align_alternatives = Some(alternatives);
+        self
+    }
+
+    pub(crate) fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    pub(crate) fn close_behavior(mut self, behavior: egui::PopupCloseBehavior) -> Self {
+        self.close_behavior = Some(behavior);
+        self
+    }
+
+    pub(crate) fn kind(mut self, kind: PopupKind) -> Self {
+        self.kind = Some(kind);
+        self
+    }
+
+    pub(crate) fn layout(mut self, layout: Layout) -> Self {
+        self.layout = Some(layout);
+        self
+    }
+
+    pub(crate) fn at_position(mut self, pos: Pos2) -> Self {
+        self.at_position = Some(pos);
+        self
+    }
+
+    pub(crate) fn open_bool(mut self, open: &'a mut bool) -> Self {
+        self.open_bool = Some(open);
+        self
+    }
+
+    pub(crate) fn open(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    pub(crate) fn accessible_name(mut self, name: impl Into<String>) -> Self {
+        self.accessible_name = Some(name.into());
+        self
+    }
+
+    pub(crate) fn default_response_id(trigger: &Response) -> Id {
+        egui::Popup::default_response_id(trigger)
     }
 
     pub(crate) fn is_open(ctx: &egui::Context, id: Id) -> bool {
@@ -62,11 +184,46 @@ impl<'a> Popover<'a> {
         egui::Popup::is_id_open(&trigger.ctx, egui::Popup::default_response_id(trigger))
     }
 
+    pub(crate) fn close_id(ctx: &egui::Context, id: Id) {
+        egui::Popup::close_id(ctx, id);
+    }
+
     pub(crate) fn show<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-        let mut popup = egui::Popup::menu(self.trigger)
-            .frame(menu_frame(&self.trigger.ctx))
-            .align(self.align)
-            .gap(SPACE_4);
+        let mut popup = match self.source {
+            PopoverKind::Menu => egui::Popup::menu(self.trigger),
+            PopoverKind::ContextMenu => egui::Popup::context_menu(self.trigger),
+            PopoverKind::FromResponse => egui::Popup::from_response(self.trigger),
+        }
+        .frame(menu_frame(&self.trigger.ctx));
+        if let Some(align) = self.align {
+            popup = popup.align(align);
+        }
+        if let Some(alternatives) = self.align_alternatives {
+            popup = popup.align_alternatives(alternatives);
+        }
+        if let Some(gap) = self.gap {
+            popup = popup.gap(gap);
+        }
+        if let Some(behavior) = self.close_behavior {
+            popup = popup.close_behavior(behavior);
+        }
+        if let Some(kind) = self.kind {
+            popup = popup.kind(kind);
+        }
+        if let Some(layout) = self.layout {
+            popup = popup.layout(layout);
+        }
+        if let Some(pos) = self.at_position {
+            popup = popup.at_position(pos);
+        }
+        if let Some(open) = self.open_bool {
+            popup = popup.open_bool(open);
+        } else if let Some(open) = self.open {
+            popup = popup.open(open);
+        }
+        if let Some(name) = self.accessible_name {
+            popup = popup.accessible_name(name);
+        }
         if let Some(id) = self.id {
             popup = popup.id(id);
         }
@@ -74,10 +231,13 @@ impl<'a> Popover<'a> {
             popup = popup.width(width);
         }
         let inner_width = self.width.map(|width| (width - SPACE_8).max(120.0));
+        let min_width = self.min_width;
         popup
             .show(|ui| {
                 if let Some(inner_width) = inner_width {
                     ui.set_width(inner_width);
+                } else if let Some(min_width) = min_width {
+                    ui.set_min_width(min_width);
                 }
                 ui.spacing_mut().item_spacing.y = SPACE_0;
                 add(ui)
@@ -108,9 +268,11 @@ pub(crate) struct MenuItem<'a> {
     leading: Leading<'a>,
     text: &'a str,
     detail: Option<&'a str>,
+    shortcut: Option<&'a str>,
     checked: bool,
     enabled: bool,
     destructive: bool,
+    role: Role,
 }
 
 impl<'a> MenuItem<'a> {
@@ -119,9 +281,11 @@ impl<'a> MenuItem<'a> {
             leading: Leading::None,
             text,
             detail: None,
+            shortcut: None,
             checked: false,
             enabled: true,
             destructive: false,
+            role: Role::MenuItem,
         }
     }
 
@@ -132,6 +296,11 @@ impl<'a> MenuItem<'a> {
 
     pub(crate) fn detail(mut self, detail: Option<&'a str>) -> Self {
         self.detail = detail;
+        self
+    }
+
+    pub(crate) fn shortcut(mut self, shortcut: Option<&'a str>) -> Self {
+        self.shortcut = shortcut;
         self
     }
 
@@ -150,15 +319,64 @@ impl<'a> MenuItem<'a> {
         self
     }
 
+    pub(crate) fn role(mut self, role: Role) -> Self {
+        self.role = role;
+        self
+    }
+
+    /// Estimated natural width for a row including padding, optional icon,
+    /// label, and optional shortcut text.
+    pub(crate) fn measure(&self, ui: &Ui) -> f32 {
+        let roles = crate::theme::spacing(ui.ctx());
+        let has_leading = !matches!(self.leading, Leading::None);
+        let icon_room = if has_leading {
+            ICON_SMALL + roles.gap_icon
+        } else {
+            SPACE_0
+        };
+        let title_font = font(
+            ui.ctx(),
+            BODY_SIZE,
+            if self.detail.is_some() {
+                Weight::Medium
+            } else {
+                Weight::Regular
+            },
+        );
+        let title_w = ui
+            .painter()
+            .layout_no_wrap(self.text.to_owned(), title_font, Color32::PLACEHOLDER)
+            .size()
+            .x;
+        let trail = if let Some(shortcut) = self.shortcut {
+            SPACE_12
+                + ui.painter()
+                    .layout_no_wrap(
+                        shortcut.to_owned(),
+                        font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
+                        Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x
+        } else if self.checked {
+            24.0
+        } else {
+            SPACE_0
+        };
+        roles.inset_row + icon_room + title_w + trail + roles.inset_row + SPACE_8
+    }
+
     pub(crate) fn show(self, ui: &mut Ui) -> Response {
         menu_row(
             ui,
             self.leading,
             self.text,
             self.detail,
+            self.shortcut,
             self.checked,
             self.enabled,
             self.destructive,
+            self.role,
             None,
         )
         .0
@@ -192,7 +410,19 @@ pub(crate) fn menu_item_with(
     checked: bool,
     enabled: bool,
 ) -> Response {
-    menu_row(ui, leading, text, detail, checked, enabled, false, None).0
+    menu_row(
+        ui,
+        leading,
+        text,
+        detail,
+        None,
+        checked,
+        enabled,
+        false,
+        Role::MenuItem,
+        None,
+    )
+    .0
 }
 
 /// A menu item for a destructive action, drawn in the destructive color.
@@ -214,9 +444,11 @@ pub(crate) fn menu_item_with_action(
         leading,
         text,
         detail,
+        None,
         false,
         enabled,
         false,
+        Role::MenuItem,
         Some(action),
     );
     (row, action.expect("the row drew its action"))
@@ -228,9 +460,11 @@ fn menu_row(
     leading: Leading<'_>,
     text: &str,
     detail: Option<&str>,
+    shortcut: Option<&str>,
     checked: bool,
     enabled: bool,
     destructive: bool,
+    role: Role,
     action: Option<MenuAction<'_>>,
 ) -> (Response, Option<Response>) {
     let palette = Palette::of(ui.ctx());
@@ -248,17 +482,31 @@ fn menu_row(
             Weight::Regular
         },
     );
-    let text_width = match action {
-        Some(_) => {
+    let shortcut_galley = shortcut.map(|keys| {
+        ui.painter().layout_no_wrap(
+            keys.to_owned(),
+            font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
+            palette.muted_foreground,
+        )
+    });
+    let text_width = match (&action, &shortcut_galley) {
+        (Some(_), _) => {
             let trail = ICON_SMALL + ROW_HEIGHT / 2.0 + roles.gap_inline;
             width - roles.inset_row - if has_leading { icon_room } else { SPACE_0 } - trail
         }
-        None => width - 16.0 - if has_leading { icon_room } else { 0.0 } - 24.0,
+        (None, Some(keys)) => {
+            width
+                - roles.inset_row * 2.0
+                - if has_leading { icon_room } else { SPACE_0 }
+                - keys.size().x
+                - SPACE_12
+        }
+        (None, None) => width - 16.0 - if has_leading { icon_room } else { 0.0 } - 24.0,
     };
     let title = egui::WidgetText::from(RichText::new(text).font(title_font)).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        text_width,
+        text_width.max(0.0),
         egui::TextStyle::Body,
     );
     let description = detail;
@@ -266,7 +514,7 @@ fn menu_row(
         egui::WidgetText::from(RichText::new(detail).size(SUPPORTING_SIZE)).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            text_width,
+            text_width.max(0.0),
             egui::TextStyle::Small,
         )
     });
@@ -280,10 +528,16 @@ fn menu_row(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, enabled, text));
+    response.widget_info(|| WidgetInfo::labeled(role, enabled, text));
     if let Some(detail) = description {
         ui.ctx().accesskit_node_builder(response.id, |builder| {
             builder.set_description(detail);
+        });
+    }
+    if let Some(keys) = shortcut {
+        let keys = keys.to_owned();
+        ui.ctx().accesskit_node_builder(response.id, |builder| {
+            builder.set_keyboard_shortcut(keys);
         });
     }
     if checked {
@@ -350,7 +604,13 @@ fn menu_row(
                 painter.galley(pos2(x, y), title, fade(title_ink));
             }
         }
-        if checked {
+        if let Some(keys) = shortcut_galley {
+            let at = pos2(
+                rect.right() - roles.inset_row - keys.size().x,
+                rect.center().y - keys.size().y / 2.0,
+            );
+            painter.galley(at, keys, fade(palette.muted_foreground));
+        } else if checked {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 16.0, rect.center().y),
                 vec2(ICON_SMALL, ICON_SMALL),

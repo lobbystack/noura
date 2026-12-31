@@ -18,15 +18,16 @@ use std::{sync::Arc, time::Instant};
 use app_core::{App, PaletteGroup, PaletteItem, PaletteStatus, Platform, SearchScope};
 use egui::{
     Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Pos2, Rect,
-    RichText, ScrollArea, Sense, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
+    RichText, ScrollArea, Sense, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, Role},
     pos2, vec2,
 };
 
 use crate::theme::{SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin, modal_frame};
 use crate::{
-    common::{BoundedModal, NodeBounds},
+    common::NodeBounds,
     finder, keys,
+    kit::{Dialog, DialogSize, Input, clicked_outside},
     theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE},
 };
 
@@ -159,111 +160,107 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     let frame = modal_frame(&ctx).inner_margin(margin(SPACE_8));
     let lang = app.lang();
     let search_label = lang.pick("Search", "Rechercher", "Buscar");
-    let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
+    let modal = Dialog::new(id)
+        .size(DialogSize::Auto)
+        .frame(frame)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .label(search_label)
         .show(&ctx, |ui| {
             ui.set_width(WIDTH);
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label(search_label);
-            ui.bounded_scope(builder, |ui| {
-                let mut query = app
-                    .palette()
-                    .map(|palette| palette.query().to_owned())
-                    .unwrap_or_default();
-                let from_field = ui.memory(|memory| memory.has_focus(field_id()));
-                let removable = scope != SearchScope::All && query.is_empty();
-                for key in take_keys(ui, from_field, removable) {
-                    match key {
-                        PaletteKey::Move(offset) => {
-                            app.move_palette_selection(offset);
-                            view.reveal = true;
-                        }
-                        PaletteKey::Run => run = true,
-                        PaletteKey::RemoveFilter => remove_filter = true,
+            let mut query = app
+                .palette()
+                .map(|palette| palette.query().to_owned())
+                .unwrap_or_default();
+            let from_field = ui.memory(|memory| memory.has_focus(field_id()));
+            let removable = scope != SearchScope::All && query.is_empty();
+            for key in take_keys(ui, from_field, removable) {
+                match key {
+                    PaletteKey::Move(offset) => {
+                        app.move_palette_selection(offset);
+                        view.reveal = true;
                     }
+                    PaletteKey::Run => run = true,
+                    PaletteKey::RemoveFilter => remove_filter = true,
                 }
-                let chip = chip(scope, lang).map(|(text, name)| {
-                    let galley = line(ui, text, SUPPORTING_SIZE, f32::INFINITY);
-                    (galley, name)
-                });
-                // Room for the chip's text, its close mark and padding.
-                let chip_width = chip
-                    .as_ref()
-                    .map_or(0.0, |(galley, _)| galley.size().x + 30.0);
-                // The legacy search field: a pill with a faint magnifying
-                // glass at its start, then the filter's chip.
-                let field = ui
-                    .add(
-                        TextEdit::singleline(&mut query)
-                            .id(field_id())
-                            .hint_text(search_label)
-                            .margin(Margin {
-                                left: (32.0 + chip_width).min(127.0) as i8,
-                                right: 10,
-                                top: 6,
-                                bottom: 6,
-                            })
-                            .desired_width(f32::INFINITY),
-                    )
-                    .accessible_name(search_label);
-                let glass = Rect::from_center_size(
-                    pos2(field.rect.left() + 16.0, field.rect.center().y),
-                    vec2(ICON_SMALL, ICON_SMALL),
-                );
-                crate::icons::paint(
-                    ui.painter(),
-                    crate::icons::SEARCH,
-                    glass,
-                    theme.foreground.gamma_multiply(0.5),
-                    false,
-                );
-                if let Some((galley, name)) = chip {
-                    let rect = Rect::from_min_size(
-                        pos2(field.rect.left() + 28.0, field.rect.center().y - 10.0),
-                        vec2(chip_width - 4.0, 20.0),
-                    );
-                    if chip_button(ui, rect, galley, name, &theme).clicked() {
-                        remove_filter = true;
-                    }
-                }
-                if opening {
-                    field.request_focus();
-                }
-                // Up and Down move the highlight, not the keyboard focus.
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        field.id,
-                        EventFilter {
-                            tab: false,
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            escape: false,
-                        },
-                    );
-                });
-                if field.changed() {
-                    app.set_palette_query(&query);
-                }
-                if scope == SearchScope::Contents {
-                    finder::filters(ui, app);
-                }
-                ui.add_space(SPACE_6); // half-step: the filters to the results
-                if let Some(total) = app.palette_total().filter(|total| *total > 0) {
-                    let files = if total == 1 {
-                        lang.pick("file", "fichier", "archivo")
-                    } else {
-                        lang.pick("files", "fichiers", "archivos")
-                    };
-                    note(ui, &theme, &format!("{total} {files}"));
-                    ui.add_space(SPACE_4);
-                }
-                let (row, near_end) = results(ui, app, view, &theme);
-                clicked = row;
-                more = near_end;
+            }
+            let chip = chip(scope, lang).map(|(text, name)| {
+                let galley = line(ui, text, SUPPORTING_SIZE, f32::INFINITY);
+                (galley, name)
             });
+            // Room for the chip's text, its close mark and padding.
+            let chip_width = chip
+                .as_ref()
+                .map_or(0.0, |(galley, _)| galley.size().x + 30.0);
+            // The legacy search field: a pill with a faint magnifying
+            // glass at its start, then the filter's chip.
+            let field = Input::new(&mut query)
+                .id(field_id())
+                .hint(search_label)
+                .accessible_name(search_label)
+                .margin(Margin {
+                    left: (32.0 + chip_width).min(127.0) as i8,
+                    right: 10,
+                    top: 6,
+                    bottom: 6,
+                })
+                .fill_width()
+                .show(ui);
+            let glass = Rect::from_center_size(
+                pos2(field.rect.left() + 16.0, field.rect.center().y),
+                vec2(ICON_SMALL, ICON_SMALL),
+            );
+            crate::icons::paint(
+                ui.painter(),
+                crate::icons::SEARCH,
+                glass,
+                theme.foreground.gamma_multiply(0.5),
+                false,
+            );
+            if let Some((galley, name)) = chip {
+                let rect = Rect::from_min_size(
+                    pos2(field.rect.left() + 28.0, field.rect.center().y - 10.0),
+                    vec2(chip_width - 4.0, 20.0),
+                );
+                if chip_button(ui, rect, galley, name, &theme).clicked() {
+                    remove_filter = true;
+                }
+            }
+            if opening {
+                field.request_focus();
+            }
+            // Up and Down move the highlight, not the keyboard focus.
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    field.id,
+                    EventFilter {
+                        tab: false,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: false,
+                    },
+                );
+            });
+            if field.changed() {
+                app.set_palette_query(&query);
+            }
+            if scope == SearchScope::Contents {
+                finder::filters(ui, app);
+            }
+            ui.add_space(SPACE_6); // half-step: the filters to the results
+            if let Some(total) = app.palette_total().filter(|total| *total > 0) {
+                let files = if total == 1 {
+                    lang.pick("file", "fichier", "archivo")
+                } else {
+                    lang.pick("files", "fichiers", "archivos")
+                };
+                note(ui, &theme, &format!("{total} {files}"));
+                ui.add_space(SPACE_4);
+            }
+            let (row, near_end) = results(ui, app, view, &theme);
+            clicked = row;
+            more = near_end;
         });
-    let close = crate::common::clicked_outside(&modal);
+    let close = clicked_outside(&modal);
 
     if remove_filter {
         app.set_palette_scope(SearchScope::All);

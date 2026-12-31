@@ -19,12 +19,9 @@ pub(crate) fn settings_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R 
     crate::kit::ListRow::show(ui, add)
 }
 pub(crate) use crate::kit::{
-    BACKDROP, BoundedModal, Button as Btn, Leading, MenuAction, SWITCH, Size, Variant,
-    callout_frame, clicked_outside, description, dialog, dialog_footer, dialog_title,
-    empty_state_with, loading, menu_frame, menu_item, menu_item_with, menu_item_with_action,
-    menu_label, menu_separator, muted, paint_mark, paint_spinner, paint_switch, primary_button,
-    row_label as field_label, section_card, segmented, segmented_toggles_width, status_callout,
-    switch,
+    Button as Btn, Size, Variant, clicked_outside, dialog, dialog_footer, dialog_title,
+    empty_state_with, menu_item, menu_label, menu_separator, muted, paint_spinner, primary_button,
+    row_label as field_label, section_card, segmented, segmented_toggles_width, switch,
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -462,7 +459,7 @@ mod tests {
         assert_eq!(section.inner_margin, margin(SPACE_0));
         assert_eq!(section.shadow, surface_shadow(false));
 
-        let callout = callout_frame(&ctx);
+        let callout = crate::kit::callout_frame(&ctx);
         assert_eq!(callout.fill, light.brand_soft);
         assert_eq!(callout.corner_radius, control_sm_radius());
         assert_eq!(callout.stroke, Stroke::new(HAIRLINE, light.border));
@@ -479,7 +476,7 @@ mod tests {
         let dark = Palette::dark();
         assert_eq!(section_card(&ctx).fill, dark.surface);
         assert_eq!(section_card(&ctx).shadow, surface_shadow(true));
-        assert_eq!(callout_frame(&ctx).fill, dark.brand_soft);
+        assert_eq!(crate::kit::callout_frame(&ctx).fill, dark.brand_soft);
 
         ctx.set_theme(egui::Theme::Light);
         let dialog = dialog_frame(&ctx);
@@ -487,13 +484,13 @@ mod tests {
         assert_eq!(dialog.corner_radius, crate::theme::modal_radius());
         assert_eq!(dialog.inner_margin, margin(SPACE_24));
         assert_eq!(dialog.shadow, crate::theme::modal_shadow(false));
-        let menu = menu_frame(&ctx);
+        let menu = crate::kit::menu_frame(&ctx);
         assert_eq!(menu.fill, light.popover);
         assert_eq!(menu.corner_radius, crate::theme::menu_radius());
         assert_eq!(menu.inner_margin, margin(SPACE_4));
         assert_eq!(menu.shadow, crate::theme::popup_shadow(false));
 
-        let alert = status_callout(&ctx, true);
+        let alert = crate::kit::status_callout(&ctx, true);
         assert_eq!(alert.fill, light.destructive.gamma_multiply(0.08));
         assert_eq!(
             alert.stroke,
@@ -502,8 +499,11 @@ mod tests {
 
         ctx.set_theme(egui::Theme::Dark);
         assert_eq!(dialog_frame(&ctx).shadow, crate::theme::modal_shadow(true));
-        assert_eq!(menu_frame(&ctx).shadow, crate::theme::popup_shadow(true));
-        let dark_alert = status_callout(&ctx, true);
+        assert_eq!(
+            crate::kit::menu_frame(&ctx).shadow,
+            crate::theme::popup_shadow(true)
+        );
+        let dark_alert = crate::kit::status_callout(&ctx, true);
         assert_eq!(dark_alert.fill, dark.destructive.gamma_multiply(0.14));
         assert_eq!(
             dark_alert.stroke,

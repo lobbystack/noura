@@ -16,7 +16,8 @@ use egui::{
 
 use crate::{
     NouraUi,
-    common::{Btn, NodeBounds, Size, TITLE_BAR_HEIGHT, Variant, mix},
+    common::{NodeBounds, TITLE_BAR_HEIGHT, mix},
+    kit::{Button, Size, Variant},
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_2, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24,
         SPACE_48, SUPPORTING_SIZE, Weight, font, toast_frame,
@@ -245,7 +246,7 @@ impl Corner {
         &mut self,
         ui: &Ui,
         toast: &Toast<'_>,
-        buttons: Vec<Btn<'_>>,
+        buttons: Vec<Button<'_>>,
     ) -> Option<(Response, Vec<Response>)> {
         let ctx = ui.ctx();
         let palette = Palette::of(ctx);
@@ -349,8 +350,8 @@ impl Corner {
 }
 
 /// A card's button: small, and quiet unless it's the `main` one.
-pub(crate) fn button<'a>(ctx: &Context, label: &'a str, main: bool) -> Btn<'a> {
-    let button = Btn::new(label).size(Size::Xs);
+pub(crate) fn button<'a>(ctx: &Context, label: &'a str, main: bool) -> Button<'a> {
+    let button = Button::new(label).size(Size::Xs);
     if main {
         return button.variant(Variant::Default);
     }

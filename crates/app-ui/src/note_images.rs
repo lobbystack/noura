@@ -30,7 +30,8 @@ use egui::{
 };
 
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant},
+    common::NodeBounds,
+    kit::{Button, Size, Variant},
     theme::{BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_8, SPACE_12, surface_shadow},
 };
 
@@ -412,7 +413,7 @@ impl WorkspaceImages {
         let dark = ui.visuals().dark_mode;
         let locked = self.locked_pdfs.lock().unwrap().contains(url);
         let button_widget =
-            Btn::new(lang.pick("Open in tab", "Ouvrir dans un onglet", "Abrir en pestaña"))
+            Button::new(lang.pick("Open in tab", "Ouvrir dans un onglet", "Abrir en pestaña"))
                 .variant(Variant::Outline)
                 .size(Size::Sm);
         let button_size = vec2(button_widget.measure(ui), crate::theme::ROW_HEIGHT);

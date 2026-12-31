@@ -75,6 +75,8 @@ pub(crate) struct Alert<'a> {
     title: Option<&'a str>,
     message: &'a str,
     inner_margin: Margin,
+    labeled: bool,
+    centered: bool,
 }
 
 impl<'a> Alert<'a> {
@@ -84,6 +86,8 @@ impl<'a> Alert<'a> {
             title: None,
             message,
             inner_margin: margin_xy(SPACE_12, SPACE_8),
+            labeled: true,
+            centered: false,
         }
     }
 
@@ -106,10 +110,23 @@ impl<'a> Alert<'a> {
         self
     }
 
+    /// Omit the duplicate `accessibility_label` on the alert container so
+    /// queries targeting the inner text node remain unambiguous.
+    pub(crate) fn unlabeled(mut self) -> Self {
+        self.labeled = false;
+        self
+    }
+
+    /// Center the alert text horizontally (e.g. inside a centered card).
+    pub(crate) fn centered(mut self) -> Self {
+        self.centered = true;
+        self
+    }
+
     pub(crate) fn show(self, ui: &mut Ui) {
         let (fill, border, ink, role) = self.tone.colors(ui.ctx());
         let mut builder = UiBuilder::new().accessibility_role(role);
-        if self.title.is_none() {
+        if self.labeled && self.title.is_none() {
             builder = builder.accessibility_label(self.message);
         }
         let frame = Frame::new()
@@ -129,6 +146,10 @@ impl<'a> Alert<'a> {
                     if !self.message.is_empty() {
                         super::description(ui, self.message);
                     }
+                } else if self.centered {
+                    ui.centered_and_justified(|ui| {
+                        ui.add(egui::Label::new(RichText::new(self.message).color(ink)).wrap());
+                    });
                 } else {
                     ui.add(egui::Label::new(RichText::new(self.message).color(ink)).wrap());
                 }

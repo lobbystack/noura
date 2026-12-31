@@ -1377,13 +1377,13 @@ impl GraphView {
                 input.consume_key(egui::Modifiers::NONE, Key::Enter)
                     || input.consume_key(egui::Modifiers::NONE, Key::ArrowDown)
             });
-        let edit = egui::TextEdit::singleline(&mut self.query)
+        let response = crate::kit::Input::new(&mut self.query)
             .id(id)
-            .frame(egui::Frame::NONE)
+            .frameless()
             .align(egui::Align2::LEFT_CENTER)
-            .hint_text(find)
-            .desired_width(field.width());
-        let response = ui.put(field, edit);
+            .hint(find)
+            .width(field.width())
+            .show_in(ui, field);
         response.widget_info(|| WidgetInfo::labeled(Role::SearchInput, true, find));
         if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
             self.query.clear();

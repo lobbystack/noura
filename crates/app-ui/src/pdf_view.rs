@@ -17,23 +17,21 @@ use app_core::{
 };
 use egui::{
     Align, Align2, Color32, ColorImage, CornerRadius, CursorIcon, Event, EventFilter, Frame, Id,
-    Key, Layout, Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense,
-    Shadow, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
-    WidgetInfo, accesskit::Role, accesskit::Toggled, emath::GuiRounding, load::SizedTexture, pos2,
+    Key, Layout, Modifiers, Panel, PointerButton, Pos2, Rect, RichText, ScrollArea, Sense, Shadow,
+    Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo,
+    accesskit::Role, accesskit::Toggled, emath::GuiRounding, load::SizedTexture, pos2,
     text_edit::TextEditState, text_selection::CCursorRange, vec2,
 };
 use zeroize::Zeroize;
 
 use crate::{
-    common::{
-        Btn, NodeBounds, Size, Variant, focus_ring, muted, paint_spinner, primary_button,
-        status_callout,
-    },
+    common::{NodeBounds, focus_ring},
     icons::{self, Icon},
+    kit::{Alert, Button, MenuItem, Popover, Size, Variant, muted, paint_spinner, primary_button},
     selection::scroll_near_edges,
     theme::{
-        BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, Palette, ROW_HEIGHT, SIDEBAR_SIZE, SPACE_0, SPACE_4,
-        SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_SIZE, Weight, card_frame,
+        HAIRLINE, ICON, ICON_SMALL, Palette, ROW_HEIGHT, SIDEBAR_SIZE, SPACE_0, SPACE_4, SPACE_8,
+        SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_SIZE, Weight, card_frame,
         control_radius, control_sm_radius, font, margin_xy, spacing, surface_shadow,
     },
 };
@@ -185,6 +183,7 @@ pub(crate) fn show(
             // until then, and says it's opening only past a moment.
             let palette = Palette::of(ui.ctx());
             let waited = pdf.waiting_for().unwrap_or_default();
+            // kit-ok: PDF viewer canvas background
             Frame::new().fill(palette.muted).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 if waited < SHOW_WAITING_AFTER {
@@ -220,25 +219,17 @@ pub(crate) fn show(
         PdfState::Failed { message } => {
             let message = crate::common::message(ui.ctx(), message).into_owned();
             let palette = Palette::of(ui.ctx());
+            // kit-ok: PDF viewer canvas background
             Frame::new().fill(palette.muted).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() / 3.0);
                     ui.scope(|ui| {
                         ui.set_max_width(LOCKED_CARD_WIDTH);
-                        status_callout(ui.ctx(), true).show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&message)
-                                        .size(BODY_SIZE)
-                                        .color(palette.destructive),
-                                )
-                                .wrap(),
-                            );
-                        });
+                        Alert::destructive(&message).show(ui);
                     });
                     ui.add_space(SPACE_12);
-                    if Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                    if Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                         .variant(Variant::Outline)
                         .size(Size::Sm)
                         .show(ui)
@@ -269,6 +260,7 @@ pub(crate) fn show(
             // The pages lay out for the width that's left, before they
             // draw.
             let palette = Palette::of(ui.ctx());
+            // kit-ok: PDF viewer canvas background
             Frame::new().fill(palette.muted).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 let width = (ui.available_width() - 2.0 * PAGE_GAP).max(1.0);
@@ -372,6 +364,7 @@ fn password_form(
 ) {
     let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
+    // kit-ok: PDF viewer canvas background
     Frame::new().fill(palette.muted).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         ui.vertical_centered(|ui| {
@@ -412,44 +405,29 @@ fn password_form(
                                 )),
                             );
                             if wrong {
-                                let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                                ui.bounded_scope(builder, |ui| {
-                                    status_callout(ui.ctx(), true).show(ui, |ui| {
-                                        ui.set_width(inner_width - 2.0 * SPACE_12);
-                                        ui.centered_and_justified(|ui| {
-                                            ui.label(
-                                                RichText::new(lang.pick(
-                                                    "Wrong password",
-                                                    "Mot de passe incorrect",
-                                                    "Contraseña incorrecta",
-                                                ))
-                                                .size(SUPPORTING_SIZE)
-                                                .color(palette.destructive),
-                                            );
-                                        });
-                                    });
-                                });
+                                Alert::destructive(lang.pick(
+                                    "Wrong password",
+                                    "Mot de passe incorrect",
+                                    "Contraseña incorrecta",
+                                ))
+                                .unlabeled()
+                                .centered()
+                                .show(ui);
                             }
                             ui.add_space(SPACE_4);
                             make_room(&mut view.password);
-                            let field = ui
-                                .add(
-                                    TextEdit::singleline(&mut view.password)
-                                        .id(password_id(window, tab))
-                                        .password(true)
-                                        .char_limit(PASSWORD_CHARS)
-                                        .hint_text(lang.pick(
-                                            "Password",
-                                            "Mot de passe",
-                                            "Contraseña",
-                                        ))
-                                        .desired_width(inner_width),
-                                )
+                            let field = crate::kit::Input::new(&mut view.password)
+                                .id(password_id(window, tab))
+                                .password(true)
+                                .char_limit(PASSWORD_CHARS)
+                                .hint(lang.pick("Password", "Mot de passe", "Contraseña"))
+                                .width(inner_width)
                                 .accessible_name(lang.pick(
                                     "PDF password",
                                     "Mot de passe du PDF",
                                     "Contraseña del PDF",
-                                ));
+                                ))
+                                .show(ui);
                             if !view.password_focused {
                                 field.request_focus();
                                 view.password_focused = true;
@@ -558,14 +536,14 @@ pub(crate) fn toolbar_icon_btn(
     enabled: bool,
 ) -> egui::Response {
     if enabled && let ToolbarGlyph::Icon(icon) = glyph {
-        return Btn::icon_only(icon, label)
+        return Button::icon_only(icon, label)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui)
             .on_hover_text(label);
     }
     let palette = Palette::of(ui.ctx());
-    let response = Btn::new("")
+    let response = Button::new("")
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .width(ROW_HEIGHT)
@@ -589,7 +567,7 @@ pub(crate) fn toolbar_icon_btn(
 /// A sidebar-styled toggle button for the Thumbnails and Outline panels.
 fn toggle_btn(ui: &mut Ui, active: bool, label: &str) -> egui::Response {
     let palette = Palette::of(ui.ctx());
-    let mut button = Btn::new(label).variant(Variant::Ghost).size(Size::Sm);
+    let mut button = Button::new(label).variant(Variant::Ghost).size(Size::Sm);
     if active {
         button = button.fill(palette.sidebar_accent);
     }
@@ -640,6 +618,7 @@ fn toolbar(
             "Navigation du PDF",
             "Navegación del PDF",
         ));
+    // kit-ok: PDF viewer toolbar background
     let frame = Frame::new()
         .fill(palette.sidebar)
         .inner_margin(margin_xy(SPACE_12, SPACE_4))
@@ -700,7 +679,7 @@ fn toolbar(
                             actions.push(Action::ZoomIn);
                         }
                         ui.add_space(roles.gap_tight);
-                        if Btn::new(lang.pick(
+                        if Button::new(lang.pick(
                             "Fit width",
                             "Ajuster à la largeur",
                             "Ajustar al ancho",
@@ -755,15 +734,13 @@ fn page_controls(
     if !ui.memory(|memory| memory.has_focus(field)) {
         view.page_field = page.to_string();
     }
-    let response = ui
-        .add(
-            TextEdit::singleline(&mut view.page_field)
-                .id(field)
-                .char_limit(9)
-                .align(Align2::CENTER_CENTER)
-                .desired_width(40.0),
-        )
-        .accessible_name(lang.pick("Page number", "Numéro de page", "Número de página"));
+    let response = crate::kit::Input::new(&mut view.page_field)
+        .id(field)
+        .char_limit(9)
+        .align(Align2::CENTER_CENTER)
+        .width(40.0)
+        .accessible_name(lang.pick("Page number", "Numéro de page", "Número de página"))
+        .show(ui);
     if std::mem::take(&mut view.go_to_page) {
         response.request_focus();
         let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
@@ -824,6 +801,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
     };
     let mut cleared = false;
     let right_margin = if has_query { SPACE_0 } else { SPACE_8 };
+    // kit-ok: composite PDF search input box with icon and clear button
     let response = Frame::new()
         .fill(palette.control)
         .stroke(stroke)
@@ -857,26 +835,20 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
                     SPACE_0
                 };
                 let text_width = (inner_width - ICON_SMALL - SPACE_4 - clear_room).max(24.0);
-                let response = ui
-                    .add(
-                        TextEdit::singleline(&mut view.search)
-                            .id(field)
-                            .frame(Frame::NONE)
-                            .align(Align2::LEFT_CENTER)
-                            .hint_text(lang.pick(
-                                "Find in PDF",
-                                "Rechercher dans le PDF",
-                                "Buscar en el PDF",
-                            ))
-                            .desired_width(text_width),
-                    )
+                let response = crate::kit::Input::new(&mut view.search)
+                    .id(field)
+                    .frameless()
+                    .align(Align2::LEFT_CENTER)
+                    .hint(lang.pick("Find in PDF", "Rechercher dans le PDF", "Buscar en el PDF"))
+                    .width(text_width)
                     .accessible_name(lang.pick(
                         "Find in PDF",
                         "Rechercher dans le PDF",
                         "Buscar en el PDF",
-                    ));
+                    ))
+                    .show(ui);
                 if has_query
-                    && Btn::icon_only(
+                    && Button::icon_only(
                         icons::CLOSE,
                         lang.pick("Clear search", "Effacer la recherche", "Borrar búsqueda"),
                     )
@@ -1054,6 +1026,7 @@ fn thumbnails(
         .resizable(false)
         .exact_size(THUMBNAILS_WIDTH)
         .frame(
+            // kit-ok: PDF sidebar panel background
             Frame::new()
                 .fill(palette.sidebar)
                 .inner_margin(margin_xy(SPACE_4, SPACE_4)),
@@ -1185,6 +1158,7 @@ fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
         .resizable(false)
         .exact_size(OUTLINE_WIDTH)
         .frame(
+            // kit-ok: PDF sidebar panel background
             Frame::new()
                 .fill(palette.sidebar)
                 .inner_margin(margin_xy(SPACE_4, SPACE_4)),
@@ -1544,14 +1518,18 @@ fn select(
         ui.ctx().set_cursor_icon(CursorIcon::Text);
     }
     if pdf.has_selection() {
-        Popup::context_menu(surface)
-            .style(crate::theme::menu_style)
-            .show(|ui| {
-                if ui.button(lang.pick("Copy", "Copier", "Copiar")).clicked() {
-                    actions.push(Action::Copy);
-                    ui.close();
-                }
-            });
+        let copy_label = lang.pick("Copy", "Copier", "Copiar");
+        let menu_width = MenuItem::new(copy_label).measure(ui).max(120.0).ceil() + SPACE_8;
+        Popover::context_menu(surface).width(menu_width).show(|ui| {
+            if MenuItem::new(copy_label)
+                .role(Role::Button)
+                .show(ui)
+                .clicked()
+            {
+                actions.push(Action::Copy);
+                ui.close();
+            }
+        });
     }
 }
 

@@ -15,6 +15,7 @@ use crate::{
     NouraUi,
     common::NodeBounds,
     icons, keys,
+    kit::{MenuItem, MenuSeparator, Popover},
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
     theme::{
         HAIRLINE, ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8,
@@ -478,39 +479,54 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
                     open = Some((item.page_id.to_owned(), OpenAs::Kept));
                 }
             }
-            egui::Popup::context_menu(&item.response)
-                .style(crate::theme::menu_style)
+            let open_tab_label = lang.pick(
+                "Open in new tab",
+                "Ouvrir dans un nouvel onglet",
+                "Abrir en nueva pestaña",
+            );
+            let open_side_label = lang.pick(
+                "Open in side panel",
+                "Ouvrir dans le panneau latéral",
+                "Abrir en el panel lateral",
+            );
+            let hide_label = lang.pick(
+                "Hide from rail",
+                "Masquer de la barre",
+                "Ocultar de la barra",
+            );
+            let menu_width = [
+                MenuItem::new(open_tab_label).measure(ui),
+                MenuItem::new(open_side_label).measure(ui),
+                MenuItem::new(hide_label).measure(ui),
+            ]
+            .into_iter()
+            .fold(180.0_f32, f32::max)
+            .ceil()
+                + SPACE_8;
+            Popover::context_menu(&item.response)
+                .width(menu_width)
                 .show(|ui| {
-                    if ui
-                        .button(lang.pick(
-                            "Open in new tab",
-                            "Ouvrir dans un nouvel onglet",
-                            "Abrir en nueva pestaña",
-                        ))
+                    if MenuItem::new(open_tab_label)
+                        .role(Role::Button)
+                        .show(ui)
                         .clicked()
                     {
                         open = Some((item.page_id.to_owned(), OpenAs::Kept));
                         ui.close();
                     }
-                    if ui
-                        .button(lang.pick(
-                            "Open in side panel",
-                            "Ouvrir dans le panneau latéral",
-                            "Abrir en el panel lateral",
-                        ))
+                    if MenuItem::new(open_side_label)
+                        .role(Role::Button)
+                        .show(ui)
                         .clicked()
                     {
                         open_side = Some(item.page_id.to_owned());
                         ui.close();
                     }
                     if item.page_id != app_core::FILES_PAGE {
-                        ui.separator();
-                        if ui
-                            .button(lang.pick(
-                                "Hide from rail",
-                                "Masquer de la barre",
-                                "Ocultar de la barra",
-                            ))
+                        MenuSeparator.show(ui);
+                        if MenuItem::new(hide_label)
+                            .role(Role::Button)
+                            .show(ui)
                             .clicked()
                         {
                             hide_page = Some(item.page_id.to_owned());

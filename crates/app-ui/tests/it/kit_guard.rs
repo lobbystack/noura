@@ -35,26 +35,7 @@ const EXEMPT_FILES: &[&str] = &["common.rs", "theme.rs"];
 /// Non-Settings files still awaiting Phase 2 migration. Every entry must exist
 /// and have at least one violation so this list can only shrink.
 const PHASE_2_ALLOWLIST: &[&str] = &[
-    // Phase 2A: chrome & overlays
-    "finder.rs",
-    "location.rs",
-    "palette.rs",
-    "rail.rs",
-    "share.rs",
-    "side_panel.rs",
-    "tab_bar.rs",
-    "tree.rs",
-    "waiting.rs",
-    "workspace.rs",
-    // Phase 2B: content views, onboarding, and plugin_view
-    "browser_pane.rs",
-    "graph.rs",
-    "image_view.rs",
-    "inbox.rs",
-    "markdown.rs",
-    "note.rs",
-    "onboarding/mod.rs",
-    "pdf_view.rs",
+    // Phase 2B: plugin_view
     "plugin_view.rs",
     "plugin_view/avatar.rs",
     "plugin_view/composer.rs",

@@ -10,8 +10,8 @@ use app_core::sync::workspace::presence::SelectionRange;
 use app_core::{App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, TabId, View};
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
-    Color32, Event, Frame, Id, Key, Modifiers, RichText, ScrollArea, Shape, Stroke, StrokeKind,
-    TextEdit, Ui, UiBuilder,
+    Color32, Event, Frame, Id, Key, Modifiers, RichText, ScrollArea, Shape, Stroke, StrokeKind, Ui,
+    UiBuilder,
     accesskit::{Action, NodeId, Role},
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
@@ -19,7 +19,11 @@ use egui::{
 
 use crate::theme::{HAIRLINE, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin_xy};
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, muted, status_callout},
+    common::NodeBounds,
+    kit::{
+        Button, Dialog, DialogFooter, DialogSize, Input, Size, Variant, clicked_outside,
+        description, dialog_title, muted, readonly_textarea, row_label, status_callout,
+    },
     theme::{ICON_SMALL, Palette, SUPPORTING_SIZE, TITLE_SIZE},
 };
 
@@ -255,7 +259,7 @@ pub(crate) fn show(
             ui.add_space(ui.available_height() / 3.0);
             muted(ui, &message);
             ui.add_space(SPACE_8);
-            retry = Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+            retry = Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                 .show(ui)
                 .clicked();
         });
@@ -603,7 +607,7 @@ fn inline_action_row(
     let mut pressed = false;
     ui.bounded_scope(UiBuilder::new().max_rect(rect), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            pressed = Btn::new(label)
+            pressed = Button::new(label)
                 .icon(crate::icons::ARROW_UP_RIGHT)
                 .variant(Variant::Outline)
                 .size(Size::Sm)
@@ -668,7 +672,7 @@ fn header(
             .horizontal(|ui| {
                 if let Some((_, label)) = inline_action {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let button = Btn::new(label)
+                        let button = Button::new(label)
                             .icon(crate::icons::ARROW_UP_RIGHT)
                             .variant(Variant::Outline)
                             .size(Size::Sm)
@@ -757,21 +761,19 @@ fn header(
 fn name_input(ui: &mut Ui, id: Id, draft: &mut String, palette: &Palette) -> egui::Response {
     let lang = crate::common::lang(ui.ctx());
     let affordance = ui.painter().add(Shape::Noop);
-    let response = ui
-        .add(
-            TextEdit::singleline(draft)
-                .id(id)
-                .hint_text(lang.pick("Untitled", "Sans titre", "Sin título"))
-                .font(crate::theme::font(
-                    ui.ctx(),
-                    TITLE_SIZE,
-                    crate::theme::Weight::Semibold,
-                ))
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::ZERO)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(lang.pick("File name", "Nom du fichier", "Nombre del archivo"));
+    let response = Input::new(draft)
+        .id(id)
+        .hint(lang.pick("Untitled", "Sans titre", "Sin título"))
+        .font(crate::theme::font(
+            ui.ctx(),
+            TITLE_SIZE,
+            crate::theme::Weight::Semibold,
+        ))
+        .frameless()
+        .margin(egui::Margin::ZERO)
+        .fill_width()
+        .accessible_name(lang.pick("File name", "Nom du fichier", "Nombre del archivo"))
+        .show(ui);
     let frame_rect = response.rect.expand2(egui::vec2(SPACE_4, 2.0));
     if response.has_focus() {
         ui.painter().set(
@@ -886,14 +888,11 @@ fn banner(
                         );
                         let mut clicked = false;
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            clicked = crate::common::Btn::new(button)
-                                .size(crate::common::Size::Sm)
-                                .show(ui)
-                                .clicked();
+                            clicked = Button::new(button).size(Size::Sm).show(ui).clicked();
                             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                                 ui.spacing_mut().item_spacing.y =
                                     crate::theme::spacing(ui.ctx()).gap_tight;
-                                crate::common::field_label(ui, title);
+                                row_label(ui, title);
                                 if let Some(problem) = problem {
                                     ui.label(RichText::new(problem).color(palette.destructive));
                                 }
@@ -938,141 +937,127 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
     let mut keep = false;
     let mut cancel = false;
     let mut confirm = false;
-    let modal = crate::common::dialog(ui.ctx(), Id::unique(("conflict-review", tab))).show(
-        ui.ctx(),
-        |ui| {
+    let (role, dialog_label) = match confirming {
+        Some(ConflictChoice::Mine) => (
+            Role::AlertDialog,
+            lang.pick(
+                "Use my version?",
+                "Utiliser ma version ?",
+                "¿Usar mi versión?",
+            ),
+        ),
+        Some(ConflictChoice::File) => (
+            Role::AlertDialog,
+            lang.pick(
+                "Use the file\u{2019}s version?",
+                "Utiliser la version du fichier ?",
+                "¿Usar la versión del archivo?",
+            ),
+        ),
+        None => (
+            Role::Dialog,
+            lang.pick(
+                "Choose a version",
+                "Choisir une version",
+                "Elige una versión",
+            ),
+        ),
+    };
+    let modal = Dialog::new(Id::unique(("conflict-review", tab)))
+        .size(DialogSize::Auto)
+        .role(role)
+        .label(dialog_label)
+        .show(ui.ctx(), |ui| {
             if let Some(choice) = confirming {
-                let (title, confirm_label) = match choice {
-                    ConflictChoice::Mine => (
-                        lang.pick(
-                            "Use my version?",
-                            "Utiliser ma version ?",
-                            "¿Usar mi versión?",
-                        ),
-                        lang.pick("Use my version", "Utiliser ma version", "Usar mi versión"),
-                    ),
-                    ConflictChoice::File => (
-                        lang.pick(
-                            "Use the file\u{2019}s version?",
-                            "Utiliser la version du fichier ?",
-                            "¿Usar la versión del archivo?",
-                        ),
-                        lang.pick(
-                            "Use the file\u{2019}s version",
-                            "Utiliser la version du fichier",
-                            "Usar la versión del archivo",
-                        ),
+                let confirm_label = match choice {
+                    ConflictChoice::Mine => {
+                        lang.pick("Use my version", "Utiliser ma version", "Usar mi versión")
+                    }
+                    ConflictChoice::File => lang.pick(
+                        "Use the file\u{2019}s version",
+                        "Utiliser la version du fichier",
+                        "Usar la versión del archivo",
                     ),
                 };
-                let builder = UiBuilder::new()
-                    .accessibility_role(Role::AlertDialog)
-                    .accessibility_label(title);
-                ui.bounded_scope(builder, |ui| {
-                    ui.set_width(360.0);
-                    crate::common::dialog_title(ui, title);
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![
-                            crate::common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                            crate::common::Btn::new(confirm_label)
-                                .variant(crate::common::Variant::Default),
-                        ],
-                    );
-                    if should_focus {
-                        pressed[1].request_focus();
-                    }
-                    cancel = pressed[0].clicked();
-                    confirm = pressed[1].clicked();
-                });
+                ui.set_width(360.0);
+                dialog_title(ui, dialog_label);
+                let pressed = DialogFooter::show(
+                    ui,
+                    vec![
+                        Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                        Button::new(confirm_label).variant(Variant::Default),
+                    ],
+                );
+                if should_focus {
+                    pressed[1].request_focus();
+                }
+                cancel = pressed[0].clicked();
+                confirm = pressed[1].clicked();
                 return;
             }
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label(lang.pick(
-                    "Choose a version",
-                    "Choisir une version",
-                    "Elige una versión",
-                ));
-            ui.bounded_scope(builder, |ui| {
-                let width = (ui.ctx().content_rect().width() - 96.0).clamp(360.0, 960.0);
-                ui.set_width(width);
-                crate::common::dialog_title(
-                    ui,
-                    lang.pick(
-                        "Choose a version",
-                        "Choisir une version",
-                        "Elige una versión",
-                    ),
+            let width = (ui.ctx().content_rect().width() - 96.0).clamp(360.0, 960.0);
+            ui.set_width(width);
+            dialog_title(ui, dialog_label);
+            if let Some(problem) = &problem {
+                ui.label(RichText::new(problem).color(palette.destructive));
+            }
+            ui.add_space(SPACE_8);
+            let height = (ui.ctx().content_rect().height() * 0.5).max(160.0);
+            ui.columns(2, |columns| {
+                version(
+                    &mut columns[0],
+                    ("conflict-mine", tab),
+                    lang.pick("My version", "Ma version", "Mi versión"),
+                    &mine,
+                    height,
                 );
-                if let Some(problem) = &problem {
-                    ui.label(RichText::new(problem).color(palette.destructive));
-                }
-                ui.add_space(SPACE_8);
-                let height = (ui.ctx().content_rect().height() * 0.5).max(160.0);
-                ui.columns(2, |columns| {
-                    version(
-                        &mut columns[0],
-                        ("conflict-mine", tab),
-                        lang.pick("My version", "Ma version", "Mi versión"),
-                        &mine,
-                        height,
-                    );
-                    version(
-                        &mut columns[1],
-                        ("conflict-file", tab),
-                        lang.pick(
-                            "File\u{2019}s version",
-                            "Version du fichier",
-                            "Versión del archivo",
-                        ),
-                        &theirs,
-                        height,
-                    );
-                });
-                {
-                    let pressed = crate::common::dialog_footer(
-                        ui,
-                        vec![
-                            crate::common::Btn::new(lang.pick(
-                                "Keep editing",
-                                "Continuer l'édition",
-                                "Seguir editando",
-                            )),
-                            crate::common::Btn::new(lang.pick(
-                                "Use file\u{2019}s version",
-                                "Utiliser celle du fichier",
-                                "Usar la del archivo",
-                            )),
-                            crate::common::Btn::new(lang.pick(
-                                "Use my version",
-                                "Utiliser la mienne",
-                                "Usar la mía",
-                            ))
-                            .variant(crate::common::Variant::Default),
-                        ],
-                    );
-                    let (keep_button, file_button, mine_button) =
-                        (&pressed[0], &pressed[1], &pressed[2]);
-                    // Focus Keep editing once when the review opens so users
-                    // can freely click into either text pane to select or scroll.
-                    if should_focus {
-                        keep_button.request_focus();
-                    }
-                    keep = keep_button.clicked();
-                    if file_button.clicked() {
-                        chosen = Some(ConflictChoice::File);
-                    }
-                    if mine_button.clicked() {
-                        chosen = Some(ConflictChoice::Mine);
-                    }
-                }
+                version(
+                    &mut columns[1],
+                    ("conflict-file", tab),
+                    lang.pick(
+                        "File\u{2019}s version",
+                        "Version du fichier",
+                        "Versión del archivo",
+                    ),
+                    &theirs,
+                    height,
+                );
             });
-        },
-    );
+            let pressed = DialogFooter::show(
+                ui,
+                vec![
+                    Button::new(lang.pick(
+                        "Keep editing",
+                        "Continuer l'édition",
+                        "Seguir editando",
+                    )),
+                    Button::new(lang.pick(
+                        "Use file\u{2019}s version",
+                        "Utiliser celle du fichier",
+                        "Usar la del archivo",
+                    )),
+                    Button::new(lang.pick("Use my version", "Utiliser la mienne", "Usar la mía"))
+                        .variant(Variant::Default),
+                ],
+            );
+            let (keep_button, file_button, mine_button) = (&pressed[0], &pressed[1], &pressed[2]);
+            // Focus Keep editing once when the review opens so users
+            // can freely click into either text pane to select or scroll.
+            if should_focus {
+                keep_button.request_focus();
+            }
+            keep = keep_button.clicked();
+            if file_button.clicked() {
+                chosen = Some(ConflictChoice::File);
+            }
+            if mine_button.clicked() {
+                chosen = Some(ConflictChoice::Mine);
+            }
+        });
     ui.ctx()
         .data_mut(|data| data.insert_temp(focus_key, confirming.is_some()));
     // Escape answers as a click outside does, through `App::escape`.
-    let outside = crate::common::clicked_outside(&modal);
+    let outside = clicked_outside(&modal);
     if confirm {
         app.confirm_version(tab);
     } else if cancel || (outside && confirming.is_some()) {
@@ -1091,13 +1076,7 @@ fn version(ui: &mut Ui, id: (&str, TabId), heading: &str, text: &str, height: f3
         .id_salt(id)
         .max_height(height)
         .show(ui, |ui| {
-            ui.add(
-                TextEdit::multiline(&mut &*text)
-                    .align(egui::Align2::LEFT_TOP)
-                    .desired_width(f32::INFINITY)
-                    .font(egui::TextStyle::Monospace),
-            )
-            .accessible_name(heading);
+            readonly_textarea(ui, text, heading);
         });
 }
 
@@ -1132,7 +1111,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
                 .color(palette.destructive),
             );
             crate::common::message_label(ui, &problem.reason);
-            if Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+            if Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
                 .size(Size::Sm)
                 .show(ui)
                 .clicked()
@@ -1255,6 +1234,7 @@ fn plugin_panel(
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 let inside = margin_xy(edge, SPACE_4);
+                // kit-ok: embedded plugin panel scroll padding
                 Frame::new().inner_margin(inside).show(ui, |ui| {
                     crate::plugin_view::show_panel(ui, app, window, tab, view);
                 });
@@ -1273,52 +1253,47 @@ pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
     let mut retry = false;
     let mut keep = false;
     let mut discard = false;
-    let modal = crate::common::dialog(ui.ctx(), Id::unique("unsaved-note")).show(ui.ctx(), |ui| {
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::AlertDialog)
-            .accessibility_label(prompt.title.clone());
-        ui.bounded_scope(builder, |ui| {
-            ui.set_width(360.0);
-            crate::common::dialog_title(ui, &prompt.title);
-            crate::common::description(ui, &prompt.message);
-            {
-                let pressed = crate::common::dialog_footer(
-                    ui,
-                    vec![
-                        crate::common::Btn::new(lang.pick(
-                            "Discard changes",
-                            "Abandonner les modifications",
-                            "Descartar cambios",
-                        ))
-                        .variant(crate::common::Variant::Destructive),
-                        crate::common::Btn::new(lang.pick(
-                            "Keep editing",
-                            "Continuer l'édition",
-                            "Seguir editando",
-                        )),
-                        crate::common::Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
-                            .variant(crate::common::Variant::Default),
-                    ],
-                );
-                let (discard_button, keep_button, try_again) =
-                    (&pressed[0], &pressed[1], &pressed[2]);
-                // The keyboard stays in the prompt, starting on Try again,
-                // so nothing typed reaches the note behind it.
-                let ids = [discard_button.id, keep_button.id, try_again.id];
-                if !ui.memory(|memory| memory.focused().is_some_and(|id| ids.contains(&id))) {
-                    try_again.request_focus();
-                }
-                discard = discard_button.clicked();
-                keep = keep_button.clicked();
-                retry = try_again.clicked();
+    let modal = Dialog::new(Id::unique("unsaved-note"))
+        .size(DialogSize::Custom(360.0))
+        .role(Role::AlertDialog)
+        .label(&prompt.title)
+        .show(ui.ctx(), |ui| {
+            dialog_title(ui, &prompt.title);
+            description(ui, &prompt.message);
+            let pressed = DialogFooter::show(
+                ui,
+                vec![
+                    Button::new(lang.pick(
+                        "Discard changes",
+                        "Abandonner les modifications",
+                        "Descartar cambios",
+                    ))
+                    .variant(Variant::Destructive),
+                    Button::new(lang.pick(
+                        "Keep editing",
+                        "Continuer l'édition",
+                        "Seguir editando",
+                    )),
+                    Button::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                        .variant(Variant::Default),
+                ],
+            );
+            let (discard_button, keep_button, try_again) = (&pressed[0], &pressed[1], &pressed[2]);
+            // The keyboard stays in the prompt, starting on Try again,
+            // so nothing typed reaches the note behind it.
+            let ids = [discard_button.id, keep_button.id, try_again.id];
+            if !ui.memory(|memory| memory.focused().is_some_and(|id| ids.contains(&id))) {
+                try_again.request_focus();
             }
+            discard = discard_button.clicked();
+            keep = keep_button.clicked();
+            retry = try_again.clicked();
         });
-    });
     if retry {
         app.retry_leaving();
     } else if discard {
         app.discard_and_leave();
-    } else if keep || crate::common::clicked_outside(&modal) {
+    } else if keep || clicked_outside(&modal) {
         app.keep_editing();
     }
 }

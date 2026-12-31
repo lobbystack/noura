@@ -7,18 +7,21 @@
 
 use app_core::{App, CapabilityChoice, OrbCapabilities, OrbRoutine, i18n::Lang};
 use egui::{
-    Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    Layout, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
 
 use crate::{
-    ai::alert,
-    common::{self, Btn, NodeBounds, Size, Variant},
+    common::{self, NodeBounds},
     icons,
+    kit::{
+        Button, Card, MenuItem, Popover, Size, Variant, alert, divider as kit_divider, menu_item,
+        muted, switch,
+    },
     plugin_view::access,
     theme::{
-        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
+        BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16,
         SUPPORTING_SIZE, Weight, control_sm_radius, font, margin_xy, spacing,
     },
 };
@@ -69,8 +72,8 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
                 }
             }
             if !shown.connectors.is_empty() {
-                divider(ui);
-                common::muted(ui, crate::connected_tools::short_heading(lang));
+                kit_divider(ui);
+                muted(ui, crate::connected_tools::short_heading(lang));
             }
             for connector in &shown.connectors {
                 let mut on = connector.on;
@@ -145,7 +148,7 @@ pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
                 );
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if Btn::icon_only(icons::PLUS, create_label)
+                if Button::icon_only(icons::PLUS, create_label)
                     .size(Size::Sm)
                     .show(ui)
                     .clicked()
@@ -154,7 +157,8 @@ pub(crate) fn routines(ui: &mut Ui, app: &mut App, orb: &str) {
                 }
             });
         });
-        common::section_card(ui.ctx())
+        Card::flush()
+            .frame(ui.ctx())
             .inner_margin(margin_xy(SPACE_12, SPACE_8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -240,7 +244,7 @@ fn routine_row(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> Option<Capabili
                 ui.spacing_mut().item_spacing.x = SPACE_4;
                 if let Some(id) = &routine.id {
                     let mut on = routine.enabled;
-                    if common::switch(ui, &mut on, &routine.title, true).changed() {
+                    if switch(ui, &mut on, &routine.title, true).changed() {
                         picked = Some(CapabilityChoice::ToggleRoutine(id.clone(), on));
                     }
                 }
@@ -313,25 +317,16 @@ fn routine_row(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> Option<Capabili
                         }
                     })
                     .inner;
-                egui::Popup::context_menu(&title_resp)
-                    .style(crate::theme::menu_style)
-                    .show(|ui| {
-                        ui.set_width(140.0);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        if common::menu_item(
-                            ui,
-                            Some(icons::TRASH),
-                            remove_short,
-                            None,
-                            false,
-                            true,
-                        )
+                Popover::context_menu(&title_resp).width(148.0).show(|ui| {
+                    if MenuItem::new(remove_short)
+                        .icon(Some(icons::TRASH))
+                        .show(ui)
                         .clicked()
-                        {
-                            picked = Some(CapabilityChoice::RemoveRoutine(remove_key.clone()));
-                            ui.close();
-                        }
-                    });
+                    {
+                        picked = Some(CapabilityChoice::RemoveRoutine(remove_key.clone()));
+                        ui.close();
+                    }
+                });
             });
         });
     });
@@ -344,13 +339,7 @@ fn routine_row(ui: &mut Ui, routine: &OrbRoutine, lang: Lang) -> Option<Capabili
 
 /// A full-width hairline divider separating rows inside the capabilities card.
 fn divider(ui: &mut Ui) {
-    let palette = Palette::of(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HAIRLINE), Sense::hover());
-    ui.painter().hline(
-        rect.x_range(),
-        rect.center().y,
-        Stroke::new(HAIRLINE, palette.border),
-    );
+    crate::kit::Separator::horizontal().show(ui);
 }
 
 /// A switch with its label at the start of its line. A long label wraps,
@@ -360,7 +349,7 @@ fn switch_line(ui: &mut Ui, label: &str, on: &mut bool) -> bool {
     ui.horizontal(|ui| {
         ui.set_min_height(LINE);
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            let flipped = common::switch(ui, on, label, true).changed();
+            let flipped = switch(ui, on, label, true).changed();
             ui.add_space(SPACE_4);
             ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
                 let label = RichText::new(label)
@@ -404,7 +393,7 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
     menu_line(ui, &menu, |ui| {
         let mut picked = None;
         for place in &shown.runs_on {
-            if common::menu_item(ui, None, &place.name, None, place.current, true).clicked() {
+            if menu_item(ui, None, &place.name, None, place.current, true).clicked() {
                 picked = Some(CapabilityChoice::RunsOn(place.id.clone()));
             }
         }
@@ -451,7 +440,7 @@ fn menu_line<T>(
     let name = RichText::new(menu.label)
         .size(BODY_SIZE)
         .color(palette.foreground);
-    let button = Btn::new(menu.value)
+    let button = Button::new(menu.value)
         .variant(Variant::Secondary)
         .size(Size::Sm);
     let width = button.measure(ui) + 16.0;
@@ -492,14 +481,11 @@ fn menu_line<T>(
                 node.set_value(menu.value);
                 node.set_has_popup(menu.popup);
             });
-            egui::Popup::menu(&trigger)
+            Popover::menu(&trigger)
                 .width(menu.width + SPACE_8)
-                .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
                 .gap(SPACE_4)
                 .show(|ui| {
-                    ui.set_width(menu.width);
-                    ui.spacing_mut().item_spacing.y = 0.0;
                     picked = rows(ui);
                     if picked.is_some() {
                         ui.close();

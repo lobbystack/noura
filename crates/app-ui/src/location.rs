@@ -7,10 +7,11 @@
 use app_core::{App, MoveMenu, PlaceUnavailable};
 
 use crate::{
-    common::{Btn, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner},
+    common::{focus_ring, mix},
+    kit::{Button, ListRow, MenuItem, MenuSeparator, Popover, Size, Variant, paint_spinner},
     theme::{
         BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight,
-        control_sm_radius, font, margin_xy, popover_frame,
+        control_sm_radius, font, margin_xy,
     },
 };
 
@@ -100,7 +101,7 @@ fn draw(
     let response = if moving {
         moving_chip(ui, &chip)
     } else {
-        Btn::new(&chip)
+        Button::new(&chip)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui)
@@ -135,8 +136,8 @@ fn draw(
         .unwrap_or(false);
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
-    let popup = egui::Popup::menu(&response)
-        .frame(popover_frame(ui.ctx()))
+    let popup = Popover::menu(&response)
+        .min_width(240.0)
         .align(egui::RectAlign::BOTTOM_END)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .gap(SPACE_4);
@@ -147,39 +148,33 @@ fn draw(
     let mut see_plans = false;
     popup.show(|ui| {
         opened = true;
-        ui.set_min_width(240.0);
-        ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(stuck) = &menu.stuck {
             for place in &menu.places {
                 let detail = place.unavailable.map(|reason| reason.label_in(lang));
-                let item = menu_item(
-                    ui,
-                    None,
-                    &place.name,
-                    detail,
-                    place.current,
-                    place.unavailable == Some(PlaceUnavailable::NeedsPlan),
-                );
+                let item = MenuItem::new(&place.name)
+                    .detail(detail)
+                    .checked(place.current)
+                    .enabled(place.unavailable == Some(PlaceUnavailable::NeedsPlan))
+                    .show(ui);
                 if item.clicked() && place.unavailable == Some(PlaceUnavailable::NeedsPlan) {
                     see_plans = true;
                 }
             }
-            menu_separator(ui);
-            egui::Frame::new()
-                .inner_margin(margin_xy(SPACE_8, SPACE_4))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(lang.message(stuck))
-                            .size(BODY_SIZE)
-                            .color(Palette::of(ui.ctx()).muted_foreground),
-                    );
-                });
+            MenuSeparator.show(ui);
+            ListRow::inset(ui, margin_xy(SPACE_8, SPACE_4), |ui| {
+                ui.label(
+                    egui::RichText::new(lang.message(stuck))
+                        .size(BODY_SIZE)
+                        .color(Palette::of(ui.ctx()).muted_foreground),
+                );
+            });
             return;
         }
         if let Some(line) = &menu.confirm {
-            egui::Frame::new()
-                .inner_margin(margin_xy(SPACE_8, SPACE_6)) // half-step: popover confirmation inset
-                .show(ui, |ui| {
+            ListRow::inset(
+                ui,
+                margin_xy(SPACE_8, SPACE_6), // half-step: popover confirmation inset
+                |ui| {
                     ui.spacing_mut().item_spacing.y = SPACE_8;
                     ui.label(
                         egui::RichText::new(lang.message(line))
@@ -187,7 +182,7 @@ fn draw(
                             .color(Palette::of(ui.ctx()).foreground),
                     );
                     ui.horizontal(|ui| {
-                        if Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                        if Button::new(lang.pick("Cancel", "Annuler", "Cancelar"))
                             .size(Size::Sm)
                             .show(ui)
                             .clicked()
@@ -195,7 +190,7 @@ fn draw(
                             cancel = true;
                             ui.close();
                         }
-                        if Btn::new(lang.pick("Move", "Déplacer", "Mover"))
+                        if Button::new(lang.pick("Move", "Déplacer", "Mover"))
                             .variant(Variant::Default)
                             .size(Size::Sm)
                             .show(ui)
@@ -205,7 +200,8 @@ fn draw(
                             ui.close();
                         }
                     });
-                });
+                },
+            );
             return;
         }
         for place in &menu.places {
@@ -215,7 +211,11 @@ fn draw(
                 Some(_) => false,
                 None => true,
             };
-            let item = menu_item(ui, None, &place.name, detail, place.current, enabled);
+            let item = MenuItem::new(&place.name)
+                .detail(detail)
+                .checked(place.current)
+                .enabled(enabled)
+                .show(ui);
             if item.clicked() {
                 if place.unavailable == Some(PlaceUnavailable::NeedsPlan) {
                     see_plans = true;
@@ -234,7 +234,7 @@ fn draw(
         app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
     }
     if let Some(place) = chosen {
-        let popup_id = response.id.with("popup");
+        let popup_id = Popover::default_response_id(&response);
         if let Some(run) = run {
             // A failed move leaves the menu as it was; the next frame shows
             // the record's place. A move that leaves something behind keeps
@@ -245,11 +245,11 @@ fn draw(
                     .run_move_menu(run)
                     .is_some_and(|menu| menu.confirm.is_some());
             if !asking {
-                egui::Popup::close_id(ui.ctx(), popup_id);
+                Popover::close_id(ui.ctx(), popup_id);
             }
         } else {
             let _ = app.pick_composer_place(&place);
-            egui::Popup::close_id(ui.ctx(), popup_id);
+            Popover::close_id(ui.ctx(), popup_id);
         }
         ui.ctx().request_repaint();
     }

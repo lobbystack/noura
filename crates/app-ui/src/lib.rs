@@ -495,7 +495,7 @@ impl NouraUi {
         self.plugin_frame = self.app.plugin_frame();
         let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
-            Screen::Loading => common::loading(ui),
+            Screen::Loading => kit::loading(ui),
             Screen::Chooser { .. } => onboarding::flow::show(self, ui),
             Screen::Workspace => {
                 workspace::show(self, ui);

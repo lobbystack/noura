@@ -15,8 +15,13 @@ use egui::{
 
 use crate::{
     NouraUi,
-    common::{self, Btn, NodeBounds, Variant, muted},
+    common::{self, NodeBounds},
     inbox,
+    kit::{
+        Button, Dialog, DialogFooter, DialogSize, Leading, MenuAction, MenuItem, MenuSeparator,
+        Popover, Variant, clicked_outside, dialog_title, divider, menu_item_with,
+        menu_item_with_action, menu_label, muted, paint_mark,
+    },
     platform_metrics::MAC_WINDOW_BUTTONS_END,
     rail,
     tab_bar::{self},
@@ -126,6 +131,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
         // The rail draws its own divider over its last point, so its items
         // center on its whole width.
         .show_separator_line(false)
+        // kit-ok: workspace rail background frame
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
             ui.set_panel_bounds();
@@ -153,6 +159,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     let page_margin = if edge_to_edge { SPACE_0 } else { SPACE_24 };
     CentralPanel::default()
         .frame(
+            // kit-ok: workspace document area background frame
             Frame::new()
                 .fill(palette.background)
                 .inner_margin(margin(page_margin)),
@@ -201,6 +208,7 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
         .exact_size(TITLE_BAR_HEIGHT)
         // The row draws its own hairline, which the active tab interrupts.
         .show_separator_line(false)
+        // kit-ok: workspace rail background frame
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
             ui.set_panel_bounds();
@@ -295,29 +303,30 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     let mut confirm = false;
     let mut cancel = false;
     let id = Id::unique("trash-folder");
-    let modal = common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
-        ui.set_width(400.0);
-        common::dialog_title(ui, &question);
-        let lang = state.app.lang();
-        let pressed = common::dialog_footer(
-            ui,
-            vec![
-                Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
-                Btn::new(lang.pick(
-                    "Move to Trash",
-                    "Mettre à la corbeille",
-                    "Mover a la papelera",
-                ))
-                .variant(Variant::Destructive),
-            ],
-        );
-        cancel = pressed[0].clicked();
-        confirm = pressed[1].clicked();
-    });
+    let modal = Dialog::new(id)
+        .size(DialogSize::Custom(400.0))
+        .show(ui.ctx(), |ui| {
+            dialog_title(ui, &question);
+            let lang = state.app.lang();
+            let pressed = DialogFooter::show(
+                ui,
+                vec![
+                    Button::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Button::new(lang.pick(
+                        "Move to Trash",
+                        "Mettre à la corbeille",
+                        "Mover a la papelera",
+                    ))
+                    .variant(Variant::Destructive),
+                ],
+            );
+            cancel = pressed[0].clicked();
+            confirm = pressed[1].clicked();
+        });
     if confirm {
         state.app.confirm_trash();
         state.tree.refocus();
-    } else if cancel || common::clicked_outside(&modal) {
+    } else if cancel || clicked_outside(&modal) {
         state.app.cancel_trash();
         state.tree.refocus();
     }
@@ -338,10 +347,12 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
         // egui's outer margin, where a translucent border would sit over the
         // viewport clear color.
         .show_separator_line(false)
+        // kit-ok: workspace rail background frame
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
             ui.set_panel_bounds();
             let rect = ui.max_rect();
+            // kit-ok: sidebar inner padding
             Frame::new()
                 .inner_margin(margin_xy(SPACE_12, SPACE_8))
                 .show(ui, |ui| {
@@ -532,8 +543,8 @@ fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     // A drag that starts on the button doesn't move the window.
     let response = ui.interact(rect, Id::unique("sidebar-new"), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, new_label));
-    let menu_id = egui::Popup::default_response_id(&response);
-    let menu_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
+    let menu_id = Popover::default_response_id(&response);
+    let menu_open = Popover::is_open(ui.ctx(), menu_id);
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
         node.set_expanded(menu_open);
@@ -568,30 +579,22 @@ fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     let trigger = response.on_hover_text(new_label);
     let actions = app.create_actions();
     let mut chosen: Option<String> = None;
-    egui::Popup::menu(&trigger)
+    Popover::menu(&trigger)
         .width(196.0)
-        .frame(common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
         .align_alternatives(&[egui::RectAlign::BOTTOM_START, egui::RectAlign::BOTTOM_END])
         .gap(SPACE_4)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.set_width(188.0);
-            ui.spacing_mut().item_spacing.y = SPACE_0;
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Menu)
                 .accessibility_label(new_label);
             ui.bounded_scope(builder, |ui| {
                 for action in &actions {
-                    if common::menu_item(
-                        ui,
-                        Some(create_action_icon(action.icon)),
-                        &action.label,
-                        None,
-                        false,
-                        true,
-                    )
-                    .clicked()
+                    if MenuItem::new(&action.label)
+                        .icon(Some(create_action_icon(action.icon)))
+                        .show(ui)
+                        .clicked()
                     {
                         chosen = Some(action.command_id.clone());
                         ui.close();
@@ -676,7 +679,7 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
         })
         .inner;
     if drawn && files {
-        ui.separator();
+        divider(ui);
     }
 }
 
@@ -716,7 +719,7 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     ui.ctx().accesskit_node_builder(trigger.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger));
+    let menu_open = Popover::is_trigger_open(&trigger);
     if !menu_open {
         state.switcher_options = None;
     }
@@ -738,21 +741,18 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
             common::focus_ring(painter, rect, corner, &palette);
         }
         let square = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
-        common::paint_mark(painter, square, &mark);
+        paint_mark(painter, square, &mark);
     }
     let trigger = trigger.on_hover_text(&name);
 
-    egui::Popup::menu(&trigger)
+    Popover::menu(&trigger)
         .width(320.0)
-        .frame(common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::RIGHT_END)
         .align_alternatives(&[egui::RectAlign::RIGHT_END, egui::RectAlign::TOP_START])
         .gap(roles.inset_popover)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.set_width(312.0);
-            ui.spacing_mut().item_spacing.y = SPACE_0;
-            common::menu_label(
+            menu_label(
                 ui,
                 lang.pick("Workspaces", "Espaces de travail", "Espacios de trabajo"),
             );
@@ -762,9 +762,9 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                 let is_current = recent.workspace_id == current;
                 let recent_mark = app_core::workspace_mark(&recent.name);
                 let (item, options) = if is_current {
-                    let item = common::menu_item_with(
+                    let item = menu_item_with(
                         ui,
-                        common::Leading::Mark(&recent_mark),
+                        Leading::Mark(&recent_mark),
                         &recent.name,
                         Some(&place),
                         true,
@@ -780,13 +780,13 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                         recent.name
                     );
                     let active = options_for.as_deref() == Some(recent.workspace_id.as_str());
-                    let (item, options) = common::menu_item_with_action(
+                    let (item, options) = menu_item_with_action(
                         ui,
-                        common::Leading::Mark(&recent_mark),
+                        Leading::Mark(&recent_mark),
                         &recent.name,
                         Some(&place),
                         !busy,
-                        common::MenuAction {
+                        MenuAction {
                             icon: crate::icons::MORE,
                             label: &label,
                             enabled: !busy,
@@ -817,9 +817,8 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                     });
                     if options_open {
                         let mut options_open = true;
-                        egui::Popup::menu(&options)
+                        Popover::menu(&options)
                             .width(220.0)
-                            .frame(common::menu_frame(ui.ctx()))
                             .align(egui::RectAlign::RIGHT_START)
                             .align_alternatives(&[
                                 egui::RectAlign::RIGHT_START,
@@ -829,20 +828,14 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                             .gap(SPACE_4)
                             .open_bool(&mut options_open)
                             .show(|ui| {
-                                ui.set_width(212.0);
-                                ui.spacing_mut().item_spacing.y = SPACE_0;
-                                if common::menu_item(
-                                    ui,
-                                    Some(crate::icons::CLOSE),
-                                    lang.pick(
-                                        "Remove from recents",
-                                        "Retirer des récents",
-                                        "Quitar de recientes",
-                                    ),
-                                    None,
-                                    false,
-                                    !busy,
-                                )
+                                if MenuItem::new(lang.pick(
+                                    "Remove from recents",
+                                    "Retirer des récents",
+                                    "Quitar de recientes",
+                                ))
+                                .icon(Some(crate::icons::CLOSE))
+                                .enabled(!busy)
+                                .show(ui)
                                 .clicked()
                                 {
                                     remove = Some(recent.workspace_id.clone());
@@ -860,36 +853,28 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                     ui.close();
                 }
             }
-            common::menu_separator(ui);
-            if common::menu_item(
-                ui,
-                Some(crate::icons::NEW_FOLDER),
-                lang.pick(
-                    "New workspace\u{2026}",
-                    "Nouvel espace de travail\u{2026}",
-                    "Nuevo espacio de trabajo\u{2026}",
-                ),
-                None,
-                false,
-                !busy,
-            )
+            MenuSeparator.show(ui);
+            if MenuItem::new(lang.pick(
+                "New workspace\u{2026}",
+                "Nouvel espace de travail\u{2026}",
+                "Nuevo espacio de trabajo\u{2026}",
+            ))
+            .icon(Some(crate::icons::NEW_FOLDER))
+            .enabled(!busy)
+            .show(ui)
             .clicked()
             {
                 new = true;
                 ui.close();
             }
-            if common::menu_item(
-                ui,
-                Some(crate::icons::FOLDER_OPEN),
-                lang.pick(
-                    "Open folder\u{2026}",
-                    "Ouvrir un dossier\u{2026}",
-                    "Abrir carpeta\u{2026}",
-                ),
-                None,
-                false,
-                !busy,
-            )
+            if MenuItem::new(lang.pick(
+                "Open folder\u{2026}",
+                "Ouvrir un dossier\u{2026}",
+                "Abrir carpeta\u{2026}",
+            ))
+            .icon(Some(crate::icons::FOLDER_OPEN))
+            .enabled(!busy)
+            .show(ui)
             .clicked()
             {
                 pick = true;
@@ -1028,6 +1013,7 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
+                    // kit-ok: inbox scroll content margin
                     Frame::new().inner_margin(inbox_margin).show(ui, |ui| {
                         inbox::show(ui, &mut state.app, &mut state.gallery, pass)
                     });
@@ -1101,6 +1087,7 @@ pub(crate) fn render_tab_content(
             right: SPACE_24 as i8,
             bottom: 0,
         };
+        // kit-ok: full-viewport plugin page margin
         Frame::new()
             .inner_margin(margin)
             .show(ui, |ui| page_content(state, ui, content, false));
@@ -1139,6 +1126,7 @@ pub(crate) fn render_tab_content(
         _ => Margin::ZERO,
     };
     let output = scroll.show(ui, |ui| {
+        // kit-ok: scrollable document content margin
         Frame::new()
             .inner_margin(margin)
             .show(ui, |ui| page_content(state, ui, content, is_inbox));

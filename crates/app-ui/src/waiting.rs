@@ -10,16 +10,17 @@ use app_core::{
     WaitingScope,
 };
 use egui::{
-    Align2, Frame, Label, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    accesskit::Role, pos2, vec2,
+    Align2, Label, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2,
+    vec2,
 };
 
 use crate::{
     common::{NodeBounds, focus_ring, mix},
+    kit::{Button, Card, muted},
     presses::Presses,
     theme::{
         BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SUPPORTING_SIZE,
-        Weight, card_radius, control_radius, control_sm_radius, font, pill, surface_shadow,
+        Weight, control_radius, font, margin_xy, pill,
     },
 };
 
@@ -245,18 +246,14 @@ fn inline_card(
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{line}, {}", item.orb.name));
     let mut pressed = None;
-    let border = Stroke::new(HAIRLINE, palette.border);
-    let dark = ui.visuals().dark_mode;
+    let border_width = HAIRLINE;
     let actions = card_actions(item, inline);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.surface)
-            .stroke(border)
-            .corner_radius(card_radius())
-            .inner_margin(crate::theme::margin_xy(SPACE_16, SPACE_12))
-            .shadow(surface_shadow(dark))
+        Card::new()
+            .frame(ui.ctx())
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
-                let inner = (width - 2.0 * (SPACE_16 + border.width)).max(0.0);
+                let inner = (width - 2.0 * (SPACE_16 + border_width)).max(0.0);
                 ui.set_width(inner);
                 ui.set_max_width(inner);
                 ui.vertical(|ui| {
@@ -270,7 +267,7 @@ fn inline_card(
                         .wrap(),
                     );
                     if !detail.trim().is_empty() {
-                        crate::common::muted(ui, detail);
+                        muted(ui, detail);
                     }
                     if let WaitingKind::Review {
                         changes,
@@ -284,10 +281,9 @@ fn inline_card(
                     }
                     if let WaitingKind::Proposal { proposal } = &item.kind {
                         ui.add_space(SPACE_4);
-                        Frame::new()
-                            .fill(palette.muted)
-                            .corner_radius(control_sm_radius())
-                            .inner_margin(crate::theme::margin_xy(SPACE_8, SPACE_8))
+                        Card::muted()
+                            .frame(ui.ctx())
+                            .inner_margin(margin_xy(SPACE_8, SPACE_8))
                             .show(ui, |ui| {
                                 ui.set_width((inner - 2.0 * SPACE_8).max(0.0));
                                 ui.add(
@@ -303,10 +299,7 @@ fn inline_card(
                     }
                     if let [only] = actions.as_slice() {
                         ui.add_space(SPACE_8);
-                        if crate::common::Btn::new(only.label_in(lang))
-                            .show(ui)
-                            .clicked()
-                        {
+                        if Button::new(only.label_in(lang)).show(ui).clicked() {
                             pressed = Some(only.clone());
                         }
                     } else if actions.len() >= 2 {
@@ -329,20 +322,16 @@ fn inline_card(
 /// option with its original letter pill highlighted in the brand accent.
 pub(crate) fn answered_choice_card(ui: &mut Ui, answered: &AnsweredChoice, width: f32) {
     let palette = Palette::of(ui.ctx());
-    let border = Stroke::new(HAIRLINE, palette.border);
-    let dark = ui.visuals().dark_mode;
+    let border_width = HAIRLINE;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{}: {}", answered.question, answered.choice_label));
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.surface)
-            .stroke(border)
-            .corner_radius(card_radius())
-            .inner_margin(crate::theme::margin_xy(SPACE_16, SPACE_12))
-            .shadow(surface_shadow(dark))
+        Card::new()
+            .frame(ui.ctx())
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
-                let inner = (width - 2.0 * (SPACE_16 + border.width)).max(0.0);
+                let inner = (width - 2.0 * (SPACE_16 + border_width)).max(0.0);
                 ui.set_width(inner);
                 ui.set_max_width(inner);
                 ui.vertical(|ui| {
@@ -377,29 +366,24 @@ fn review_changes(
     width: f32,
     lang: app_core::i18n::Lang,
 ) {
-    let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label(lang.pick("Changes", "Modifications", "Cambios"));
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.muted)
-            .corner_radius(control_sm_radius())
-            .inner_margin(crate::theme::margin_xy(SPACE_12, SPACE_8))
-            .show(ui, |ui| {
-                let inner = (width - 2.0 * SPACE_12).max(0.0);
-                ui.set_width(inner);
-                egui::ScrollArea::vertical()
-                    .id_salt("inline-review-changes")
-                    .max_height(140.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = SPACE_4;
-                        for change in changes {
-                            review_change_row(ui, change, inner, lang);
-                        }
-                    });
-            });
+        Card::muted().frame(ui.ctx()).show(ui, |ui| {
+            let inner = (width - 2.0 * SPACE_12).max(0.0);
+            ui.set_width(inner);
+            egui::ScrollArea::vertical()
+                .id_salt("inline-review-changes")
+                .max_height(140.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_4;
+                    for change in changes {
+                        review_change_row(ui, change, inner, lang);
+                    }
+                });
+        });
     });
 }
 
