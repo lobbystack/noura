@@ -571,7 +571,9 @@ impl<'ast> MdRender {
     /// block's size: an image finishing loading, or an embedded note
     /// changing or appearing.
     pub fn content_seq(&self) -> u64 {
-        self.embeds.seq() ^ self.link_resolver.seq().rotate_left(32)
+        self.embeds.seq()
+            ^ self.link_resolver.seq().rotate_left(32)
+            ^ self.math.seq().wrapping_mul(0x9E37_79B9_7F4A_7C15)
     }
 
     /// An estimate counts characters rather than laying text out, so the

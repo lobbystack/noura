@@ -30,6 +30,8 @@ On macOS, an Orb's commands read this computer's trusted root certificates from 
 
 When the AI reads a web page, `local-core` decodes it with `encoding_rs` ((Apache-2.0 OR MIT) AND BSD-3-Clause), parses its HTML with `html5ever` and `markup5ever` (MIT/Apache-2.0), and turns it into text with `html2text` (MIT). These are dependencies, not copied donor implementations, and the generated license file carries their license texts.
 
+The note editor renders LaTeX formulas with RaTeX (`ratex-parser`, `ratex-layout`, `ratex-svg`, `ratex-types`, `ratex-font`, `ratex-lexer`, `ratex-font-loader`, `ratex-katex-fonts`, `ratex-unicode-font` 0.1.16, MIT, from https://github.com/erweixin/RaTeX). `ratex-katex-fonts` embeds the unmodified KaTeX fonts (`KaTeX_*.ttf`), Copyright (c) 2009-2010 Design Science, Inc. and Copyright (c) 2014-2018 Khan Academy, under the SIL Open Font License 1.1. These are dependencies, not copied donor implementations, and the generated license file carries their license texts.
+
 ## atomicwrites 0.4.4 (Windows device settings)
 
 Windows settings persistence uses the MIT-licensed `atomicwrites` dependency from https://github.com/untitaker/rust-atomicwrites, pinned in Cargo.lock. No implementation source was copied. The distributed crate's license follows.

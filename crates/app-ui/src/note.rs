@@ -484,12 +484,16 @@ pub(crate) fn show(
 fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bool) -> Editor {
     let config = if session.shows_source() {
         // Any extension but `md` shows the text as source.
-        MdConfig {
-            ext: "txt".into(),
-            mac_keys: Some(mac_keys),
-            frontmatter: session.shows_whole_file(),
-            ..MdConfig::default()
-        }
+        return Editor::new(
+            ctx,
+            session.text(),
+            MdConfig {
+                ext: "txt".into(),
+                mac_keys: Some(mac_keys),
+                frontmatter: session.shows_whole_file(),
+                ..MdConfig::default()
+            },
+        );
     } else {
         MdConfig {
             toolbar: true,
@@ -498,7 +502,9 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
             ..MdConfig::default()
         }
     };
-    Editor::new(ctx, session.text(), config)
+    let mut editor = Editor::new(ctx, session.text(), config);
+    editor.set_math_renderer(Box::new(crate::math::SvgMathRenderer::new(ctx.clone())));
+    editor
 }
 
 /// Why the properties at the top of a Markdown file don't parse, above

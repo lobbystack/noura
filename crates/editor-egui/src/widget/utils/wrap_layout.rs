@@ -188,13 +188,19 @@ pub struct EmbedSpec {
 
 /// What an [`EmbedSpec`] box paints. It occupies an atomic inline slot with
 /// its own hit-test / reveal / selection machinery.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EmbedKind {
     /// An image the embed resolver paints.
     Image,
     /// An image the embedding app can't find, drawn as a broken-image
     /// marker.
     Missing,
+    /// A rendered LaTeX formula drawn by `MdRender::math`.
+    Math {
+        display: bool,
+        font_size_bits: u32,
+        color: egui::Color32,
+    },
 }
 
 /// Style record for one inline-box instance. Snapshotted into each
@@ -752,8 +758,7 @@ impl WrapKey {
                     for value in [spec.advance, spec.ascent, spec.descent] {
                         value.to_bits().hash(&mut state);
                     }
-                    (spec.source_range, &spec.url).hash(&mut state);
-                    (spec.kind == EmbedKind::Image).hash(&mut state);
+                    (spec.source_range, &spec.url, spec.kind).hash(&mut state);
                 }
                 FlowEvent::InteractionOpen(id, _) => id.hash(&mut state),
                 FlowEvent::Close | FlowEvent::InteractionClose => {}
@@ -2441,18 +2446,45 @@ impl MdRender {
                             screen_rect,
                             &self.theme,
                         ),
-                    }
-                    // Screen readers find the image by what it names.
-                    let label = match kind {
-                        EmbedKind::Image => url.clone(),
-                        EmbedKind::Missing => {
-                            format!("{} {url}", crate::words::word(ui.ctx(), "Image not found:"))
+                        EmbedKind::Math {
+                            display,
+                            font_size_bits,
+                            color,
+                        } => {
+                            let paint_rect = if !*display
+                                && screen_rect.width()
+                                    > 2.0 * crate::widget::inline::math::INLINE_MATH_PAD_X
+                            {
+                                screen_rect.shrink2(egui::vec2(
+                                    crate::widget::inline::math::INLINE_MATH_PAD_X,
+                                    0.0,
+                                ))
+                            } else {
+                                screen_rect
+                            };
+                            self.math.show(
+                                embed_ui,
+                                url,
+                                *display,
+                                f32::from_bits(*font_size_bits),
+                                *color,
+                                paint_rect,
+                            );
                         }
+                    }
+                    // Screen readers find images by URL and math by LaTeX source.
+                    let (role, label) = match kind {
+                        EmbedKind::Image => (egui::accesskit::Role::Image, url.clone()),
+                        EmbedKind::Missing => (
+                            egui::accesskit::Role::Image,
+                            format!("{} {url}", crate::words::word(ui.ctx(), "Image not found:")),
+                        ),
+                        EmbedKind::Math { .. } => (egui::accesskit::Role::Math, url.clone()),
                     };
                     ui.ctx().accesskit_node_builder(
                         ui.scope_id().with(("md_embed", frag.source_range)),
                         |node| {
-                            node.set_role(egui::accesskit::Role::Image);
+                            node.set_role(role);
                             node.set_label(label);
                             node.set_bounds(egui::accesskit::Rect {
                                 x0: screen_rect.min.x.into(),

@@ -24,6 +24,7 @@ mod inbox;
 mod keys;
 mod location;
 mod markdown;
+mod math;
 mod members;
 mod note;
 mod note_images;

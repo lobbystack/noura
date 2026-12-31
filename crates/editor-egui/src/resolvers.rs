@@ -71,3 +71,67 @@ impl EmbedResolver for () {
         0
     }
 }
+
+/// Metrics of a typeset mathematical formula, in logical points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MathMetrics {
+    /// Total width in points.
+    pub width: f32,
+    /// Height above the mathematical baseline in points.
+    pub ascent: f32,
+    /// Depth below the mathematical baseline in points.
+    pub descent: f32,
+}
+
+impl MathMetrics {
+    /// Total height (`ascent + descent`) in points.
+    pub fn height(self) -> f32 {
+        self.ascent + self.descent
+    }
+}
+
+/// Measures and draws LaTeX formulas for `$...$` and `$$...$$` nodes when
+/// the caret is outside the formula. Implementations live outside
+/// `editor-egui` so the editor stays decoupled from rendering backends.
+pub trait MathRenderer: Send {
+    /// Lay out `latex` at `font_size` points and return its bounding metrics.
+    /// Returns `None` when rendering is disabled, still running in the
+    /// background, or rejected/failed, in which case the editor draws the raw
+    /// source.
+    fn measure(&self, latex: &str, display: bool, font_size: f32) -> Option<MathMetrics>;
+
+    /// Draw `latex` into `rect` with `color`.
+    fn show(
+        &self,
+        ui: &mut Ui,
+        latex: &str,
+        display: bool,
+        font_size: f32,
+        color: egui::Color32,
+        rect: Rect,
+    );
+
+    /// Changes whenever a formula finishes rendering or becomes invalid so
+    /// the editor refreshes its layout cache.
+    fn seq(&self) -> u64 {
+        0
+    }
+}
+
+/// Renders no formulas: every math node falls back to its raw LaTeX source.
+impl MathRenderer for () {
+    fn measure(&self, _latex: &str, _display: bool, _font_size: f32) -> Option<MathMetrics> {
+        None
+    }
+
+    fn show(
+        &self,
+        _ui: &mut Ui,
+        _latex: &str,
+        _display: bool,
+        _font_size: f32,
+        _color: egui::Color32,
+        _rect: Rect,
+    ) {
+    }
+}

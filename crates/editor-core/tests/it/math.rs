@@ -6,6 +6,7 @@
 use editor_core::MdDoc;
 use editor_core::constructs::{Construct, ConstructKind};
 use editor_core::offset_types::Grapheme;
+use editor_core::unicode_segs;
 
 fn constructs_with_caret(text: &str, caret: Option<usize>) -> Vec<Construct> {
     let mut doc = MdDoc::new(text);
@@ -19,17 +20,18 @@ fn constructs_with_caret(text: &str, caret: Option<usize>) -> Vec<Construct> {
 /// Each math construct: whether it's display math, its source and its
 /// hidden syntax.
 fn math(text: &str) -> Vec<(bool, &str, Vec<&str>)> {
+    let segs = unicode_segs::calc(text);
+    let slice = |range: (Grapheme, Grapheme)| {
+        let (start, end) = segs.range_to_byte(range);
+        &text[start.0..end.0]
+    };
     constructs_with_caret(text, None)
         .into_iter()
         .filter_map(|construct| match construct.kind {
             ConstructKind::Math { display } => Some((
                 display,
-                &text[construct.range.0.0..construct.range.1.0],
-                construct
-                    .syntax
-                    .iter()
-                    .map(|range| &text[range.0.0..range.1.0])
-                    .collect(),
+                slice(construct.range),
+                construct.syntax.iter().copied().map(slice).collect(),
             )),
             _ => None,
         })
@@ -71,8 +73,36 @@ fn emphasis_and_tags_inside_math_stay_literal() {
 #[test]
 fn prices_stay_prose() {
     assert_eq!(
-        math("It costs $5 or $10 today\n\nUSD $5 and CAD $10\n"),
+        math(
+            "It costs $5 or $10 today\n\n$5 and $10\n\nUSD $5 and CAD $10\n\nBetween $5.00 and $10.50.\n"
+        ),
         vec![]
+    );
+}
+
+#[test]
+fn shell_variables_code_and_escaped_dollars_stay_prose() {
+    assert_eq!(
+        math(
+            "Use $HOME and $PATH here.\n\n\
+             Echo `$x$` and `$$y$$` inline.\n\n\
+             Escaped \\$x\\$ stays text.\n\n\
+             Spaces $ x $ and $ x$ and $x $ stay text.\n\n\
+             Unclosed $x stays text.\n"
+        ),
+        vec![]
+    );
+}
+
+#[test]
+fn rtl_adjacent_math_preserves_bytes_and_delimiters() {
+    let text = "مرحبا $x^2 + y^2$ بالعالم\n\nשלום $a_i$ עולם\n";
+    assert_eq!(
+        math(text),
+        vec![
+            (false, "$x^2 + y^2$", vec!["$", "$"]),
+            (false, "$a_i$", vec!["$", "$"]),
+        ]
     );
 }
 

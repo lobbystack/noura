@@ -43,6 +43,7 @@ mod tests;
 
 pub use input::Event;
 pub use palette::{EditorTheme, set_theme};
+pub use resolvers::{MathMetrics, MathRenderer};
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
     GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
@@ -187,6 +188,8 @@ pub struct MdRender {
 
     // capabilities
     pub embeds: Box<dyn EmbedResolver>,
+    /// Measures and paints rendered LaTeX formulas when unrevealed.
+    pub math: Box<dyn MathRenderer>,
     /// Marks misspelled words, when the app hands the editor a spell
     /// checker.
     pub(crate) spelling: spelling::Spelling,
@@ -510,6 +513,7 @@ impl MdRender {
             single_line: false,
             search_range: None,
             embeds: Box::new(()),
+            math: Box::new(()),
             spelling: Default::default(),
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
@@ -694,6 +698,12 @@ impl Editor {
     /// Replaces the embed resolver, which loads and paints images.
     pub fn set_embed_resolver(&mut self, resolver: Box<dyn EmbedResolver>) {
         self.edit.renderer.embeds = resolver;
+    }
+
+    /// Replaces the math renderer used for unrevealed `$...$` and `$$...$$` formulas.
+    pub fn set_math_renderer(&mut self, renderer: Box<dyn MathRenderer>) {
+        self.edit.renderer.math = renderer;
+        self.edit.renderer.layout_cache.clear();
     }
 
     pub fn id(&self) -> Id {
