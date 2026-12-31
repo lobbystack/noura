@@ -81,8 +81,21 @@ pub(crate) struct Trashed {
     number: u64,
 }
 
-/// Where a file comes back from the trash, and how that went.
-pub(crate) type Restoring = mpsc::Receiver<(Trashed, local_core::Result<()>)>;
+/// A file coming back from the trash on its own thread.
+pub(crate) struct Restoring {
+    answers: mpsc::Receiver<(Trashed, local_core::Result<()>)>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Restoring {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
+    }
+}
 
 /// The label of the item `id` in the tree of `node`.
 fn label<'a>(node: &'a ViewNode, id: &str) -> Option<&'a str> {
@@ -324,13 +337,21 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("restore-file".into())
             .spawn(move || {
+                // Drop `engine` before `work` and `session` so the index
+                // handle closes before anything waiting on them wakes.
+                let session = session;
+                let engine = engine;
                 let restored = engine.restore_file(&trashed.file);
+                drop(engine);
                 drop(work);
                 let _ = answer.send((trashed, restored));
                 session.wake_all();
             });
         match spawned {
-            Ok(_) => self.restoring.push(answers),
+            Ok(thread) => self.restoring.push(Restoring {
+                answers,
+                thread: Some(thread),
+            }),
             Err(error) => {
                 tracing::warn!(%error, "a file couldn't start back from the trash");
                 let error = AppError::new("not_undone", "");
@@ -344,13 +365,14 @@ impl App {
     /// back already.
     pub(super) fn poll_restoring(&mut self) -> bool {
         let mut answered = Vec::new();
-        self.restoring.retain(|answers| match answers.try_recv() {
-            Ok(answer) => {
-                answered.push(answer);
-                false
-            }
-            Err(error) => error == TryRecvError::Empty,
-        });
+        self.restoring
+            .retain(|restoring| match restoring.answers.try_recv() {
+                Ok(answer) => {
+                    answered.push(answer);
+                    false
+                }
+                Err(error) => error == TryRecvError::Empty,
+            });
         let any = !answered.is_empty();
         for (trashed, restored) in answered {
             self.show_restored(trashed, restored);

@@ -629,8 +629,13 @@ impl App {
         let Some(workspace) = &self.workspace else {
             return;
         };
-        if !self.relisting.start() {
+        let Some(previous) = self.relisting.start() else {
             return;
+        };
+        if let Some(previous) = previous
+            && previous.thread().id() != std::thread::current().id()
+        {
+            let _ = previous.join();
         }
         let relisting = self.relisting.clone();
         let session = self.session.clone();
@@ -639,11 +644,21 @@ impl App {
         let opening = self.opening;
         let spawned = std::thread::Builder::new()
             .name("workspace-relist".into())
-            .spawn(move || relisting.run(&session, &engine, &root, opening));
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "could not start listing the files");
-            self.relisting.stop();
-            self.refresh_tree();
+            .spawn(move || {
+                // Local variables drop in reverse declaration order, so
+                // `engine` (and its SQLite handles) always drops before
+                // `session` even on unwind.
+                let session = session;
+                let engine = engine;
+                relisting.run(&session, &engine, &root, opening);
+            });
+        match spawned {
+            Ok(thread) => self.relisting.attach(thread),
+            Err(error) => {
+                tracing::warn!(%error, "could not start listing the files");
+                self.relisting.stop();
+                self.refresh_tree();
+            }
         }
     }
 
@@ -693,6 +708,10 @@ struct RelistState {
     again: bool,
     /// Why the last listing failed, until the window says so.
     failed: Option<AppError>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    /// One-shot test hook run at the start of the worker thread.
+    #[cfg(test)]
+    before_run: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Relisting {
@@ -700,22 +719,50 @@ impl Relisting {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Ask for a listing. Returns whether a thread must start for it, or
-    /// false when the running one lists again once it ends.
-    fn start(&self) -> bool {
+    /// Ask for a listing. Returns `Some(previous)` when a thread must start
+    /// for it (with any finished previous handle to reap first), or `None`
+    /// when the running thread will list again once it ends.
+    fn start(&self) -> Option<Option<std::thread::JoinHandle<()>>> {
         let mut state = self.lock();
         if state.running {
             state.again = true;
-            return false;
+            return None;
         }
         state.running = true;
-        true
+        Some(state.thread.take())
+    }
+
+    fn attach(&self, thread: std::thread::JoinHandle<()>) {
+        self.lock().thread = Some(thread);
     }
 
     fn stop(&self) {
         let mut state = self.lock();
         state.running = false;
         state.again = false;
+    }
+
+    /// Wait for any running listing thread to finish, so its workspace
+    /// engine handle drops before this returns. With `cancel_pending`, a
+    /// queued follow-up pass is skipped.
+    pub(crate) fn finish(&self, cancel_pending: bool) {
+        let thread = {
+            let mut state = self.lock();
+            if cancel_pending {
+                state.again = false;
+            }
+            state.thread.take()
+        };
+        if let Some(thread) = thread
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_before_run(&self, hook: impl FnOnce() + Send + 'static) {
+        self.lock().before_run = Some(Box::new(hook));
     }
 
     fn is_running(&self) -> bool {
@@ -729,6 +776,10 @@ impl Relisting {
     /// List the files until no listing waits, publishing each to every
     /// window of the workspace opening `opening`.
     fn run(&self, session: &Session, engine: &WorkspaceEngine, root: &str, opening: u64) {
+        #[cfg(test)]
+        if let Some(hook) = self.lock().before_run.take() {
+            hook();
+        }
         loop {
             match Snapshot::of(engine, root) {
                 Ok((snapshot, counts)) => {

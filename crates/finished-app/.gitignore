@@ -1,0 +1,5 @@
+/target
+# Pictures approved on one Mac compare with that Mac's own. Only the ones CI
+# draws on Linux are shared.
+/pictures/macos
+/pictures/windows
