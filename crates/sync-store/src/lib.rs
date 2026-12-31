@@ -77,6 +77,7 @@ mod blobs;
 mod chains;
 mod checkpoints;
 mod create;
+mod device_names;
 pub mod devices;
 mod hub;
 mod invitations;
@@ -901,6 +902,32 @@ pub struct LeaseRow {
     pub request: Option<Vec<u8>>,
 }
 
+/// One stored encrypted device name record (§7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceNameRow {
+    /// The device.
+    pub device: Id,
+    /// Its current revision.
+    pub revision: u64,
+    /// The signed `DeviceName` record bytes.
+    pub record: Vec<u8>,
+}
+
+/// One stored device name key envelope (§7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceNameEnvelopeRow {
+    /// The device whose name this envelope opens.
+    pub device: Id,
+    /// The recipient card's device ID.
+    pub recipient: Id,
+    /// Matches `DeviceNameRow.revision`.
+    pub revision: u64,
+    /// True when wrapped by `device` itself (`by_owner = 1`).
+    pub by_owner: bool,
+    /// The signed `DeviceNameEnvelope` record bytes.
+    pub envelope: Vec<u8>,
+}
+
 /// An open invitation's row (§11): the token's hash, the workspace, the
 /// role, the inviting account, the accepting account once known, the expiry
 /// and the encrypted context. Its status is pending until an account
@@ -1621,6 +1648,30 @@ pub trait ReadTxn: Send {
         month: u64,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<Id>>> + Send;
+    /// One encrypted device name record for `(account, device)` (§7).
+    fn device_name(
+        &mut self,
+        account: Id,
+        device: Id,
+    ) -> impl Future<Output = Result<Option<DeviceNameRow>>> + Send;
+    /// Every encrypted device name record stored for `account` (§7), ordered by device.
+    fn device_names(
+        &mut self,
+        account: Id,
+    ) -> impl Future<Output = Result<Vec<DeviceNameRow>>> + Send;
+    /// Every device name key envelope for `(account, device)` (§7), ordered by recipient.
+    fn device_name_envelopes(
+        &mut self,
+        account: Id,
+        device: Id,
+    ) -> impl Future<Output = Result<Vec<DeviceNameEnvelopeRow>>> + Send;
+    /// Every device name key envelope for `account` (§7), ordered by `(device, recipient)`.
+    fn account_device_name_envelopes(
+        &mut self,
+        account: Id,
+    ) -> impl Future<Output = Result<Vec<DeviceNameEnvelopeRow>>> + Send;
+    /// Distinct accounts that currently hold at least one `device_names` row.
+    fn device_name_accounts(&mut self) -> impl Future<Output = Result<Vec<Id>>> + Send;
 }
 
 /// The writes a store's write transaction offers, besides its reads.
@@ -2410,6 +2461,35 @@ pub trait WriteTxn: ReadTxn {
         &mut self,
         account: Id,
     ) -> impl Future<Output = Result<DeletedAccount>> + Send;
+    /// Replaces `(account, row.device)`'s `device_names` row and all of its
+    /// `device_name_envelopes` rows in one transaction (§7).
+    fn replace_device_name(
+        &mut self,
+        account: Id,
+        row: &DeviceNameRow,
+        envelopes: &[DeviceNameEnvelopeRow],
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Inserts a device name envelope when absent for `(account, device, recipient)`,
+    /// or overwrites an existing third-party envelope (`by_owner = 0`) when
+    /// `row.by_owner` is true (`by_owner = 1`). Never overwrites a `by_owner = 1`
+    /// envelope with a third-party envelope (§7).
+    fn upsert_device_name_envelope(
+        &mut self,
+        account: Id,
+        row: &DeviceNameEnvelopeRow,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Deletes `device_names` rows where `device` is in `devices` and
+    /// `device_name_envelopes` rows where `device` or `recipient` is in `devices` (§7).
+    fn delete_device_names(
+        &mut self,
+        account: Id,
+        devices: &[Id],
+    ) -> impl Future<Output = Result<u64>> + Send;
+    /// Deletes every `device_names` and `device_name_envelopes` row for `account` (§7).
+    fn delete_account_device_names(
+        &mut self,
+        account: Id,
+    ) -> impl Future<Output = Result<u64>> + Send;
 }
 
 /// A job that runs in one read transaction.

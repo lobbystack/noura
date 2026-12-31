@@ -411,6 +411,7 @@ impl<B: Backend> Store<B> {
                 ));
             }
             txn.delete_device_sessions(session.account, device).await?;
+            txn.delete_device_names(session.account, &[device]).await?;
             Ok(())
         })
         .await
