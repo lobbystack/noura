@@ -83,25 +83,32 @@ fn sign_in_device(
 
 fn approve_pending(approver: &LiveAccount, candidate: &LiveAccount, expected_label: &str) {
     approver.refresh_now();
-    let screen = wait_for(approver, "the pending device request", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if !view.requests.is_empty())
-    });
+    let screen = wait_for(
+        approver,
+        "the pending device request",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.requests.is_empty()),
+    );
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
     assert_eq!(view.requests[0].label(), expected_label);
 
     approver.act(AccountAction::Approve(0));
-    let screen = wait_for(approver, "the approval in progress", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.approval.is_some())
-    });
+    let screen = wait_for(
+        approver,
+        "the approval in progress",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.approval.is_some()),
+    );
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
     assert_eq!(view.approval.unwrap().label(), expected_label);
 
     wait_for(candidate, "candidate approval code", |s| {
-        matches!(s.phase, AccountPhase::WaitingForApproval { code: Some(_), .. })
+        matches!(
+            s.phase,
+            AccountPhase::WaitingForApproval { code: Some(_), .. }
+        )
     });
     candidate.act(AccountAction::ConfirmCode);
     wait_for(approver, "approver approval code", |s| {
@@ -112,9 +119,11 @@ fn approve_pending(approver: &LiveAccount, candidate: &LiveAccount, expected_lab
         )
     });
     approver.act(AccountAction::ConfirmApproval);
-    wait_for(candidate, "candidate joined", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty())
-    });
+    wait_for(
+        candidate,
+        "candidate joined",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
 }
 
 /// Device A publishes its name, approves Device C (which then goes offline),
@@ -151,10 +160,7 @@ fn pending_approval_and_offline_device_backfill_show_real_names() {
     let AccountPhase::SignedIn(view_a) = screen_a.phase else {
         unreachable!()
     };
-    assert_eq!(
-        view_a.devices[0].subtitle_in(Lang::En),
-        Some("This device")
-    );
+    assert_eq!(view_a.devices[0].subtitle_in(Lang::En), Some("This device"));
 
     // Join Device C, wait for A to see C's real name, then shut C down offline.
     let account_c = start_named_account(
@@ -193,9 +199,11 @@ fn pending_approval_and_offline_device_backfill_show_real_names() {
 
     // Device B immediately sees A, offline C, and itself by real names, with no hex IDs.
     account_b.refresh_now();
-    let screen_b = wait_for(&account_b, "B sees all three real names", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() == 3)
-    });
+    let screen_b = wait_for(
+        &account_b,
+        "B sees all three real names",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() == 3),
+    );
     let AccountPhase::SignedIn(view_b) = screen_b.phase else {
         unreachable!()
     };
@@ -318,7 +326,10 @@ fn os_rename_manual_override_clear_and_rollback_rejection() {
             .exists(),
         "override lives in app data"
     );
-    assert_eq!(read_local_override(dir_a.path()).as_deref(), Some("Work Mac"));
+    assert_eq!(
+        read_local_override(dir_a.path()).as_deref(),
+        Some("Work Mac")
+    );
     account_b.refresh_now();
     wait_for(&account_b, "B sees manual override Work Mac", |s| {
         matches!(
@@ -415,9 +426,11 @@ fn os_rename_manual_override_clear_and_rollback_rejection() {
         )
     });
     account_a.act(AccountAction::SignOut);
-    wait_for(&account_a, "sign-out confirmation", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.sign_out.is_some())
-    });
+    wait_for(
+        &account_a,
+        "sign-out confirmation",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.sign_out.is_some()),
+    );
     account_a.act(AccountAction::ConfirmSignOut);
     wait_for(&account_a, "A signed out", |s| {
         matches!(s.phase, AccountPhase::SignedOut) && !s.busy
@@ -461,9 +474,11 @@ fn recovery_kit_review_shows_real_device_names() {
     });
 
     account_a.act(AccountAction::ExportKit(kit_path.clone()));
-    let screen = wait_for(&account_a, "kit secret", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.kit.is_some())
-    });
+    let screen = wait_for(
+        &account_a,
+        "kit secret",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.kit.is_some()),
+    );
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
@@ -511,9 +526,11 @@ fn recovery_kit_review_shows_real_device_names() {
     let device_a_id = review.devices[0].0;
     account_d.act(AccountAction::ToggleKeep(device_a_id));
     account_d.act(AccountAction::ConfirmRecovery);
-    let screen = wait_for(&account_d, "recovered account", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() >= 2 && !s.busy)
-    });
+    let screen = wait_for(
+        &account_d,
+        "recovered account",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() >= 2 && !s.busy),
+    );
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
@@ -523,7 +540,10 @@ fn recovery_kit_review_shows_real_device_names() {
         .filter(|d| !d.recovery && !d.removed)
         .map(DeviceEntry::title)
         .collect();
-    assert!(names.contains(&"Raph's MacBook Pro".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"Raph's MacBook Pro".to_owned()),
+        "{names:?}"
+    );
     assert!(names.contains(&"New Mac".to_owned()), "{names:?}");
 
     account_a.stop();
@@ -559,9 +579,11 @@ fn older_server_404_and_mixed_fleet_fall_back_gracefully() {
         Arc::new(Mutex::new(Some("Raph's MacBook Pro".to_owned()))),
     );
     sign_in_device(&runtime, &server, account_id, &account_a);
-    let screen = wait_for(&account_a, "A signed in on 404 server", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty())
-    });
+    let screen = wait_for(
+        &account_a,
+        "A signed in on 404 server",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
     assert_eq!(screen.problem, None, "404 must not show an error banner");
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
@@ -589,22 +611,37 @@ fn older_server_404_and_mixed_fleet_fall_back_gracefully() {
         let mut old = old_device;
         let pending = old.service.pending_devices().await.unwrap();
         assert_eq!(pending.len(), 1);
-        let mut offer = old.service.offer_approval(&pending[0], &mut []).await.unwrap();
+        let mut offer = old
+            .service
+            .offer_approval(&pending[0], &mut [])
+            .await
+            .unwrap();
         wait_for(&new_account, "new device sees code", |s| {
-            matches!(s.phase, AccountPhase::WaitingForApproval { code: Some(_), .. })
+            matches!(
+                s.phase,
+                AccountPhase::WaitingForApproval { code: Some(_), .. }
+            )
         });
         new_account.act(AccountAction::ConfirmCode);
         loop {
-            if old.service.approval_code(&mut offer).await.unwrap().is_some() {
+            if old
+                .service
+                .approval_code(&mut offer)
+                .await
+                .unwrap()
+                .is_some()
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         old.service.confirm_approval(offer, &mut []).await.unwrap();
     });
-    let screen = wait_for(&new_account, "new device sees mixed fleet", |s| {
-        matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() == 2)
-    });
+    let screen = wait_for(
+        &new_account,
+        "new device sees mixed fleet",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.devices.len() == 2),
+    );
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
@@ -635,7 +672,12 @@ fn duplicate_names_and_untranslated_user_names() {
         BTreeMap::from([(a, None), (b, Some(2)), (c, Some(1)), (d, Some(2))])
     );
     assert_eq!(
-        disambiguate_pending_requests(&[(a, Some("iPad")), (b, Some("IPAD")), (c, None), (d, None)]),
+        disambiguate_pending_requests(&[
+            (a, Some("iPad")),
+            (b, Some("IPAD")),
+            (c, None),
+            (d, None)
+        ]),
         vec![None, Some(2), Some(1), Some(2)]
     );
 

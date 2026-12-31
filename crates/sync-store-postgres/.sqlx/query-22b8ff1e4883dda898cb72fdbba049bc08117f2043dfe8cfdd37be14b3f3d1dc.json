@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM device_names WHERE account = $1 AND device = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22b8ff1e4883dda898cb72fdbba049bc08117f2043dfe8cfdd37be14b3f3d1dc"
+}

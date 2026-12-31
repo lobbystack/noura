@@ -954,7 +954,8 @@ impl SyncService {
         if self.device_names_unsupported {
             return Ok(());
         }
-        let Some(clean_name) = effective_name.and_then(sync_protocol::records::sanitize_device_name)
+        let Some(clean_name) =
+            effective_name.and_then(sync_protocol::records::sanitize_device_name)
         else {
             return Ok(());
         };

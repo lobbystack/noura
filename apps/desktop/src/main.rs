@@ -405,12 +405,14 @@ fn run_app(smoke: Option<SmokeRun>, shortcut: Option<String>) -> eframe::Result 
                 // workspace's sync with that account.
                 let browser = system.clone();
                 let device_system = system.clone();
-                let account = Arc::new(app_core::account::live::LiveAccount::start_with_device_name(
-                    app_data.clone(),
-                    app.device_secrets(),
-                    Arc::new(move |url: &str| app_core::System::open_url(&*browser, url)),
-                    Arc::new(move || app_core::System::device_name(&*device_system)),
-                ));
+                let account = Arc::new(
+                    app_core::account::live::LiveAccount::start_with_device_name(
+                        app_data.clone(),
+                        app.device_secrets(),
+                        Arc::new(move |url: &str| app_core::System::open_url(&*browser, url)),
+                        Arc::new(move || app_core::System::device_name(&*device_system)),
+                    ),
+                );
                 app.set_account_backend(account.clone());
                 app.set_share_backend(account.clone());
                 app.set_members_backend(account.clone());

@@ -289,9 +289,8 @@ impl<B: Backend> Store<B> {
                 if entries.len() >= MAX_ACCOUNT_DEVICE_NAMES {
                     break;
                 }
-                let record = Signed::<DeviceName>::from_bytes(&row.record).map_err(|_| {
-                    Error::internal("a stored device name record doesn't decode")
-                })?;
+                let record = Signed::<DeviceName>::from_bytes(&row.record)
+                    .map_err(|_| Error::internal("a stored device name record doesn't decode"))?;
                 let mut my_envelope = None;
                 let mut wrapped = Vec::new();
                 if let Some(envs) = envelopes_by_device.remove(&row.device) {
@@ -422,10 +421,7 @@ impl<B: Backend> Store<B> {
 /// Deletes any `device_names` (and their envelopes) whose `device` is neither
 /// an active non-recovery card on the account's current chain nor present in
 /// an unexpired own-account `approval_requests` row (§7).
-pub(crate) async fn delete_expired_device_names(
-    txn: &mut impl WriteTxn,
-    now: u64,
-) -> Result<u64> {
+pub(crate) async fn delete_expired_device_names(txn: &mut impl WriteTxn, now: u64) -> Result<u64> {
     let accounts = txn.device_name_accounts().await?;
     let mut deleted = 0;
     for account in accounts {

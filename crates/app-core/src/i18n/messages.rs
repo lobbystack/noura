@@ -432,6 +432,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Workspace {0} has these members: {1}.", "L'espace de travail {0} compte ces membres : {1}.", "El espacio de trabajo {0} tiene estos miembros: {1}."],
     ["The server lost workspace {0}, so recovery leaves it out. An owner can set it up again.", "Le serveur a perdu l'espace de travail {0}, et la récupération le laisse de côté. Un propriétaire peut le configurer de nouveau.", "El servidor perdió el espacio de trabajo {0}, así que la recuperación lo omite. Un propietario puede volver a configurarlo."],
     ["Noura couldn't verify workspace {0}, so the recovery leaves it out.", "Noura n'a pas pu vérifier l'espace de travail {0}, et la récupération le laisse de côté.", "Noura no pudo verificar el espacio de trabajo {0}, así que la recuperación lo omite."],
+    ["Device ({index})", "Appareil ({index})", "Dispositivo ({index})"],
     ["Device {0}", "Appareil {0}", "Dispositivo {0}"],
     ["Removed device {0}", "Appareil retiré {0}", "Dispositivo quitado {0}"],
     ["Account {0} joined workspace {1} after you exported the kit.", "Le compte {0} a rejoint l'espace de travail {1} après l'exportation de la trousse.", "La cuenta {0} se unió al espacio de trabajo {1} después de que exportaste el kit."],

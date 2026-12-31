@@ -27,7 +27,10 @@ use crate::{Backend, Session, Store, WriteTxn};
 
 const ORIGIN: &str = "https://sync.example.com";
 
-async fn enroll_device<B: Backend>(store: &Store<B>, account: Id) -> (DeviceKeys, Session, [u8; 32]) {
+async fn enroll_device<B: Backend>(
+    store: &Store<B>,
+    account: Id,
+) -> (DeviceKeys, Session, [u8; 32]) {
     let keys = DeviceKeys::generate().expect("random");
     let token = random_token();
     store
@@ -104,7 +107,13 @@ pub async fn device_names_put_get_retry_and_validation<B: Backend>(store: Store<
         .await
         .expect("genesis");
 
-    let (key1, req1) = build_put(account, &laptop, 1, "Work MacBook Pro", &[laptop.card(account)]);
+    let (key1, req1) = build_put(
+        account,
+        &laptop,
+        1,
+        "Work MacBook Pro",
+        &[laptop.card(account)],
+    );
     store
         .put_device_name(laptop_session, laptop.device(), req1.clone())
         .await
@@ -126,14 +135,20 @@ pub async fn device_names_put_get_retry_and_validation<B: Backend>(store: Store<
     assert_eq!(entry.record.0.body.revision, 1);
     assert_eq!(entry.wrapped_for.as_ref(), &[laptop.device()]);
     let env = entry.envelope.as_ref().expect("envelope");
-    let unwrapped = unwrap_device_name(&env.0.body, &laptop, &laptop.card(account)).expect("unwrap");
+    let unwrapped =
+        unwrap_device_name(&env.0.body, &laptop, &laptop.card(account)).expect("unwrap");
     assert_eq!(unwrapped, key1);
     let opened = entry.record.0.body.open_payload(&unwrapped).expect("open");
     assert_eq!(opened.name.as_str(), "Work MacBook Pro");
 
     // Stale revision (1 with different bytes) and skipped revision (3) get device_name_conflict with current_revision = 1.
-    let (_, conflict_same) =
-        build_put(account, &laptop, 1, "Different Name", &[laptop.card(account)]);
+    let (_, conflict_same) = build_put(
+        account,
+        &laptop,
+        1,
+        "Different Name",
+        &[laptop.card(account)],
+    );
     let err = refusal(
         store
             .put_device_name(laptop_session, laptop.device(), conflict_same)
@@ -144,8 +159,7 @@ pub async fn device_names_put_get_retry_and_validation<B: Backend>(store: Store<
         DeviceNameConflictDetail::from_bytes(err.detail.as_deref().expect("detail")).unwrap();
     assert_eq!(detail.current_revision, 1);
 
-    let (_, conflict_skip) =
-        build_put(account, &laptop, 3, "Skipped Rev", &[laptop.card(account)]);
+    let (_, conflict_skip) = build_put(account, &laptop, 3, "Skipped Rev", &[laptop.card(account)]);
     let err = refusal(
         store
             .put_device_name(laptop_session, laptop.device(), conflict_skip)
@@ -195,7 +209,13 @@ pub async fn device_names_put_get_retry_and_validation<B: Backend>(store: Store<
     );
 
     // Revision 2 succeeds and replaces revision 1.
-    let (_, req2) = build_put(account, &laptop, 2, "Home MacBook Pro", &[laptop.card(account)]);
+    let (_, req2) = build_put(
+        account,
+        &laptop,
+        2,
+        "Home MacBook Pro",
+        &[laptop.card(account)],
+    );
     store
         .put_device_name(laptop_session, laptop.device(), req2)
         .await
@@ -275,7 +295,12 @@ pub async fn pending_device_names_require_request_and_expire<B: Backend>(store: 
     assert_eq!(list.entries[0].record.0.body.device, phone.device());
     let env = list.entries[0].envelope.as_ref().expect("laptop envelope");
     let key = unwrap_device_name(&env.0.body, &laptop, &laptop.card(account)).expect("unwrap");
-    let payload = list.entries[0].record.0.body.open_payload(&key).expect("open");
+    let payload = list.entries[0]
+        .record
+        .0
+        .body
+        .open_payload(&key)
+        .expect("open");
     assert_eq!(payload.name.as_str(), "New iPhone");
 
     // Advance clock past request expiry (10 minutes) -> hidden from GET and deleted by delete_expired.
@@ -347,8 +372,13 @@ pub async fn device_name_envelope_backfill_and_recovery_reads<B: Backend>(store:
         .await
         .expect("genesis");
 
-    let (laptop_key, laptop_put) =
-        build_put(account, &laptop, 1, "Rapha\u{00EB}l's Mac", &[laptop.card(account)]);
+    let (laptop_key, laptop_put) = build_put(
+        account,
+        &laptop,
+        1,
+        "Rapha\u{00EB}l's Mac",
+        &[laptop.card(account)],
+    );
     store
         .put_device_name(laptop_session, laptop.device(), laptop_put)
         .await

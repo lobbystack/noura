@@ -18,13 +18,12 @@ use sync_store::{
     AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, BrowserStateRow,
     CeremonyKind, CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow,
     DeleteRow, DeletedAccount, DeviceGrantRow, DeviceNameEnvelopeRow, DeviceNameRow, DomainHistory,
-    DomainRow, ENTRY_OPERATION, EpochRow,
-    Error, InvitationRow, KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OperationState,
-    OperationWrite, OrderRow, OverPlanRow, OwnedWorkspaceRow, PasskeyRow, PendingDomain,
-    PendingPasskeyRow, PlanStateCount, PriceChangeRow, PruneScan, PrunedEntry, QueuedMail,
-    RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow, RunBlobRow, RunBlobToCollect,
-    ServerStats, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage,
-    WriteTxn, decode_envelopes, encode_envelopes,
+    DomainRow, ENTRY_OPERATION, EpochRow, Error, InvitationRow, KeyRow, LeaseRow, LinkRow,
+    LockPlan, OfferRow, OperationState, OperationWrite, OrderRow, OverPlanRow, OwnedWorkspaceRow,
+    PasskeyRow, PendingDomain, PendingPasskeyRow, PlanStateCount, PriceChangeRow, PruneScan,
+    PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow,
+    RunBlobRow, RunBlobToCollect, ServerStats, Session, SessionRow, ShareRow, SubscriptionState,
+    WorkspaceRow, WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
 };
 
 /// One transaction: a read-only REPEATABLE READ snapshot for reads, or a

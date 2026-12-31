@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM device_names WHERE account = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "59bcda8c94c22e00c7f6e0f89d71b249a76a89576f3ef25eea2d033b7d596393"
+}

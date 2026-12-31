@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO device_name_envelopes\n                 (account, device, recipient, revision, by_owner, envelope)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6)\n             ON CONFLICT (account, device, recipient) DO UPDATE SET\n                 revision = excluded.revision,\n                 by_owner = excluded.by_owner,\n                 envelope = excluded.envelope\n             WHERE device_name_envelopes.by_owner = 0 AND excluded.by_owner = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3bd501e5cdf75a6b1a8c132f9ba14b6eeb2d2c4081a7a9155b7078e8f0507021"
+}

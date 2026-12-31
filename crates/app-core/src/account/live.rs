@@ -958,9 +958,10 @@ fn message(error: &SyncError) -> String {
     }
 }
 
-/// What the device list says about `alert`, naming devices with `name_of`
+/// What the device list says about `alert`, naming devices with `names`
 /// (verified/cached real names only, never raw hex codes or untrusted names).
-pub(crate) fn alert_text(alert: &DeviceAlert, name_of: &dyn Fn(&Id) -> Option<&str>) -> String {
+pub(crate) fn alert_text(alert: &DeviceAlert, names: &BTreeMap<Id, String>) -> String {
+    let name_of = |id: &Id| names.get(id).map(String::as_str);
     match alert {
         DeviceAlert::UnknownCard { .. } => {
             "An unapproved device signed in to your account.".to_owned()
@@ -2064,12 +2065,11 @@ impl Driver {
                 check_again: Some(*account),
             }))
             .collect();
-        let name_of = |id: &Id| alert_names.get(id).map(String::as_str);
         let alerts = list
             .alerts
             .iter()
             .map(|alert| {
-                let text = alert_text(alert, &name_of);
+                let text = alert_text(alert, &alert_names);
                 if let DeviceAlert::UnverifiedWorkspace { code, .. } = alert {
                     tracing::debug!(code, "a workspace didn't verify");
                 }
@@ -3631,8 +3631,10 @@ mod tests {
 
     #[test]
     fn a_policy_change_alert_names_the_device_the_workspace_and_the_change() {
-        let named = BTreeMap::from([(id(2), "MacBook Pro".to_owned()), (id(4), "Work iPad".to_owned())]);
-        let name_of = |device: &Id| named.get(device).map(String::as_str);
+        let named = BTreeMap::from([
+            (id(2), "MacBook Pro".to_owned()),
+            (id(4), "Work iPad".to_owned()),
+        ]);
         let text = alert_text(
             &DeviceAlert::PolicyChange {
                 workspace: id(0xab),
@@ -3640,7 +3642,7 @@ mod tests {
                 kind: "set_role",
                 signer: id(2),
             },
-            &name_of,
+            &named,
         );
         assert_eq!(
             text,
@@ -3651,7 +3653,7 @@ mod tests {
                 workspace: id(0xcd),
                 code: "sync_policy_forked",
             },
-            &name_of,
+            &named,
         );
         assert_eq!(
             text,
@@ -3666,7 +3668,7 @@ mod tests {
                 card: card.clone(),
                 recovery: false,
             },
-            &name_of,
+            &named,
         );
         assert_eq!(text, "Work iPad added a device to your account.");
         let unknown = alert_text(
@@ -3674,7 +3676,7 @@ mod tests {
                 card: card.clone(),
                 sessions: 1,
             },
-            &name_of,
+            &named,
         );
         assert_eq!(unknown, "An unapproved device signed in to your account.");
     }

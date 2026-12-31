@@ -869,11 +869,12 @@ async fn device_name_http_routes_and_server_blindness() {
         revision: 1,
         wrapping_device: laptop.device(),
     };
-    let envelopes = wrap_device_name_for_cards(&header, &name_key, &[laptop.card(seeded.account)], laptop)
-        .unwrap()
-        .into_iter()
-        .map(Nested)
-        .collect();
+    let envelopes =
+        wrap_device_name_for_cards(&header, &name_key, &[laptop.card(seeded.account)], laptop)
+            .unwrap()
+            .into_iter()
+            .map(Nested)
+            .collect();
     let put_path = format!("/v2/devices/{}/name", laptop.device().to_base64url());
     let reply = laptop_client
         .put(

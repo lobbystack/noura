@@ -1586,8 +1586,7 @@ pub fn records_frame_is_well_formed(previous_seq: u64, entries: &[Entry]) -> boo
 mod device_name_messages {
     use crate::codec::{List, Nested, Sorted, Whole};
     use crate::records::{
-        DeviceName, DeviceNameEnvelope, MAX_ACCOUNT_DEVICE_NAMES, MAX_DEVICE_NAME_ENVELOPES,
-        Signed,
+        DeviceName, DeviceNameEnvelope, MAX_ACCOUNT_DEVICE_NAMES, MAX_DEVICE_NAME_ENVELOPES, Signed,
     };
     use crate::types::Id;
 

@@ -6,7 +6,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ENCAPSULATED_KEY_LEN, ENVELOPE_CIPHERTEXT_LEN};
-use crate::codec::{Bytes, Decode, DecodeError, DecodeErrorKind, Encode, ExactBytes, Reader, Text, Writer};
+use crate::codec::{
+    Bytes, Decode, DecodeError, DecodeErrorKind, Encode, ExactBytes, Reader, Text, Writer,
+};
 use crate::crypto::{CryptoError, context, derive_key, keyed_hash, open, seal};
 use crate::padding::{PaddingError, pad, unpad};
 use crate::tag::Tag;
@@ -74,14 +76,12 @@ pub fn sanitize_device_name(raw: &str) -> Option<String> {
     }
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut truncated = String::with_capacity(collapsed.len().min(MAX_DEVICE_NAME_BYTES));
-    let mut chars = 0usize;
-    for c in collapsed.chars() {
+    for (chars, c) in collapsed.chars().enumerate() {
         if chars >= MAX_DEVICE_NAME_CHARS || truncated.len() + c.len_utf8() > MAX_DEVICE_NAME_BYTES
         {
             break;
         }
         truncated.push(c);
-        chars += 1;
     }
     let trimmed = truncated.trim_end();
     if trimmed.is_empty() {
@@ -343,7 +343,10 @@ mod tests {
 
         // Trailing space after truncation is trimmed.
         let with_space = format!("{} x", "a".repeat(63));
-        assert_eq!(sanitize_device_name(&with_space).as_deref(), Some("a".repeat(63).as_str()));
+        assert_eq!(
+            sanitize_device_name(&with_space).as_deref(),
+            Some("a".repeat(63).as_str())
+        );
     }
 
     #[test]
@@ -404,14 +407,24 @@ mod tests {
 
             // Wrong key fails key_check.
             let wrong_key = SecretKey([0x99; 32]);
-            assert_eq!(decoded.body.open_payload(&wrong_key), Err(DeviceNameError::KeyCheck));
+            assert_eq!(
+                decoded.body.open_payload(&wrong_key),
+                Err(DeviceNameError::KeyCheck)
+            );
 
             // Swapped device, account, or revision fails key_check (and AAD even if key_check updated).
             let mut swapped_device = decoded.body.clone();
             swapped_device.device = Id([0x77; 16]);
-            assert_eq!(swapped_device.open_payload(&key), Err(DeviceNameError::KeyCheck));
-            swapped_device.key_check =
-                DeviceName::key_check(&key, &swapped_device.account, &swapped_device.device, swapped_device.revision);
+            assert_eq!(
+                swapped_device.open_payload(&key),
+                Err(DeviceNameError::KeyCheck)
+            );
+            swapped_device.key_check = DeviceName::key_check(
+                &key,
+                &swapped_device.account,
+                &swapped_device.device,
+                swapped_device.revision,
+            );
             assert_eq!(
                 swapped_device.open_payload(&key),
                 Err(DeviceNameError::Decrypt(CryptoError::Decrypt))
@@ -419,8 +432,12 @@ mod tests {
 
             let mut swapped_account = decoded.body.clone();
             swapped_account.account = Id([0x88; 16]);
-            swapped_account.key_check =
-                DeviceName::key_check(&key, &swapped_account.account, &swapped_account.device, swapped_account.revision);
+            swapped_account.key_check = DeviceName::key_check(
+                &key,
+                &swapped_account.account,
+                &swapped_account.device,
+                swapped_account.revision,
+            );
             assert_eq!(
                 swapped_account.open_payload(&key),
                 Err(DeviceNameError::Decrypt(CryptoError::Decrypt))
@@ -428,8 +445,12 @@ mod tests {
 
             let mut swapped_rev = decoded.body.clone();
             swapped_rev.revision = 2;
-            swapped_rev.key_check =
-                DeviceName::key_check(&key, &swapped_rev.account, &swapped_rev.device, swapped_rev.revision);
+            swapped_rev.key_check = DeviceName::key_check(
+                &key,
+                &swapped_rev.account,
+                &swapped_rev.device,
+                swapped_rev.revision,
+            );
             assert_eq!(
                 swapped_rev.open_payload(&key),
                 Err(DeviceNameError::Decrypt(CryptoError::Decrypt))

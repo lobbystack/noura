@@ -182,7 +182,12 @@ pub fn fixture() -> Fixture {
         &mut rng,
     )
     .expect("wraps");
-    f.accept_signed("device_name_envelope", "device_name_envelope", &envelope, &laptop);
+    f.accept_signed(
+        "device_name_envelope",
+        "device_name_envelope",
+        &envelope,
+        &laptop,
+    );
     f.case(json!({
         "kind": "device_name_envelope_unwrap",
         "name": "device_name_envelope_opens_for_recipient",

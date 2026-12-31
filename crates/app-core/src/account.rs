@@ -77,11 +77,7 @@ fn refused_text(code: &str) -> &'static str {
 
 /// One sentence describing an account chain link (§7) with an optional
 /// decrypted signer name and optional target device name.
-pub(crate) fn link_sentence(
-    signer: Option<&str>,
-    kind: &str,
-    target: Option<&str>,
-) -> String {
+pub(crate) fn link_sentence(signer: Option<&str>, kind: &str, target: Option<&str>) -> String {
     match (signer, kind, target) {
         (Some(s), "add_device", Some(t)) => format!("{s} added {t} to your account."),
         (Some(s), "remove", Some(t)) => format!("{s} removed {t} from your account."),
@@ -184,11 +180,7 @@ pub(crate) fn policy_change_sentence(
 }
 
 /// One sentence describing a surviving policy change signed by a removed device (§7).
-pub(crate) fn removed_change_sentence(
-    signer: Option<&str>,
-    kind: &str,
-    workspace: &str,
-) -> String {
+pub(crate) fn removed_change_sentence(signer: Option<&str>, kind: &str, workspace: &str) -> String {
     match (signer, kind) {
         (Some(s), "genesis") => {
             format!("{s} started the workspace in workspace {workspace}, and that stays.")
@@ -235,9 +227,9 @@ pub(crate) fn removed_change_sentence(
         (None, "remove_member") => {
             format!("Another device removed a member in workspace {workspace}, and that stays.")
         }
-        (None, "create_domain") => format!(
-            "Another device restricted a folder in workspace {workspace}, and that stays."
-        ),
+        (None, "create_domain") => {
+            format!("Another device restricted a folder in workspace {workspace}, and that stays.")
+        }
         (None, "set_access") => format!(
             "Another device changed who can open a restricted folder in workspace {workspace}, and that stays."
         ),
@@ -250,9 +242,9 @@ pub(crate) fn removed_change_sentence(
         (None, "accept_reset") => format!(
             "Another device accepted a member's device reset in workspace {workspace}, and that stays."
         ),
-        (None, "account_heads") => format!(
-            "Another device recorded new devices in workspace {workspace}, and that stays."
-        ),
+        (None, "account_heads") => {
+            format!("Another device recorded new devices in workspace {workspace}, and that stays.")
+        }
         (None, _) => format!(
             "Another device changed the workspace in workspace {workspace}, and that stays."
         ),
@@ -567,11 +559,7 @@ impl DeviceEntry {
             }
             .to_owned();
         }
-        if let Some(name) = self
-            .display_name
-            .as_deref()
-            .filter(|name| !name.is_empty())
-        {
+        if let Some(name) = self.display_name.as_deref().filter(|name| !name.is_empty()) {
             return match self.duplicate_index {
                 Some(index) => format!("{name} ({index})"),
                 None => name.to_owned(),
@@ -596,9 +584,8 @@ impl DeviceEntry {
 
     /// Optional muted subtitle on `this_device` when a real name is shown.
     pub fn subtitle_in(&self, lang: crate::i18n::Lang) -> Option<&'static str> {
-        (self.this_device && self.has_real_name()).then(|| {
-            lang.pick("This device", "Cet appareil", "Este dispositivo")
-        })
+        (self.this_device && self.has_real_name())
+            .then(|| lang.pick("This device", "Cet appareil", "Este dispositivo"))
     }
 }
 

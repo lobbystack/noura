@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM device_name_envelopes WHERE account = ?1 AND (device = ?2 OR recipient = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c2efabb5e13dee67983e6c62228029f73ac277a4c18e16ffd2f5088f3c4cc953"
+}

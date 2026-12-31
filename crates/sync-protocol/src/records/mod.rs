@@ -145,7 +145,7 @@ pub use run_blob::{
 mod device_name;
 #[cfg(feature = "device-names")]
 pub use device_name::{
-    DeviceName, DeviceNameEnvelope, DeviceNameError, DeviceNamePayload,
-    MAX_ACCOUNT_DEVICE_NAMES, MAX_DEVICE_NAME_BYTES, MAX_DEVICE_NAME_CHARS,
-    MAX_DEVICE_NAME_CIPHERTEXT, MAX_DEVICE_NAME_ENVELOPES, sanitize_device_name,
+    DeviceName, DeviceNameEnvelope, DeviceNameError, DeviceNamePayload, MAX_ACCOUNT_DEVICE_NAMES,
+    MAX_DEVICE_NAME_BYTES, MAX_DEVICE_NAME_CHARS, MAX_DEVICE_NAME_CIPHERTEXT,
+    MAX_DEVICE_NAME_ENVELOPES, sanitize_device_name,
 };

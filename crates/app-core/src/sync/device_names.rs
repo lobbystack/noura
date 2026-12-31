@@ -744,7 +744,9 @@ mod tests {
             Some("MacBook Pro")
         );
         assert_eq!(
-            write_local_override(dir.path(), "  Work\tLaptop  ").unwrap().as_deref(),
+            write_local_override(dir.path(), "  Work\tLaptop  ")
+                .unwrap()
+                .as_deref(),
             Some("Work Laptop")
         );
         assert_eq!(

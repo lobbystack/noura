@@ -499,45 +499,42 @@ impl Recovery {
             .await?;
         // Decrypt active devices' names through envelopes wrapped for the
         // recovery identity so recovery review shows real names (§7, §12).
-        let (device_names, device_name_keys) = match service
-            .client
-            .device_names(Some(identity.device()))
-            .await
-        {
-            Ok(response) => {
-                let pending = BTreeMap::new();
-                let verified = super::device_names::verify_device_names_response(
-                    &response,
-                    signed_in.account,
-                    &chain,
-                    &pending,
-                    &identity,
-                    &kit.card.0,
-                    None,
-                );
-                let names: BTreeMap<Id, String> = verified
-                    .names
-                    .iter()
-                    .map(|(id, info)| (*id, info.name.clone()))
-                    .collect();
-                let name_keys: BTreeMap<Id, (u64, Zeroizing<sync_protocol::types::SecretKey>)> =
-                    verified
-                        .keys
-                        .into_iter()
-                        .filter_map(|(id, key)| {
-                            verified
-                                .names
-                                .get(&id)
-                                .map(|info| (id, (info.revision, key)))
-                        })
+        let (device_names, device_name_keys) =
+            match service.client.device_names(Some(identity.device())).await {
+                Ok(response) => {
+                    let pending = BTreeMap::new();
+                    let verified = super::device_names::verify_device_names_response(
+                        &response,
+                        signed_in.account,
+                        &chain,
+                        &pending,
+                        &identity,
+                        &kit.card.0,
+                        None,
+                    );
+                    let names: BTreeMap<Id, String> = verified
+                        .names
+                        .iter()
+                        .map(|(id, info)| (*id, info.name.clone()))
                         .collect();
-                (names, name_keys)
-            }
-            Err(error) => {
-                tracing::debug!(?error, "recovery device names read skipped");
-                (BTreeMap::new(), BTreeMap::new())
-            }
-        };
+                    let name_keys: BTreeMap<Id, (u64, Zeroizing<sync_protocol::types::SecretKey>)> =
+                        verified
+                            .keys
+                            .into_iter()
+                            .filter_map(|(id, key)| {
+                                verified
+                                    .names
+                                    .get(&id)
+                                    .map(|info| (id, (info.revision, key)))
+                            })
+                            .collect();
+                    (names, name_keys)
+                }
+                Err(error) => {
+                    tracing::debug!(?error, "recovery device names read skipped");
+                    (BTreeMap::new(), BTreeMap::new())
+                }
+            };
         let mut review = RecoveryReview {
             links: links
                 .iter()

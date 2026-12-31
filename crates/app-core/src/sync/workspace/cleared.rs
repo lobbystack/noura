@@ -231,6 +231,8 @@ mod tests {
             "copies.rs: 2 Gone::by_sync(",
             // Your answer about a copy: the trash, or a file of its own.
             "copies.rs: 3 Gone::by_your_answer(",
+            // This device's own account-scoped display name, never workspace text.
+            "device_names.rs: 1 seal_payload(",
             // A test hook.
             "domains.rs: 1 Gone::by_your_answer(",
             // A new domain's marker.
