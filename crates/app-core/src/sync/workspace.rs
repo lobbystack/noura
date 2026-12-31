@@ -3436,7 +3436,7 @@ impl WorkspaceSync {
                 let kept = KeptBlob::wrap(&blob, &self.blob_wrap);
                 (Content::Blob(blob), kept, upload)
             };
-        let base_bytes = if !found.object_id.is_empty() && size <= 256 * 1024 {
+        let base_bytes = if settle::is_mergeable_object_id(&found.object_id) && size <= 256 * 1024 {
             match &content {
                 Content::Inline { bytes } => Some(bytes.0.clone()),
                 _ => found.bytes.clone(),

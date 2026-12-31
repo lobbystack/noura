@@ -607,7 +607,7 @@ pub(super) const CHIP_LEAD: f32 = 20.0;
 
 /// How far text you edit in place, such as a title, starts from its field's
 /// edge.
-pub(super) const TEXT_INSET: f32 = SPACE_6;
+pub(super) const TEXT_INSET: f32 = SPACE_6; // half-step: aligns inline editable text with chip text inset
 
 /// How far a chip's mark or text sits from the chip's own edge.
 pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
@@ -623,7 +623,7 @@ fn chip_icon(icon: ChipIcon) -> icons::Icon {
 
 /// Trailing compact indicator mark size inside a chip.
 const CHIP_MARK: f32 = 13.0;
-const CHIP_MARK_GAP: f32 = 5.0;
+const CHIP_MARK_GAP: f32 = crate::theme::SPACE_4;
 
 /// A small button that shows `text`, muted while it stands for no value,
 /// after `mark`, with optional trailing icons and a caret when it opens a menu.

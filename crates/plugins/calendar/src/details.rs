@@ -580,13 +580,14 @@ fn event_details(
         Value::Checkbox(all_day),
     );
     if let Some(repeating) = repeating(now, entry) {
+        let schedule = view.add_panel(popover, "event-schedule", None);
         let raw_reminder = entry.properties.get("reminder").and_then(Json::as_str);
         let active_reminder = Reminder::resolve(raw_reminder, ReminderKind::Event, &repeating.date);
-        reminder::picker(view, popover, REMINDER, active_reminder, &repeating.date);
+        reminder::picker(view, schedule, REMINDER, active_reminder, &repeating.date);
 
         let name = |name: &str| format!("{REPEAT}{name}");
         let picker_id = name(controls::PICKER);
-        repeating.picker(view, popover, &picker_id);
+        repeating.picker(view, schedule, &picker_id);
         if matches!(repeating.held, Held::Unreadable) {
             view.text(popover, "event-repeat-problem", controls::unreadable(lang));
         }

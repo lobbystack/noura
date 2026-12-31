@@ -348,18 +348,40 @@ fn rows(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let ends = kit.ends;
     let mut from = 0;
     while from < nodes.len() {
+        if kit
+            .view
+            .is_some_and(|view| view.is_attached_panel(&nodes[from].id))
+        {
+            from += 1;
+            continue;
+        }
         let run = nodes[from..].iter().take_while(|node| inline(node)).count();
         let row = &nodes[from..from + run.max(1)];
         from += row.len();
-        kit.ends = ends && from == nodes.len();
-        let start = edit::CHIP_INSET - inset(&row[0]);
+        kit.ends = ends
+            && nodes[from..].iter().all(|node| {
+                kit.view
+                    .is_some_and(|view| view.is_attached_panel(&node.id))
+            });
+        let grouped = match row {
+            [node]
+                if matches!(node.kind, ViewKind::Panel { label: None })
+                    && !node.children.is_empty()
+                    && node.children.iter().all(inline) =>
+            {
+                Some(node.children.as_slice())
+            }
+            _ => None,
+        };
+        let items = grouped.unwrap_or(row);
+        let start = edit::CHIP_INSET - inset(&items[0]);
         Frame::new()
             .inner_margin(margin_xy(start, 0.0))
             .show(ui, |ui| {
-                if row.len() > 1 && inset(&row[0]) > 0.0 {
-                    fields(ui, row, kit);
+                if items.len() > 1 && inset(&items[0]) > 0.0 {
+                    fields(ui, items, kit);
                 } else {
-                    children(ui, row, kit);
+                    children(ui, items, kit);
                 }
             });
     }

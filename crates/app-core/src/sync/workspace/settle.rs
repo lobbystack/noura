@@ -32,6 +32,13 @@ use sync_protocol::matching::{Placement, marker_folder, refuses_marker_path};
 /// sync journal to enable offline three-way property merges (§16).
 const MAX_BASE_BYTES: u64 = 256 * 1024;
 
+/// Managed object types eligible for automatic property-by-property merge
+/// (§16). Security-sensitive and protocol-fenced objects (`orb`, `orb-run`,
+/// `chat`, `chat-message`, grants, approvals) keep their own settlement rules.
+pub(super) fn is_mergeable_object_id(object_id: &str) -> bool {
+    object_id.starts_with("task_") || object_id.starts_with("event_")
+}
+
 /// The bytes of a version sync holds while it applies a page: in memory, as
 /// an inline payload carries them, or in a file outside the workspace, such
 /// as a download in the journal's `downloads/` or a review store copy, which
@@ -766,9 +773,11 @@ impl WorkspaceSync {
         Ok(())
     }
 
-    /// Stashes a small managed Markdown file's bytes in the local journal so a
-    /// future offline divergence from this base can run three-way property merge
-    /// (§16) without fetching the base blob.
+    /// Stashes a small `task` or `event` Markdown file's bytes in the local
+    /// journal so a future offline divergence from this base can run three-way
+    /// property merge (§16) without fetching the base blob. Kept outside
+    /// `content.kept` so the review store (`conflicts/`) and archive logic stay
+    /// untouched.
     pub(super) fn keep_managed_base(&mut self, rid: &Id, key: &OpKey, body: &Body) {
         let Some(state) = self.state.objects.get(rid).and_then(|o| o.states.get(key)) else {
             return;
@@ -776,24 +785,33 @@ impl WorkspaceSync {
         let Some(content) = state.content.as_ref() else {
             return;
         };
-        if content.delete || content.kept.is_some() || content.object_id.is_empty() {
+        if content.delete || !is_mergeable_object_id(&content.object_id) {
             return;
         }
         let relative = format!("bases/{}/{}", rid.to_hex(), state.digest.to_hex());
-        let saved = match body {
+        if self.journal.kept(&relative, &content.revision).is_ok() {
+            return;
+        }
+        let _ = match body {
             Body::Bytes(bytes) => self.journal.keep(&relative, bytes),
             Body::File(source) => self.journal.keep_file(&relative, source, &content.revision),
         };
-        if saved.is_ok()
-            && let Some(content) = self
-                .state
-                .objects
-                .get_mut(rid)
-                .and_then(|o| o.states.get_mut(key))
-                .and_then(|s| s.content.as_mut())
-        {
-            content.kept = Some(relative);
+    }
+
+    /// Reads the bytes of a state for managed-object merge, falling back to the
+    /// stashed `bases/` copy when the bytes are neither in `contents`, in the
+    /// review store, nor on disk.
+    fn managed_state_bytes(&self, rid: &Id, key: &OpKey, contents: &Bodies) -> Option<Vec<u8>> {
+        if let Ok(body) = self.content_body(rid, key, contents) {
+            return match body {
+                Body::Bytes(bytes) => Some(bytes),
+                Body::File(path) => std::fs::read(path).ok(),
+            };
         }
+        let state = self.state.objects.get(rid)?.states.get(key)?;
+        let content = state.content.as_ref()?;
+        let relative = format!("bases/{}/{}", rid.to_hex(), state.digest.to_hex());
+        self.journal.kept(&relative, &content.revision).ok()
     }
 
     /// Three-way property merge for two live branches of a managed Markdown
@@ -829,8 +847,8 @@ impl WorkspaceSync {
             || cb.delete
             || ca.text.is_some()
             || cb.text.is_some()
-            || ca.object_id.is_empty()
-            || cb.object_id.is_empty()
+            || !is_mergeable_object_id(&ca.object_id)
+            || !is_mergeable_object_id(&cb.object_id)
         {
             return Ok(false);
         }
@@ -850,25 +868,10 @@ impl WorkspaceSync {
         if cbase.delete || cbase.object_id.is_empty() {
             return Ok(false);
         }
-        let read_bytes = |body: Body| -> Option<Vec<u8>> {
-            match body {
-                Body::Bytes(bytes) => Some(bytes),
-                Body::File(path) => std::fs::read(path).ok(),
-            }
-        };
-        let Ok(base_body) = self.content_body(&rid, &base_key, contents) else {
-            return Ok(false);
-        };
-        let Ok(a_body) = self.content_body(&rid, &a.key, contents) else {
-            return Ok(false);
-        };
-        let Ok(b_body) = self.content_body(&rid, &b.key, contents) else {
-            return Ok(false);
-        };
         let (Some(base_bytes), Some(a_bytes), Some(b_bytes)) = (
-            read_bytes(base_body),
-            read_bytes(a_body),
-            read_bytes(b_body),
+            self.managed_state_bytes(&rid, &base_key, contents),
+            self.managed_state_bytes(&rid, &a.key, contents),
+            self.managed_state_bytes(&rid, &b.key, contents),
         ) else {
             return Ok(false);
         };
@@ -884,6 +887,9 @@ impl WorkspaceSync {
         else {
             return Ok(false);
         };
+        if !matches!(base_obj.object_type.as_str(), "task" | "event") {
+            return Ok(false);
+        }
         let Some(merged) = workspace_format::merge_object::merge_objects(&base_obj, &a_obj, &b_obj)
         else {
             return Ok(false);

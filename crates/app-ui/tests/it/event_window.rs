@@ -29,6 +29,8 @@ struct Words {
     starts: &'static str,
     ends: &'static str,
     all_day: &'static str,
+    reminder: &'static str,
+    repeat: &'static str,
     calendar: &'static str,
     notes: &'static str,
     delete: &'static str,
@@ -40,6 +42,8 @@ const EN: Words = Words {
     starts: "Starts",
     ends: "Ends",
     all_day: "All day",
+    reminder: "Reminder",
+    repeat: "Repeat",
     calendar: "Calendar",
     notes: "Notes",
     delete: "Delete",
@@ -50,6 +54,8 @@ const FR: Words = Words {
     starts: "Début",
     ends: "Fin",
     all_day: "Toute la journée",
+    reminder: "Rappel",
+    repeat: "Répéter",
     calendar: "Calendrier",
     notes: "Notes",
     delete: "Supprimer",
@@ -60,6 +66,8 @@ const ES: Words = Words {
     starts: "Inicio",
     ends: "Fin",
     all_day: "Todo el día",
+    reminder: "Recordatorio",
+    repeat: "Repetir",
     calendar: "Calendario",
     notes: "Notas",
     delete: "Eliminar",
@@ -183,6 +191,9 @@ fn lines_up(harness: &Ui, title: &str, words: &Words, case: &str) -> bool {
     same("the notes", text_start(harness, notes), edge);
     let all_day = rect(Role::CheckBox, words.all_day);
     same("All day", all_day.left(), edge);
+    let reminder = rect(Role::Button, words.reminder);
+    same("the reminder", reminder.left() + CHIP, edge);
+    let repeat = rect(Role::Button, words.repeat);
     let calendar = rect(Role::Button, words.calendar);
     same("the calendar", calendar.left() + CHIP, edge);
 
@@ -196,6 +207,7 @@ fn lines_up(harness: &Ui, title: &str, words: &Words, case: &str) -> bool {
     for (what, label) in [
         ("the date's words", first),
         ("All day's words", all_day),
+        ("the reminder's words", reminder),
         ("the calendar's name", calendar),
     ] {
         same(what, text_start(harness, label), edge + LEAD);
@@ -220,7 +232,12 @@ fn lines_up(harness: &Ui, title: &str, words: &Words, case: &str) -> bool {
         ends.right() - CHIP <= right + 0.6,
         "{case}: the end at {ends:?} runs past {right}"
     );
-    rows.extend([all_day, calendar, notes, delete]);
+    rows.extend([all_day, reminder]);
+    if repeat.top() != reminder.top() {
+        same("the repeat", repeat.left() + CHIP, edge);
+        rows.push(repeat);
+    }
+    rows.extend([calendar, notes, delete]);
     for pair in rows.windows(2) {
         same(
             "the next row",
