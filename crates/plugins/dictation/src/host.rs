@@ -169,9 +169,9 @@ impl Host for Kernel {
                 .to_owned(),
             _ => lang
                 .pick(
-                    "Dictation couldn't paste. Use Copy Last Dictation.",
-                    "La dictée n'a pas pu coller le texte. Utilisez Copier la dernière dictée.",
-                    "Dictado no pudo pegar el texto. Usa Copiar último dictado.",
+                    "Dictation couldn't paste. Use Paste Last.",
+                    "La dictée n'a pas pu coller le texte. Utilisez Coller la dernière dictée.",
+                    "Dictado no pudo pegar el texto. Usa Pegar último dictado.",
                 )
                 .to_owned(),
         })

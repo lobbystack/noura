@@ -933,6 +933,35 @@ fn a_new_workspace_runs_two_plugins_and_the_others_start_when_turned_on() {
             .iter()
             .any(|menu| menu.plugin == "dictation")
     });
+    let tray = app.tray_menu();
+    assert_eq!(
+        tray.iter()
+            .map(|menu| menu.plugin.as_str())
+            .collect::<Vec<_>>(),
+        ["transcription", "dictation"]
+    );
+    assert_eq!(
+        tray[0]
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Record Meeting"]
+    );
+    assert_eq!(
+        tray[1]
+            .entries
+            .iter()
+            .filter(|entry| entry.parent.is_none())
+            .map(|entry| entry.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Paste Last", "Speech Model"]
+    );
+    assert!(
+        tray.iter()
+            .flat_map(|menu| menu.entries.iter())
+            .all(|entry| !entry.label.starts_with("Language"))
+    );
 
     for id in ["dictation", "transcription"] {
         assert!(app.act_on_plugin(id, PluginAction::SetEnabled(false)));

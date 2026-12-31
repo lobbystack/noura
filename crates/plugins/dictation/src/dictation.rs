@@ -184,8 +184,8 @@ impl Dictation {
                 let mut outcome = Outcome::NothingHeard;
                 if !text.is_empty() {
                     outcome = Outcome::Done;
-                    // Remembered first, so Copy Last Dictation has it
-                    // when the paste fails.
+                    // Remembered first, so Paste Last has it when the paste
+                    // fails.
                     host.remember(&text);
                     if let Err(why) = host.paste(&text) {
                         let title = locale::lang().pick(
@@ -202,8 +202,8 @@ impl Dictation {
             }
             RecordingState::Failed => {
                 let lang = locale::lang();
-                // What it heard before failing stays for Copy Last
-                // Dictation, but goes into no app.
+                // What it heard before failing stays for Paste Last, but goes
+                // into no app.
                 let settings = Self::settings(host);
                 let text = words::finish(&said(&recording), &settings.words);
                 if !text.is_empty() {
@@ -253,9 +253,17 @@ impl Dictation {
 
     /// You chose the menu entry `id`.
     pub(crate) fn menu_chosen(&mut self, host: &impl Host, id: &str) {
-        if id == menu::COPY_LAST {
-            if let Some(text) = host.last_dictation() {
+        if id == menu::PASTE_LAST {
+            if let Some(text) = host.last_dictation()
+                && let Err(why) = host.paste(&text)
+            {
                 host.copy(&text);
+                let title = locale::lang().pick(
+                    "Dictation didn't paste",
+                    "La dictée n'a pas pu coller",
+                    "Dictado no pudo pegar",
+                );
+                self.finish_failed(host, title, &why);
             }
         } else if id == menu::CANCEL {
             if let Some(recording) = self.recording.take() {
@@ -263,15 +271,10 @@ impl Dictation {
                 host.forget(&recording);
             }
             self.activation.cancelled();
-        } else if let Some(model) = id.strip_prefix(menu::MODEL_PREFIX) {
-            if let Some(mut preferences) = host.preferences() {
-                preferences.model = Some(model.to_owned());
-                host.set_preferences(&preferences);
-            }
-        } else if let Some(language) = id.strip_prefix(menu::LANGUAGE_PREFIX)
+        } else if let Some(model) = id.strip_prefix(menu::MODEL_PREFIX)
             && let Some(mut preferences) = host.preferences()
         {
-            preferences.language = (id != menu::DEFAULT_LANGUAGE).then(|| language.to_owned());
+            preferences.model = Some(model.to_owned());
             host.set_preferences(&preferences);
         }
     }

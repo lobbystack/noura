@@ -94,9 +94,7 @@ fn dictation_pastes_parakeet_s_text_while_no_window_draws() {
     *system.real_engine.lock().unwrap() = Some(Arc::new(speech::engine::TranscribeCpp));
     let mut app = fixture.app_with(system.clone());
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
-    wait_until(&mut app, "the menu shows", |app| {
-        showing(app, "Copy Last Dictation")
-    });
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
 
     // Tap ⌥Space, speak, tap it again; from here on no window polls.
     let start = Instant::now();
@@ -141,7 +139,7 @@ fn dictation_pastes_parakeet_s_text_while_no_window_draws() {
     assert!(pasted.contains("budget"), "{pasted}");
     assert!(pasted.contains("engineers"), "{pasted}");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while showing(&app, "Cancel Dictation") || !enabled(&app, "Copy Last Dictation") {
+    while showing(&app, "Cancel Dictation") || !enabled(&app, "Paste Last") {
         assert!(Instant::now() < deadline, "the menu never came back");
         app.deliver_plugin_events();
         std::thread::sleep(Duration::from_millis(20));

@@ -413,6 +413,9 @@ fn build_menu(
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     for items in menus {
+        if items.entries.is_empty() {
+            continue;
+        }
         let mut submenus: BTreeMap<String, Submenu> = BTreeMap::new();
         for entry in &items.entries {
             let id = entry_id(&items.plugin, &entry.id);

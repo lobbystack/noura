@@ -157,7 +157,7 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
         return;
     };
     plugins::install_and_enable(&mut app, transcription.path(), "transcription");
-    wait_until(&mut app, "the menu shows Start Transcription", |app| {
+    wait_until(&mut app, "the menu shows Record Meeting", |app| {
         app.tray_menu()
             .iter()
             .any(|items| items.plugin == "transcription")

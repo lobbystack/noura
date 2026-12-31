@@ -3,7 +3,7 @@
 //! the custom words this device keeps, moved there from the
 //! `Settings/Dictation.md` of Noura 0.4, and goes into the focused
 //! app, a tap keeps recording until the next press, an empty result
-//! pastes nothing, and Copy Last Dictation copies the last dictation,
+//! pastes nothing, and Paste Last pastes the last dictation,
 //! even after Noura starts again.
 
 use crate::support;
@@ -100,9 +100,7 @@ fn a_held_shortcut_pastes_what_you_said_with_your_custom_words() {
         "activation: hold-or-toggle\npaste: clipboard\nwords:\n- Noura\n"
     );
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
-    wait_until(&mut app, "the menu shows", |app| {
-        showing(app, "Copy Last Dictation")
-    });
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
     assert_eq!(
         app.global_shortcuts()
             .iter()
@@ -122,20 +120,20 @@ fn a_held_shortcut_pastes_what_you_said_with_your_custom_words() {
     });
     assert_eq!(pasted(&system), ["paste ask Noura about it"]);
     wait_until(&mut app, "the menu is back", |app| {
-        showing(app, "Copy Last Dictation") && !showing(app, "Cancel Dictation")
+        showing(app, "Paste Last") && !showing(app, "Cancel Dictation")
     });
 
-    // Copy Last Dictation copies it, after Noura starts again too.
+    // Paste Last pastes it, after Noura starts again too.
     drop(app);
     let mut app = fixture.app_with(system.clone());
     wait_until(&mut app, "the menu shows again", |app| {
-        showing(app, "Copy Last Dictation")
+        showing(app, "Paste Last")
     });
-    app.choose_menu_item("dictation", "copy-last");
-    wait_until(&mut app, "the dictation is copied", |_| {
+    app.choose_menu_item("dictation", "paste-last");
+    wait_until(&mut app, "the dictation is pasted again", |_| {
         pasted(&system).len() == 2
     });
-    assert_eq!(pasted(&system)[1], "copy ask Noura about it");
+    assert_eq!(pasted(&system)[1], "paste ask Noura about it");
 }
 
 #[test]
@@ -163,7 +161,7 @@ fn a_tap_records_until_the_next_press_and_an_empty_result_pastes_nothing() {
     press(&mut app, true, 5000);
     press(&mut app, false, 6000);
     wait_until(&mut app, "the recording ends", |app| {
-        showing(app, "Copy Last Dictation") && !showing(app, "Cancel Dictation")
+        showing(app, "Paste Last") && !showing(app, "Cancel Dictation")
     });
     assert!(pasted(&system).is_empty(), "{:?}", pasted(&system));
     assert!(
@@ -213,9 +211,7 @@ fn dictation_pastes_while_you_type_in_another_app_and_no_window_draws() {
         return;
     };
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
-    wait_until(&mut app, "the menu shows", |app| {
-        showing(app, "Copy Last Dictation")
-    });
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
 
     // A tap starts, a second tap stops, as with ⌥Space twice.
     press(&mut app, true, 0);
@@ -231,12 +227,12 @@ fn dictation_pastes_while_you_type_in_another_app_and_no_window_draws() {
     });
     assert_eq!(pasted(&system), ["paste into the other app"]);
     wait_undrawn(&mut app, "the menu is back", |app| {
-        enabled(app, "Copy Last Dictation") && !showing(app, "Cancel Dictation")
+        enabled(app, "Paste Last") && !showing(app, "Cancel Dictation")
     });
 }
 
 #[test]
-fn a_paste_that_fails_says_why_and_keeps_the_text_for_copy_last_dictation() {
+fn a_paste_that_fails_says_why_and_keeps_the_text_for_paste_last() {
     let fixture = Fixture::new(&[]);
     downloaded(&fixture);
     let system = FakeSystem::new();
@@ -257,7 +253,7 @@ fn a_paste_that_fails_says_why_and_keeps_the_text_for_copy_last_dictation() {
     speak(&system);
     press(&mut app, false, 2000);
     wait_until(&mut app, "Dictation is idle again", |app| {
-        enabled(app, "Copy Last Dictation") && !showing(app, "Cancel Dictation")
+        enabled(app, "Paste Last") && !showing(app, "Cancel Dictation")
     });
     let shown = system.notifier.shown();
     assert_eq!(shown.len(), 1, "{shown:?}");
@@ -268,11 +264,11 @@ fn a_paste_that_fails_says_why_and_keeps_the_text_for_copy_last_dictation() {
     system
         .paste_fails
         .store(false, std::sync::atomic::Ordering::SeqCst);
-    app.choose_menu_item("dictation", "copy-last");
-    wait_until(&mut app, "the dictation is copied", |_| {
+    app.choose_menu_item("dictation", "paste-last");
+    wait_until(&mut app, "the dictation is pasted", |_| {
         !pasted(&system).is_empty()
     });
-    assert_eq!(pasted(&system), ["copy kept for later"]);
+    assert_eq!(pasted(&system), ["paste kept for later"]);
 }
 
 #[test]
@@ -343,9 +339,7 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         return;
     };
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
-    wait_until(&mut app, "the menu shows", |app| {
-        showing(app, "Copy Last Dictation")
-    });
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
     assert_eq!(app.dictation_sound(), DictationSound::Glass);
     press(&mut app, true, 0);
     wait_until(&mut app, "the recording starts", |app| {
@@ -549,9 +543,7 @@ fn the_time_from_the_key_to_the_microphone() {
     let mut app = fixture.app_with(system.clone());
     let folder = dictation().expect("the plugins are built");
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
-    wait_until(&mut app, "the menu shows", |app| {
-        showing(app, "Copy Last Dictation")
-    });
+    wait_until(&mut app, "the menu shows", |app| showing(app, "Paste Last"));
     let mut took = Vec::new();
     for _ in 0..60 {
         let watching = system.audio.clone();

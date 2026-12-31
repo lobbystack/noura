@@ -16,11 +16,11 @@ name = "speech"
 name = "global-shortcuts"
 shortcuts = [{ id = "dictation", title = "Dictation", keys = "Ctrl+Space", macos-keys = "Alt+Space" }]
 
-# Pastes the text into the app you're typing in, and Copy Last Dictation.
+# Pastes the text into the app you're typing in, and Paste Last.
 [[capabilities]]
 name = "paste"
 
-# Copy Last Dictation and the model and language submenus.
+# Paste Last and the Speech Model submenu.
 [[capabilities]]
 name = "menu-bar-items"
 

@@ -64,8 +64,8 @@ fn offer(app: Option<&str>) {
     });
 }
 
-/// Show the menu bar entries that fit the state now: Start or Stop
-/// Transcription, and Transcribe This Call while another app uses the
+/// Show the menu bar entries that fit the state now: Record Meeting or
+/// Stop Recording, plus Transcribe This Call while another app uses the
 /// microphone.
 pub(crate) fn refresh_menu() {
     let lang = locale::lang();
@@ -75,22 +75,31 @@ pub(crate) fn refresh_menu() {
         Some(active) if !active.stopping => entries.push((
             "stop",
             lang.pick(
-                "Stop Transcription",
-                "Arrêter la transcription",
-                "Detener transcripción",
+                "Stop Recording",
+                "Arrêter l'enregistrement",
+                "Detener grabación",
             ),
             true,
         )),
         Some(_) => entries.push((
             "start",
             lang.pick(
-                "Start Transcription",
-                "Démarrer la transcription",
-                "Iniciar transcripción",
+                "Record Meeting",
+                "Enregistrer une réunion",
+                "Grabar reunión",
             ),
             false,
         )),
         None => {
+            entries.push((
+                "start",
+                lang.pick(
+                    "Record Meeting",
+                    "Enregistrer une réunion",
+                    "Grabar reunión",
+                ),
+                true,
+            ));
             if state.offer {
                 entries.push((
                     "offer",
@@ -102,15 +111,6 @@ pub(crate) fn refresh_menu() {
                     true,
                 ));
             }
-            entries.push((
-                "start",
-                lang.pick(
-                    "Start Transcription",
-                    "Démarrer la transcription",
-                    "Iniciar transcripción",
-                ),
-                true,
-            ));
         }
     }
     let key: Vec<String> = entries

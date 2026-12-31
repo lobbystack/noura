@@ -1,9 +1,7 @@
-//! Dictation's entries in Noura's menu bar or tray menu, laid out as
-//! Handy's tray menu (`src-tauri/src/tray.rs`): Copy Last Dictation, then
-//! a submenu named after the model, holding the downloaded models, and a
-//! Language submenu when the model hears more than one language. While you
-//! dictate, the menu holds Cancel Dictation and Copy Last Dictation only.
-//! Noura adds Settings… and Quit below every plugin's entries.
+//! Dictation's entries in Noura's menu bar or tray menu: Paste Last, then
+//! a Speech Model submenu holding the downloaded models. While you dictate,
+//! the menu holds Cancel Dictation and Paste Last only.
+//! Noura adds Open Noura and Quit Noura below every plugin's entries.
 
 use plugin_sdk::{
     locale::{self, Lang},
@@ -11,20 +9,11 @@ use plugin_sdk::{
     speech::{Model, Preferences},
 };
 
-pub(crate) const COPY_LAST: &str = "copy-last";
+pub(crate) const PASTE_LAST: &str = "paste-last";
 pub(crate) const CANCEL: &str = "cancel";
 pub(crate) const MODEL_PREFIX: &str = "model:";
-pub(crate) const LANGUAGE_PREFIX: &str = "language:";
-/// The language entry that follows Settings, Speech.
-pub(crate) const DEFAULT_LANGUAGE: &str = "language:default";
 
 const MODEL_MENU: &str = "model";
-const LANGUAGE_MENU: &str = "language";
-const OTHER_LANGUAGES: &str = "other-languages";
-
-/// More languages than this, and all but the chosen one go in Other
-/// Languages, as Handy does past the languages you speak.
-const MOST_LANGUAGES_SHOWN: usize = 12;
 
 /// What the menu shows.
 pub(crate) struct Inputs<'a> {
@@ -73,13 +62,6 @@ fn submenu(id: &str, label: &str, enabled: bool, parent: Option<&str>) -> Entry 
     }
 }
 
-fn separator(id: &str, parent: Option<&str>) -> Entry {
-    Entry {
-        kind: EntryKind::Separator,
-        ..item(id, "", true, None, parent)
-    }
-}
-
 /// Whether two lists of entries show the same menu. The generated types
 /// don't compare.
 pub(crate) fn same(a: &[Entry], b: &[Entry]) -> bool {
@@ -107,12 +89,12 @@ pub(crate) fn entries(inputs: &Inputs<'_>) -> Vec<Entry> {
 }
 
 pub(crate) fn entries_in(inputs: &Inputs<'_>, lang: Lang) -> Vec<Entry> {
-    let copy_last = item(
-        COPY_LAST,
+    let paste_last = item(
+        PASTE_LAST,
         lang.pick(
-            "Copy Last Dictation",
-            "Copier la dernière dictée",
-            "Copiar último dictado",
+            "Paste Last",
+            "Coller la dernière dictée",
+            "Pegar último dictado",
         ),
         inputs.has_last,
         None,
@@ -127,10 +109,10 @@ pub(crate) fn entries_in(inputs: &Inputs<'_>, lang: Lang) -> Vec<Entry> {
                 None,
                 None,
             ),
-            copy_last,
+            paste_last,
         ];
     }
-    let mut entries = vec![copy_last, separator("line", None)];
+    let mut entries = vec![paste_last];
 
     let active = active_model(inputs.models, inputs.preferences);
     let downloaded: Vec<&Model> = inputs
@@ -140,9 +122,7 @@ pub(crate) fn entries_in(inputs: &Inputs<'_>, lang: Lang) -> Vec<Entry> {
         .collect();
     entries.push(submenu(
         MODEL_MENU,
-        active.map_or(lang.pick("Model", "Modèle", "Modelo"), |model| {
-            model.name.as_str()
-        }),
+        lang.pick("Speech Model", "Modèle vocal", "Modelo de voz"),
         !downloaded.is_empty(),
         None,
     ));
@@ -156,76 +136,7 @@ pub(crate) fn entries_in(inputs: &Inputs<'_>, lang: Lang) -> Vec<Entry> {
             Some(MODEL_MENU),
         ));
     }
-
-    if let Some(model) = active {
-        language_entries(&mut entries, model, inputs.preferences, lang);
-    }
     entries
-}
-
-fn language_entries(
-    entries: &mut Vec<Entry>,
-    model: &Model,
-    preferences: Option<&Preferences>,
-    lang: Lang,
-) {
-    let mut codes: Vec<&str> = Vec::new();
-    for code in &model.languages {
-        if !codes.contains(&code.as_str()) {
-            codes.push(code);
-        }
-    }
-    if codes.len() < 2 {
-        return;
-    }
-    codes.sort_by_key(|code| language_names::name_in(code, lang));
-    let chosen = preferences
-        .and_then(|preferences| preferences.language.as_deref())
-        .filter(|chosen| codes.contains(chosen));
-    let label = match (lang, chosen) {
-        (Lang::En, Some(code)) => format!("Language ({})", language_names::name_in(code, lang)),
-        (Lang::Fr, Some(code)) => format!("Langue ({})", language_names::name_in(code, lang)),
-        (Lang::Es, Some(code)) => format!("Idioma ({})", language_names::name_in(code, lang)),
-        (Lang::En, None) => "Language (Default)".to_owned(),
-        (Lang::Fr, None) => "Langue (Par défaut)".to_owned(),
-        (Lang::Es, None) => "Idioma (Predeterminado)".to_owned(),
-    };
-    entries.push(submenu(LANGUAGE_MENU, &label, true, None));
-    entries.push(item(
-        DEFAULT_LANGUAGE,
-        lang.pick("Default", "Par défaut", "Predeterminado"),
-        true,
-        Some(chosen.is_none()),
-        Some(LANGUAGE_MENU),
-    ));
-    entries.push(separator("language-line", Some(LANGUAGE_MENU)));
-    let language = |code: &str, parent: &str| {
-        item(
-            &format!("{LANGUAGE_PREFIX}{code}"),
-            &language_names::name_in(code, lang),
-            true,
-            Some(chosen == Some(code)),
-            Some(parent),
-        )
-    };
-    if codes.len() <= MOST_LANGUAGES_SHOWN {
-        for code in &codes {
-            entries.push(language(code, LANGUAGE_MENU));
-        }
-        return;
-    }
-    if let Some(code) = chosen {
-        entries.push(language(code, LANGUAGE_MENU));
-    }
-    entries.push(submenu(
-        OTHER_LANGUAGES,
-        lang.pick("Other Languages", "Autres langues", "Otros idiomas"),
-        true,
-        Some(LANGUAGE_MENU),
-    ));
-    for code in codes.iter().filter(|code| Some(**code) != chosen) {
-        entries.push(language(code, OTHER_LANGUAGES));
-    }
 }
 
 #[cfg(test)]
@@ -291,7 +202,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_menu_holds_copy_last_the_models_and_the_languages() {
+    fn the_menu_holds_paste_last_and_speech_models_without_language() {
         let mut ultra = model(
             "parakeet-ultra",
             "Parakeet Ultra",
@@ -314,36 +225,30 @@ pub(crate) mod tests {
         assert_eq!(
             shown(&menu),
             [
-                "Copy Last Dictation",
-                "-",
-                "Parakeet Ultra >",
+                "Paste Last",
+                "Speech Model >",
                 "model/[x] Parakeet Ultra",
                 "model/[ ] Whisper Tiny",
-                "Language (French) >",
-                "language/[ ] Default",
-                "language/-",
-                "language/[ ] English",
-                "language/[x] French",
-                "language/[ ] German",
             ]
         );
-        assert_eq!(menu[3].id, "model:parakeet-ultra");
-        assert_eq!(menu[9].id, "language:fr");
-        assert_eq!(menu[6].id, "language:default");
+        assert_eq!(menu[0].id, "paste-last");
+        assert_eq!(menu[2].id, "model:parakeet-ultra");
+        assert!(
+            !shown(&menu)
+                .iter()
+                .any(|line| line.to_lowercase().contains("language"))
+        );
     }
 
     #[test]
-    fn copy_last_dictation_is_off_until_there_is_one() {
+    fn paste_last_is_off_until_there_is_one() {
         let menu = entries(&Inputs {
             busy: false,
             has_last: false,
             models: &[],
             preferences: None,
         });
-        assert_eq!(
-            shown(&menu),
-            ["Copy Last Dictation (off)", "-", "Model > (off)"]
-        );
+        assert_eq!(shown(&menu), ["Paste Last (off)", "Speech Model > (off)"]);
     }
 
     #[test]
@@ -355,42 +260,7 @@ pub(crate) mod tests {
             models: &models,
             preferences: None,
         });
-        assert_eq!(shown(&menu), ["Cancel Dictation", "Copy Last Dictation"]);
-    }
-
-    #[test]
-    fn a_model_for_one_language_has_no_language_menu() {
-        let models = [model("whisper-tiny-en", "Whisper Tiny", &["en"], true)];
-        let menu = entries(&Inputs {
-            busy: false,
-            has_last: true,
-            models: &models,
-            preferences: None,
-        });
-        assert!(!shown(&menu).iter().any(|line| line.starts_with("Language")));
-    }
-
-    #[test]
-    fn many_languages_go_in_other_languages() {
-        let codes = [
-            "en", "fr", "de", "es", "it", "pt", "nl", "pl", "cs", "sv", "da", "fi", "el",
-        ];
-        let models = [model("whisper", "Whisper", &codes, true)];
-        let chosen = preferences(None, Some("de"));
-        let menu = entries(&Inputs {
-            busy: false,
-            has_last: true,
-            models: &models,
-            preferences: Some(&chosen),
-        });
-        let lines = shown(&menu);
-        assert!(
-            lines.contains(&"language/[x] German".to_owned()),
-            "{lines:?}"
-        );
-        assert!(lines.contains(&"language/Other Languages >".to_owned()));
-        assert!(lines.contains(&"other-languages/[ ] Greek".to_owned()));
-        assert!(!lines.contains(&"other-languages/[ ] German".to_owned()));
+        assert_eq!(shown(&menu), ["Cancel Dictation", "Paste Last"]);
     }
 
     #[test]
@@ -429,8 +299,22 @@ pub(crate) mod tests {
             },
             super::Lang::Fr,
         );
-        assert_eq!(fr[0].label, "Copier la dernière dictée");
-        assert!(fr.iter().any(|entry| entry.label == "Langue (Français)"));
+        assert_eq!(fr[0].label, "Coller la dernière dictée");
+        assert_eq!(fr[1].label, "Modèle vocal");
+        assert!(!fr.iter().any(|entry| entry.label.contains("Langue")));
+
+        let es_idle = super::entries_in(
+            &Inputs {
+                busy: false,
+                has_last: true,
+                models: &models,
+                preferences: Some(&chosen),
+            },
+            super::Lang::Es,
+        );
+        assert_eq!(es_idle[0].label, "Pegar último dictado");
+        assert_eq!(es_idle[1].label, "Modelo de voz");
+        assert!(!es_idle.iter().any(|entry| entry.label.contains("Idioma")));
 
         let es = super::entries_in(
             &Inputs {
@@ -442,6 +326,6 @@ pub(crate) mod tests {
             super::Lang::Es,
         );
         assert_eq!(es[0].label, "Cancelar dictado");
-        assert_eq!(es[1].label, "Copiar último dictado");
+        assert_eq!(es[1].label, "Pegar último dictado");
     }
 }

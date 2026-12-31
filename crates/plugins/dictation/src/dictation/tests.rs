@@ -407,7 +407,7 @@ fn an_empty_result_pastes_nothing_and_keeps_the_last_dictation() {
 }
 
 #[test]
-fn a_failed_recording_pastes_nothing_but_copy_last_dictation_has_it() {
+fn a_failed_recording_pastes_nothing_but_paste_last_has_it() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     fake.hears(&["Half a thought"]);
@@ -423,8 +423,8 @@ fn a_failed_recording_pastes_nothing_but_copy_last_dictation_has_it() {
             "forget recording_1"
         ]
     );
-    dictation.menu_chosen(&fake, "copy-last");
-    assert_eq!(fake.pasted(), ["copy Half a thought"]);
+    dictation.menu_chosen(&fake, "paste-last");
+    assert_eq!(fake.pasted(), ["paste Half a thought"]);
 }
 
 #[test]
@@ -452,7 +452,7 @@ fn a_failed_paste_says_why_keeps_the_text_and_leaves_dictation_idle() {
         .iter()
         .map(|entry| entry.label.clone())
         .collect();
-    assert!(labels.iter().any(|label| label == "Copy Last Dictation"));
+    assert!(labels.iter().any(|label| label == "Paste Last"));
     assert!(!labels.iter().any(|label| label == "Cancel Dictation"));
 
     // The next dictation starts, and takes the notification away.
@@ -471,18 +471,29 @@ fn a_failed_paste_says_why_keeps_the_text_and_leaves_dictation_idle() {
 }
 
 #[test]
-fn copy_last_dictation_copies_and_nothing_else_touches_the_clipboard() {
+fn paste_last_pastes_and_falls_back_to_copy_when_paste_fails() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
-    dictation.menu_chosen(&fake, "copy-last");
-    assert!(fake.calls().is_empty(), "nothing to copy yet");
+    dictation.menu_chosen(&fake, "paste-last");
+    assert!(fake.calls().is_empty(), "nothing to paste yet");
     fake.hears(&["Remember this"]);
     dictate(&mut dictation, &fake, 0, 1_000);
     finish_last(&mut dictation, &fake);
-    // The paste puts the clipboard back; only the menu copies.
+    // The paste puts the clipboard back; nothing copies on success.
     assert!(!fake.calls().iter().any(|call| call.starts_with("copy")));
-    dictation.menu_chosen(&fake, "copy-last");
-    assert_eq!(fake.calls(), ["copy Remember this"]);
+    dictation.menu_chosen(&fake, "paste-last");
+    assert_eq!(fake.calls(), ["paste Remember this"]);
+
+    *fake.refuse_paste.borrow_mut() = Some("Allow Noura in Accessibility.".into());
+    dictation.menu_chosen(&fake, "paste-last");
+    assert_eq!(
+        fake.calls(),
+        [
+            "paste refused Remember this",
+            "copy Remember this",
+            "notify finish-failed: Dictation didn't paste: Allow Noura in Accessibility. []"
+        ]
+    );
 }
 
 #[test]
@@ -557,23 +568,21 @@ fn cancel_dictation_drops_the_recording() {
         ]
     );
     dictation.refresh_menu(&fake);
-    assert_eq!(fake.menu.borrow()[0].label, "Copy Last Dictation");
+    assert_eq!(fake.menu.borrow()[0].label, "Paste Last");
     // The next press starts afresh.
     dictation.shortcut(&fake, true, 2_000);
     assert_eq!(fake.calls(), ["start recording_2"]);
 }
 
 #[test]
-fn the_menu_picks_the_model_and_the_language() {
+fn the_menu_picks_the_model_and_ignores_language_entries() {
     let fake = Fake::new();
     let mut dictation = Dictation::new();
     dictation.menu_chosen(&fake, "model:parakeet-ultra");
     dictation.menu_chosen(&fake, "language:fr");
     let chosen = fake.preferences().unwrap();
     assert_eq!(chosen.model.as_deref(), Some("parakeet-ultra"));
-    assert_eq!(chosen.language.as_deref(), Some("fr"));
-    dictation.menu_chosen(&fake, "language:default");
-    assert_eq!(fake.preferences().unwrap().language, None);
+    assert_eq!(chosen.language, None);
 }
 
 #[test]

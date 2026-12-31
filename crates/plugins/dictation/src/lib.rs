@@ -2,8 +2,8 @@
 //! and Ctrl+Space on Windows and Linux to start with, speak, and it pastes what you said into the app you're typing
 //! in, as Handy does. Noura records and transcribes on this device with
 //! the model you pick; the plugin applies your custom words and pastes
-//! the text. Its menu bar or tray entries copy the last dictation and
-//! pick the model and the language. Its page in Settings holds your
+//! the text. Its menu bar or tray entries paste the last dictation and
+//! pick the speech model. Its page in Settings holds your
 //! custom words, how the shortcut starts and stops a recording, how the
 //! text goes in, and where the indicator shows and whether sounds play,
 //! which this device keeps for every workspace.
