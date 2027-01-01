@@ -135,3 +135,41 @@ impl MathRenderer for () {
     ) {
     }
 }
+
+/// Logical size of a rendered diagram, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DiagramMetrics {
+    /// Width in logical points.
+    pub width: f32,
+    /// Height in logical points.
+    pub height: f32,
+}
+
+/// Measures and draws fenced diagrams (such as `mermaid` code blocks) when
+/// the caret is outside the block. Implementations live outside `editor-egui`
+/// so the editor stays decoupled from rendering backends.
+pub trait DiagramRenderer: Send {
+    /// Lay out `source` for `dark_mode` and return its natural size in points.
+    /// Returns `None` when rendering is disabled, still running in the
+    /// background, or rejected/failed, in which case the editor shows the raw
+    /// fenced code block.
+    fn measure(&self, source: &str, dark_mode: bool) -> Option<DiagramMetrics>;
+
+    /// Draw `source` into `rect` for `dark_mode`.
+    fn show(&self, ui: &mut Ui, source: &str, dark_mode: bool, rect: Rect);
+
+    /// Changes whenever a diagram finishes rendering or becomes invalid so
+    /// the editor refreshes its layout cache.
+    fn seq(&self) -> u64 {
+        0
+    }
+}
+
+/// Renders nothing: every diagram stays as its raw fenced code block.
+impl DiagramRenderer for () {
+    fn measure(&self, _source: &str, _dark_mode: bool) -> Option<DiagramMetrics> {
+        None
+    }
+
+    fn show(&self, _ui: &mut Ui, _source: &str, _dark_mode: bool, _rect: Rect) {}
+}

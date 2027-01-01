@@ -263,6 +263,7 @@ impl MdEdit {
         let pre = self.pre_render(ui, rect, id, root);
 
         self.renderer.fragments.clear();
+        self.renderer.mermaid_toggles.clear();
         self.renderer.block_boxes.clear();
         self.renderer.embedded_links.clear();
         self.renderer.in_progress_block_drag = self.in_progress_block_drag;
@@ -678,6 +679,45 @@ impl MdEdit {
 
         let mut ops = Vec::new();
         let mut pointer_resp = buffer::Response::default();
+        let mut mermaid_toggled = false;
+        let toggles = self.renderer.mermaid_toggles.clone();
+        for toggle in toggles {
+            let salt = crate::widget::block::leaf::code_block::mermaid_toggle_salt(
+                toggle.node_range,
+                toggle.to_code,
+            );
+            let button_id = ui.scope_id().with(salt);
+            let Some(button_resp) = self.renderer.interaction_responses.get(&button_id) else {
+                continue;
+            };
+            button_resp
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &toggle.label));
+            if button_resp.hovered() {
+                ui.ctx()
+                    .output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
+            }
+            if button_resp.clicked() {
+                mermaid_toggled = true;
+                if toggle.to_code {
+                    self.renderer.mermaid_force_code.insert(toggle.node_range.0);
+                    ops.push(editor_core::operation_types::Operation::Select((
+                        toggle.body_start,
+                        toggle.body_start,
+                    )));
+                } else {
+                    self.renderer
+                        .mermaid_force_code
+                        .remove(&toggle.node_range.0);
+                    ops.push(editor_core::operation_types::Operation::Select((
+                        toggle.exit_offset,
+                        toggle.exit_offset,
+                    )));
+                }
+                self.renderer.layout_cache.clear();
+                self.request_focus(ui.ctx(), id);
+                ui.ctx().request_repaint();
+            }
+        }
 
         // image / link taps → open (cmd) or select (touch)
         pointer_resp |= self.handle_image_interactions(root, ui, id, &mut ops);
@@ -689,7 +729,10 @@ impl MdEdit {
         // click will land next frame once render populates them.
         let modifiers = ui.ctx().input(|i| i.modifiers);
         let have_galleys = !self.renderer.fragments.is_empty();
-        if have_galleys && let Some(pos) = response.interact_pointer_pos() {
+        if !mermaid_toggled
+            && have_galleys
+            && let Some(pos) = response.interact_pointer_pos()
+        {
             let location = Location::Pos(crate::input::pos(pos));
 
             // deliberate order; double click is also click
@@ -1010,5 +1053,7 @@ impl MdEdit {
         // old text's layout.
         self.renderer.parse();
         self.renderer.fragments.clear();
+        self.renderer.mermaid_toggles.clear();
+        self.renderer.mermaid_force_code.clear();
     }
 }

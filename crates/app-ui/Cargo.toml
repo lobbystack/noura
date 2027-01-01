@@ -33,6 +33,9 @@ ratex-layout.workspace = true
 ratex-parser.workspace = true
 ratex-svg.workspace = true
 ratex-types.workspace = true
+# Pure-Rust Mermaid diagram parser, layout, and SVG renderer rasterized via
+# resvg on a background worker thread into cached egui textures.
+mermaid-rs-renderer.workspace = true
 # Month, weekday and time names on calendar grids, in the computer's
 # locale.
 icu_calendar.workspace = true

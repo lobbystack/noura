@@ -512,6 +512,9 @@ fn editor_for(ctx: &egui::Context, session: &app_core::NoteSession, mac_keys: bo
     };
     let mut editor = Editor::new(ctx, session.text(), config);
     editor.set_math_renderer(Box::new(crate::math::SvgMathRenderer::new(ctx.clone())));
+    editor.set_diagram_renderer(Box::new(crate::mermaid::SvgMermaidRenderer::new(
+        ctx.clone(),
+    )));
     editor
 }
 
