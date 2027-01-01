@@ -28,6 +28,7 @@ mod location;
 mod markdown;
 mod math;
 mod members;
+mod mermaid;
 mod note;
 mod note_images;
 mod note_links;

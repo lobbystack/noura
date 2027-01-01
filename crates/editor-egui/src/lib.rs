@@ -43,7 +43,7 @@ mod tests;
 
 pub use input::Event;
 pub use palette::{EditorTheme, set_theme};
-pub use resolvers::{MathMetrics, MathRenderer};
+pub use resolvers::{DiagramMetrics, DiagramRenderer, MathMetrics, MathRenderer};
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
     GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
@@ -190,9 +190,16 @@ pub struct MdRender {
     pub embeds: Box<dyn EmbedResolver>,
     /// Measures and paints rendered LaTeX formulas when unrevealed.
     pub math: Box<dyn MathRenderer>,
+    /// Measures and paints rendered fenced diagrams (e.g. Mermaid) when unrevealed.
+    pub diagrams: Box<dyn DiagramRenderer>,
     /// Marks misspelled words, when the app hands the editor a spell
     /// checker.
     pub(crate) spelling: spelling::Spelling,
+    /// Fenced `mermaid` blocks (keyed by opening-fence start offset) that
+    /// the user explicitly switched to raw code view.
+    pub(crate) mermaid_force_code: std::collections::HashSet<Grapheme>,
+    /// Interactive Code/Diagram toggle buttons emitted during the last render.
+    pub(crate) mermaid_toggles: Vec<widget::block::leaf::code_block::MermaidToggle>,
     /// The note's text runs as the accessibility tree last got them.
     pub(crate) accesskit_runs: accesskit::RunCache,
 
@@ -519,7 +526,10 @@ impl MdRender {
             search_range: None,
             embeds: Box::new(()),
             math: Box::new(()),
+            diagrams: Box::new(()),
             spelling: Default::default(),
+            mermaid_force_code: Default::default(),
+            mermaid_toggles: Vec::new(),
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
             wrap_cache: Default::default(),
@@ -710,6 +720,12 @@ impl Editor {
     /// Replaces the math renderer used for unrevealed `$...$` and `$$...$$` formulas.
     pub fn set_math_renderer(&mut self, renderer: Box<dyn MathRenderer>) {
         self.edit.renderer.math = renderer;
+        self.edit.renderer.layout_cache.clear();
+    }
+
+    /// Replaces the diagram renderer used for unrevealed fenced `mermaid` blocks.
+    pub fn set_diagram_renderer(&mut self, renderer: Box<dyn DiagramRenderer>) {
+        self.edit.renderer.diagrams = renderer;
         self.edit.renderer.layout_cache.clear();
     }
 
@@ -1197,6 +1213,7 @@ impl Editor {
                         let pre = self.edit.pre_render(ui, canvas_rect, scroll_id, root);
 
                         self.edit.renderer.fragments.clear();
+                        self.edit.renderer.mermaid_toggles.clear();
                         self.edit.renderer.block_boxes.clear();
                         self.edit.renderer.embedded_links.clear();
                         self.edit.renderer.in_progress_block_drag =

@@ -93,7 +93,7 @@ static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 /// listing. Listing reads every font file's header, so only the threads
 /// that draw SVGs ask for it. A system without a serif font, where usvg
 /// would draw no text at all, draws SVG text in egui's own fonts.
-fn system_fonts() -> Arc<fontdb::Database> {
+pub(crate) fn system_fonts() -> Arc<fontdb::Database> {
     Arc::clone(FONTS.get_or_init(|| {
         let mut fonts = fontdb::Database::new();
         fonts.load_system_fonts();
@@ -137,7 +137,7 @@ fn add_egui_fonts(fonts: &mut fontdb::Database) {
 /// anywhere on disk, so this one refuses every reference that isn't a data
 /// URL. A data URL draws when it holds an SVG that isn't gzip-compressed,
 /// or a PNG, JPEG, GIF or WebP image that [`fits`].
-fn svg_options(fonts: Arc<fontdb::Database>) -> usvg::Options<'static> {
+pub(crate) fn svg_options(fonts: Arc<fontdb::Database>) -> usvg::Options<'static> {
     let mut options = usvg::Options {
         fontdb: fonts,
         ..usvg::Options::default()

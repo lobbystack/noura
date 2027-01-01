@@ -201,6 +201,8 @@ pub enum EmbedKind {
         font_size_bits: u32,
         color: egui::Color32,
     },
+    /// A rendered fenced diagram (such as Mermaid) drawn by `MdRender::diagrams`.
+    Diagram { dark_mode: bool },
 }
 
 /// Style record for one inline-box instance. Snapshotted into each
@@ -2698,6 +2700,9 @@ impl MdRender {
                                 paint_rect,
                             );
                         }
+                        EmbedKind::Diagram { dark_mode } => {
+                            self.diagrams.show(embed_ui, url, *dark_mode, screen_rect);
+                        }
                     }
                     // Screen readers find images by URL and math by LaTeX source.
                     let (role, label) = match kind {
@@ -2707,6 +2712,7 @@ impl MdRender {
                             format!("{} {url}", crate::words::word(ui.ctx(), "Image not found:")),
                         ),
                         EmbedKind::Math { .. } => (egui::accesskit::Role::Math, url.clone()),
+                        EmbedKind::Diagram { .. } => (egui::accesskit::Role::Image, url.clone()),
                     };
                     ui.ctx().accesskit_node_builder(
                         ui.scope_id().with(("md_embed", frag.source_range)),

@@ -17,6 +17,7 @@ mod images;
 mod ime;
 mod large_note;
 mod math;
+mod mermaid;
 mod obsidian_drawing;
 mod preview_parity;
 mod rtl;

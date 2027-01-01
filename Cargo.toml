@@ -222,6 +222,9 @@ lexopt = "0.3.2"
 # Rotates the local diagnostic log at 1 MB and keeps three old files.
 logroller = "0.1.12"
 memchr = "2.8.3"
+# Pure-Rust Mermaid diagram parser, layout, and SVG renderer, rasterized
+# via resvg on a background worker thread. MIT.
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 # Without default features muda has no GTK backend: on Linux, menus need a GTK
 # window, which winit doesn't create.
 muda = { version = "0.21.2", default-features = false }
