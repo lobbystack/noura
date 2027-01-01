@@ -222,7 +222,23 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
     assert_eq!(records.len(), 1, "{records:?}");
     let (path, record) = &records[0];
     assert!(path.starts_with("Chats/"), "{path}");
-    assert!(path.contains("/Runs/2026-"), "{path}");
+    let (_, after_runs) = path
+        .split_once("/Runs/")
+        .unwrap_or_else(|| panic!("{path}"));
+    let (day, file) = after_runs
+        .split_once('/')
+        .unwrap_or_else(|| panic!("{path}"));
+    assert!(
+        matches!(
+            day.as_bytes(),
+            [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2]
+                if [y1, y2, y3, y4, m1, m2, d1, d2]
+                    .into_iter()
+                    .all(u8::is_ascii_digit)
+        ) && day.parse::<jiff::civil::Date>().is_ok(),
+        "{path}"
+    );
+    assert!(file.starts_with("orb-run_"), "{path}");
     for (key, value) in [
         ("orb_id", workspace_format::orb::DEFAULT_ORB_ID),
         ("status", "succeeded"),
