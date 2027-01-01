@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-app-core = { version = "0.8.3", path = "../app-core" }
+app-core = { version = "0.9.0", path = "../app-core" }
 # Parses the Markdown that plugins hand Noura, as the editor does.
 comrak.workspace = true
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts", "experimental"] }
@@ -26,7 +26,7 @@ avif-decode = { version = "3.0.0", default-features = false }
 avif-parse = "2.1.0"
 rav1d = { version = "1.1.0", default-features = false }
 # Draws and edits the open note.
-editor-egui = { version = "0.8.3", path = "../editor-egui" }
+editor-egui = { version = "0.9.0", path = "../editor-egui" }
 # Pure-Rust LaTeX math parser, layout, and SVG renderer rasterized via resvg
 # on a background worker thread into cached egui textures.
 ratex-layout.workspace = true
@@ -48,7 +48,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 # The tests hold the PDF threads to watch the window draw meanwhile.
-app-core = { version = "0.8.3", path = "../app-core", features = ["test-hooks"] }
+app-core = { version = "0.9.0", path = "../app-core", features = ["test-hooks"] }
 # `wgpu` draws the screens to PNG files for the `renders` tests, with the
 # note editor's own text renderer.
 egui_kittest = { workspace = true, features = ["wgpu"] }
@@ -56,14 +56,14 @@ egui-wgpu.workspace = true
 # The fake AI provider streams an answer, then waits.
 futures.workspace = true
 # A test checks that plugins write times as calendar grids do.
-plugin-sdk = { version = "0.8.3", path = "../plugin-sdk" }
+plugin-sdk = { version = "0.9.0", path = "../plugin-sdk" }
 # A test breaks the index to see search say it isn't available.
 rusqlite.workspace = true
 # The fake AI provider's tool calls carry JSON arguments.
 serde_json.workspace = true
 tempfile.workspace = true
 # A recording hears the test's audio through the fake speech engine.
-speech = { version = "0.8.3", path = "../speech", default-features = false }
+speech = { version = "0.9.0", path = "../speech", default-features = false }
 
 [lints]
 workspace = true
